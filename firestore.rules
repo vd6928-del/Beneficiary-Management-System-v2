@@ -1,0 +1,1217 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Hardened Global Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.size() > 0 &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedOwner() {
+      return isVerifiedUser() &&
+        request.auth.token.email.lower() == 'vd6928@gmail.com';
+    }
+
+    function emailToKey(email) {
+      return email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isBootstrappedOwner() ||
+        (isVerifiedUser() && userDocExists() && userDoc().isActive == true);
+    }
+
+    function isAdmin() {
+      return isBootstrappedOwner() ||
+        (isVerifiedUser() && userDocExists() && userDoc().isActive == true && userDoc().role == 'admin');
+    }
+
+    function isStateIncharge() {
+      return isVerifiedUser() && userDocExists() && userDoc().isActive == true && userDoc().role == 'state_incharge';
+    }
+
+    function isProjectManager() {
+      return isVerifiedUser() && userDocExists() && userDoc().isActive == true && userDoc().role == 'project_manager';
+    }
+
+    function isAdminOrStateIncharge() {
+      return isAdmin() || isStateIncharge();
+    }
+
+    function isManagerOrAbove() {
+      return isAdmin() || isStateIncharge() || isProjectManager();
+    }
+
+    function isDesignerRole() {
+      return isAdmin() || isProjectManager();
+    }
+
+    function canAssignProjectRole(targetRole) {
+      return isAdmin() ||
+        (isStateIncharge() && targetRole in ['state_incharge', 'project_manager', 'field_worker']) ||
+        (isProjectManager() && targetRole in ['project_manager', 'field_worker']);
+    }
+
+    function hasVillageScope(village) {
+      return isAdminOrStateIncharge() ||
+        (isActiveUser() && (
+          userDoc().assignedVillages.size() == 0 ||
+          village in userDoc().assignedVillages
+        ));
+    }
+
+    function canModifyDomainRecord(data) {
+      return isActiveUser() &&
+        hasVillageScope(data.village) &&
+        (isManagerOrAbove() || data.createdByUid == request.auth.uid);
+    }
+
+    function isValidRole(r) {
+      return r is string && r in ['admin', 'state_incharge', 'project_manager', 'field_worker'];
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalBoundedString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field) {
+      return !(field in data) || data[field] == null || (data[field] is int || data[field] is float);
+    }
+
+    function isValidVillagesList(arr) {
+      return arr is list &&
+        arr.size() <= 20 &&
+        (arr.size() == 0 || isBoundedString(arr[0], 1, 120));
+    }
+
+    function hasValidInvitationForSelf(data) {
+      let invPath = /databases/$(database)/documents/role_invitations/$(emailToKey(request.auth.token.email));
+      return exists(invPath) &&
+        get(invPath).data.email == request.auth.token.email.lower() &&
+        data.role == get(invPath).data.role &&
+        data.assignedVillages == get(invPath).data.assignedVillages;
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Pillar 2: Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidUser(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'stateName',
+          'districtName', 'assignedVillages', 'isActive',
+          'lastLoginAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoUrl', 'role', 'stateName',
+          'districtName', 'assignedVillages', 'isActive',
+          'lastLoginAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isBoundedString(data.email, 3, 200) &&
+        isBoundedString(data.displayName, 0, 160) &&
+        isOptionalBoundedString(data, 'photoUrl', 500) &&
+        isValidRole(data.role) &&
+        isBoundedString(data.stateName, 0, 120) &&
+        isBoundedString(data.districtName, 0, 120) &&
+        isValidVillagesList(data.assignedVillages) &&
+        data.isActive is bool &&
+        data.lastLoginAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRoleInvitation(data, emailKey) {
+      return data.keys().hasAll([
+          'email', 'displayName', 'role', 'stateName', 'districtName',
+          'assignedVillages', 'invitedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'email', 'displayName', 'role', 'stateName', 'districtName',
+          'assignedVillages', 'invitedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.email, 3, 200) &&
+        emailToKey(data.email) == emailKey &&
+        isBoundedString(data.displayName, 0, 160) &&
+        isValidRole(data.role) &&
+        isBoundedString(data.stateName, 0, 120) &&
+        isBoundedString(data.districtName, 0, 120) &&
+        isValidVillagesList(data.assignedVillages) &&
+        isValidId(data.invitedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'actorUid', 'actorEmail', 'actorRole', 'action',
+          'resourceType', 'summary', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'actorUid', 'actorEmail', 'actorRole', 'action',
+          'resourceType', 'resourceId', 'village', 'summary', 'createdAt'
+        ]) &&
+        data.actorUid == request.auth.uid &&
+        isBoundedString(data.actorEmail, 3, 200) &&
+        isValidRole(data.actorRole) &&
+        isBoundedString(data.action, 1, 80) &&
+        isBoundedString(data.resourceType, 1, 80) &&
+        isOptionalBoundedString(data, 'resourceId', 200) &&
+        isOptionalBoundedString(data, 'village', 120) &&
+        isBoundedString(data.summary, 1, 500) &&
+        data.createdAt == request.time;
+    }
+
+    function isValidBeneficiary(data) {
+      return data.keys().hasAll([
+          'uniqueId', 'name', 'fatherHusbandName', 'gender', 'village',
+          'cluster', 'gramPanchayat', 'createdByUid', 'createdByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uniqueId', 'name', 'fatherHusbandName', 'gender', 'village',
+          'cluster', 'gramPanchayat', 'samagraId', 'mobileNo', 'hamletTola',
+          'headOfHH', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.uniqueId, 1, 120) &&
+        isBoundedString(data.name, 1, 160) &&
+        isBoundedString(data.fatherHusbandName, 0, 160) &&
+        data.gender in ['Male', 'Female', 'Other'] &&
+        isBoundedString(data.village, 1, 120) &&
+        isBoundedString(data.cluster, 0, 120) &&
+        isBoundedString(data.gramPanchayat, 0, 120) &&
+        isOptionalBoundedString(data, 'samagraId', 100) &&
+        isOptionalBoundedString(data, 'mobileNo', 30) &&
+        isOptionalBoundedString(data, 'hamletTola', 120) &&
+        isOptionalBoundedString(data, 'headOfHH', 20) &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCRAActivity(data) {
+      return data.keys().hasAll([
+          'cluster', 'village', 'uniqueId', 'nameOfFarmer', 'fatherHusbandName',
+          'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
+          'unit1Name', 'unit1Value', 'createdByUid', 'createdByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'cluster', 'village', 'uniqueId', 'nameOfFarmer', 'fatherHusbandName',
+          'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
+          'unit1Name', 'unit1Value', 'unit2Name', 'unit2Value', 'unit3Name',
+          'unit3Value', 'remark', 'createdByUid', 'createdByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.village, 1, 120) &&
+        isBoundedString(data.cluster, 0, 120) &&
+        isBoundedString(data.uniqueId, 0, 120) &&
+        isBoundedString(data.nameOfFarmer, 0, 160) &&
+        isBoundedString(data.fatherHusbandName, 0, 160) &&
+        data.gender in ['Male', 'Female', 'Other'] &&
+        data.beneficiaryType in ['Direct', 'Indirect'] &&
+        isBoundedString(data.year, 0, 40) &&
+        isBoundedString(data.season, 0, 60) &&
+        isBoundedString(data.theme, 0, 160) &&
+        isBoundedString(data.activityName, 0, 240) &&
+        isBoundedString(data.unit1Name, 0, 100) &&
+        (data.unit1Value is int || data.unit1Value is float) &&
+        isOptionalBoundedString(data, 'unit2Name', 100) &&
+        isOptionalNumber(data, 'unit2Value') &&
+        isOptionalBoundedString(data, 'unit3Name', 100) &&
+        isOptionalNumber(data, 'unit3Value') &&
+        isOptionalBoundedString(data, 'remark', 1000) &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTraining(data) {
+      return data.keys().hasAll([
+          'cluster', 'gramPanchayat', 'village', 'uniqueId', 'nameOfParticipant',
+          'fatherHusbandName', 'gender', 'mobileNo', 'theme', 'activityName',
+          'dateOfTrainingMeeting', 'year', 'beneficiaryType', 'agenda',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'cluster', 'gramPanchayat', 'village', 'uniqueId', 'nameOfParticipant',
+          'fatherHusbandName', 'gender', 'mobileNo', 'theme', 'activityName',
+          'dateOfTrainingMeeting', 'year', 'beneficiaryType', 'agenda', 'remarks',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.village, 1, 120) &&
+        isBoundedString(data.nameOfParticipant, 0, 160) &&
+        isBoundedString(data.cluster, 0, 120) &&
+        isBoundedString(data.gramPanchayat, 0, 120) &&
+        isBoundedString(data.uniqueId, 0, 120) &&
+        isBoundedString(data.fatherHusbandName, 0, 160) &&
+        data.gender in ['Male', 'Female', 'Other'] &&
+        isBoundedString(data.mobileNo, 0, 30) &&
+        isBoundedString(data.theme, 0, 160) &&
+        isBoundedString(data.activityName, 0, 240) &&
+        isBoundedString(data.dateOfTrainingMeeting, 0, 40) &&
+        isBoundedString(data.year, 0, 40) &&
+        data.beneficiaryType in ['Direct', 'Indirect'] &&
+        isBoundedString(data.agenda, 0, 1000) &&
+        isOptionalBoundedString(data, 'remarks', 1000) &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNutritionLog(data) {
+      return data.keys().hasAll([
+          'cluster', 'village', 'uniqueId', 'nameOfFarmer', 'fatherHusbandName',
+          'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
+          'areaHa', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'cluster', 'village', 'uniqueId', 'nameOfFarmer', 'fatherHusbandName',
+          'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
+          'areaHa', 'remark', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.village, 1, 120) &&
+        isBoundedString(data.cluster, 0, 120) &&
+        isBoundedString(data.uniqueId, 0, 120) &&
+        isBoundedString(data.nameOfFarmer, 0, 160) &&
+        isBoundedString(data.fatherHusbandName, 0, 160) &&
+        data.gender in ['Male', 'Female', 'Other'] &&
+        data.beneficiaryType in ['Direct', 'Indirect'] &&
+        isBoundedString(data.year, 0, 40) &&
+        isBoundedString(data.season, 0, 60) &&
+        isBoundedString(data.theme, 0, 160) &&
+        isBoundedString(data.activityName, 0, 240) &&
+        (data.areaHa is int || data.areaHa is float) &&
+        isOptionalBoundedString(data, 'remark', 1000) &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConvergence(data) {
+      return data.keys().hasAll([
+          'cluster', 'village', 'samagraId', 'nameOfBeneficiary', 'fatherHusbandName',
+          'gender', 'beneficiaryType', 'theme', 'khasraNo', 'areaPlannedHa',
+          'nameOfDepartment', 'typesOfActivitiesWork', 'activityName',
+          'implementationBy', 'scheme', 'estimatedAmount', 'workStatus',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'cluster', 'village', 'samagraId', 'nameOfBeneficiary', 'fatherHusbandName',
+          'gender', 'beneficiaryType', 'theme', 'khasraNo', 'areaPlannedHa',
+          'nameOfDepartment', 'typesOfActivitiesWork', 'activityName',
+          'length', 'width', 'height', 'volumeCum', 'capacityCrLiter', 'lat', 'long',
+          'implementationBy', 'scheme', 'estimatedAmount', 'planSubmittedDate',
+          'sanctionDate', 'tsAs', 'areaCoveredHa', 'workStatus', 'workStartingDate',
+          'workCompletionDate', 'completionYear', 'actualExpenses', 'evidencePhoto',
+          'evidenceProceedings', 'evidenceLetter',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.village, 1, 120) &&
+        isBoundedString(data.nameOfBeneficiary, 0, 160) &&
+        data.workStatus in ['Planned', 'In Progress', 'Completed', 'Delayed'] &&
+        (data.areaPlannedHa is int || data.areaPlannedHa is float) &&
+        (data.estimatedAmount is int || data.estimatedAmount is float) &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSprinkler(data) {
+      return data.keys().hasAll([
+          'cluster', 'gramPanchayat', 'village', 'year', 'nameOfFarmer',
+          'fatherHusbandName', 'gender', 'theme', 'activity', 'beneficiaryType',
+          'khasraNo', 'contributionAmount', 'receiptNo', 'uniqueId', 'mobileNo',
+          'areaCoveredHac', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'cluster', 'gramPanchayat', 'village', 'year', 'nameOfFarmer',
+          'fatherHusbandName', 'gender', 'theme', 'activity', 'beneficiaryType',
+          'khasraNo', 'contributionAmount', 'receiptNo', 'uniqueId', 'mobileNo',
+          'areaCoveredHac', 'photo1', 'photo2', 'relatedDocuments',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.village, 1, 120) &&
+        isBoundedString(data.nameOfFarmer, 0, 160) &&
+        (data.contributionAmount is int || data.contributionAmount is float) &&
+        (data.areaCoveredHac is int || data.areaCoveredHac is float) &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFFSLog(data) {
+      return data.keys().hasAll([
+          'nameOfProject', 'dist', 'block', 'cluster', 'gramPanchayat', 'village',
+          'theme', 'activityName', 'year', 'season', 'dateOfFFS', 'nameOfFarmer',
+          'fatherHusbandName', 'gender', 'uniqueId', 'beneficiaryType', 'mobileNo',
+          'totalPresenceIncludingPrevious', 'totalPresenceInExposureVisit',
+          'nameOfCrop', 'topicOfFFS', 'createdByUid', 'createdByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nameOfProject', 'dist', 'block', 'cluster', 'gramPanchayat', 'village',
+          'theme', 'activityName', 'year', 'season', 'dateOfFFS', 'nameOfFarmer',
+          'fatherHusbandName', 'gender', 'uniqueId', 'beneficiaryType', 'mobileNo',
+          'totalPresenceIncludingPrevious', 'totalPresenceInExposureVisit',
+          'nameOfCrop', 'topicOfFFS', 'createdByUid', 'createdByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.village, 1, 120) &&
+        isBoundedString(data.nameOfFarmer, 0, 160) &&
+        data.totalPresenceIncludingPrevious is int &&
+        data.totalPresenceInExposureVisit is int &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVDCMeeting(data) {
+      return data.keys().hasAll([
+          'village', 'placeOfMeeting', 'year', 'date', 'nameOfParticipant',
+          'headOfHH', 'hamletTola', 'samagraIdNo', 'mobileNo', 'meetingsAttended',
+          'agenda', 'decisionTaken', 'activityImplementation',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'village', 'placeOfMeeting', 'year', 'date', 'nameOfParticipant',
+          'headOfHH', 'hamletTola', 'samagraIdNo', 'mobileNo', 'meetingsAttended',
+          'agenda', 'decisionTaken', 'activityImplementation',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.village, 1, 120) &&
+        isBoundedString(data.nameOfParticipant, 0, 160) &&
+        data.meetingsAttended is int &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCropDemoRecord(data) {
+      return data.keys().hasAll([
+          'nameOfProject', 'dist', 'block', 'cluster', 'gramPanchayat', 'village',
+          'theme', 'activityName', 'year', 'season', 'farmerIdSamagra',
+          'nameOfFarmer', 'fatherHusbandName', 'gender', 'beneficiaryType',
+          'isSriSciDemoFarmer', 'farmPreciseAppUser', 'mobileNo', 'mainCrop',
+          'demoCrop', 'soilTesting', 'useOfFym', 'compostingPitsFym',
+          'tetraVermiBed', 'lowCostVermiBed', 'nadep', 'amrutKhadPits',
+          'seedRootTreatment', 'useOfWasteDecomposer', 'cropResidueMulching',
+          'beneficiaryFarmersExposure', 'beneficiaryFfs',
+          'beneficiaryAgroMetAdvisory', 'beneficiaryBrc',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'sn', 'nameOfProject', 'dist', 'block', 'cluster', 'gramPanchayat', 'village',
+          'theme', 'activityName', 'year', 'season', 'farmerIdSamagra', 'nameOfFarmer',
+          'fatherHusbandName', 'gender', 'beneficiaryType', 'totalAreaHa',
+          'cultivableLandHa', 'fallowLandHa', 'areaInKharifHa', 'areaInRabiHa',
+          'demoAreaHa', 'isSriSciDemoFarmer', 'farmPreciseAppUser', 'mobileNo',
+          'mainCrop', 'demoCrop', 'sowingTransplantingDate', 'nameOfIntercrop',
+          'plantSpaceDetails', 'soilTesting', 'cropRotationHa', 'mixedCroppingHa',
+          'interCroppingHa', 'dashparniArkLiter', 'nskeNeemarkLiter', 'neemastraLiter',
+          'trapCropName', 'birdPerchesNo', 'pheromoneTrapNo', 'lightTrapNo',
+          'yellowTrapNo', 'greenManureCultivationHa', 'useOfFym', 'compostingPitsFym',
+          'tetraVermiBed', 'lowCostVermiBed', 'nadep', 'amrutKhadPits',
+          'seedRootTreatment', 'useOfWasteDecomposer', 'jeevamrutLitre',
+          'amrutPaniLitre', 'vermiWashLitre', 'cropResidueMulching', 'bbfAreaHa',
+          'dripAreaHa', 'sprinklerAreaHa', 'waterBudgetingExercise',
+          'livestockHealthCampGp', 'goatRearing', 'backyardPoultry',
+          'cattleSheepPenning', 'promotionOfFodderCrop', 'silage',
+          'kitchenGardeningAreaHa', 'multiLayerFarmingAreaHa',
+          'cultivationOfMilletsAreaHa', 'beneficiaryFarmersExposure', 'beneficiaryFfs',
+          'beneficiaryAgroMetAdvisory', 'beneficiaryBrc', 'expOnSeed', 'expOnSowing',
+          'expOnFertilizer', 'expOnWeeding', 'expOnIrrigation', 'expOnTools',
+          'expOnIpm', 'expOnNpm', 'otherExp', 'totalExp', 'totalProductionKg',
+          'sellValue', 'netProfit', 'photo1', 'photo2', 'relatedDocuments',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.village, 1, 120) &&
+        isBoundedString(data.nameOfFarmer, 0, 160) &&
+        isBoundedString(data.mainCrop, 0, 120) &&
+        isBoundedString(data.demoCrop, 0, 120) &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWaterBudget(data) {
+      return data.keys().hasAll([
+          'village', 'monthYear', 'villageAreaHa', 'rainfallMm',
+          'totalRainfallWater', 'totalNaturalWater', 'structuresWater',
+          'importedWater', 'totalAvailableWater', 'drinkingWaterNeed',
+          'nonAgriEtLoss', 'waterLeftForCrops', 'kharifTotalWater',
+          'kharifWaterIndex', 'remainingAfterKharif', 'rabiSummerTotalWater',
+          'finalWaterBalance', 'rabiWaterIndex', 'status', 'budgetData',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'village', 'monthYear', 'villageAreaHa', 'rainfallMm',
+          'totalRainfallWater', 'totalNaturalWater', 'structuresWater',
+          'importedWater', 'totalAvailableWater', 'drinkingWaterNeed',
+          'nonAgriEtLoss', 'waterLeftForCrops', 'kharifTotalWater',
+          'kharifWaterIndex', 'remainingAfterKharif', 'rabiSummerTotalWater',
+          'finalWaterBalance', 'rabiWaterIndex', 'status', 'budgetData',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.village, 1, 120) &&
+        isBoundedString(data.monthYear, 0, 60) &&
+        (data.villageAreaHa is int || data.villageAreaHa is float) &&
+        (data.rainfallMm is int || data.rainfallMm is float) &&
+        (data.totalAvailableWater is int || data.totalAvailableWater is float) &&
+        (data.kharifWaterIndex is int || data.kharifWaterIndex is float) &&
+        (data.rabiWaterIndex is int || data.rabiWaterIndex is float) &&
+        data.status in ['Safe', 'Unsafe'] &&
+        data.budgetData is map &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'name', 'code', 'stateName', 'districtName', 'description', 'status',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'code', 'stateName', 'districtName', 'description', 'status',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.name, 1, 200) &&
+        isBoundedString(data.code, 1, 60) &&
+        isBoundedString(data.stateName, 0, 120) &&
+        isBoundedString(data.districtName, 0, 120) &&
+        isBoundedString(data.description, 0, 1500) &&
+        data.status in ['Active', 'Completed', 'On Hold'] &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProjectLocation(data, projectId) {
+      return data.keys().hasAll([
+          'projectId', 'tehsil', 'block', 'cluster', 'village',
+          'gramPanchayat', 'createdByUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'projectId', 'tehsil', 'block', 'cluster', 'village',
+          'gramPanchayat', 'createdByUid', 'createdAt'
+        ]) &&
+        data.projectId == projectId &&
+        isBoundedString(data.tehsil, 1, 120) &&
+        isBoundedString(data.block, 1, 120) &&
+        isBoundedString(data.cluster, 1, 120) &&
+        isBoundedString(data.village, 1, 120) &&
+        isBoundedString(data.gramPanchayat, 0, 120) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidProjectTeamMember(data, projectId) {
+      return data.keys().hasAll([
+          'projectId', 'memberName', 'memberEmail', 'role',
+          'assignedTehsil', 'assignedBlock', 'assignedCluster',
+          'assignedVillage', 'assignedByUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'projectId', 'memberName', 'memberEmail', 'role',
+          'assignedTehsil', 'assignedBlock', 'assignedCluster',
+          'assignedVillage', 'assignedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.projectId == projectId &&
+        isBoundedString(data.memberName, 1, 160) &&
+        isBoundedString(data.memberEmail, 3, 200) &&
+        isValidRole(data.role) &&
+        isBoundedString(data.assignedTehsil, 0, 120) &&
+        isBoundedString(data.assignedBlock, 0, 120) &&
+        isBoundedString(data.assignedCluster, 0, 120) &&
+        isBoundedString(data.assignedVillage, 0, 120) &&
+        isValidId(data.assignedByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCustomForm(data) {
+      return data.keys().hasAll([
+          'projectId', 'title', 'description', 'fields', 'isActive',
+          'createdByUid', 'createdByEmail', 'createdByRole',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'projectId', 'title', 'description', 'fields', 'isActive', 'expiresAt',
+          'createdByUid', 'createdByEmail', 'createdByRole',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isOptionalBoundedString(data, 'projectId', 128) &&
+        isBoundedString(data.title, 1, 200) &&
+        isBoundedString(data.description, 0, 1500) &&
+        data.fields is list && data.fields.size() >= 1 && data.fields.size() <= 60 &&
+        data.fields[0] is map &&
+        data.isActive is bool &&
+        isOptionalBoundedString(data, 'expiresAt', 40) &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        isValidRole(data.createdByRole) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCustomFormSubmission(data, formId) {
+      return data.keys().hasAll([
+          'formId', 'projectId', 'village', 'responses',
+          'submittedByUid', 'submittedByEmail', 'submittedByRole', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'formId', 'projectId', 'village', 'responses',
+          'submittedByUid', 'submittedByEmail', 'submittedByRole', 'createdAt'
+        ]) &&
+        data.formId == formId &&
+        isOptionalBoundedString(data, 'projectId', 128) &&
+        isBoundedString(data.village, 0, 120) &&
+        data.responses is map && data.responses.keys().size() <= 80 &&
+        data.submittedByUid == request.auth.uid &&
+        isBoundedString(data.submittedByEmail, 3, 200) &&
+        isValidRole(data.submittedByRole) &&
+        data.createdAt == request.time;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // 1. Users & RBAC Profiles (Pillar 6: PII Isolated to Self or Privileged Staff)
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (
+        userId == request.auth.uid || isManagerOrAbove()
+      );
+      allow list: if isVerifiedUser() && (
+        isManagerOrAbove() || resource.data.uid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastLoginAt == request.time &&
+        userId == request.auth.uid &&
+        incoming().email == request.auth.token.email.lower() &&
+        incoming().isActive == true &&
+        (
+          (isBootstrappedOwner() && incoming().role == 'admin') ||
+          hasValidInvitationForSelf(incoming()) ||
+          (incoming().role == 'field_worker' && incoming().assignedVillages.size() == 0)
+        );
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'stateName', 'districtName', 'assignedVillages',
+              'isActive', 'displayName', 'updatedAt'
+            ])) ||
+          (userId == request.auth.uid &&
+            incoming().role == existing().role &&
+            incoming().isActive == existing().isActive &&
+            incoming().assignedVillages == existing().assignedVillages &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'email', 'displayName', 'photoUrl', 'lastLoginAt', 'updatedAt'
+            ]))
+        );
+      allow delete: if false;
+    }
+
+    // 2. Role Invitations (Admin-managed, target user can read & consume own invitation)
+    match /role_invitations/{emailKey} {
+      allow get: if isVerifiedUser() && isValidId(emailKey) && (
+        isAdminOrStateIncharge() ||
+        emailToKey(request.auth.token.email) == emailKey
+      );
+      allow list: if isVerifiedUser() && isAdminOrStateIncharge();
+      allow create: if isVerifiedUser() &&
+        isValidId(emailKey) &&
+        isValidRoleInvitation(incoming(), emailKey) &&
+        incoming().invitedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() &&
+        isValidId(emailKey) &&
+        isValidRoleInvitation(incoming(), emailKey) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'role', 'stateName', 'districtName',
+          'assignedVillages', 'invitedByUid', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(emailKey) && (
+        isAdmin() ||
+        emailToKey(request.auth.token.email) == emailKey
+      );
+    }
+
+    // 3. Immutable Audit Logs (Create-only, Admin/State Incharge read)
+    match /audit_logs/{logId} {
+      allow get: if isVerifiedUser() && isValidId(logId) && isAdminOrStateIncharge();
+      allow list: if isVerifiedUser() && isAdminOrStateIncharge();
+      allow create: if isVerifiedUser() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        isActiveUser();
+      allow update, delete: if false;
+    }
+
+    // 4. Master Beneficiaries
+    match /beneficiaries/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
+      allow list: if isVerifiedUser() && (
+        isAdminOrStateIncharge() ||
+        hasVillageScope(resource.data.village) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidBeneficiary(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasVillageScope(incoming().village);
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidBeneficiary(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'uniqueId', 'name', 'fatherHusbandName', 'gender', 'village',
+          'cluster', 'gramPanchayat', 'samagraId', 'mobileNo', 'hamletTola',
+          'headOfHH', 'updatedAt'
+        ]) &&
+        canModifyDomainRecord(existing()) &&
+        hasVillageScope(incoming().village);
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isManagerOrAbove() &&
+        hasVillageScope(existing().village);
+    }
+
+    // 5. Form 1: CRA Activities
+    match /cra_activities/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
+      allow list: if isVerifiedUser() && (
+        isAdminOrStateIncharge() ||
+        hasVillageScope(resource.data.village) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidCRAActivity(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasVillageScope(incoming().village);
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidCRAActivity(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'cluster', 'village', 'uniqueId', 'nameOfFarmer', 'fatherHusbandName',
+          'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
+          'unit1Name', 'unit1Value', 'unit2Name', 'unit2Value', 'unit3Name',
+          'unit3Value', 'remark', 'updatedAt'
+        ]) &&
+        canModifyDomainRecord(existing()) &&
+        hasVillageScope(incoming().village);
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isManagerOrAbove() &&
+        hasVillageScope(existing().village);
+    }
+
+    // 6. Form 2: Trainings & Meetings
+    match /trainings_meetings/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
+      allow list: if isVerifiedUser() && (
+        isAdminOrStateIncharge() ||
+        hasVillageScope(resource.data.village) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidTraining(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasVillageScope(incoming().village);
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidTraining(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'cluster', 'gramPanchayat', 'village', 'uniqueId', 'nameOfParticipant',
+          'fatherHusbandName', 'gender', 'mobileNo', 'theme', 'activityName',
+          'dateOfTrainingMeeting', 'year', 'beneficiaryType', 'agenda', 'remarks',
+          'updatedAt'
+        ]) &&
+        canModifyDomainRecord(existing()) &&
+        hasVillageScope(incoming().village);
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isManagerOrAbove() &&
+        hasVillageScope(existing().village);
+    }
+
+    // 7. Form 3: Health & Nutrition
+    match /health_nutrition/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
+      allow list: if isVerifiedUser() && (
+        isAdminOrStateIncharge() ||
+        hasVillageScope(resource.data.village) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidNutritionLog(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasVillageScope(incoming().village);
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidNutritionLog(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'cluster', 'village', 'uniqueId', 'nameOfFarmer', 'fatherHusbandName',
+          'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
+          'areaHa', 'remark', 'updatedAt'
+        ]) &&
+        canModifyDomainRecord(existing()) &&
+        hasVillageScope(incoming().village);
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isManagerOrAbove() &&
+        hasVillageScope(existing().village);
+    }
+
+    // 8. Form 4: Convergence
+    match /convergences/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
+      allow list: if isVerifiedUser() && (
+        isAdminOrStateIncharge() ||
+        hasVillageScope(resource.data.village) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidConvergence(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasVillageScope(incoming().village);
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidConvergence(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'cluster', 'village', 'samagraId', 'nameOfBeneficiary', 'fatherHusbandName',
+          'gender', 'beneficiaryType', 'theme', 'khasraNo', 'areaPlannedHa',
+          'nameOfDepartment', 'typesOfActivitiesWork', 'activityName',
+          'length', 'width', 'height', 'volumeCum', 'capacityCrLiter', 'lat', 'long',
+          'implementationBy', 'scheme', 'estimatedAmount', 'planSubmittedDate',
+          'sanctionDate', 'tsAs', 'areaCoveredHa', 'workStatus', 'workStartingDate',
+          'workCompletionDate', 'completionYear', 'actualExpenses', 'evidencePhoto',
+          'evidenceProceedings', 'evidenceLetter', 'updatedAt'
+        ]) &&
+        canModifyDomainRecord(existing()) &&
+        hasVillageScope(incoming().village);
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isManagerOrAbove() &&
+        hasVillageScope(existing().village);
+    }
+
+    // 9. Form 5: Sprinkler Activities
+    match /sprinklers/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
+      allow list: if isVerifiedUser() && (
+        isAdminOrStateIncharge() ||
+        hasVillageScope(resource.data.village) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidSprinkler(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasVillageScope(incoming().village);
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidSprinkler(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'cluster', 'gramPanchayat', 'village', 'year', 'nameOfFarmer',
+          'fatherHusbandName', 'gender', 'theme', 'activity', 'beneficiaryType',
+          'khasraNo', 'contributionAmount', 'receiptNo', 'uniqueId', 'mobileNo',
+          'areaCoveredHac', 'photo1', 'photo2', 'relatedDocuments', 'updatedAt'
+        ]) &&
+        canModifyDomainRecord(existing()) &&
+        hasVillageScope(incoming().village);
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isManagerOrAbove() &&
+        hasVillageScope(existing().village);
+    }
+
+    // 10. Form 6: Farmer Field School Logs
+    match /ffs_logs/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
+      allow list: if isVerifiedUser() && (
+        isAdminOrStateIncharge() ||
+        hasVillageScope(resource.data.village) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidFFSLog(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasVillageScope(incoming().village);
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidFFSLog(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'nameOfProject', 'dist', 'block', 'cluster', 'gramPanchayat', 'village',
+          'theme', 'activityName', 'year', 'season', 'dateOfFFS', 'nameOfFarmer',
+          'fatherHusbandName', 'gender', 'uniqueId', 'beneficiaryType', 'mobileNo',
+          'totalPresenceIncludingPrevious', 'totalPresenceInExposureVisit',
+          'nameOfCrop', 'topicOfFFS', 'updatedAt'
+        ]) &&
+        canModifyDomainRecord(existing()) &&
+        hasVillageScope(incoming().village);
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isManagerOrAbove() &&
+        hasVillageScope(existing().village);
+    }
+
+    // 11. Form 7: VDC Meetings
+    match /vdc_meetings/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
+      allow list: if isVerifiedUser() && (
+        isAdminOrStateIncharge() ||
+        hasVillageScope(resource.data.village) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidVDCMeeting(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasVillageScope(incoming().village);
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidVDCMeeting(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'village', 'placeOfMeeting', 'year', 'date', 'nameOfParticipant',
+          'headOfHH', 'hamletTola', 'samagraIdNo', 'mobileNo', 'meetingsAttended',
+          'agenda', 'decisionTaken', 'activityImplementation', 'updatedAt'
+        ]) &&
+        canModifyDomainRecord(existing()) &&
+        hasVillageScope(incoming().village);
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isManagerOrAbove() &&
+        hasVillageScope(existing().village);
+    }
+
+    // 12. Form 8: Crop Demo & Farmer Progress Sheet
+    match /crop_demo_records/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
+      allow list: if isVerifiedUser() && (
+        isAdminOrStateIncharge() ||
+        hasVillageScope(resource.data.village) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidCropDemoRecord(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasVillageScope(incoming().village);
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidCropDemoRecord(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdByEmail == existing().createdByEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'sn', 'nameOfProject', 'dist', 'block', 'cluster', 'gramPanchayat', 'village',
+          'theme', 'activityName', 'year', 'season', 'farmerIdSamagra', 'nameOfFarmer',
+          'fatherHusbandName', 'gender', 'beneficiaryType', 'totalAreaHa',
+          'cultivableLandHa', 'fallowLandHa', 'areaInKharifHa', 'areaInRabiHa',
+          'demoAreaHa', 'isSriSciDemoFarmer', 'farmPreciseAppUser', 'mobileNo',
+          'mainCrop', 'demoCrop', 'sowingTransplantingDate', 'nameOfIntercrop',
+          'plantSpaceDetails', 'soilTesting', 'cropRotationHa', 'mixedCroppingHa',
+          'interCroppingHa', 'dashparniArkLiter', 'nskeNeemarkLiter', 'neemastraLiter',
+          'trapCropName', 'birdPerchesNo', 'pheromoneTrapNo', 'lightTrapNo',
+          'yellowTrapNo', 'greenManureCultivationHa', 'useOfFym', 'compostingPitsFym',
+          'tetraVermiBed', 'lowCostVermiBed', 'nadep', 'amrutKhadPits',
+          'seedRootTreatment', 'useOfWasteDecomposer', 'jeevamrutLitre',
+          'amrutPaniLitre', 'vermiWashLitre', 'cropResidueMulching', 'bbfAreaHa',
+          'dripAreaHa', 'sprinklerAreaHa', 'waterBudgetingExercise',
+          'livestockHealthCampGp', 'goatRearing', 'backyardPoultry',
+          'cattleSheepPenning', 'promotionOfFodderCrop', 'silage',
+          'kitchenGardeningAreaHa', 'multiLayerFarmingAreaHa',
+          'cultivationOfMilletsAreaHa', 'beneficiaryFarmersExposure', 'beneficiaryFfs',
+          'beneficiaryAgroMetAdvisory', 'beneficiaryBrc', 'expOnSeed', 'expOnSowing',
+          'expOnFertilizer', 'expOnWeeding', 'expOnIrrigation', 'expOnTools',
+          'expOnIpm', 'expOnNpm', 'otherExp', 'totalExp', 'totalProductionKg',
+          'sellValue', 'netProfit', 'photo1', 'photo2', 'relatedDocuments', 'updatedAt'
+        ]) &&
+        canModifyDomainRecord(existing()) &&
+        hasVillageScope(incoming().village);
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isManagerOrAbove() &&
+        hasVillageScope(existing().village);
+    }
+
+    // 13. Form 9: Water Budget (पानी का बजट)
+    match /water_budgets/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
+      allow list: if isVerifiedUser() && (
+        isAdminOrStateIncharge() ||
+        hasVillageScope(resource.data.village) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidWaterBudget(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasVillageScope(incoming().village);
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidWaterBudget(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'village', 'monthYear', 'villageAreaHa', 'rainfallMm',
+          'totalRainfallWater', 'totalNaturalWater', 'structuresWater',
+          'importedWater', 'totalAvailableWater', 'drinkingWaterNeed',
+          'nonAgriEtLoss', 'waterLeftForCrops', 'kharifTotalWater',
+          'kharifWaterIndex', 'remainingAfterKharif', 'rabiSummerTotalWater',
+          'finalWaterBalance', 'rabiWaterIndex', 'status', 'budgetData', 'updatedAt'
+        ]) &&
+        canModifyDomainRecord(existing()) &&
+        hasVillageScope(incoming().village);
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isManagerOrAbove() &&
+        hasVillageScope(existing().village);
+    }
+
+    // 14. Projects & Master-Gated Subcollections (Locations & Team)
+    match /projects/{projectId} {
+      allow get: if isVerifiedUser() && isValidId(projectId) && isActiveUser();
+      allow list: if isVerifiedUser() && isActiveUser() && (
+        isManagerOrAbove() || resource.data.status in ['Active', 'Completed', 'On Hold']
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(projectId) &&
+        isValidProject(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isManagerOrAbove();
+      allow update: if isVerifiedUser() &&
+        isValidId(projectId) &&
+        isValidProject(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'code', 'stateName', 'districtName', 'description', 'status', 'updatedAt'
+        ]) &&
+        isManagerOrAbove();
+      allow delete: if isVerifiedUser() && isValidId(projectId) && isManagerOrAbove();
+
+      // Pillar 1 Master Gate: Locations subcollection
+      match /locations/{locationId} {
+        allow get: if isVerifiedUser() && isValidId(projectId) && isValidId(locationId) &&
+          isActiveUser() && exists(/databases/$(database)/documents/projects/$(projectId));
+        allow list: if isVerifiedUser() && isValidId(projectId) && isActiveUser() &&
+          resource.data.projectId == projectId;
+        allow create: if isVerifiedUser() &&
+          isValidId(projectId) &&
+          isValidId(locationId) &&
+          isValidProjectLocation(incoming(), projectId) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isManagerOrAbove() &&
+          exists(/databases/$(database)/documents/projects/$(projectId));
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(projectId) && isValidId(locationId) &&
+          isManagerOrAbove();
+      }
+
+      // Pillar 1 Master Gate: Team subcollection (contains staff emails -> restricted to Manager+)
+      match /team/{memberId} {
+        allow get: if isVerifiedUser() && isValidId(projectId) && isValidId(memberId) &&
+          isManagerOrAbove() && exists(/databases/$(database)/documents/projects/$(projectId));
+        allow list: if isVerifiedUser() && isValidId(projectId) && isManagerOrAbove() &&
+          resource.data.projectId == projectId;
+        allow create: if isVerifiedUser() &&
+          isValidId(projectId) &&
+          isValidId(memberId) &&
+          isValidProjectTeamMember(incoming(), projectId) &&
+          incoming().assignedByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isManagerOrAbove() &&
+          canAssignProjectRole(incoming().role) &&
+          exists(/databases/$(database)/documents/projects/$(projectId));
+        allow update: if isVerifiedUser() &&
+          isValidId(projectId) &&
+          isValidId(memberId) &&
+          isValidProjectTeamMember(incoming(), projectId) &&
+          incoming().projectId == existing().projectId &&
+          incoming().assignedByUid == existing().assignedByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'role', 'assignedTehsil', 'assignedBlock', 'assignedCluster',
+            'assignedVillage', 'updatedAt'
+          ]) &&
+          isManagerOrAbove() &&
+          canAssignProjectRole(incoming().role) &&
+          exists(/databases/$(database)/documents/projects/$(projectId));
+        allow delete: if isVerifiedUser() && isValidId(projectId) && isValidId(memberId) &&
+          isManagerOrAbove();
+      }
+    }
+
+    // 15. Temporary Data Collection Forms & Master-Gated Submissions
+    match /custom_forms/{formId} {
+      allow get: if isVerifiedUser() && isValidId(formId) && isActiveUser() && (
+        isManagerOrAbove() || existing().isActive == true
+      );
+      allow list: if isVerifiedUser() && isActiveUser() && (
+        isManagerOrAbove() || resource.data.isActive == true
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(formId) &&
+        isValidCustomForm(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isDesignerRole();
+      allow update: if isVerifiedUser() &&
+        isValidId(formId) &&
+        isValidCustomForm(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdByEmail == existing().createdByEmail &&
+        incoming().createdByRole == existing().createdByRole &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'projectId', 'title', 'description', 'fields', 'isActive', 'expiresAt', 'updatedAt'
+        ]) &&
+        isDesignerRole();
+      allow delete: if isVerifiedUser() && isValidId(formId) && isDesignerRole();
+
+      // Pillar 1 Master Gate: Submissions subcollection
+      match /submissions/{submissionId} {
+        allow get: if isVerifiedUser() && isValidId(formId) && isValidId(submissionId) &&
+          isActiveUser() && (isManagerOrAbove() || existing().submittedByUid == request.auth.uid);
+        allow list: if isVerifiedUser() && isValidId(formId) && isActiveUser() &&
+          resource.data.formId == formId && (
+            isManagerOrAbove() || resource.data.submittedByUid == request.auth.uid
+          );
+        allow create: if isVerifiedUser() &&
+          isValidId(formId) &&
+          isValidId(submissionId) &&
+          isValidCustomFormSubmission(incoming(), formId) &&
+          isActiveUser() &&
+          exists(/databases/$(database)/documents/custom_forms/$(formId)) &&
+          get(/databases/$(database)/documents/custom_forms/$(formId)).data.isActive == true;
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(formId) && isValidId(submissionId) &&
+          isDesignerRole();
+      }
+    }
+  }
+}

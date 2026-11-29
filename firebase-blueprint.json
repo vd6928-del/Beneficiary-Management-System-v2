@@ -1,0 +1,409 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated portal user profile and 4-tier RBAC security assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 160 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["admin", "state_incharge", "project_manager", "field_worker"] },
+        "stateName": { "type": "string", "maxLength": 120 },
+        "districtName": { "type": "string", "maxLength": 120 },
+        "assignedVillages": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "stateName", "districtName", "assignedVillages", "isActive", "lastLoginAt", "createdAt", "updatedAt"]
+    },
+    "RoleInvitation": {
+      "title": "RoleInvitation",
+      "description": "Admin pre-authorized role assignment applied automatically when the user first signs in.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin", "state_incharge", "project_manager", "field_worker"] },
+        "stateName": { "type": "string", "maxLength": 120 },
+        "districtName": { "type": "string", "maxLength": 120 },
+        "assignedVillages": { "type": "array" },
+        "invitedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "stateName", "districtName", "assignedVillages", "invitedByUid", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only security and data change audit trail.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "actorRole": { "type": "string", "enum": ["admin", "state_incharge", "project_manager", "field_worker"] },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "resourceType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "resourceId": { "type": "string", "maxLength": 200 },
+        "village": { "type": "string", "maxLength": 120 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "actorRole", "action", "resourceType", "summary", "createdAt"]
+    },
+    "Beneficiary": {
+      "title": "Beneficiary",
+      "description": "Master farmer beneficiary profile record.",
+      "type": "object",
+      "properties": {
+        "uniqueId": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "fatherHusbandName": { "type": "string", "maxLength": 160 },
+        "gender": { "type": "string", "enum": ["Male", "Female", "Other"] },
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "cluster": { "type": "string", "maxLength": 120 },
+        "gramPanchayat": { "type": "string", "maxLength": 120 },
+        "samagraId": { "type": "string", "maxLength": 100 },
+        "mobileNo": { "type": "string", "maxLength": 30 },
+        "hamletTola": { "type": "string", "maxLength": 120 },
+        "headOfHH": { "type": "string", "maxLength": 20 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uniqueId", "name", "fatherHusbandName", "gender", "village", "cluster", "gramPanchayat", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "CRAActivity": {
+      "title": "CRAActivity",
+      "description": "Form 1 Climate Resilient Agriculture activity intervention record.",
+      "type": "object",
+      "properties": {
+        "cluster": { "type": "string", "maxLength": 120 },
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "uniqueId": { "type": "string", "maxLength": 120 },
+        "nameOfFarmer": { "type": "string", "maxLength": 160 },
+        "fatherHusbandName": { "type": "string", "maxLength": 160 },
+        "gender": { "type": "string", "enum": ["Male", "Female", "Other"] },
+        "beneficiaryType": { "type": "string", "enum": ["Direct", "Indirect"] },
+        "year": { "type": "string", "maxLength": 40 },
+        "season": { "type": "string", "maxLength": 60 },
+        "theme": { "type": "string", "maxLength": 160 },
+        "activityName": { "type": "string", "maxLength": 240 },
+        "unit1Name": { "type": "string", "maxLength": 100 },
+        "unit1Value": { "type": "number" },
+        "unit2Name": { "type": "string", "maxLength": 100 },
+        "unit2Value": { "type": "number" },
+        "unit3Name": { "type": "string", "maxLength": 100 },
+        "unit3Value": { "type": "number" },
+        "remark": { "type": "string", "maxLength": 1000 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["village", "nameOfFarmer", "activityName", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "TrainingMeeting": {
+      "title": "TrainingMeeting",
+      "description": "Form 2 training and meeting attendance log.",
+      "type": "object",
+      "properties": {
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameOfParticipant": { "type": "string", "maxLength": 160 },
+        "activityName": { "type": "string", "maxLength": 240 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["village", "nameOfParticipant", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "HealthNutrition": {
+      "title": "HealthNutrition",
+      "description": "Form 3 health and nutrition intervention log.",
+      "type": "object",
+      "properties": {
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameOfFarmer": { "type": "string", "maxLength": 160 },
+        "areaHa": { "type": "number" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["village", "nameOfFarmer", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "Convergence": {
+      "title": "Convergence",
+      "description": "Form 4 government scheme convergence record.",
+      "type": "object",
+      "properties": {
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameOfBeneficiary": { "type": "string", "maxLength": 160 },
+        "workStatus": { "type": "string", "enum": ["Planned", "In Progress", "Completed", "Delayed"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["village", "nameOfBeneficiary", "workStatus", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "Sprinkler": {
+      "title": "Sprinkler",
+      "description": "Form 5 sprinkler activity and micro-irrigation record.",
+      "type": "object",
+      "properties": {
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameOfFarmer": { "type": "string", "maxLength": 160 },
+        "contributionAmount": { "type": "number" },
+        "areaCoveredHac": { "type": "number" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["village", "nameOfFarmer", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "FFSLog": {
+      "title": "FFSLog",
+      "description": "Form 6 Farmer Field School training log.",
+      "type": "object",
+      "properties": {
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameOfFarmer": { "type": "string", "maxLength": 160 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["village", "nameOfFarmer", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "VDCMeeting": {
+      "title": "VDCMeeting",
+      "description": "Form 7 Village Development Committee meeting record.",
+      "type": "object",
+      "properties": {
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameOfParticipant": { "type": "string", "maxLength": 160 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["village", "nameOfParticipant", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "CropDemoRecord": {
+      "title": "CropDemoRecord",
+      "description": "Form 8 comprehensive crop demonstration and farmer progress register.",
+      "type": "object",
+      "properties": {
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameOfFarmer": { "type": "string", "maxLength": 160 },
+        "mainCrop": { "type": "string", "maxLength": 120 },
+        "demoCrop": { "type": "string", "maxLength": 120 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["village", "nameOfFarmer", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "WaterBudget": {
+      "title": "WaterBudget",
+      "description": "Form 9 Village Water Budget (पानी का बजट) calculations and section tables.",
+      "type": "object",
+      "properties": {
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "monthYear": { "type": "string", "maxLength": 60 },
+        "villageAreaHa": { "type": "number" },
+        "rainfallMm": { "type": "number" },
+        "totalRainfallWater": { "type": "number" },
+        "totalNaturalWater": { "type": "number" },
+        "structuresWater": { "type": "number" },
+        "importedWater": { "type": "number" },
+        "totalAvailableWater": { "type": "number" },
+        "drinkingWaterNeed": { "type": "number" },
+        "nonAgriEtLoss": { "type": "number" },
+        "waterLeftForCrops": { "type": "number" },
+        "kharifTotalWater": { "type": "number" },
+        "kharifWaterIndex": { "type": "number" },
+        "remainingAfterKharif": { "type": "number" },
+        "rabiSummerTotalWater": { "type": "number" },
+        "finalWaterBalance": { "type": "number" },
+        "rabiWaterIndex": { "type": "number" },
+        "status": { "type": "string", "enum": ["Safe", "Unsafe"] },
+        "budgetData": { "type": "object" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["village", "monthYear", "status", "budgetData", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Program project workspace with geographic hierarchy and team assignments.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "stateName": { "type": "string", "maxLength": 120 },
+        "districtName": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["Active", "Completed", "On Hold"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "code", "stateName", "districtName", "description", "status", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "ProjectLocation": {
+      "title": "ProjectLocation",
+      "description": "Tehsil -> Block -> Cluster -> Village entry under a parent project.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tehsil": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "block": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "cluster": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "gramPanchayat": { "type": "string", "maxLength": 120 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "tehsil", "block", "cluster", "village", "gramPanchayat", "createdByUid", "createdAt"]
+    },
+    "ProjectTeamMember": {
+      "title": "ProjectTeamMember",
+      "description": "Project staff role and geographic responsibility assignment under a parent project.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "memberEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "role": { "type": "string", "enum": ["admin", "state_incharge", "project_manager", "field_worker"] },
+        "assignedTehsil": { "type": "string", "maxLength": 120 },
+        "assignedBlock": { "type": "string", "maxLength": 120 },
+        "assignedCluster": { "type": "string", "maxLength": 120 },
+        "assignedVillage": { "type": "string", "maxLength": 120 },
+        "assignedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "memberName", "memberEmail", "role", "assignedTehsil", "assignedBlock", "assignedCluster", "assignedVillage", "assignedByUid", "createdAt"]
+    },
+    "CustomForm": {
+      "title": "CustomForm",
+      "description": "Temporary data collection form designed by Admin or Project Manager.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "fields": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdByRole": { "type": "string", "enum": ["admin", "state_incharge", "project_manager", "field_worker"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "fields", "isActive", "createdByUid", "createdByEmail", "createdByRole", "createdAt", "updatedAt"]
+    },
+    "CustomFormSubmission": {
+      "title": "CustomFormSubmission",
+      "description": "Submitted entry for a parent temporary data collection form.",
+      "type": "object",
+      "properties": {
+        "formId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "village": { "type": "string", "maxLength": 120 },
+        "responses": { "type": "object" },
+        "submittedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "submittedByEmail": { "type": "string", "maxLength": 200 },
+        "submittedByRole": { "type": "string", "enum": ["admin", "state_incharge", "project_manager", "field_worker"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["formId", "village", "responses", "submittedByUid", "submittedByEmail", "submittedByRole", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles keyed by Firebase Auth UID with 4-tier RBAC role metadata."
+    },
+    "/role_invitations/{emailKey}": {
+      "schema": { "$ref": "#/entities/RoleInvitation" },
+      "description": "Admin pre-authorized role assignments keyed by normalized email identifier."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit trail entries for security and data actions."
+    },
+    "/beneficiaries/{recordId}": {
+      "schema": { "$ref": "#/entities/Beneficiary" },
+      "description": "Master Beneficiary directory records."
+    },
+    "/cra_activities/{recordId}": {
+      "schema": { "$ref": "#/entities/CRAActivity" },
+      "description": "Form 1 CRA Activities records."
+    },
+    "/trainings_meetings/{recordId}": {
+      "schema": { "$ref": "#/entities/TrainingMeeting" },
+      "description": "Form 2 Trainings & Meetings records."
+    },
+    "/health_nutrition/{recordId}": {
+      "schema": { "$ref": "#/entities/HealthNutrition" },
+      "description": "Form 3 Health & Nutrition records."
+    },
+    "/convergences/{recordId}": {
+      "schema": { "$ref": "#/entities/Convergence" },
+      "description": "Form 4 Convergence records."
+    },
+    "/sprinklers/{recordId}": {
+      "schema": { "$ref": "#/entities/Sprinkler" },
+      "description": "Form 5 Sprinkler Activities records."
+    },
+    "/ffs_logs/{recordId}": {
+      "schema": { "$ref": "#/entities/FFSLog" },
+      "description": "Form 6 Farmer Field School records."
+    },
+    "/vdc_meetings/{recordId}": {
+      "schema": { "$ref": "#/entities/VDCMeeting" },
+      "description": "Form 7 VDC Meeting records."
+    },
+    "/crop_demo_records/{recordId}": {
+      "schema": { "$ref": "#/entities/CropDemoRecord" },
+      "description": "Form 8 Comprehensive Crop Demo & Farmer Progress Sheet records."
+    },
+    "/water_budgets/{recordId}": {
+      "schema": { "$ref": "#/entities/WaterBudget" },
+      "description": "Form 9 Village Water Budget records."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Program project workspaces managed by Admin, State Incharge, and Project Manager."
+    },
+    "/projects/{projectId}/locations/{locationId}": {
+      "schema": { "$ref": "#/entities/ProjectLocation" },
+      "description": "Geographic Tehsil/Block/Cluster/Village hierarchy entries under a parent project."
+    },
+    "/projects/{projectId}/team/{memberId}": {
+      "schema": { "$ref": "#/entities/ProjectTeamMember" },
+      "description": "Project team member role assignments under a parent project."
+    },
+    "/custom_forms/{formId}": {
+      "schema": { "$ref": "#/entities/CustomForm" },
+      "description": "Temporary data collection form definitions."
+    },
+    "/custom_forms/{formId}/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/CustomFormSubmission" },
+      "description": "Field responses submitted to a parent temporary form."
+    }
+  }
+}

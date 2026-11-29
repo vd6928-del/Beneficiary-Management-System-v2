@@ -1,0 +1,55 @@
+# Google Cloud Build pipeline for GitHub -> Artifact Registry -> Cloud Run
+# Pure Firebase Auth + Cloud Firestore deployment (no SQL database required).
+# Connect your GitHub repository in Google Cloud Build Triggers and point to this file.
+#
+# Recommended Trigger Substitutions:
+#   _REGION       = asia-southeast1
+#   _SERVICE_NAME = cra-beneficiary-portal
+#   _AR_REPO      = cloud-run-source-deploy
+
+substitutions:
+  _REGION: asia-southeast1
+  _SERVICE_NAME: cra-beneficiary-portal
+  _AR_REPO: cloud-run-source-deploy
+
+steps:
+  # 1. Build production container image
+  - name: gcr.io/cloud-builders/docker
+    id: build-image
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:$COMMIT_SHA
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:latest
+      - .
+
+  # 2. Push container images to Artifact Registry
+  - name: gcr.io/cloud-builders/docker
+    id: push-image
+    args:
+      - push
+      - --all-tags
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}
+
+  # 3. Deploy to Google Cloud Run (no SQL instances or database secrets needed)
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    id: deploy-cloud-run
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE_NAME}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:$COMMIT_SHA
+      - --region=${_REGION}
+      - --platform=managed
+      - --port=8080
+      - --allow-unauthenticated
+      - --update-env-vars=NODE_ENV=production
+
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:$COMMIT_SHA
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:latest
+
+options:
+  logging: CLOUD_LOGGING_ONLY
