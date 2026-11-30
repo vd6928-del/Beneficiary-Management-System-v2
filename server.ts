@@ -8,7 +8,7 @@ import express from 'express';
 import path from 'path';
 
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 8080;
 
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
