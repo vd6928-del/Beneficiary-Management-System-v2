@@ -54,6 +54,7 @@ import {
 } from '../db/customForms';
 import { listProjectsBundle } from '../db/projects';
 import { recordAuditLog } from '../db/users';
+import { formatFirestoreUserMessage } from '../services/firestoreService';
 
 const FIELD_TYPE_LABELS: Record<CustomFieldType, string> = {
   text: 'Short Text',
@@ -150,9 +151,12 @@ export default function TempFormBuilder({
       setForms(Array.isArray(fData) ? fData : []);
       setProjects(Array.isArray(pData.projects) ? pData.projects : []);
       setProjectLocations(Array.isArray(pData.locations) ? pData.locations : []);
-    } catch (err) {
+    } catch (err: unknown) {
       console.error('Failed to load temporary forms:', err);
-      setNotice({ type: 'error', text: 'Unable to load temporary forms.' });
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Unable to load temporary forms.'),
+      });
     } finally {
       setLoading(false);
     }
@@ -573,8 +577,8 @@ export default function TempFormBuilder({
             resourceId: saved.id,
             summary: `Owner imported ${importedRowCount} rows from Excel/CSV into "${saved.title}"`,
           });
-        } catch (impErr: any) {
-          importWarning = ` (Row import skipped: ${impErr?.message || 'failed'})`;
+        } catch (impErr: unknown) {
+          importWarning = ` (Row import skipped: ${formatFirestoreUserMessage(impErr, 'failed')})`;
         }
       }
 
@@ -590,8 +594,11 @@ export default function TempFormBuilder({
       await loadWorkspace();
       onFormsChanged?.();
       setMode('list');
-    } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'Failed to save temporary form.' });
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to save temporary form.'),
+      });
     } finally {
       setSavingForm(false);
     }
@@ -625,8 +632,11 @@ export default function TempFormBuilder({
         type: 'success',
         text: `"${form.title}" is now ${updated.isActive ? 'Active' : 'Closed'}.`,
       });
-    } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'Failed to update form status.' });
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to update form status.'),
+      });
     }
   };
 
@@ -647,8 +657,11 @@ export default function TempFormBuilder({
       });
       onFormsChanged?.();
       setNotice({ type: 'success', text: `Deleted "${deleteFormTarget.title}".` });
-    } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'Failed to delete form.' });
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to delete form.'),
+      });
     } finally {
       setDeleteFormTarget(null);
     }
@@ -750,8 +763,11 @@ export default function TempFormBuilder({
       });
       setFillValues(cleared);
       await loadWorkspace();
-    } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'Failed to submit response.' });
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to submit response.'),
+      });
     } finally {
       setSubmittingEntry(false);
     }
@@ -767,8 +783,11 @@ export default function TempFormBuilder({
       const onlyOwnUid = profile.role === 'field_worker' ? profile.uid : undefined;
       const data = await listCustomFormSubmissions(form.id, onlyOwnUid);
       setSubmissions(Array.isArray(data) ? data : []);
-    } catch {
-      setNotice({ type: 'error', text: 'Could not load responses.' });
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Could not load responses.'),
+      });
     } finally {
       setLoadingSubmissions(false);
     }
@@ -790,8 +809,11 @@ export default function TempFormBuilder({
       });
       await loadWorkspace();
       setNotice({ type: 'success', text: 'Submission deleted.' });
-    } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'Failed to delete submission.' });
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to delete submission.'),
+      });
     }
   };
 

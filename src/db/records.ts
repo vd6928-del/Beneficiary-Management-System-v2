@@ -5,16 +5,11 @@
 
 import {
   collection,
-  deleteDoc,
   doc,
-  getDoc,
   getDocs,
   limit,
   query,
   serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -25,6 +20,13 @@ import {
   stripNulls,
   toIsoString,
 } from './index';
+import {
+  addFirestoreDocument,
+  deleteFirestoreDocument,
+  fetchFirestoreDocuments,
+  getFirestoreDocumentById,
+  updateFirestoreDocument,
+} from '../services/firestoreService';
 import type { ModuleKey } from '../types';
 import { VILLAGES } from '../types';
 import type { DbUser } from './users';
@@ -461,20 +463,14 @@ function buildMutableFields(
 
 async function fetchModuleList(module: ModuleKey, villageFilter: string[] | null) {
   const colName = getCollectionName(module);
-  try {
-    const colRef = collection(db, colName);
-    const q = villageFilter
-      ? query(colRef, where('village', 'in', villageFilter))
-      : colRef;
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => serializeDoc(d.id, d.data()))
-      .sort((a: any, b: any) =>
-        String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
-      );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, colName);
-  }
+  const docs = await fetchFirestoreDocuments(colName, {
+    filters: villageFilter
+      ? [{ field: 'village', op: 'in', value: villageFilter }]
+      : [],
+    orderByField: 'createdAt',
+    orderDirection: 'desc',
+  });
+  return docs.map((d) => serializeDoc(d.id, d.data));
 }
 
 export async function getAllModuleDataForUser(user: DbUser) {
@@ -539,24 +535,14 @@ export async function createModuleRecord(
   }
 
   const colName = getCollectionName(module);
-  const recordId = sanitizeDocId(body.id);
-  const docRef = doc(db, colName, recordId);
-
   const payload = {
     ...buildMutableFields(module, body),
     createdByUid: sanitizeDocId(actor.uid),
     createdByEmail: actor.email.trim().toLowerCase().slice(0, 200),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
   };
 
-  try {
-    await setDoc(docRef, payload);
-    const saved = await getDoc(docRef);
-    return serializeDoc(saved.id, saved.data() || payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `${colName}/${recordId}`);
-  }
+  const saved = await addFirestoreDocument(colName, payload);
+  return serializeDoc(saved.id, saved.data);
 }
 
 export async function updateModuleRecord(
@@ -567,60 +553,41 @@ export async function updateModuleRecord(
 ) {
   const colName = getCollectionName(module);
   const docId = sanitizeDocId(id);
-  const docRef = doc(db, colName, docId);
 
-  try {
-    const existingSnap = await getDoc(docRef);
-    if (!existingSnap.exists()) {
-      throw new Error('Record not found.');
-    }
-    const existing = existingSnap.data();
-
-    if (
-      !canModifyRecord(
-        actor.role,
-        actor.uid,
-        actor.assignedVillages,
-        String(existing.village || ''),
-        existing.createdByUid ? String(existing.createdByUid) : null
-      )
-    ) {
-      throw new Error(
-        actor.role === 'field_worker'
-          ? 'Field Workers can only edit records they personally submitted.'
-          : 'Access denied. You cannot modify records outside your assigned villages.'
-      );
-    }
-
-    const targetVillage = asString(body.village, String(existing.village || ''), 120);
-    if (
-      !targetVillage ||
-      !VILLAGES.includes(targetVillage as any) ||
-      !canAccessVillage(actor.role, actor.assignedVillages, targetVillage)
-    ) {
-      throw new Error(`You are not authorized to move this record to ${targetVillage}.`);
-    }
-
-    const updatePayload = {
-      ...buildMutableFields(module, { ...body, village: targetVillage }),
-      updatedAt: serverTimestamp(),
-    };
-
-    await updateDoc(docRef, updatePayload);
-    const refreshed = await getDoc(docRef);
-    return serializeDoc(refreshed.id, refreshed.data() || { ...existing, ...updatePayload });
-  } catch (error: any) {
-    if (
-      error instanceof Error &&
-      (error.message.includes('Record not found') ||
-        error.message.includes('Access denied') ||
-        error.message.includes('Field Workers') ||
-        error.message.includes('not authorized'))
-    ) {
-      throw error;
-    }
-    handleFirestoreError(error, OperationType.UPDATE, `${colName}/${docId}`);
+  const existingDoc = await getFirestoreDocumentById(colName, docId);
+  if (!existingDoc) {
+    throw new Error('Record not found.');
   }
+  const existing = existingDoc.data;
+
+  if (
+    !canModifyRecord(
+      actor.role,
+      actor.uid,
+      actor.assignedVillages,
+      String(existing.village || ''),
+      existing.createdByUid ? String(existing.createdByUid) : null
+    )
+  ) {
+    throw new Error(
+      actor.role === 'field_worker'
+        ? 'Field Workers can only edit records they personally submitted.'
+        : 'Access denied. You cannot modify records outside your assigned villages.'
+    );
+  }
+
+  const targetVillage = asString(body.village, String(existing.village || ''), 120);
+  if (
+    !targetVillage ||
+    !VILLAGES.includes(targetVillage as any) ||
+    !canAccessVillage(actor.role, actor.assignedVillages, targetVillage)
+  ) {
+    throw new Error(`You are not authorized to move this record to ${targetVillage}.`);
+  }
+
+  const updatePayload = buildMutableFields(module, { ...body, village: targetVillage });
+  const refreshed = await updateFirestoreDocument(colName, docId, updatePayload);
+  return serializeDoc(refreshed.id, refreshed.data);
 }
 
 export async function deleteModuleRecord(
@@ -635,25 +602,21 @@ export async function deleteModuleRecord(
 
   const colName = getCollectionName(module);
   const docId = sanitizeDocId(id);
-  const docRef = doc(db, colName, docId);
 
-  try {
-    const existingSnap = await getDoc(docRef);
-    if (!existingSnap.exists()) return false;
-    const existing = existingSnap.data();
+  const existingDoc = await getFirestoreDocumentById(colName, docId);
+  if (!existingDoc) return false;
 
-    if (!canAccessVillage(actor.role, actor.assignedVillages, String(existing.village || ''))) {
-      throw new Error('Access denied. You cannot delete records outside your assigned villages.');
-    }
-
-    await deleteDoc(docRef);
-    return true;
-  } catch (error: any) {
-    if (error instanceof Error && error.message.includes('Access denied')) {
-      throw error;
-    }
-    handleFirestoreError(error, OperationType.DELETE, `${colName}/${docId}`);
+  if (
+    !canAccessVillage(
+      actor.role,
+      actor.assignedVillages,
+      String(existingDoc.data.village || '')
+    )
+  ) {
+    throw new Error('Access denied. You cannot delete records outside your assigned villages.');
   }
+
+  return deleteFirestoreDocument(colName, docId);
 }
 
 export async function seedAllModuleData(

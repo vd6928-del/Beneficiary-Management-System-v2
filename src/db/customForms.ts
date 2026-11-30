@@ -7,12 +7,9 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
   getDocs,
   query,
   serverTimestamp,
-  setDoc,
-  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -23,6 +20,13 @@ import {
   sanitizeDocId,
   toIsoString,
 } from './index';
+import {
+  addFirestoreDocument,
+  deleteFirestoreDocument,
+  fetchFirestoreDocuments,
+  getFirestoreDocumentById,
+  updateFirestoreDocument,
+} from '../services/firestoreService';
 import { isValidSecurityRole, type SecurityRole } from '../lib/roles';
 import type {
   CustomForm,
@@ -128,46 +132,40 @@ export async function listCustomFormsWithCounts(
   includeInactive: boolean,
   onlySubmittedByUid?: string
 ): Promise<CustomForm[]> {
-  try {
-    const q = includeInactive
-      ? collection(db, 'custom_forms')
-      : query(collection(db, 'custom_forms'), where('isActive', '==', true));
+  const formDocs = await fetchFirestoreDocuments('custom_forms', {
+    filters: includeInactive ? [] : [{ field: 'isActive', op: '==', value: true }],
+    orderByField: 'createdAt',
+    orderDirection: 'desc',
+  });
 
-    const snap = await getDocs(q);
-    const formsWithCounts = await Promise.all(
-      snap.docs.map(async (d) => {
-        let countVal = 0;
-        try {
-          const subCol = collection(db, 'custom_forms', d.id, 'submissions');
-          const subQ = onlySubmittedByUid
-            ? query(
-                subCol,
-                where('formId', '==', d.id),
-                where('submittedByUid', '==', onlySubmittedByUid)
-              )
-            : query(subCol, where('formId', '==', d.id));
-          const subSnap = await getDocs(subQ);
-          countVal = subSnap.size;
-        } catch {
-          countVal = 0;
-        }
-        return serializeForm(d.id, d.data(), countVal);
-      })
-    );
+  const formsWithCounts = await Promise.all(
+    formDocs.map(async (d) => {
+      let countVal = 0;
+      try {
+        const subFilters = [
+          { field: 'formId', op: '==' as const, value: d.id },
+          ...(onlySubmittedByUid
+            ? [{ field: 'submittedByUid', op: '==' as const, value: onlySubmittedByUid }]
+            : []),
+        ];
+        const subs = await fetchFirestoreDocuments(
+          `custom_forms/${d.id}/submissions`,
+          { filters: subFilters, orderByField: 'createdAt', orderDirection: 'desc' }
+        );
+        countVal = subs.length;
+      } catch {
+        countVal = 0;
+      }
+      return serializeForm(d.id, d.data, countVal);
+    })
+  );
 
-    return formsWithCounts.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'custom_forms');
-  }
+  return formsWithCounts;
 }
 
 export async function getCustomFormById(id: string): Promise<CustomForm | null> {
-  try {
-    const snap = await getDoc(doc(db, 'custom_forms', id));
-    return snap.exists() ? serializeForm(snap.id, snap.data()) : null;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, `custom_forms/${id}`);
-  }
+  const found = await getFirestoreDocumentById('custom_forms', id);
+  return found ? serializeForm(found.id, found.data) : null;
 }
 
 export async function createCustomFormRecord(params: {
@@ -181,32 +179,23 @@ export async function createCustomFormRecord(params: {
   createdByEmail: string;
   createdByRole: SecurityRole;
 }): Promise<CustomForm> {
-  const id = sanitizeDocId();
   const cleanFields = sanitizeFormFields(params.fields);
   if (cleanFields.length === 0) {
     throw new Error('Add at least one field to the temporary form.');
   }
 
-  const formRef = doc(db, 'custom_forms', id);
-  try {
-    await setDoc(formRef, {
-      projectId: params.projectId ? String(params.projectId).slice(0, 128) : null,
-      title: params.title.trim().slice(0, 200),
-      description: params.description.trim().slice(0, 1500),
-      fields: cleanFields,
-      isActive: params.isActive,
-      expiresAt: params.expiresAt ? params.expiresAt.trim().slice(0, 40) : null,
-      createdByUid: sanitizeDocId(params.createdByUid),
-      createdByEmail: params.createdByEmail.trim().toLowerCase().slice(0, 200),
-      createdByRole: params.createdByRole,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    const snap = await getDoc(formRef);
-    return serializeForm(snap.id, snap.data() || {}, 0);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `custom_forms/${id}`);
-  }
+  const saved = await addFirestoreDocument('custom_forms', {
+    projectId: params.projectId ? String(params.projectId).slice(0, 128) : null,
+    title: params.title.trim().slice(0, 200),
+    description: params.description.trim().slice(0, 1500),
+    fields: cleanFields,
+    isActive: params.isActive,
+    expiresAt: params.expiresAt ? params.expiresAt.trim().slice(0, 40) : null,
+    createdByUid: sanitizeDocId(params.createdByUid),
+    createdByEmail: params.createdByEmail.trim().toLowerCase().slice(0, 200),
+    createdByRole: params.createdByRole,
+  });
+  return serializeForm(saved.id, saved.data, 0);
 }
 
 export async function updateCustomFormRecord(
@@ -220,49 +209,41 @@ export async function updateCustomFormRecord(
     expiresAt?: string | null;
   }
 ): Promise<CustomForm | null> {
-  const formRef = doc(db, 'custom_forms', id);
-  try {
-    const existing = await getDoc(formRef);
-    if (!existing.exists()) return null;
-    const current = serializeForm(existing.id, existing.data());
+  const existing = await getFirestoreDocumentById('custom_forms', id);
+  if (!existing) return null;
+  const current = serializeForm(existing.id, existing.data);
 
-    const nextFields =
-      updates.fields !== undefined ? sanitizeFormFields(updates.fields) : current.fields;
-    if (nextFields.length === 0) {
-      throw new Error('Form must have at least one field.');
-    }
-
-    await updateDoc(formRef, {
-      projectId:
-        updates.projectId !== undefined
-          ? updates.projectId
-            ? String(updates.projectId).slice(0, 128)
-            : null
-          : current.projectId,
-      title:
-        updates.title !== undefined && updates.title.trim()
-          ? updates.title.trim().slice(0, 200)
-          : current.title,
-      description:
-        updates.description !== undefined
-          ? updates.description.trim().slice(0, 1500)
-          : current.description,
-      fields: nextFields,
-      isActive: updates.isActive !== undefined ? updates.isActive : current.isActive,
-      expiresAt:
-        updates.expiresAt !== undefined
-          ? updates.expiresAt && updates.expiresAt.trim()
-            ? updates.expiresAt.trim().slice(0, 40)
-            : null
-          : current.expiresAt ?? null,
-      updatedAt: serverTimestamp(),
-    });
-
-    const refreshed = await getDoc(formRef);
-    return serializeForm(refreshed.id, refreshed.data() || {});
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `custom_forms/${id}`);
+  const nextFields =
+    updates.fields !== undefined ? sanitizeFormFields(updates.fields) : current.fields;
+  if (nextFields.length === 0) {
+    throw new Error('Form must have at least one field.');
   }
+
+  const refreshed = await updateFirestoreDocument('custom_forms', id, {
+    projectId:
+      updates.projectId !== undefined
+        ? updates.projectId
+          ? String(updates.projectId).slice(0, 128)
+          : null
+        : current.projectId,
+    title:
+      updates.title !== undefined && updates.title.trim()
+        ? updates.title.trim().slice(0, 200)
+        : current.title,
+    description:
+      updates.description !== undefined
+        ? updates.description.trim().slice(0, 1500)
+        : current.description,
+    fields: nextFields,
+    isActive: updates.isActive !== undefined ? updates.isActive : current.isActive,
+    expiresAt:
+      updates.expiresAt !== undefined
+        ? updates.expiresAt && updates.expiresAt.trim()
+          ? updates.expiresAt.trim().slice(0, 40)
+          : null
+        : current.expiresAt ?? null,
+  });
+  return serializeForm(refreshed.id, refreshed.data);
 }
 
 export async function deleteCustomFormRecord(id: string): Promise<boolean> {
@@ -289,26 +270,17 @@ export async function listCustomFormSubmissions(
   formId: string,
   onlySubmittedByUid?: string
 ): Promise<CustomFormSubmission[]> {
-  try {
-    const subCol = collection(db, 'custom_forms', formId, 'submissions');
-    const q = onlySubmittedByUid
-      ? query(
-          subCol,
-          where('formId', '==', formId),
-          where('submittedByUid', '==', onlySubmittedByUid)
-        )
-      : query(subCol, where('formId', '==', formId));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => serializeSubmission(d.id, d.data()))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.LIST,
-      `custom_forms/${formId}/submissions`
-    );
-  }
+  const docs = await fetchFirestoreDocuments(`custom_forms/${formId}/submissions`, {
+    filters: [
+      { field: 'formId', op: '==', value: formId },
+      ...(onlySubmittedByUid
+        ? [{ field: 'submittedByUid', op: '==' as const, value: onlySubmittedByUid }]
+        : []),
+    ],
+    orderByField: 'createdAt',
+    orderDirection: 'desc',
+  });
+  return docs.map((d) => serializeSubmission(d.id, d.data));
 }
 
 export async function createCustomFormSubmissionRecord(params: {
@@ -320,10 +292,9 @@ export async function createCustomFormSubmissionRecord(params: {
   submittedByEmail: string;
   submittedByRole: SecurityRole;
 }): Promise<CustomFormSubmission> {
-  const submissionId = sanitizeDocId();
-  const subRef = doc(db, 'custom_forms', params.formId, 'submissions', submissionId);
-  try {
-    await setDoc(subRef, {
+  const saved = await addFirestoreDocument(
+    `custom_forms/${params.formId}/submissions`,
+    {
       formId: params.formId,
       projectId: params.projectId ? String(params.projectId).slice(0, 128) : null,
       village: params.village.trim().slice(0, 120),
@@ -331,17 +302,10 @@ export async function createCustomFormSubmissionRecord(params: {
       submittedByUid: sanitizeDocId(params.submittedByUid),
       submittedByEmail: params.submittedByEmail.trim().toLowerCase().slice(0, 200),
       submittedByRole: params.submittedByRole,
-      createdAt: serverTimestamp(),
-    });
-    const snap = await getDoc(subRef);
-    return serializeSubmission(snap.id, snap.data() || {});
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.CREATE,
-      `custom_forms/${params.formId}/submissions/${submissionId}`
-    );
-  }
+    },
+    { includeUpdatedAt: false }
+  );
+  return serializeSubmission(saved.id, saved.data);
 }
 
 export async function bulkCreateCustomFormSubmissionRecords(params: {
@@ -451,14 +415,5 @@ export async function deleteCustomFormSubmissionRecord(
   formId: string,
   submissionId: string
 ): Promise<boolean> {
-  try {
-    await deleteDoc(doc(db, 'custom_forms', formId, 'submissions', submissionId));
-    return true;
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.DELETE,
-      `custom_forms/${formId}/submissions/${submissionId}`
-    );
-  }
+  return deleteFirestoreDocument(`custom_forms/${formId}/submissions`, submissionId);
 }

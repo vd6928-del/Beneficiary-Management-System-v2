@@ -17,7 +17,11 @@ import {
   signOut,
   type User as FirebaseUser,
 } from 'firebase/auth';
-import { auth, googleAuthProvider } from '../lib/firebase';
+import {
+  auth,
+  formatFirestoreUserMessage,
+  googleAuthProvider,
+} from '../lib/firebase';
 import { getOrCreateUser, isAppOwnerUser } from '../db/users';
 import {
   getRoleMetadata,
@@ -77,14 +81,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setProfile(dbUser);
       setIsAppOwner(isAppOwnerUser(dbUser));
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to load user profile from Firestore:', err);
       setProfile(null);
       setIsAppOwner(false);
       setAuthError(
-        err?.message?.includes('permission') || err?.message?.includes('PERMISSION_DENIED')
-          ? 'Unable to verify your Firestore security profile. Please ensure your email is verified and try again.'
-          : 'Could not connect to Firebase Cloud Firestore. Please check your connection and try again.'
+        formatFirestoreUserMessage(
+          err,
+          'Could not connect to Firebase Cloud Firestore. Please check your connection and try again.'
+        )
       );
     }
   }, []);

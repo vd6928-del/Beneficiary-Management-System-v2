@@ -42,6 +42,7 @@ import {
   updateProjectTeamMemberRecord,
 } from '../db/projects';
 import { listAllUsers, recordAuditLog } from '../db/users';
+import { formatFirestoreUserMessage } from '../services/firestoreService';
 
 interface StaffSuggestion {
   displayName: string;
@@ -129,9 +130,12 @@ export default function ProjectManagement() {
             role: u.role,
           }))
       );
-    } catch (err) {
+    } catch (err: unknown) {
       console.error('Failed to load project workspace:', err);
-      setNotice({ type: 'error', text: 'Unable to load projects right now.' });
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Unable to load projects right now.'),
+      });
     } finally {
       setLoading(false);
     }
@@ -277,8 +281,11 @@ export default function ProjectManagement() {
       resetProjectForm();
       await loadData();
       setSelectedProjectId(saved.id);
-    } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'Failed to save project.' });
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to save project.'),
+      });
     } finally {
       setSavingProject(false);
     }
@@ -318,8 +325,11 @@ export default function ProjectManagement() {
         type: 'success',
         text: `Added ${created.village} (${created.cluster} / ${created.block} / ${created.tehsil}).`,
       });
-    } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'Failed to save location entry.' });
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to save location entry.'),
+      });
     } finally {
       setSavingLocation(false);
     }
@@ -373,8 +383,11 @@ export default function ProjectManagement() {
         type: 'success',
         text: `Assigned ${created.memberName} as ${getRoleMetadata(created.role).label}.`,
       });
-    } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'Failed to assign team member.' });
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to assign team member.'),
+      });
     } finally {
       setSavingTeam(false);
     }
@@ -414,8 +427,11 @@ export default function ProjectManagement() {
         type: 'success',
         text: `Updated ${member.memberName}'s project role to ${getRoleMetadata(nextRole).label}.`,
       });
-    } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'Failed to update role.' });
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to update role.'),
+      });
     }
   };
 
@@ -467,8 +483,11 @@ export default function ProjectManagement() {
         setTeamMembers((prev) => prev.filter((t) => t.id !== deleteTarget.id));
       }
       setNotice({ type: 'success', text: `Removed "${deleteTarget.label}".` });
-    } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'Delete request failed.' });
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Delete request failed.'),
+      });
     } finally {
       setDeleteTarget(null);
     }

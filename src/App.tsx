@@ -39,6 +39,7 @@ import {
 } from './db/records';
 import { listCustomFormsWithCounts } from './db/customForms';
 import { recordAuditLog } from './db/users';
+import { formatFirestoreUserMessage } from './services/firestoreService';
 
 // Components
 import DashboardOverview from './components/DashboardOverview';
@@ -131,6 +132,8 @@ export default function App() {
   const [waterBudgets, setWaterBudgets] = useState<Form9WaterBudgetRecord[]>([]);
 
   const [dataLoading, setDataLoading] = useState<boolean>(false);
+  const [dataError, setDataError] = useState<string | null>(null);
+  const [savingRecord, setSavingRecord] = useState<boolean>(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Two Separate Form Dropdown States
@@ -169,12 +172,18 @@ export default function App() {
   const loadMasterData = useCallback(async () => {
     if (!profile) return;
     setDataLoading(true);
+    setDataError(null);
     try {
       const data = await getAllModuleDataForUser(profile);
       applyServerPayload(data);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to fetch records from Firestore:', err);
-      showNotice('error', err?.message || 'Unable to load records right now. Please refresh.');
+      const msg = formatFirestoreUserMessage(
+        err,
+        'Unable to load records from Firestore right now. Please retry.'
+      );
+      setDataError(msg);
+      showNotice('error', msg);
     } finally {
       setDataLoading(false);
     }
@@ -235,6 +244,7 @@ export default function App() {
     setter: React.Dispatch<React.SetStateAction<T[]>>
   ) => {
     if (!profile) return;
+    setSavingRecord(true);
     try {
       const created = await createModuleRecord(
         module,
@@ -252,9 +262,11 @@ export default function App() {
         village: String((created as any).village || '') || null,
         summary: `Created ${module} entry in ${String((created as any).village || 'portal')}`,
       });
-      showNotice('success', 'Record saved successfully.');
-    } catch (err: any) {
-      showNotice('error', err?.message || 'Could not save entry.');
+      showNotice('success', 'Record saved to Cloud Firestore.');
+    } catch (err: unknown) {
+      showNotice('error', formatFirestoreUserMessage(err, 'Could not save entry.'));
+    } finally {
+      setSavingRecord(false);
     }
   };
 
@@ -264,6 +276,7 @@ export default function App() {
     setter: React.Dispatch<React.SetStateAction<T[]>>
   ) => {
     if (!profile) return;
+    setSavingRecord(true);
     try {
       const saved = await updateModuleRecord(
         module,
@@ -284,12 +297,17 @@ export default function App() {
         village: String((saved as any).village || '') || null,
         summary: `Updated ${module} entry (${updated.id})`,
       });
-      showNotice('success', 'Record updated successfully.');
-    } catch (err: any) {
+      showNotice('success', 'Record updated in Cloud Firestore.');
+    } catch (err: unknown) {
       showNotice(
         'error',
-        err?.message || 'You do not have permission to update this entry.'
+        formatFirestoreUserMessage(
+          err,
+          'You do not have permission to update this entry.'
+        )
       );
+    } finally {
+      setSavingRecord(false);
     }
   };
 
@@ -306,6 +324,7 @@ export default function App() {
       );
       return;
     }
+    setSavingRecord(true);
     try {
       const deleted = await deleteModuleRecord(module, id, profile);
       if (!deleted) {
@@ -322,12 +341,17 @@ export default function App() {
         resourceId: id,
         summary: `Deleted ${module} entry (${id})`,
       });
-      showNotice('success', 'Record deleted.');
-    } catch (err: any) {
+      showNotice('success', 'Record deleted from Cloud Firestore.');
+    } catch (err: unknown) {
       showNotice(
         'error',
-        err?.message || 'You do not have permission to delete this entry.'
+        formatFirestoreUserMessage(
+          err,
+          'You do not have permission to delete this entry.'
+        )
       );
+    } finally {
+      setSavingRecord(false);
     }
   };
 
@@ -348,6 +372,7 @@ export default function App() {
       showNotice('error', 'Only Administrators can populate demo data.');
       return;
     }
+    setSavingRecord(true);
     try {
       await seedAllModuleData(
         {
@@ -372,8 +397,13 @@ export default function App() {
       });
       await loadMasterData();
       showNotice('success', 'Demo dataset populated across all modules.');
-    } catch (err: any) {
-      showNotice('error', err?.message || 'Failed to populate demo data.');
+    } catch (err: unknown) {
+      showNotice(
+        'error',
+        formatFirestoreUserMessage(err, 'Failed to populate demo data.')
+      );
+    } finally {
+      setSavingRecord(false);
     }
   };
 
@@ -817,13 +847,40 @@ export default function App() {
         {/* Content Workspace Wrapper */}
         <div className="flex-1 overflow-y-auto p-8 bg-slate-50">
           <div className="max-w-6xl mx-auto pb-12">
+            {savingRecord && (
+              <div className="mb-4 px-3.5 py-2 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-700 font-medium flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+                <span>Syncing changes with Cloud Firestore...</span>
+              </div>
+            )}
+
+            {dataError &&
+              !dataLoading &&
+              activeTab !== 'security' &&
+              activeTab !== 'projects' &&
+              activeTab !== 'tempForms' && (
+                <div className="mb-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>{dataError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadMasterData}
+                    className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold shrink-0 transition"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
             {dataLoading &&
               activeTab !== 'security' &&
               activeTab !== 'projects' &&
               activeTab !== 'tempForms' && (
                 <div className="mb-4 text-xs text-slate-500 flex items-center gap-2">
                   <div className="w-3.5 h-3.5 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
-                  <span>Loading authorized records...</span>
+                  <span>Loading authorized records from Cloud Firestore...</span>
                 </div>
               )}
 

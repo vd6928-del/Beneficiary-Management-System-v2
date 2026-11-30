@@ -10,7 +10,6 @@ import {
   getDoc,
   getDocs,
   limit,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -25,6 +24,11 @@ import {
   sanitizeDocId,
   toIsoString,
 } from './index';
+import {
+  addFirestoreDocument,
+  deleteFirestoreDocument,
+  fetchFirestoreDocuments,
+} from '../services/firestoreService';
 import { isValidSecurityRole, type SecurityRole } from '../lib/roles';
 import { VILLAGES, type AuditLogEntry, type RoleInvitation, type UserProfile } from '../types';
 
@@ -192,25 +196,19 @@ export async function getOrCreateUser(params: {
 }
 
 export async function listAllUsers(): Promise<DbUser[]> {
-  try {
-    const snap = await getDocs(collection(db, 'users'));
-    return snap.docs
-      .map((d) => serializeUser(d.id, d.data()))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'users');
-  }
+  const docs = await fetchFirestoreDocuments('users', {
+    orderByField: 'createdAt',
+    orderDirection: 'desc',
+  });
+  return docs.map((d) => serializeUser(d.id, d.data));
 }
 
 export async function listRoleInvitations(): Promise<RoleInvitation[]> {
-  try {
-    const snap = await getDocs(collection(db, 'role_invitations'));
-    return snap.docs
-      .map((d) => serializeInvitation(d.id, d.data()))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'role_invitations');
-  }
+  const docs = await fetchFirestoreDocuments('role_invitations', {
+    orderByField: 'createdAt',
+    orderDirection: 'desc',
+  });
+  return docs.map((d) => serializeInvitation(d.id, d.data));
 }
 
 export async function inviteOrUpdateUserRole(params: {
@@ -310,12 +308,7 @@ export async function inviteOrUpdateUserRole(params: {
 }
 
 export async function deleteRoleInvitationById(id: string): Promise<boolean> {
-  try {
-    await deleteDoc(doc(db, 'role_invitations', id));
-    return true;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `role_invitations/${id}`);
-  }
+  return deleteFirestoreDocument('role_invitations', id);
 }
 
 export async function updateUserSecurityProfile(
@@ -401,18 +394,20 @@ export async function recordAuditLog(params: {
   summary: string;
 }) {
   try {
-    const logId = sanitizeDocId();
-    await setDoc(doc(db, 'audit_logs', logId), {
-      actorUid: sanitizeDocId(params.actorUid),
-      actorEmail: params.actorEmail.trim().toLowerCase().slice(0, 200),
-      actorRole: params.actorRole,
-      action: params.action.trim().slice(0, 80),
-      resourceType: params.resourceType.trim().slice(0, 80),
-      resourceId: params.resourceId ? String(params.resourceId).slice(0, 200) : null,
-      village: params.village ? String(params.village).slice(0, 120) : null,
-      summary: params.summary.trim().slice(0, 500),
-      createdAt: serverTimestamp(),
-    });
+    await addFirestoreDocument(
+      'audit_logs',
+      {
+        actorUid: sanitizeDocId(params.actorUid),
+        actorEmail: params.actorEmail.trim().toLowerCase().slice(0, 200),
+        actorRole: params.actorRole,
+        action: params.action.trim().slice(0, 80),
+        resourceType: params.resourceType.trim().slice(0, 80),
+        resourceId: params.resourceId ? String(params.resourceId).slice(0, 200) : null,
+        village: params.village ? String(params.village).slice(0, 120) : null,
+        summary: params.summary.trim().slice(0, 500),
+      },
+      { includeUpdatedAt: false }
+    );
   } catch (error) {
     // Audit log failure should never crash the primary user workflow
     console.error('Failed to write audit log:', error);
@@ -420,31 +415,23 @@ export async function recordAuditLog(params: {
 }
 
 export async function listAuditLogs(limitCount = 100): Promise<AuditLogEntry[]> {
-  try {
-    const q = query(
-      collection(db, 'audit_logs'),
-      orderBy('createdAt', 'desc'),
-      limit(limitCount)
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => {
-      const row = d.data();
-      return {
-        id: d.id,
-        actorUid: String(row.actorUid || ''),
-        actorEmail: String(row.actorEmail || ''),
-        actorRole: (isValidSecurityRole(row.actorRole)
-          ? row.actorRole
-          : 'field_worker') as SecurityRole,
-        action: String(row.action || ''),
-        resourceType: String(row.resourceType || ''),
-        resourceId: typeof row.resourceId === 'string' ? row.resourceId : null,
-        village: typeof row.village === 'string' ? row.village : null,
-        summary: String(row.summary || ''),
-        createdAt: toIsoString(row.createdAt),
-      };
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'audit_logs');
-  }
+  const docs = await fetchFirestoreDocuments('audit_logs', {
+    orderByField: 'createdAt',
+    orderDirection: 'desc',
+    maxResults: limitCount,
+  });
+  return docs.map(({ id, data: row }) => ({
+    id,
+    actorUid: String(row.actorUid || ''),
+    actorEmail: String(row.actorEmail || ''),
+    actorRole: (isValidSecurityRole(row.actorRole)
+      ? row.actorRole
+      : 'field_worker') as SecurityRole,
+    action: String(row.action || ''),
+    resourceType: String(row.resourceType || ''),
+    resourceId: typeof row.resourceId === 'string' ? row.resourceId : null,
+    village: typeof row.village === 'string' ? row.village : null,
+    summary: String(row.summary || ''),
+    createdAt: toIsoString(row.createdAt),
+  }));
 }

@@ -7,12 +7,8 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
   getDocs,
   query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -23,6 +19,13 @@ import {
   sanitizeDocId,
   toIsoString,
 } from './index';
+import {
+  addFirestoreDocument,
+  deleteFirestoreDocument,
+  fetchFirestoreDocuments,
+  getFirestoreDocumentById,
+  updateFirestoreDocument,
+} from '../services/firestoreService';
 import { isValidSecurityRole, type SecurityRole } from '../lib/roles';
 import type {
   ProjectLocation,
@@ -82,55 +85,46 @@ export async function listProjectsBundle(includeTeam: boolean): Promise<{
   locations: ProjectLocation[];
   teamMembers: ProjectTeamMember[];
 }> {
-  try {
-    const projectSnap = await getDocs(
-      query(
-        collection(db, 'projects'),
-        where('status', 'in', ['Active', 'Completed', 'On Hold'])
-      )
-    );
-    const projects = projectSnap.docs
-      .map((d) => serializeProject(d.id, d.data()))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const projectDocs = await fetchFirestoreDocuments('projects', {
+    filters: [{ field: 'status', op: 'in', value: ['Active', 'Completed', 'On Hold'] }],
+    orderByField: 'createdAt',
+    orderDirection: 'desc',
+  });
+  const projects = projectDocs.map((d) => serializeProject(d.id, d.data));
 
-    const [locationArrays, teamArrays] = await Promise.all([
-      Promise.all(
-        projects.map(async (p) => {
-          const snap = await getDocs(
-            query(
-              collection(db, 'projects', p.id, 'locations'),
-              where('projectId', '==', p.id)
-            )
-          );
-          return snap.docs.map((d) => serializeLocation(d.id, d.data()));
-        })
-      ),
-      includeTeam
-        ? Promise.all(
-            projects.map(async (p) => {
-              const snap = await getDocs(
-                query(
-                  collection(db, 'projects', p.id, 'team'),
-                  where('projectId', '==', p.id)
-                )
-              );
-              return snap.docs.map((d) => serializeTeamMember(d.id, d.data()));
-            })
-          )
-        : Promise.resolve([] as ProjectTeamMember[][]),
-    ]);
+  const [locationArrays, teamArrays] = await Promise.all([
+    Promise.all(
+      projects.map(async (p) => {
+        const docs = await fetchFirestoreDocuments(`projects/${p.id}/locations`, {
+          filters: [{ field: 'projectId', op: '==', value: p.id }],
+          orderByField: 'createdAt',
+          orderDirection: 'desc',
+        });
+        return docs.map((d) => serializeLocation(d.id, d.data));
+      })
+    ),
+    includeTeam
+      ? Promise.all(
+          projects.map(async (p) => {
+            const docs = await fetchFirestoreDocuments(`projects/${p.id}/team`, {
+              filters: [{ field: 'projectId', op: '==', value: p.id }],
+              orderByField: 'createdAt',
+              orderDirection: 'desc',
+            });
+            return docs.map((d) => serializeTeamMember(d.id, d.data));
+          })
+        )
+      : Promise.resolve([] as ProjectTeamMember[][]),
+  ]);
 
-    const locations = locationArrays
-      .flat()
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    const teamMembers = teamArrays
-      .flat()
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const locations = locationArrays
+    .flat()
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const teamMembers = teamArrays
+    .flat()
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-    return { projects, locations, teamMembers };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'projects');
-  }
+  return { projects, locations, teamMembers };
 }
 
 export async function createProjectRecord(params: {
@@ -143,32 +137,23 @@ export async function createProjectRecord(params: {
   createdByUid: string;
   createdByEmail: string;
 }): Promise<ProjectRecord> {
-  const id = sanitizeDocId();
-  const projectRef = doc(db, 'projects', id);
   const cleanCode = (
     params.code.trim() || `PRJ-${Math.random().toString(36).slice(2, 7)}`
   )
     .toUpperCase()
     .slice(0, 60);
 
-  try {
-    await setDoc(projectRef, {
-      name: params.name.trim().slice(0, 200),
-      code: cleanCode,
-      stateName: (params.stateName.trim() || 'Madhya Pradesh').slice(0, 120),
-      districtName: (params.districtName.trim() || 'Mandla').slice(0, 120),
-      description: params.description.trim().slice(0, 1500),
-      status: params.status,
-      createdByUid: sanitizeDocId(params.createdByUid),
-      createdByEmail: params.createdByEmail.trim().toLowerCase().slice(0, 200),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    const snap = await getDoc(projectRef);
-    return serializeProject(snap.id, snap.data() || {});
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `projects/${id}`);
-  }
+  const saved = await addFirestoreDocument('projects', {
+    name: params.name.trim().slice(0, 200),
+    code: cleanCode,
+    stateName: (params.stateName.trim() || 'Madhya Pradesh').slice(0, 120),
+    districtName: (params.districtName.trim() || 'Mandla').slice(0, 120),
+    description: params.description.trim().slice(0, 1500),
+    status: params.status,
+    createdByUid: sanitizeDocId(params.createdByUid),
+    createdByEmail: params.createdByEmail.trim().toLowerCase().slice(0, 200),
+  });
+  return serializeProject(saved.id, saved.data);
 }
 
 export async function updateProjectRecord(
@@ -182,40 +167,32 @@ export async function updateProjectRecord(
     status?: 'Active' | 'Completed' | 'On Hold';
   }
 ): Promise<ProjectRecord | null> {
-  const projectRef = doc(db, 'projects', id);
-  try {
-    const existing = await getDoc(projectRef);
-    if (!existing.exists()) return null;
-    const current = serializeProject(existing.id, existing.data());
+  const existing = await getFirestoreDocumentById('projects', id);
+  if (!existing) return null;
+  const current = serializeProject(existing.id, existing.data);
 
-    await updateDoc(projectRef, {
-      name:
-        updates.name !== undefined ? updates.name.trim().slice(0, 200) : current.name,
-      code:
-        updates.code !== undefined && updates.code.trim()
-          ? updates.code.trim().toUpperCase().slice(0, 60)
-          : current.code,
-      stateName:
-        updates.stateName !== undefined
-          ? updates.stateName.trim().slice(0, 120)
-          : current.stateName,
-      districtName:
-        updates.districtName !== undefined
-          ? updates.districtName.trim().slice(0, 120)
-          : current.districtName,
-      description:
-        updates.description !== undefined
-          ? updates.description.trim().slice(0, 1500)
-          : current.description,
-      status: updates.status !== undefined ? updates.status : current.status,
-      updatedAt: serverTimestamp(),
-    });
-
-    const refreshed = await getDoc(projectRef);
-    return serializeProject(refreshed.id, refreshed.data() || {});
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `projects/${id}`);
-  }
+  const refreshed = await updateFirestoreDocument('projects', id, {
+    name:
+      updates.name !== undefined ? updates.name.trim().slice(0, 200) : current.name,
+    code:
+      updates.code !== undefined && updates.code.trim()
+        ? updates.code.trim().toUpperCase().slice(0, 60)
+        : current.code,
+    stateName:
+      updates.stateName !== undefined
+        ? updates.stateName.trim().slice(0, 120)
+        : current.stateName,
+    districtName:
+      updates.districtName !== undefined
+        ? updates.districtName.trim().slice(0, 120)
+        : current.districtName,
+    description:
+      updates.description !== undefined
+        ? updates.description.trim().slice(0, 1500)
+        : current.description,
+    status: updates.status !== undefined ? updates.status : current.status,
+  });
+  return serializeProject(refreshed.id, refreshed.data);
 }
 
 export async function deleteProjectRecord(id: string): Promise<boolean> {
@@ -259,10 +236,9 @@ export async function addProjectLocationRecord(params: {
   gramPanchayat: string;
   createdByUid: string;
 }): Promise<ProjectLocation> {
-  const locationId = sanitizeDocId();
-  const locRef = doc(db, 'projects', params.projectId, 'locations', locationId);
-  try {
-    await setDoc(locRef, {
+  const saved = await addFirestoreDocument(
+    `projects/${params.projectId}/locations`,
+    {
       projectId: params.projectId,
       tehsil: params.tehsil.trim().slice(0, 120),
       block: params.block.trim().slice(0, 120),
@@ -270,33 +246,17 @@ export async function addProjectLocationRecord(params: {
       village: params.village.trim().slice(0, 120),
       gramPanchayat: params.gramPanchayat.trim().slice(0, 120),
       createdByUid: sanitizeDocId(params.createdByUid),
-      createdAt: serverTimestamp(),
-    });
-    const snap = await getDoc(locRef);
-    return serializeLocation(snap.id, snap.data() || {});
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.CREATE,
-      `projects/${params.projectId}/locations/${locationId}`
-    );
-  }
+    },
+    { includeUpdatedAt: false }
+  );
+  return serializeLocation(saved.id, saved.data);
 }
 
 export async function deleteProjectLocationRecord(
   projectId: string,
   locationId: string
 ): Promise<boolean> {
-  try {
-    await deleteDoc(doc(db, 'projects', projectId, 'locations', locationId));
-    return true;
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.DELETE,
-      `projects/${projectId}/locations/${locationId}`
-    );
-  }
+  return deleteFirestoreDocument(`projects/${projectId}/locations`, locationId);
 }
 
 export async function addProjectTeamMemberRecord(params: {
@@ -310,10 +270,9 @@ export async function addProjectTeamMemberRecord(params: {
   assignedVillage: string;
   assignedByUid: string;
 }): Promise<ProjectTeamMember> {
-  const memberId = sanitizeDocId();
-  const memberRef = doc(db, 'projects', params.projectId, 'team', memberId);
-  try {
-    await setDoc(memberRef, {
+  const saved = await addFirestoreDocument(
+    `projects/${params.projectId}/team`,
+    {
       projectId: params.projectId,
       memberName: params.memberName.trim().slice(0, 160),
       memberEmail: params.memberEmail.trim().toLowerCase().slice(0, 200),
@@ -323,17 +282,10 @@ export async function addProjectTeamMemberRecord(params: {
       assignedCluster: params.assignedCluster.trim().slice(0, 120),
       assignedVillage: params.assignedVillage.trim().slice(0, 120),
       assignedByUid: sanitizeDocId(params.assignedByUid),
-      createdAt: serverTimestamp(),
-    });
-    const snap = await getDoc(memberRef);
-    return serializeTeamMember(snap.id, snap.data() || {});
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.CREATE,
-      `projects/${params.projectId}/team/${memberId}`
-    );
-  }
+    },
+    { includeUpdatedAt: false }
+  );
+  return serializeTeamMember(saved.id, saved.data);
 }
 
 export async function updateProjectTeamMemberRecord(
@@ -347,13 +299,17 @@ export async function updateProjectTeamMemberRecord(
     assignedVillage?: string;
   }
 ): Promise<ProjectTeamMember | null> {
-  const memberRef = doc(db, 'projects', projectId, 'team', memberId);
-  try {
-    const existing = await getDoc(memberRef);
-    if (!existing.exists()) return null;
-    const current = serializeTeamMember(existing.id, existing.data());
+  const existing = await getFirestoreDocumentById(
+    `projects/${projectId}/team`,
+    memberId
+  );
+  if (!existing) return null;
+  const current = serializeTeamMember(existing.id, existing.data);
 
-    await updateDoc(memberRef, {
+  const refreshed = await updateFirestoreDocument(
+    `projects/${projectId}/team`,
+    memberId,
+    {
       role: updates.role ?? current.role,
       assignedTehsil:
         updates.assignedTehsil !== undefined
@@ -371,32 +327,14 @@ export async function updateProjectTeamMemberRecord(
         updates.assignedVillage !== undefined
           ? updates.assignedVillage.trim().slice(0, 120)
           : current.assignedVillage,
-      updatedAt: serverTimestamp(),
-    });
-
-    const refreshed = await getDoc(memberRef);
-    return serializeTeamMember(refreshed.id, refreshed.data() || {});
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.UPDATE,
-      `projects/${projectId}/team/${memberId}`
-    );
-  }
+    }
+  );
+  return serializeTeamMember(refreshed.id, refreshed.data);
 }
 
 export async function deleteProjectTeamMemberRecord(
   projectId: string,
   memberId: string
 ): Promise<boolean> {
-  try {
-    await deleteDoc(doc(db, 'projects', projectId, 'team', memberId));
-    return true;
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.DELETE,
-      `projects/${projectId}/team/${memberId}`
-    );
-  }
+  return deleteFirestoreDocument(`projects/${projectId}/team`, memberId);
 }

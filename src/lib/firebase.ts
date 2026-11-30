@@ -20,16 +20,10 @@ const resolvedFirebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
 };
 
-const resolvedFirestoreDatabaseId =
-  import.meta.env.VITE_FIREBASE_DATABASE_ID ||
-  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
+export const app = getApps().length ? getApp() : initializeApp(resolvedFirebaseConfig);
 
-const app = getApps().length ? getApp() : initializeApp(resolvedFirebaseConfig);
-
-export const db =
-  resolvedFirestoreDatabaseId && resolvedFirestoreDatabaseId !== '(default)'
-    ? getFirestore(app, resolvedFirestoreDatabaseId)
-    : getFirestore(app);
+// Connect directly to the Firebase Cloud Firestore (default) database
+export const db = getFirestore(app);
 
 export const auth = getAuth(app);
 export const googleAuthProvider = new GoogleAuthProvider();
@@ -85,6 +79,50 @@ export function handleFirestoreError(
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
+}
+
+export function formatFirestoreUserMessage(
+  error: unknown,
+  fallback = 'Unable to complete the Firestore operation. Please try again.'
+): string {
+  const rawMessage =
+    error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  if (!rawMessage) return fallback;
+
+  let extracted = rawMessage;
+  if (rawMessage.startsWith('{') && rawMessage.includes('"operationType"')) {
+    try {
+      const parsed = JSON.parse(rawMessage) as Partial<FirestoreErrorInfo>;
+      if (typeof parsed.error === 'string' && parsed.error.trim()) {
+        extracted = parsed.error.trim();
+      }
+    } catch {
+      // Fall back to rawMessage
+    }
+  }
+
+  const lower = extracted.toLowerCase();
+  if (
+    lower.includes('missing or insufficient permissions') ||
+    lower.includes('permission_denied') ||
+    lower.includes('permission-denied')
+  ) {
+    return 'Permission denied by Firestore security rules. Please verify your account role or deploy firestore.rules to your (default) database.';
+  }
+  if (
+    lower.includes('the client is offline') ||
+    lower.includes('unavailable') ||
+    lower.includes('network')
+  ) {
+    return 'Unable to reach Firebase Cloud Firestore. Check your internet connection and try again.';
+  }
+  if (lower.includes('quota exceeded') || lower.includes('resource-exhausted')) {
+    return 'Firestore quota limit reached. Please try again later.';
+  }
+  if (lower.includes('database') && lower.includes('does not exist')) {
+    return 'The Cloud Firestore (default) database has not been created in this Firebase project yet.';
+  }
+  return extracted || fallback;
 }
 
 async function testConnection() {

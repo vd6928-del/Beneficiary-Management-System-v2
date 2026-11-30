@@ -4,7 +4,13 @@
  */
 
 import { Timestamp } from 'firebase/firestore';
-export { db, auth, handleFirestoreError, OperationType } from '../lib/firebase';
+export {
+  db,
+  auth,
+  handleFirestoreError,
+  formatFirestoreUserMessage,
+  OperationType,
+} from '../lib/firebase';
 
 export function toIsoString(val: unknown): string {
   if (val instanceof Timestamp) {

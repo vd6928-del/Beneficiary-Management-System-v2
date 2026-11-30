@@ -39,6 +39,7 @@ import {
   recordAuditLog,
   updateUserSecurityProfile,
 } from '../db/users';
+import { formatFirestoreUserMessage } from '../services/firestoreService';
 
 export default function SecurityAccessPanel() {
   const { profile, permissions, refreshProfile } = useAuth();
@@ -84,11 +85,14 @@ export default function SecurityAccessPanel() {
       setUsers(userList);
       setInvitations(invitationList);
       setAuditLogs(logsList);
-    } catch (err) {
+    } catch (err: unknown) {
       console.error('Failed to load security data:', err);
       setStatusMessage({
         type: 'error',
-        text: 'Unable to load security directory right now.',
+        text: formatFirestoreUserMessage(
+          err,
+          'Unable to load security directory right now.'
+        ),
       });
     } finally {
       setLoading(false);
@@ -159,7 +163,7 @@ export default function SecurityAccessPanel() {
         text:
           err?.message === 'LAST_ADMIN_GUARD'
             ? 'At least one active Admin must remain in the system.'
-            : err?.message || 'Failed to save security assignment.',
+            : formatFirestoreUserMessage(err, 'Failed to save security assignment.'),
       });
     } finally {
       setSavingInvite(false);
@@ -216,7 +220,7 @@ export default function SecurityAccessPanel() {
         text:
           err?.message === 'LAST_ADMIN_GUARD'
             ? 'At least one active Admin must remain in the system.'
-            : err?.message || 'Failed to update user.',
+            : formatFirestoreUserMessage(err, 'Failed to update user.'),
       });
     } finally {
       setSavingUserId(null);
@@ -257,7 +261,7 @@ export default function SecurityAccessPanel() {
         text:
           err?.message === 'LAST_ADMIN_GUARD'
             ? 'At least one active Admin must remain in the system.'
-            : err?.message || 'Failed to update account status.',
+            : formatFirestoreUserMessage(err, 'Failed to update account status.'),
       });
     } finally {
       setSavingUserId(null);
@@ -270,10 +274,10 @@ export default function SecurityAccessPanel() {
       await deleteRoleInvitationById(id);
       setStatusMessage({ type: 'success', text: 'Pending role invitation removed.' });
       await fetchSecurityData();
-    } catch (err: any) {
+    } catch (err: unknown) {
       setStatusMessage({
         type: 'error',
-        text: err?.message || 'Failed to remove invitation.',
+        text: formatFirestoreUserMessage(err, 'Failed to remove invitation.'),
       });
     }
   };
