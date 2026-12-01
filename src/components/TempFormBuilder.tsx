@@ -72,6 +72,8 @@ export interface TempFormBuilderProps {
   initialMode?: 'list' | 'design' | 'fill' | 'responses' | 'import';
   navigationKey?: number;
   onFormsChanged?: () => void;
+  hideEntryForm?: boolean;
+  onShowEntryForm?: () => void;
 }
 
 export default function TempFormBuilder({
@@ -79,6 +81,8 @@ export default function TempFormBuilder({
   initialMode = 'list',
   navigationKey = 0,
   onFormsChanged,
+  hideEntryForm = false,
+  onShowEntryForm,
 }: TempFormBuilderProps) {
   const { profile, permissions, isAppOwner } = useAuth();
   const canDesign = Boolean(permissions?.canDesignTempForms);
@@ -1636,6 +1640,34 @@ export default function TempFormBuilder({
 
       {/* MODE 3: FILL TEMPORARY FORM */}
       {mode === 'fill' && activeForm && (
+        hideEntryForm ? (
+          <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm max-w-2xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">{activeForm.title}</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Entry form is currently hidden. Click Show Form to fill out entries or view collected responses.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {onShowEntryForm && (
+                <button
+                  type="button"
+                  onClick={onShowEntryForm}
+                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold transition whitespace-nowrap"
+                >
+                  Show Form
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openResponses(activeForm)}
+                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition whitespace-nowrap"
+              >
+                View Responses
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm max-w-2xl mx-auto">
           <div className="mb-5 pb-4 border-b border-slate-100">
             <h3 className="text-base font-bold text-slate-900">{activeForm.title}</h3>
@@ -1780,6 +1812,7 @@ export default function TempFormBuilder({
             </div>
           </form>
         </div>
+        )
       )}
 
       {/* MODE 4: VIEW COLLECTED RESPONSES */}

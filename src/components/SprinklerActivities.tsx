@@ -16,6 +16,9 @@ interface SprinklerActivitiesProps {
   onUpdate: (s: Form5SprinklerActivity) => void;
   onDelete: (id: string) => void;
   onExportCSV: () => void;
+  hideSummaryTable?: boolean;
+  hideEntryForm?: boolean;
+  onShowEntryForm?: () => void;
 }
 
 export default function SprinklerActivities({
@@ -24,7 +27,10 @@ export default function SprinklerActivities({
   onAdd,
   onUpdate,
   onDelete,
-  onExportCSV
+  onExportCSV,
+  hideSummaryTable = false,
+  hideEntryForm = false,
+  onShowEntryForm
 }: SprinklerActivitiesProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -86,6 +92,7 @@ export default function SprinklerActivities({
     setPhoto1(s.photo1 || 'Available');
     setPhoto2(s.photo2 || 'Available');
     setRelatedDocuments(s.relatedDocuments || '');
+    onShowEntryForm?.();
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -166,7 +173,8 @@ export default function SprinklerActivities({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
       {/* Left Column: Form */}
-      <div className="lg:col-span-5 bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
+      {!hideEntryForm && (
+      <div className={`${hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5'} bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}>
         <div className="flex items-center gap-3 mb-6">
           <div className="w-10 h-10 rounded-xl bg-sky-100 flex items-center justify-center text-sky-700">
             <Droplets className="w-5 h-5" />
@@ -488,9 +496,11 @@ export default function SprinklerActivities({
           </div>
         </form>
       </div>
+      )}
 
       {/* Right Column: Submitted Table */}
-      <div className="lg:col-span-7 bg-white rounded-2xl border border-gray-100 shadow-sm p-6 overflow-hidden">
+      {!hideSummaryTable && (
+      <div className={`${hideEntryForm ? 'lg:col-span-12' : 'lg:col-span-7'} bg-white rounded-2xl border border-gray-100 shadow-sm p-6 overflow-hidden`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-2">
             <Droplets className="w-5 h-5 text-sky-600" />
@@ -596,6 +606,7 @@ export default function SprinklerActivities({
           </table>
         </div>
       </div>
+      )}
     </div>
   );
 }

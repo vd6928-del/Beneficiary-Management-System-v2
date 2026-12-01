@@ -37,6 +37,9 @@ interface WaterBudgetFormProps {
   onUpdate: (r: Form9WaterBudgetRecord) => void;
   onDelete: (id: string) => void;
   onExportCSV: (rows: Record<string, any>[], filename: string) => void;
+  hideSummaryTable?: boolean;
+  hideEntryForm?: boolean;
+  onShowEntryForm?: () => void;
 }
 
 function n(val: string | number | undefined): number {
@@ -216,6 +219,9 @@ export default function WaterBudgetForm({
   onUpdate,
   onDelete,
   onExportCSV,
+  hideSummaryTable = false,
+  hideEntryForm = false,
+  onShowEntryForm,
 }: WaterBudgetFormProps) {
   const [village, setVillage] = useState<VillageType>('Sukhram');
   const [monthYear, setMonthYear] = useState('');
@@ -455,6 +461,7 @@ export default function WaterBudgetForm({
   const handleEdit = (rec: Form9WaterBudgetRecord) => {
     setIsEditing(true);
     setEditId(rec.id);
+    onShowEntryForm?.();
     setVillage(rec.village);
     setMonthYear(rec.monthYear || '');
     setVillageAreaHa(rec.villageAreaHa ? String(rec.villageAreaHa) : '');
@@ -750,7 +757,9 @@ export default function WaterBudgetForm({
 
   return (
     <div className="space-y-6">
-      {/* Live Formula KPI Strip */}
+      {/* Live Formula KPI Strip & Main Form Container */}
+      {!hideEntryForm && (
+      <>
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
           <div className="text-[10px] font-bold uppercase text-slate-500">1. कुल वर्षा जल</div>
@@ -1725,8 +1734,11 @@ export default function WaterBudgetForm({
           </div>
         </div>
       </form>
+      </>
+      )}
 
       {/* Saved Water Budgets History Table */}
+      {!hideSummaryTable && (
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -1834,6 +1846,7 @@ export default function WaterBudgetForm({
           </table>
         </div>
       </div>
+      )}
     </div>
   );
 }

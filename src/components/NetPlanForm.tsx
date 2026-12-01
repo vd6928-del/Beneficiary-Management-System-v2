@@ -51,6 +51,9 @@ interface NetPlanFormProps {
   onUpdate: (record: Form10NetPlanRecord) => void;
   onDelete: (id: string) => void;
   onExportCSV: (rows: Record<string, any>[], filename: string) => void;
+  hideSummaryTable?: boolean;
+  hideEntryForm?: boolean;
+  onShowEntryForm?: () => void;
 }
 
 const SEASON_OPTIONS = ['खरीफ', 'रबी', 'जायद', 'वार्षिक'];
@@ -223,6 +226,9 @@ export default function NetPlanForm({
   onUpdate,
   onDelete,
   onExportCSV,
+  hideSummaryTable = false,
+  hideEntryForm = false,
+  onShowEntryForm,
 }: NetPlanFormProps) {
   const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -521,6 +527,7 @@ export default function NetPlanForm({
     setEditingId(record.id);
     setFormError(null);
     setActivePage(1);
+    onShowEntryForm?.();
     setVillage(VILLAGES.includes(record.village) ? record.village : VILLAGES[0]);
     setFarmerName(record.farmerName || '');
     setUniqueId(record.uniqueId || '');
@@ -694,6 +701,7 @@ export default function NetPlanForm({
       )}
 
       {/* Top Form Header Banner */}
+      {!hideEntryForm && (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="bg-gradient-to-r from-emerald-800 via-teal-800 to-slate-900 px-6 py-5 text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
@@ -2005,8 +2013,10 @@ export default function NetPlanForm({
           </div>
         </form>
       </div>
+      )}
 
       {/* Saved Net Plans Registry Table */}
+      {!hideSummaryTable && (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="p-5 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
@@ -2156,6 +2166,7 @@ export default function NetPlanForm({
           </table>
         </div>
       </div>
+      )}
 
       {/* View Full Record Modal */}
       {viewingRecord && (() => {

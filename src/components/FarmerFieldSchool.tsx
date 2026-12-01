@@ -16,6 +16,9 @@ interface FarmerFieldSchoolProps {
   onUpdate: (f: Form6FarmerFieldSchool) => void;
   onDelete: (id: string) => void;
   onExportCSV: () => void;
+  hideSummaryTable?: boolean;
+  hideEntryForm?: boolean;
+  onShowEntryForm?: () => void;
 }
 
 export default function FarmerFieldSchool({
@@ -24,7 +27,10 @@ export default function FarmerFieldSchool({
   onAdd,
   onUpdate,
   onDelete,
-  onExportCSV
+  onExportCSV,
+  hideSummaryTable = false,
+  hideEntryForm = false,
+  onShowEntryForm
 }: FarmerFieldSchoolProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -90,6 +96,7 @@ export default function FarmerFieldSchool({
     setTotalPresenceInExposureVisit(f.totalPresenceInExposureVisit);
     setNameOfCrop(f.nameOfCrop);
     setTopicOfFFS(f.topicOfFFS);
+    onShowEntryForm?.();
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -174,7 +181,8 @@ export default function FarmerFieldSchool({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
       {/* Left Column: Form */}
-      <div className="lg:col-span-5 bg-white rounded-2xl border border-gray-100 shadow-sm p-6 max-h-[1000px] overflow-y-auto pr-2">
+      {!hideEntryForm && (
+      <div className={`${hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5 max-h-[1000px] overflow-y-auto pr-2'} bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}>
         <div className="flex items-center gap-3 mb-6">
           <div className="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-700">
             <BookOpen className="w-5 h-5" />
@@ -524,9 +532,11 @@ export default function FarmerFieldSchool({
           </div>
         </form>
       </div>
+      )}
 
       {/* Right Column: Submitted Table */}
-      <div className="lg:col-span-7 bg-white rounded-2xl border border-gray-100 shadow-sm p-6 overflow-hidden">
+      {!hideSummaryTable && (
+      <div className={`${hideEntryForm ? 'lg:col-span-12' : 'lg:col-span-7'} bg-white rounded-2xl border border-gray-100 shadow-sm p-6 overflow-hidden`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-2">
             <BookOpen className="w-5 h-5 text-emerald-600" />
@@ -637,6 +647,7 @@ export default function FarmerFieldSchool({
           </table>
         </div>
       </div>
+      )}
     </div>
   );
 }

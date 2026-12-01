@@ -34,6 +34,9 @@ interface CropDemoRegisterProps {
   onUpdate: (r: Form8CropDemoRecord) => void;
   onDelete: (id: string) => void;
   onExportCSV: (rows: Record<string, any>[], filename: string) => void;
+  hideSummaryTable?: boolean;
+  hideEntryForm?: boolean;
+  onShowEntryForm?: () => void;
 }
 
 type YesNo = 'Yes' | 'No';
@@ -288,6 +291,9 @@ export default function CropDemoRegister({
   onUpdate,
   onDelete,
   onExportCSV,
+  hideSummaryTable = false,
+  hideEntryForm = false,
+  onShowEntryForm,
 }: CropDemoRegisterProps) {
   const [form, setForm] = useState<FormState>(INITIAL_FORM_STATE);
   const [isEditing, setIsEditing] = useState(false);
@@ -357,6 +363,7 @@ export default function CropDemoRegister({
     setIsEditing(true);
     setEditId(r.id);
     setFormError(null);
+    onShowEntryForm?.();
     setForm({
       sn: r.sn || '',
       nameOfProject: r.nameOfProject || '',
@@ -770,6 +777,7 @@ export default function CropDemoRegister({
       </datalist>
 
       {/* Main Form Card */}
+      {!hideEntryForm && (
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         {/* Form Header */}
         <div className="p-5 border-b border-slate-100 bg-gradient-to-r from-emerald-50/80 to-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1275,8 +1283,10 @@ export default function CropDemoRegister({
           </div>
         </form>
       </div>
+      )}
 
       {/* Saved Records Table */}
+      {!hideSummaryTable && (
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -1404,6 +1414,7 @@ export default function CropDemoRegister({
           </table>
         </div>
       </div>
+      )}
 
       {/* Full Record Inspection Modal */}
       {viewingRecord && (

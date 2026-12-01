@@ -115,6 +115,8 @@ import {
   Table2,
   PanelRightOpen,
   PanelRightClose,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 type ActiveTab =
@@ -188,6 +190,69 @@ export default function App() {
   const [geoFilters, setGeoFilters] = useState<GeoProjectFilters>(EMPTY_GEO_PROJECT_FILTERS);
   const [selectedTableForm, setSelectedTableForm] = useState<FormSelectionKey>('all');
   const [rightSidebarOpen, setRightSidebarOpen] = useState<boolean>(true);
+  const [hideFormSummaryTable, setHideFormSummaryTable] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('cra_hide_form_summary_table') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [hideEntryForm, setHideEntryForm] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('cra_hide_entry_form') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const showEntryForm = useCallback(() => {
+    setHideEntryForm(false);
+    try {
+      localStorage.setItem('cra_hide_entry_form', 'false');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const toggleFormSummaryTable = useCallback(() => {
+    setHideFormSummaryTable((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('cra_hide_form_summary_table', String(next));
+      } catch {
+        // Ignore storage quota / privacy mode errors
+      }
+      if (next) {
+        setHideEntryForm(false);
+        try {
+          localStorage.setItem('cra_hide_entry_form', 'false');
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleEntryForm = useCallback(() => {
+    setHideEntryForm((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('cra_hide_entry_form', String(next));
+      } catch {
+        // Ignore storage quota / privacy mode errors
+      }
+      if (next) {
+        setHideFormSummaryTable(false);
+        try {
+          localStorage.setItem('cra_hide_form_summary_table', 'false');
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      return next;
+    });
+  }, []);
 
   const showNotice = useCallback((type: 'success' | 'error', message: string) => {
     setToast({ type, message });
@@ -1187,6 +1252,70 @@ export default function App() {
               </>
             )}
 
+            {([
+              'directory',
+              'cra',
+              'trainings',
+              'nutrition',
+              'convergence',
+              'sprinkler',
+              'ffs',
+              'vdc',
+              'cropDemo',
+              'waterBudget',
+              'netPlan',
+              'tempForms',
+            ] as ActiveTab[]).includes(activeTab) && (
+              <>
+                <span className="h-4 w-px bg-slate-200" />
+                <button
+                  type="button"
+                  onClick={toggleEntryForm}
+                  className={`px-2.5 py-1.5 rounded font-semibold transition flex items-center gap-1.5 whitespace-nowrap border ${
+                    hideEntryForm
+                      ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                  title={
+                    hideEntryForm
+                      ? 'Show the data entry form'
+                      : 'Hide the data entry form to view records in full width'
+                  }
+                >
+                  {hideEntryForm ? (
+                    <Eye className="w-3.5 h-3.5" />
+                  ) : (
+                    <EyeOff className="w-3.5 h-3.5" />
+                  )}
+                  <span>{hideEntryForm ? 'Show Form' : 'Hide Form'}</span>
+                </button>
+
+                {activeTab !== 'tempForms' && (
+                  <button
+                    type="button"
+                    onClick={toggleFormSummaryTable}
+                    className={`px-2.5 py-1.5 rounded font-semibold transition flex items-center gap-1.5 whitespace-nowrap border ${
+                      hideFormSummaryTable
+                        ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                    title={
+                      hideFormSummaryTable
+                        ? 'Show saved records summary table for this entry form'
+                        : 'Hide saved records summary table for distraction-free data entry'
+                    }
+                  >
+                    {hideFormSummaryTable ? (
+                      <Eye className="w-3.5 h-3.5" />
+                    ) : (
+                      <EyeOff className="w-3.5 h-3.5" />
+                    )}
+                    <span>{hideFormSummaryTable ? 'Show Table' : 'Hide Table'}</span>
+                  </button>
+                )}
+              </>
+            )}
+
             <span className="h-4 w-px bg-slate-200" />
             <button
               type="button"
@@ -1375,6 +1504,8 @@ export default function App() {
                 initialMode={tempFormInitialMode}
                 navigationKey={tempFormNavKey}
                 onFormsChanged={loadSidebarTempForms}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
               />
             )}
 
@@ -1389,6 +1520,9 @@ export default function App() {
                 }
                 onDelete={(id) => handleDeleteRecord('beneficiaries', id, setBeneficiaries)}
                 onExportCSV={() => handleExportCSV(beneficiaries, 'Beneficiary_Master_Directory')}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
               />
             )}
 
@@ -1400,6 +1534,9 @@ export default function App() {
                 onUpdate={(updated) => handleUpdateRecord('activities', updated, setActivities)}
                 onDelete={(id) => handleDeleteRecord('activities', id, setActivities)}
                 onExportCSV={() => handleExportCSV(activities, 'CRA_Activities_Form1')}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
               />
             )}
 
@@ -1411,6 +1548,9 @@ export default function App() {
                 onUpdate={(updated) => handleUpdateRecord('trainings', updated, setTrainings)}
                 onDelete={(id) => handleDeleteRecord('trainings', id, setTrainings)}
                 onExportCSV={() => handleExportCSV(trainings, 'Trainings_Meetings_Form2')}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
               />
             )}
 
@@ -1424,6 +1564,9 @@ export default function App() {
                 }
                 onDelete={(id) => handleDeleteRecord('nutritionLogs', id, setNutritionLogs)}
                 onExportCSV={() => handleExportCSV(nutritionLogs, 'Health_Nutrition_Form3')}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
               />
             )}
 
@@ -1435,6 +1578,9 @@ export default function App() {
                 onUpdate={(updated) => handleUpdateRecord('convergences', updated, setConvergences)}
                 onDelete={(id) => handleDeleteRecord('convergences', id, setConvergences)}
                 onExportCSV={() => handleExportCSV(convergences, 'Convergences_Form4')}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
               />
             )}
 
@@ -1446,6 +1592,9 @@ export default function App() {
                 onUpdate={(updated) => handleUpdateRecord('sprinklers', updated, setSprinklers)}
                 onDelete={(id) => handleDeleteRecord('sprinklers', id, setSprinklers)}
                 onExportCSV={() => handleExportCSV(sprinklers, 'Sprinkler_Interventions_Form5')}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
               />
             )}
 
@@ -1457,6 +1606,9 @@ export default function App() {
                 onUpdate={(updated) => handleUpdateRecord('ffsLogs', updated, setFfsLogs)}
                 onDelete={(id) => handleDeleteRecord('ffsLogs', id, setFfsLogs)}
                 onExportCSV={() => handleExportCSV(ffsLogs, 'Farmer_Field_School_Form6')}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
               />
             )}
 
@@ -1468,6 +1620,9 @@ export default function App() {
                 onUpdate={(updated) => handleUpdateRecord('vdcMeetings', updated, setVdcMeetings)}
                 onDelete={(id) => handleDeleteRecord('vdcMeetings', id, setVdcMeetings)}
                 onExportCSV={() => handleExportCSV(vdcMeetings, 'VDC_Meeting_Minutes_Form7')}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
               />
             )}
 
@@ -1481,6 +1636,9 @@ export default function App() {
                 }
                 onDelete={(id) => handleDeleteRecord('cropDemoRecords', id, setCropDemoRecords)}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
               />
             )}
 
@@ -1491,6 +1649,9 @@ export default function App() {
                 onUpdate={(updated) => handleUpdateRecord('waterBudgets', updated, setWaterBudgets)}
                 onDelete={(id) => handleDeleteRecord('waterBudgets', id, setWaterBudgets)}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
               />
             )}
 
@@ -1504,6 +1665,9 @@ export default function App() {
                 onUpdate={(updated) => handleUpdateRecord('netPlans', updated, setNetPlans)}
                 onDelete={(id) => handleDeleteRecord('netPlans', id, setNetPlans)}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
               />
             )}
             </div>

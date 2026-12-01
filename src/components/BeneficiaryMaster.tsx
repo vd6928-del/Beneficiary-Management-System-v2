@@ -26,6 +26,9 @@ interface BeneficiaryMasterProps {
   onUpdate: (b: Beneficiary) => void;
   onDelete: (id: string) => void;
   onExportCSV: () => void;
+  hideSummaryTable?: boolean;
+  hideEntryForm?: boolean;
+  onShowEntryForm?: () => void;
 }
 
 export default function BeneficiaryMaster({
@@ -33,7 +36,10 @@ export default function BeneficiaryMaster({
   onAdd,
   onUpdate,
   onDelete,
-  onExportCSV
+  onExportCSV,
+  hideSummaryTable = false,
+  hideEntryForm = false,
+  onShowEntryForm
 }: BeneficiaryMasterProps) {
   // Form State
   const [isEditing, setIsEditing] = useState(false);
@@ -94,7 +100,8 @@ export default function BeneficiaryMaster({
     setMobileNo(b.mobileNo || '');
     setHamletTola(b.hamletTola || '');
     setHeadOfHH(b.headOfHH || 'Yes');
-    
+    onShowEntryForm?.();
+
     // Scroll to form nicely
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -155,7 +162,8 @@ export default function BeneficiaryMaster({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
       {/* Left Column: Register / Edit Form */}
-      <div className="lg:col-span-5 bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
+      {!hideEntryForm && (
+      <div className={`${hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5'} bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}>
         <div className="flex items-center gap-3 mb-6">
           <div className="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-700">
             <UserPlus className="w-5 h-5" />
@@ -366,9 +374,11 @@ export default function BeneficiaryMaster({
           </div>
         </form>
       </div>
+      )}
 
       {/* Right Column: Directory & Table */}
-      <div className="lg:col-span-7 bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
+      {!hideSummaryTable && (
+      <div className={`${hideEntryForm ? 'lg:col-span-12' : 'lg:col-span-7'} bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-2">
             <Users className="w-5 h-5 text-emerald-600" />
@@ -506,6 +516,7 @@ export default function BeneficiaryMaster({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

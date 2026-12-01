@@ -16,6 +16,9 @@ interface ConvergenceProps {
   onUpdate: (c: Form4Convergence) => void;
   onDelete: (id: string) => void;
   onExportCSV: () => void;
+  hideSummaryTable?: boolean;
+  hideEntryForm?: boolean;
+  onShowEntryForm?: () => void;
 }
 
 export default function Convergence({
@@ -24,7 +27,10 @@ export default function Convergence({
   onAdd,
   onUpdate,
   onDelete,
-  onExportCSV
+  onExportCSV,
+  hideSummaryTable = false,
+  hideEntryForm = false,
+  onShowEntryForm
 }: ConvergenceProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -142,6 +148,7 @@ export default function Convergence({
     setHasPhoto(c.evidencePhoto === 'Yes');
     setHasProceedings(c.evidenceProceedings === 'Yes');
     setHasLetter(c.evidenceLetter === 'Yes');
+    onShowEntryForm?.();
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -260,7 +267,8 @@ export default function Convergence({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
       {/* Left Column: Form */}
-      <div className="lg:col-span-5 bg-white rounded-2xl border border-gray-100 shadow-sm p-6 max-h-[1000px] overflow-y-auto pr-2">
+      {!hideEntryForm && (
+      <div className={`${hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5 max-h-[1000px] overflow-y-auto pr-2'} bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}>
         <div className="flex items-center gap-3 mb-6">
           <div className="w-10 h-10 rounded-xl bg-orange-100 flex items-center justify-center text-orange-700">
             <Layers className="w-5 h-5" />
@@ -777,9 +785,11 @@ export default function Convergence({
           </div>
         </form>
       </div>
+      )}
 
       {/* Right Column: Submitted Table */}
-      <div className="lg:col-span-7 bg-white rounded-2xl border border-gray-100 shadow-sm p-6 overflow-hidden">
+      {!hideSummaryTable && (
+      <div className={`${hideEntryForm ? 'lg:col-span-12' : 'lg:col-span-7'} bg-white rounded-2xl border border-gray-100 shadow-sm p-6 overflow-hidden`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-2">
             <Layers className="w-5 h-5 text-orange-600" />
@@ -915,6 +925,7 @@ export default function Convergence({
           </table>
         </div>
       </div>
+      )}
     </div>
   );
 }
