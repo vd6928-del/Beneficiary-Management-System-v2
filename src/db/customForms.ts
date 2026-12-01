@@ -12,6 +12,7 @@ import {
   serverTimestamp,
   where,
   writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import {
   db,
@@ -25,6 +26,7 @@ import {
   deleteFirestoreDocument,
   fetchFirestoreDocuments,
   getFirestoreDocumentById,
+  subscribeFirestoreDocuments,
   updateFirestoreDocument,
 } from '../services/firestoreService';
 import { isValidSecurityRole, type SecurityRole } from '../lib/roles';
@@ -163,6 +165,23 @@ export async function listCustomFormsWithCounts(
   return formsWithCounts;
 }
 
+export function subscribeCustomForms(
+  includeInactive: boolean,
+  onData: (forms: CustomForm[]) => void,
+  onError?: (error: unknown) => void
+): Unsubscribe {
+  return subscribeFirestoreDocuments(
+    'custom_forms',
+    {
+      filters: includeInactive ? [] : [{ field: 'isActive', op: '==', value: true }],
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
+    },
+    (docs) => onData(docs.map((d) => serializeForm(d.id, d.data, 0))),
+    onError
+  );
+}
+
 export async function getCustomFormById(id: string): Promise<CustomForm | null> {
   const found = await getFirestoreDocumentById('custom_forms', id);
   return found ? serializeForm(found.id, found.data) : null;
@@ -178,6 +197,10 @@ export async function createCustomFormRecord(params: {
   createdByUid: string;
   createdByEmail: string;
   createdByRole: SecurityRole;
+  stateName?: string;
+  districtName?: string;
+  blockName?: string;
+  villageName?: string;
 }): Promise<CustomForm> {
   const cleanFields = sanitizeFormFields(params.fields);
   if (cleanFields.length === 0) {
@@ -191,6 +214,10 @@ export async function createCustomFormRecord(params: {
     fields: cleanFields,
     isActive: params.isActive,
     expiresAt: params.expiresAt ? params.expiresAt.trim().slice(0, 40) : null,
+    stateName: (params.stateName?.trim() || 'Madhya Pradesh').slice(0, 120),
+    districtName: (params.districtName?.trim() || 'Mandla').slice(0, 120),
+    blockName: (params.blockName?.trim() || '').slice(0, 120),
+    villageName: (params.villageName?.trim() || '').slice(0, 120),
     createdByUid: sanitizeDocId(params.createdByUid),
     createdByEmail: params.createdByEmail.trim().toLowerCase().slice(0, 200),
     createdByRole: params.createdByRole,
@@ -283,6 +310,29 @@ export async function listCustomFormSubmissions(
   return docs.map((d) => serializeSubmission(d.id, d.data));
 }
 
+export function subscribeCustomFormSubmissions(
+  formId: string,
+  onlySubmittedByUid: string | undefined,
+  onData: (submissions: CustomFormSubmission[]) => void,
+  onError?: (error: unknown) => void
+): Unsubscribe {
+  return subscribeFirestoreDocuments(
+    `custom_forms/${formId}/submissions`,
+    {
+      filters: [
+        { field: 'formId', op: '==', value: formId },
+        ...(onlySubmittedByUid
+          ? [{ field: 'submittedByUid', op: '==' as const, value: onlySubmittedByUid }]
+          : []),
+      ],
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
+    },
+    (docs) => onData(docs.map((d) => serializeSubmission(d.id, d.data))),
+    onError
+  );
+}
+
 export async function createCustomFormSubmissionRecord(params: {
   formId: string;
   projectId: string | null;
@@ -297,6 +347,8 @@ export async function createCustomFormSubmissionRecord(params: {
   assignedVillages?: string[];
 }): Promise<CustomFormSubmission> {
   const cleanVillage = params.village.trim().slice(0, 120);
+  const cleanUid = sanitizeDocId(params.submittedByUid);
+  const cleanEmail = params.submittedByEmail.trim().toLowerCase().slice(0, 200);
   const saved = await addFirestoreDocument(
     `custom_forms/${params.formId}/submissions`,
     {
@@ -312,11 +364,13 @@ export async function createCustomFormSubmissionRecord(params: {
         ? params.assignedVillages.slice(0, 20)
         : [],
       responses: params.responses,
-      submittedByUid: sanitizeDocId(params.submittedByUid),
-      submittedByEmail: params.submittedByEmail.trim().toLowerCase().slice(0, 200),
+      createdByUid: cleanUid,
+      createdByEmail: cleanEmail,
+      submittedByUid: cleanUid,
+      submittedByEmail: cleanEmail,
       submittedByRole: params.submittedByRole,
     },
-    { includeUpdatedAt: false }
+    { includeUpdatedAt: true }
   );
   return serializeSubmission(saved.id, saved.data);
 }
@@ -404,6 +458,8 @@ export async function bulkCreateCustomFormSubmissionRecords(params: {
           'submissions',
           submissionId
         );
+        const cleanUid = sanitizeDocId(params.submittedByUid);
+        const cleanEmail = params.submittedByEmail.trim().toLowerCase().slice(0, 200);
         batch.set(subRef, {
           formId: params.formId,
           projectId: params.projectId ? String(params.projectId).slice(0, 128) : null,
@@ -417,10 +473,13 @@ export async function bulkCreateCustomFormSubmissionRecords(params: {
             ? params.assignedVillages.slice(0, 20)
             : [],
           responses: row.responses,
-          submittedByUid: sanitizeDocId(params.submittedByUid),
-          submittedByEmail: params.submittedByEmail.trim().toLowerCase().slice(0, 200),
+          createdByUid: cleanUid,
+          createdByEmail: cleanEmail,
+          submittedByUid: cleanUid,
+          submittedByEmail: cleanEmail,
           submittedByRole: params.submittedByRole,
           createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
         });
       }
       await batch.commit();

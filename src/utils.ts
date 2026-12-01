@@ -366,24 +366,6 @@ export const SEED_VDC_MEETINGS: Form7VDCMeetingRecord[] = [
   }
 ];
 
-// LocalStorage helpers
-export const loadData = <T>(key: string, defaultValue: T): T => {
-  const data = localStorage.getItem(key);
-  if (!data) {
-    localStorage.setItem(key, JSON.stringify(defaultValue));
-    return defaultValue;
-  }
-  try {
-    return JSON.parse(data) as T;
-  } catch {
-    return defaultValue;
-  }
-};
-
-export const saveData = <T>(key: string, data: T): void => {
-  localStorage.setItem(key, JSON.stringify(data));
-};
-
 // Export to CSV helper
 export const convertToCSV = (data: any[]): string => {
   if (data.length === 0) return '';

@@ -510,19 +510,48 @@ service cloud.firestore {
         hasValidAuditGeoMetadata(data);
     }
 
+    function isValidNetPlan(data) {
+      return data.keys().hasAll([
+          'village', 'farmerName', 'uniqueId', 'khasraNo', 'planDate',
+          'totalAreaHa', 'irrigatedLandHa', 'unirrigatedLandHa', 'wastelandHa',
+          'netPlanData', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'village', 'farmerName', 'uniqueId', 'khasraNo', 'planDate',
+          'totalAreaHa', 'irrigatedLandHa', 'unirrigatedLandHa', 'wastelandHa',
+          'netPlanData', 'role', 'stateName', 'districtName', 'blockName',
+          'villageName', 'assignedVillages', 'createdByUid', 'createdByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.village, 1, 120) &&
+        isBoundedString(data.farmerName, 1, 160) &&
+        isBoundedString(data.uniqueId, 0, 120) &&
+        isBoundedString(data.khasraNo, 0, 120) &&
+        isBoundedString(data.planDate, 0, 40) &&
+        (data.totalAreaHa is int || data.totalAreaHa is float) &&
+        (data.irrigatedLandHa is int || data.irrigatedLandHa is float) &&
+        (data.unirrigatedLandHa is int || data.unirrigatedLandHa is float) &&
+        (data.wastelandHa is int || data.wastelandHa is float) &&
+        data.netPlanData is map &&
+        hasValidAuditGeoMetadata(data);
+    }
+
     function isValidProject(data) {
       return data.keys().hasAll([
           'name', 'code', 'stateName', 'districtName', 'description', 'status',
           'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'name', 'code', 'stateName', 'districtName', 'description', 'status',
-          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'name', 'code', 'stateName', 'districtName', 'blockName', 'villageName',
+          'description', 'status', 'createdByUid', 'createdByEmail',
+          'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.name, 1, 200) &&
         isBoundedString(data.code, 1, 60) &&
         isBoundedString(data.stateName, 0, 120) &&
         isBoundedString(data.districtName, 0, 120) &&
+        isOptionalBoundedString(data, 'blockName', 120) &&
+        isOptionalBoundedString(data, 'villageName', 120) &&
         isBoundedString(data.description, 0, 1500) &&
         data.status in ['Active', 'Completed', 'On Hold'] &&
         isValidId(data.createdByUid) &&
@@ -537,17 +566,24 @@ service cloud.firestore {
           'gramPanchayat', 'createdByUid', 'createdAt'
         ]) &&
         data.keys().hasOnly([
-          'projectId', 'tehsil', 'block', 'cluster', 'village',
-          'gramPanchayat', 'createdByUid', 'createdAt'
+          'projectId', 'tehsil', 'block', 'blockName', 'cluster', 'village',
+          'villageName', 'gramPanchayat', 'stateName', 'districtName',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         data.projectId == projectId &&
         isBoundedString(data.tehsil, 1, 120) &&
         isBoundedString(data.block, 1, 120) &&
+        isOptionalBoundedString(data, 'blockName', 120) &&
         isBoundedString(data.cluster, 1, 120) &&
         isBoundedString(data.village, 1, 120) &&
+        isOptionalBoundedString(data, 'villageName', 120) &&
         isBoundedString(data.gramPanchayat, 0, 120) &&
+        isOptionalBoundedString(data, 'stateName', 120) &&
+        isOptionalBoundedString(data, 'districtName', 120) &&
         isValidId(data.createdByUid) &&
-        data.createdAt is timestamp;
+        isOptionalBoundedString(data, 'createdByEmail', 200) &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     function isValidProjectTeamMember(data, projectId) {
@@ -559,7 +595,9 @@ service cloud.firestore {
         data.keys().hasOnly([
           'projectId', 'memberName', 'memberEmail', 'role',
           'assignedTehsil', 'assignedBlock', 'assignedCluster',
-          'assignedVillage', 'assignedByUid', 'createdAt', 'updatedAt'
+          'assignedVillage', 'districtName', 'blockName', 'villageName',
+          'createdByUid', 'createdByEmail', 'assignedByUid',
+          'createdAt', 'updatedAt'
         ]) &&
         data.projectId == projectId &&
         isBoundedString(data.memberName, 1, 160) &&
@@ -569,8 +607,14 @@ service cloud.firestore {
         isBoundedString(data.assignedBlock, 0, 120) &&
         isBoundedString(data.assignedCluster, 0, 120) &&
         isBoundedString(data.assignedVillage, 0, 120) &&
+        isOptionalBoundedString(data, 'districtName', 120) &&
+        isOptionalBoundedString(data, 'blockName', 120) &&
+        isOptionalBoundedString(data, 'villageName', 120) &&
+        (!('createdByUid' in data) || (isValidId(data.createdByUid) && data.createdByUid == data.assignedByUid)) &&
+        isOptionalBoundedString(data, 'createdByEmail', 200) &&
         isValidId(data.assignedByUid) &&
-        data.createdAt is timestamp;
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     function isValidCustomForm(data) {
@@ -581,6 +625,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'projectId', 'title', 'description', 'fields', 'isActive', 'expiresAt',
+          'stateName', 'districtName', 'blockName', 'villageName',
           'createdByUid', 'createdByEmail', 'createdByRole',
           'createdAt', 'updatedAt'
         ]) &&
@@ -591,6 +636,10 @@ service cloud.firestore {
         data.fields[0] is map &&
         data.isActive is bool &&
         isOptionalBoundedString(data, 'expiresAt', 40) &&
+        isOptionalBoundedString(data, 'stateName', 120) &&
+        isOptionalBoundedString(data, 'districtName', 120) &&
+        isOptionalBoundedString(data, 'blockName', 120) &&
+        isOptionalBoundedString(data, 'villageName', 120) &&
         isValidId(data.createdByUid) &&
         isBoundedString(data.createdByEmail, 3, 200) &&
         isValidRole(data.createdByRole) &&
@@ -606,7 +655,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'formId', 'projectId', 'village', 'villageName', 'stateName',
           'districtName', 'blockName', 'role', 'assignedVillages', 'responses',
-          'submittedByUid', 'submittedByEmail', 'submittedByRole', 'createdAt'
+          'createdByUid', 'createdByEmail', 'submittedByUid',
+          'submittedByEmail', 'submittedByRole', 'createdAt', 'updatedAt'
         ]) &&
         data.formId == formId &&
         isOptionalBoundedString(data, 'projectId', 128) &&
@@ -618,10 +668,13 @@ service cloud.firestore {
         (!('role' in data) || isValidRole(data.role)) &&
         (!('assignedVillages' in data) || isValidVillagesList(data.assignedVillages)) &&
         data.responses is map && data.responses.keys().size() <= 80 &&
+        (!('createdByUid' in data) || data.createdByUid == request.auth.uid) &&
+        isOptionalBoundedString(data, 'createdByEmail', 200) &&
         data.submittedByUid == request.auth.uid &&
         isBoundedString(data.submittedByEmail, 3, 200) &&
         isValidRole(data.submittedByRole) &&
-        data.createdAt == request.time;
+        data.createdAt == request.time &&
+        (!('updatedAt' in data) || data.updatedAt == request.time);
     }
 
     // -------------------------------------------------------------------------
@@ -1096,6 +1149,41 @@ service cloud.firestore {
         hasVillageScope(existing().village);
     }
 
+    // 13b. Form 10: भूमि नियोजन पत्रिका (Net Plan)
+    match /net_plans/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
+      allow list: if isVerifiedUser() && (
+        isAdminOrStateIncharge() ||
+        hasVillageScope(resource.data.village) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidNetPlan(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasVillageScope(incoming().village);
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidNetPlan(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'village', 'farmerName', 'uniqueId', 'khasraNo', 'planDate',
+          'totalAreaHa', 'irrigatedLandHa', 'unirrigatedLandHa', 'wastelandHa',
+          'netPlanData', 'stateName', 'districtName', 'blockName', 'villageName',
+          'updatedAt'
+        ]) &&
+        canModifyDomainRecord(existing()) &&
+        hasVillageScope(incoming().village);
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isManagerOrAbove() &&
+        hasVillageScope(existing().village);
+    }
+
     // 14. Projects & Master-Gated Subcollections (Locations & Team)
     match /projects/{projectId} {
       allow get: if isVerifiedUser() && isValidId(projectId) && isActiveUser();
@@ -1133,6 +1221,7 @@ service cloud.firestore {
           isValidProjectLocation(incoming(), projectId) &&
           incoming().createdByUid == request.auth.uid &&
           incoming().createdAt == request.time &&
+          (!('updatedAt' in incoming()) || incoming().updatedAt == request.time) &&
           isManagerOrAbove() &&
           exists(/databases/$(database)/documents/projects/$(projectId));
         allow update: if false;
@@ -1152,6 +1241,7 @@ service cloud.firestore {
           isValidProjectTeamMember(incoming(), projectId) &&
           incoming().assignedByUid == request.auth.uid &&
           incoming().createdAt == request.time &&
+          (!('updatedAt' in incoming()) || incoming().updatedAt == request.time) &&
           isManagerOrAbove() &&
           canAssignProjectRole(incoming().role) &&
           exists(/databases/$(database)/documents/projects/$(projectId));

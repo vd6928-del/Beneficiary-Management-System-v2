@@ -50,6 +50,8 @@ import {
   deleteCustomFormSubmissionRecord,
   listCustomFormsWithCounts,
   listCustomFormSubmissions,
+  subscribeCustomForms,
+  subscribeCustomFormSubmissions,
   updateCustomFormRecord,
 } from '../db/customForms';
 import { listProjectsBundle } from '../db/projects';
@@ -165,6 +167,55 @@ export default function TempFormBuilder({
   useEffect(() => {
     loadWorkspace();
   }, [loadWorkspace]);
+
+  // Real-time Firestore onSnapshot sync for temporary form definitions
+  useEffect(() => {
+    if (!profile) return;
+    const includeInactive =
+      profile.role === 'admin' ||
+      profile.role === 'project_manager' ||
+      profile.role === 'state_incharge';
+    const unsub = subscribeCustomForms(
+      includeInactive,
+      (liveForms) => {
+        setForms((prev) => {
+          const countById = new Map(prev.map((f) => [f.id, f.submissionCount]));
+          return liveForms.map((f) => ({
+            ...f,
+            submissionCount: countById.get(f.id) ?? f.submissionCount,
+          }));
+        });
+      },
+      (err) => {
+        console.error('Live temporary forms subscription error:', err);
+      }
+    );
+    return () => unsub();
+  }, [profile]);
+
+  // Real-time Firestore onSnapshot sync for active form submissions when viewing responses
+  useEffect(() => {
+    if (!profile || mode !== 'responses' || !activeForm) return;
+    const onlyOwnUid = profile.role === 'field_worker' ? profile.uid : undefined;
+    const unsub = subscribeCustomFormSubmissions(
+      activeForm.id,
+      onlyOwnUid,
+      (liveSubs) => {
+        setSubmissions(liveSubs);
+        setLoadingSubmissions(false);
+        setForms((prev) =>
+          prev.map((f) =>
+            f.id === activeForm.id ? { ...f, submissionCount: liveSubs.length } : f
+          )
+        );
+      },
+      (err) => {
+        console.error('Live submissions subscription error:', err);
+        setLoadingSubmissions(false);
+      }
+    );
+    return () => unsub();
+  }, [profile, mode, activeForm]);
 
   // Sync external dropdown selection (open specific temporary form or designer)
   const lastHandledNavKeyRef = useRef<number>(-1);
@@ -532,6 +583,10 @@ export default function TempFormBuilder({
             createdByUid: profile.uid,
             createdByEmail: profile.email,
             createdByRole: profile.role,
+            stateName: profile.stateName,
+            districtName: profile.districtName,
+            blockName: '',
+            villageName: '',
           });
 
       if (!saved) {

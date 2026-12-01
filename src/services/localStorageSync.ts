@@ -1,0 +1,375 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import type { ModuleKey, UserProfile } from '../types';
+import { VILLAGES } from '../types';
+import { createModuleRecord } from '../db/records';
+import { listCustomFormsWithCounts, listCustomFormSubmissions } from '../db/customForms';
+import { listProjectsBundle } from '../db/projects';
+
+const MIGRATION_FLAG_KEY = 'cra_firestore_local_sync_done_v1';
+
+const KEY_TO_MODULE: Record<string, ModuleKey> = {
+  beneficiaries: 'beneficiaries',
+  cra_beneficiaries: 'beneficiaries',
+  master_beneficiaries: 'beneficiaries',
+  cra_activities: 'activities',
+  activities: 'activities',
+  form1_cra: 'activities',
+  trainings: 'trainings',
+  trainings_meetings: 'trainings',
+  trainings_meets: 'trainings',
+  form2_trainings: 'trainings',
+  health_nutrition: 'nutritionLogs',
+  nutritionLogs: 'nutritionLogs',
+  nutrition_logs: 'nutritionLogs',
+  form3_nutrition: 'nutritionLogs',
+  convergences: 'convergences',
+  convergence: 'convergences',
+  form4_convergence: 'convergences',
+  sprinklers: 'sprinklers',
+  form5_sprinklers: 'sprinklers',
+  ffs_logs: 'ffsLogs',
+  ffsLogs: 'ffsLogs',
+  ffs_training: 'ffsLogs',
+  form6_ffs: 'ffsLogs',
+  vdc_meetings: 'vdcMeetings',
+  vdcMeetings: 'vdcMeetings',
+  form7_vdc: 'vdcMeetings',
+  crop_demo_records: 'cropDemoRecords',
+  cropDemoRecords: 'cropDemoRecords',
+  crop_demo_sheet: 'cropDemoRecords',
+  form8_crop_demo: 'cropDemoRecords',
+  water_budgets: 'waterBudgets',
+  waterBudgets: 'waterBudgets',
+  water_budget: 'waterBudgets',
+  form9_water_budget: 'waterBudgets',
+  net_plans: 'netPlans',
+  netPlans: 'netPlans',
+  bhumi_niyojan: 'netPlans',
+  form10_net_plan: 'netPlans',
+};
+
+export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
+  beneficiaries: 'Farmer Catalog',
+  activities: 'Form 1: CRA Activities',
+  trainings: 'Form 2: Trainings & Meetings',
+  nutritionLogs: 'Form 3: Health & Nutrition',
+  convergences: 'Form 4: Convergence',
+  sprinklers: 'Form 5: Sprinklers',
+  ffsLogs: 'Form 6: FFS Training',
+  vdcMeetings: 'Form 7: VDC Meetings',
+  cropDemoRecords: 'Form 8: Crop Demo Sheet',
+  waterBudgets: 'Form 9: Water Budget',
+  netPlans: 'Form 10: भूमि नियोजन पत्रिका (Net Plan)',
+};
+
+export interface LocalStorageSyncCandidate {
+  storageKey: string;
+  module: ModuleKey;
+  records: Record<string, unknown>[];
+}
+
+export interface LocalStorageScanResult {
+  candidates: LocalStorageSyncCandidate[];
+  totalRecords: number;
+  moduleSummary: Array<{ module: ModuleKey; label: string; count: number }>;
+}
+
+function inferModuleFromRecord(row: Record<string, unknown>): ModuleKey | null {
+  if ('topicOfFFS' in row || 'dateOfFFS' in row || 'totalPresenceIncludingPrevious' in row) {
+    return 'ffsLogs';
+  }
+  if ('netPlanData' in row || ('khasraNo' in row && 'irrigatedLandHa' in row)) {
+    return 'netPlans';
+  }
+  if ('budgetData' in row || 'kharifWaterIndex' in row || 'rabiWaterIndex' in row) {
+    return 'waterBudgets';
+  }
+  if ('farmerIdSamagra' in row || 'demoCrop' in row || 'isSriSciDemoFarmer' in row) {
+    return 'cropDemoRecords';
+  }
+  if ('placeOfMeeting' in row || 'decisionTaken' in row || 'meetingsAttended' in row) {
+    return 'vdcMeetings';
+  }
+  if ('areaCoveredHac' in row || 'contributionAmount' in row || 'receiptNo' in row) {
+    return 'sprinklers';
+  }
+  if ('workStatus' in row || 'nameOfDepartment' in row || 'areaPlannedHa' in row) {
+    return 'convergences';
+  }
+  if ('areaHa' in row && 'nameOfFarmer' in row) {
+    return 'nutritionLogs';
+  }
+  if ('dateOfTrainingMeeting' in row || 'nameOfParticipant' in row) {
+    return 'trainings';
+  }
+  if ('unit1Name' in row || 'unit1Value' in row) {
+    return 'activities';
+  }
+  if ('uniqueId' in row && 'name' in row && 'village' in row) {
+    return 'beneficiaries';
+  }
+  return null;
+}
+
+function isValidLocalRecord(row: unknown): row is Record<string, unknown> {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
+  const obj = row as Record<string, unknown>;
+  return typeof obj.village === 'string' && VILLAGES.includes(obj.village as any);
+}
+
+/**
+ * Scans browser localStorage for any legacy unsynced form entries (e.g., older
+ * FFS training or Pre-defined Form entries saved before Cloud Firestore migration).
+ */
+export function detectUnsyncedLocalStorageEntries(): LocalStorageScanResult {
+  const empty: LocalStorageScanResult = {
+    candidates: [],
+    totalRecords: 0,
+    moduleSummary: [],
+  };
+  if (typeof window === 'undefined' || !window.localStorage) return empty;
+
+  try {
+    if (window.localStorage.getItem(MIGRATION_FLAG_KEY) === 'done') {
+      return empty;
+    }
+
+    const candidates: LocalStorageSyncCandidate[] = [];
+    const countsByModule = new Map<ModuleKey, number>();
+
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (!key) continue;
+      if (
+        key.startsWith('firebase:') ||
+        key.startsWith('__') ||
+        key === MIGRATION_FLAG_KEY
+      ) {
+        continue;
+      }
+
+      const raw = window.localStorage.getItem(key);
+      if (!raw || !raw.trim().startsWith('[')) continue;
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(parsed) || parsed.length === 0) continue;
+
+      const validRows = parsed.filter(isValidLocalRecord);
+      if (validRows.length === 0) continue;
+
+      const normalizedKey = key.trim();
+      const lowerKey = normalizedKey.toLowerCase();
+      const mappedModule =
+        KEY_TO_MODULE[normalizedKey] ||
+        KEY_TO_MODULE[lowerKey] ||
+        inferModuleFromRecord(validRows[0]);
+
+      if (!mappedModule) continue;
+
+      candidates.push({
+        storageKey: key,
+        module: mappedModule,
+        records: validRows,
+      });
+      countsByModule.set(
+        mappedModule,
+        (countsByModule.get(mappedModule) || 0) + validRows.length
+      );
+    }
+
+    const moduleSummary = Array.from(countsByModule.entries()).map(([module, count]) => ({
+      module,
+      label: MODULE_DISPLAY_LABELS[module],
+      count,
+    }));
+    const totalRecords = moduleSummary.reduce((sum, item) => sum + item.count, 0);
+
+    return { candidates, totalRecords, moduleSummary };
+  } catch {
+    return empty;
+  }
+}
+
+function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): string {
+  const village = String(row.village || '').trim().toLowerCase();
+  switch (module) {
+    case 'beneficiaries':
+      return `${village}|${String(row.uniqueId || '').trim().toLowerCase()}|${String(row.name || '').trim().toLowerCase()}`;
+    case 'activities':
+      return `${village}|${String(row.uniqueId || '').trim().toLowerCase()}|${String(row.activityName || '').trim().toLowerCase()}|${String(row.year || '')}`;
+    case 'trainings':
+      return `${village}|${String(row.uniqueId || '').trim().toLowerCase()}|${String(row.dateOfTrainingMeeting || '')}|${String(row.activityName || '').trim().toLowerCase()}`;
+    case 'nutritionLogs':
+      return `${village}|${String(row.uniqueId || '').trim().toLowerCase()}|${String(row.activityName || '').trim().toLowerCase()}|${String(row.year || '')}`;
+    case 'convergences':
+      return `${village}|${String(row.samagraId || '').trim().toLowerCase()}|${String(row.activityName || '').trim().toLowerCase()}|${String(row.khasraNo || '').trim().toLowerCase()}`;
+    case 'sprinklers':
+      return `${village}|${String(row.uniqueId || '').trim().toLowerCase()}|${String(row.receiptNo || '').trim().toLowerCase()}`;
+    case 'ffsLogs':
+      return `${village}|${String(row.uniqueId || '').trim().toLowerCase()}|${String(row.dateOfFFS || '')}|${String(row.topicOfFFS || '').trim().toLowerCase()}`;
+    case 'vdcMeetings':
+      return `${village}|${String(row.date || '')}|${String(row.nameOfParticipant || '').trim().toLowerCase()}|${String(row.placeOfMeeting || '').trim().toLowerCase()}`;
+    case 'cropDemoRecords':
+      return `${village}|${String(row.farmerIdSamagra || '').trim().toLowerCase()}|${String(row.demoCrop || '').trim().toLowerCase()}|${String(row.year || '')}`;
+    case 'waterBudgets':
+      return `${village}|${String(row.monthYear || '').trim().toLowerCase()}`;
+    case 'netPlans':
+      return `${village}|${String(row.farmerName || '').trim().toLowerCase()}|${String(row.khasraNo || '').trim().toLowerCase()}`;
+  }
+}
+
+/**
+ * Performs a one-time deduplicated import of legacy localStorage entries into
+ * Cloud Firestore and clears the migrated browser keys upon completion.
+ */
+export async function syncLocalStorageEntriesToFirestore(
+  actor: UserProfile,
+  existingByModule: Partial<Record<ModuleKey, Record<string, any>[]>>
+): Promise<{ imported: number; skippedDuplicates: number; failed: number }> {
+  const scan = detectUnsyncedLocalStorageEntries();
+  if (scan.candidates.length === 0) {
+    return { imported: 0, skippedDuplicates: 0, failed: 0 };
+  }
+
+  let imported = 0;
+  let skippedDuplicates = 0;
+  let failed = 0;
+
+  for (const candidate of scan.candidates) {
+    const existingList = existingByModule[candidate.module] || [];
+    const seen = new Set<string>(
+      existingList.map((r) => buildDedupeFingerprint(candidate.module, r))
+    );
+
+    let candidateHadFailure = false;
+
+    for (const row of candidate.records) {
+      const fp = buildDedupeFingerprint(candidate.module, row);
+      if (seen.has(fp)) {
+        skippedDuplicates += 1;
+        continue;
+      }
+      try {
+        await createModuleRecord(candidate.module, row, actor);
+        seen.add(fp);
+        imported += 1;
+      } catch (err) {
+        console.error(
+          `Failed to migrate localStorage entry (${candidate.module}):`,
+          err
+        );
+        failed += 1;
+        candidateHadFailure = true;
+      }
+    }
+
+    if (!candidateHadFailure) {
+      try {
+        window.localStorage.removeItem(candidate.storageKey);
+      } catch {
+        // Ignore storage cleanup error
+      }
+    }
+  }
+
+  if (failed === 0) {
+    try {
+      window.localStorage.setItem(MIGRATION_FLAG_KEY, 'done');
+    } catch {
+      // Ignore storage flag error
+    }
+  }
+
+  return { imported, skippedDuplicates, failed };
+}
+
+export function dismissLocalStorageSyncBanner(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(MIGRATION_FLAG_KEY, 'done');
+  } catch {
+    // Ignore storage error
+  }
+}
+
+/**
+ * Builds a comprehensive JSON backup directly from Cloud Firestore, combining
+ * all 10 domain form modules with Projects/Locations/Team and Temporary Forms.
+ */
+export async function buildFullFirestoreBackup(
+  domainData: {
+    beneficiaries: unknown[];
+    activities: unknown[];
+    trainings: unknown[];
+    nutritionLogs: unknown[];
+    convergences: unknown[];
+    sprinklers: unknown[];
+    ffsLogs: unknown[];
+    vdcMeetings: unknown[];
+    cropDemoRecords: unknown[];
+    waterBudgets: unknown[];
+    netPlans: unknown[];
+  },
+  actor: UserProfile
+): Promise<Record<string, unknown>> {
+  const includeTeam = actor.role !== 'field_worker';
+  const includeInactive =
+    actor.role === 'admin' ||
+    actor.role === 'project_manager' ||
+    actor.role === 'state_incharge';
+  const onlyOwnUid = actor.role === 'field_worker' ? actor.uid : undefined;
+
+  const [projectsBundle, customForms] = await Promise.all([
+    listProjectsBundle(includeTeam).catch(() => ({
+      projects: [],
+      locations: [],
+      teamMembers: [],
+    })),
+    listCustomFormsWithCounts(includeInactive, onlyOwnUid).catch(() => []),
+  ]);
+
+  const customFormSubmissions: Record<string, unknown[]> = {};
+  await Promise.all(
+    customForms.map(async (form) => {
+      try {
+        customFormSubmissions[form.id] = await listCustomFormSubmissions(
+          form.id,
+          onlyOwnUid
+        );
+      } catch {
+        customFormSubmissions[form.id] = [];
+      }
+    })
+  );
+
+  return {
+    exportedAt: new Date().toISOString(),
+    exportedBy: actor.email,
+    source: 'Firebase Cloud Firestore (default)',
+    beneficiaries: domainData.beneficiaries,
+    cra_activities: domainData.activities,
+    trainings_meetings: domainData.trainings,
+    health_nutrition: domainData.nutritionLogs,
+    convergences: domainData.convergences,
+    sprinklers: domainData.sprinklers,
+    ffs_logs: domainData.ffsLogs,
+    vdc_meetings: domainData.vdcMeetings,
+    crop_demo_records: domainData.cropDemoRecords,
+    water_budgets: domainData.waterBudgets,
+    net_plans: domainData.netPlans,
+    projects: projectsBundle.projects,
+    projects_locations: projectsBundle.locations,
+    projects_team: projectsBundle.teamMembers,
+    temporary_forms: customForms,
+    temporary_form_submissions: customFormSubmissions,
+  };
+}

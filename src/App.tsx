@@ -15,6 +15,7 @@ import {
   Form7VDCMeetingRecord,
   Form8CropDemoRecord,
   Form9WaterBudgetRecord,
+  Form10NetPlanRecord,
   type CustomForm,
   type ModuleKey,
 } from './types';
@@ -36,11 +37,19 @@ import {
   fetchModuleRecords,
   getAllModuleDataForUser,
   seedAllModuleData,
+  subscribeAllModuleDataForUser,
   updateModuleRecord,
 } from './db/records';
-import { listCustomFormsWithCounts } from './db/customForms';
+import { listCustomFormsWithCounts, subscribeCustomForms } from './db/customForms';
 import { recordAuditLog } from './db/users';
 import { formatFirestoreUserMessage } from './services/firestoreForms';
+import {
+  buildFullFirestoreBackup,
+  detectUnsyncedLocalStorageEntries,
+  dismissLocalStorageSyncBanner,
+  syncLocalStorageEntriesToFirestore,
+  type LocalStorageScanResult,
+} from './services/localStorageSync';
 
 // Components
 import DashboardOverview from './components/DashboardOverview';
@@ -54,6 +63,7 @@ import FarmerFieldSchool from './components/FarmerFieldSchool';
 import VDCMeeting from './components/VDCMeeting';
 import CropDemoRegister from './components/CropDemoRegister';
 import WaterBudgetForm from './components/WaterBudgetForm';
+import NetPlanForm from './components/NetPlanForm';
 import LoginScreen from './components/LoginScreen';
 import SecurityAccessPanel from './components/SecurityAccessPanel';
 import ProjectManagement from './components/ProjectManagement';
@@ -87,7 +97,9 @@ import {
   FileSpreadsheet,
   Wheat,
   Waves,
+  Map as MapIcon,
   RefreshCw,
+  UploadCloud,
 } from 'lucide-react';
 
 type ActiveTab =
@@ -104,6 +116,7 @@ type ActiveTab =
   | 'vdc'
   | 'cropDemo'
   | 'waterBudget'
+  | 'netPlan'
   | 'security';
 
 export default function App() {
@@ -132,10 +145,15 @@ export default function App() {
   const [vdcMeetings, setVdcMeetings] = useState<Form7VDCMeetingRecord[]>([]);
   const [cropDemoRecords, setCropDemoRecords] = useState<Form8CropDemoRecord[]>([]);
   const [waterBudgets, setWaterBudgets] = useState<Form9WaterBudgetRecord[]>([]);
+  const [netPlans, setNetPlans] = useState<Form10NetPlanRecord[]>([]);
 
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string | null>(null);
+  const [moduleErrors, setModuleErrors] = useState<Partial<Record<ModuleKey, string>>>({});
   const [savingRecord, setSavingRecord] = useState<boolean>(false);
+  const [backingUp, setBackingUp] = useState<boolean>(false);
+  const [localScan, setLocalScan] = useState<LocalStorageScanResult | null>(null);
+  const [syncingLocal, setSyncingLocal] = useState<boolean>(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Two Separate Form Dropdown States
@@ -169,6 +187,7 @@ export default function App() {
     setVdcMeetings(Array.isArray(data?.vdcMeetings) ? data.vdcMeetings : []);
     setCropDemoRecords(Array.isArray(data?.cropDemoRecords) ? data.cropDemoRecords : []);
     setWaterBudgets(Array.isArray(data?.waterBudgets) ? data.waterBudgets : []);
+    setNetPlans(Array.isArray(data?.netPlans) ? data.netPlans : []);
   }, []);
 
   const loadMasterData = useCallback(async () => {
@@ -178,6 +197,16 @@ export default function App() {
     try {
       const data = await getAllModuleDataForUser(profile);
       applyServerPayload(data);
+      const nextErrors: Partial<Record<ModuleKey, string>> = {};
+      if (data._errors) {
+        for (const [mod, err] of Object.entries(data._errors)) {
+          nextErrors[mod as ModuleKey] = formatFirestoreUserMessage(
+            err,
+            'Unable to load records from Firestore right now.'
+          );
+        }
+      }
+      setModuleErrors(nextErrors);
     } catch (err: unknown) {
       console.error('Failed to fetch records from Firestore:', err);
       const msg = formatFirestoreUserMessage(
@@ -210,14 +239,107 @@ export default function App() {
   }, [profile]);
 
   useEffect(() => {
-    if (profile) {
-      loadMasterData();
-      loadSidebarTempForms();
-    } else {
+    if (!profile) {
       applyServerPayload({});
       setSidebarTempForms([]);
+      setLocalScan(null);
+      return;
     }
-  }, [profile, loadMasterData, loadSidebarTempForms, applyServerPayload]);
+
+    setDataLoading(true);
+    setDataError(null);
+    setModuleErrors({});
+
+    const handleModuleUpdate = (mod: ModuleKey, records: any[]) => {
+      setModuleErrors((prev) => {
+        if (!prev[mod]) return prev;
+        const copy = { ...prev };
+        delete copy[mod];
+        return copy;
+      });
+      switch (mod) {
+        case 'beneficiaries':
+          setBeneficiaries(records);
+          break;
+        case 'activities':
+          setActivities(records);
+          break;
+        case 'trainings':
+          setTrainings(records);
+          break;
+        case 'nutritionLogs':
+          setNutritionLogs(records);
+          break;
+        case 'convergences':
+          setConvergences(records);
+          break;
+        case 'sprinklers':
+          setSprinklers(records);
+          break;
+        case 'ffsLogs':
+          setFfsLogs(records);
+          break;
+        case 'vdcMeetings':
+          setVdcMeetings(records);
+          break;
+        case 'cropDemoRecords':
+          setCropDemoRecords(records);
+          break;
+        case 'waterBudgets':
+          setWaterBudgets(records);
+          break;
+        case 'netPlans':
+          setNetPlans(records);
+          break;
+      }
+    };
+
+    const unsubModules = subscribeAllModuleDataForUser(
+      profile,
+      handleModuleUpdate,
+      {
+        onInitialSyncComplete: () => {
+          setDataLoading(false);
+        },
+        onError: (mod, err) => {
+          const msg = formatFirestoreUserMessage(
+            err,
+            'Unable to sync records from Cloud Firestore right now. Please retry.'
+          );
+          const isPermissionDenied =
+            String((err as any)?.code || '').includes('permission-denied') ||
+            msg.toLowerCase().includes('permission denied');
+          if (isPermissionDenied) {
+            console.warn(`Firestore rules update pending for ${mod}:`, msg);
+          } else {
+            console.error(`Live Firestore subscription failed for ${mod}:`, err);
+          }
+          setModuleErrors((prev) => ({ ...prev, [mod]: msg }));
+          setDataLoading(false);
+        },
+      }
+    );
+
+    const includeInactive =
+      profile.role === 'admin' ||
+      profile.role === 'project_manager' ||
+      profile.role === 'state_incharge';
+    const unsubTempForms = subscribeCustomForms(
+      includeInactive,
+      (formsList) => setSidebarTempForms(formsList),
+      () => {
+        // Non-blocking sidebar listener error
+      }
+    );
+
+    const detected = detectUnsyncedLocalStorageEntries();
+    setLocalScan(detected.totalRecords > 0 ? detected : null);
+
+    return () => {
+      unsubModules();
+      unsubTempForms();
+    };
+  }, [profile, applyServerPayload]);
 
   const openTempFormsSection = (
     mode: 'list' | 'design' | 'fill' | 'import',
@@ -269,8 +391,10 @@ export default function App() {
         item as unknown as Record<string, unknown>,
         profile
       );
-      setter((prev) => [created as unknown as T, ...prev]);
-      void refreshSingleModule(module, setter);
+      setter((prev) => {
+        const filtered = prev.filter((row) => row.id !== (created as any).id);
+        return [created as unknown as T, ...filtered];
+      });
       void recordAuditLog({
         actorUid: profile.uid,
         actorEmail: profile.email,
@@ -428,6 +552,98 @@ export default function App() {
     }
   };
 
+  // One-time browser localStorage -> Cloud Firestore sync for legacy entries
+  const handleSyncLocalStorage = async () => {
+    if (!profile || syncingLocal) return;
+    setSyncingLocal(true);
+    try {
+      const result = await syncLocalStorageEntriesToFirestore(profile, {
+        beneficiaries,
+        activities,
+        trainings,
+        nutritionLogs,
+        convergences,
+        sprinklers,
+        ffsLogs,
+        vdcMeetings,
+        cropDemoRecords,
+        waterBudgets,
+        netPlans,
+      });
+      const remaining = detectUnsyncedLocalStorageEntries();
+      setLocalScan(remaining.totalRecords > 0 ? remaining : null);
+
+      if (result.failed > 0) {
+        showNotice(
+          'error',
+          `Synced ${result.imported} record(s) to Firestore (${result.skippedDuplicates} duplicates skipped), but ${result.failed} failed. Check permissions or village scope.`
+        );
+      } else {
+        showNotice(
+          'success',
+          `Synced ${result.imported} local browser record(s) to Cloud Firestore${
+            result.skippedDuplicates > 0
+              ? ` (${result.skippedDuplicates} already existed)`
+              : ''
+          }.`
+        );
+      }
+    } catch (err: unknown) {
+      showNotice(
+        'error',
+        formatFirestoreUserMessage(err, 'Failed to sync local browser records to Firestore.')
+      );
+    } finally {
+      setSyncingLocal(false);
+    }
+  };
+
+  const handleDismissLocalSync = () => {
+    dismissLocalStorageSyncBanner();
+    setLocalScan(null);
+  };
+
+  // Complete live Firestore JSON backup download
+  const handleBackupData = async () => {
+    if (!profile || !permissions?.canBackupDatabase || backingUp) return;
+    setBackingUp(true);
+    try {
+      const dataGroup = await buildFullFirestoreBackup(
+        {
+          beneficiaries,
+          activities,
+          trainings,
+          nutritionLogs,
+          convergences,
+          sprinklers,
+          ffsLogs,
+          vdcMeetings,
+          cropDemoRecords,
+          waterBudgets,
+          netPlans,
+        },
+        profile
+      );
+      const blob = new Blob([JSON.stringify(dataGroup, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `CRA_MasterBackup_${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showNotice('success', 'Full Cloud Firestore backup downloaded.');
+    } catch (err: unknown) {
+      showNotice(
+        'error',
+        formatFirestoreUserMessage(err, 'Unable to generate Firestore backup.')
+      );
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
   // Authentication Gates
   if (authLoading) {
     return (
@@ -464,6 +680,7 @@ export default function App() {
     { id: 'vdc', label: 'VDC meetings', icon: MessageSquare },
     { id: 'cropDemo', label: 'Crop Demo Sheet', icon: Wheat },
     { id: 'waterBudget', label: 'Water Budget', icon: Waves },
+    { id: 'netPlan', label: 'भूमि नियोजन पत्रिका', icon: MapIcon },
   ] as const;
 
   const villageScopeLabel =
@@ -771,7 +988,7 @@ export default function App() {
                       ? 'TMP-FRM'
                       : activeTab === 'security'
                         ? 'SEC-RBAC'
-                        : `CRA-0${tabs.findIndex((t) => t.id === activeTab) - 1}`}
+                        : `CRA-${String(tabs.findIndex((t) => t.id === activeTab) - 1).padStart(2, '0')}`}
             </span>
             <h2 className="text-base font-bold text-slate-800">
               {activeTab === 'dashboard' && 'System Dashboard & Metrics'}
@@ -788,6 +1005,7 @@ export default function App() {
               {activeTab === 'vdc' && 'Form 7: VDC Meeting Minutes'}
               {activeTab === 'cropDemo' && 'Form 8: Comprehensive Crop Demo & Farmer Progress Sheet'}
               {activeTab === 'waterBudget' && 'Form 9: पानी का बजट (Village Water Budget)'}
+              {activeTab === 'netPlan' && 'Form 10: भूमि नियोजन पत्रिका (Net Planning Form)'}
             </h2>
           </div>
 
@@ -818,33 +1036,14 @@ export default function App() {
               <>
                 <span className="h-4 w-px bg-slate-200" />
                 <button
-                  onClick={() => {
-                    const dataGroup = {
-                      beneficiaries,
-                      cra_activities: activities,
-                      trainings_meetings: trainings,
-                      health_nutrition: nutritionLogs,
-                      convergences,
-                      sprinklers,
-                      ffsLogs,
-                      vdcMeetings,
-                      cropDemoRecords,
-                      waterBudgets,
-                    };
-                    const blob = new Blob([JSON.stringify(dataGroup, null, 2)], {
-                      type: 'application/json',
-                    });
-                    const url = URL.createObjectURL(blob);
-                    const link = document.createElement('a');
-                    link.href = url;
-                    link.download = `CRA_MasterBackup_${new Date().toISOString().slice(0, 10)}.json`;
-                    link.click();
-                  }}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded transition flex items-center gap-1"
-                  title="Download full dataset backup"
+                  type="button"
+                  onClick={handleBackupData}
+                  disabled={backingUp}
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 font-semibold rounded transition flex items-center gap-1"
+                  title="Download full Cloud Firestore dataset backup (all forms, projects & temporary forms)"
                 >
                   <FolderDown className="w-3.5 h-3.5" />
-                  <span>Backup Data</span>
+                  <span>{backingUp ? 'Backing up...' : 'Backup Data'}</span>
                 </button>
               </>
             )}
@@ -882,6 +1081,46 @@ export default function App() {
         {/* Content Workspace Wrapper */}
         <div className="flex-1 overflow-y-auto p-8 bg-slate-50">
           <div className="max-w-6xl mx-auto pb-12">
+            {localScan && localScan.totalRecords > 0 && (
+              <div className="mb-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <UploadCloud className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">
+                      {localScan.totalRecords} unsynced local browser{' '}
+                      {localScan.totalRecords === 1 ? 'entry' : 'entries'} found
+                    </p>
+                    <p className="text-[11px] text-amber-800 mt-0.5">
+                      Detected in:{' '}
+                      {localScan.moduleSummary
+                        .map((m) => `${m.label} (${m.count})`)
+                        .join(', ')}
+                      . Sync once to migrate them into Cloud Firestore so nothing is lost.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleSyncLocalStorage}
+                    disabled={syncingLocal}
+                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-semibold transition flex items-center gap-1.5"
+                  >
+                    <UploadCloud className="w-3.5 h-3.5" />
+                    <span>{syncingLocal ? 'Syncing...' : 'Sync to Firestore'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDismissLocalSync}
+                    disabled={syncingLocal}
+                    className="px-2.5 py-1.5 rounded-lg border border-amber-300 hover:bg-amber-100 text-amber-800 font-medium transition"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
+
             {savingRecord && (
               <div className="mb-4 px-3.5 py-2 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-700 font-medium flex items-center gap-2">
                 <div className="w-3.5 h-3.5 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
@@ -889,15 +1128,38 @@ export default function App() {
               </div>
             )}
 
-            {dataError &&
-              !dataLoading &&
-              activeTab !== 'security' &&
-              activeTab !== 'projects' &&
-              activeTab !== 'tempForms' && (
+            {(() => {
+              const tabToModule: Partial<Record<ActiveTab, ModuleKey>> = {
+                directory: 'beneficiaries',
+                cra: 'activities',
+                trainings: 'trainings',
+                nutrition: 'nutritionLogs',
+                convergence: 'convergences',
+                sprinkler: 'sprinklers',
+                ffs: 'ffsLogs',
+                vdc: 'vdcMeetings',
+                cropDemo: 'cropDemoRecords',
+                waterBudget: 'waterBudgets',
+                netPlan: 'netPlans',
+              };
+              const activeModule = tabToModule[activeTab];
+              const scopedError =
+                dataError ||
+                (activeModule && activeTab !== 'netPlan' ? moduleErrors[activeModule] : null);
+              if (
+                !scopedError ||
+                dataLoading ||
+                activeTab === 'security' ||
+                activeTab === 'projects' ||
+                activeTab === 'tempForms'
+              ) {
+                return null;
+              }
+              return (
                 <div className="mb-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                    <span>{dataError}</span>
+                    <span>{scopedError}</span>
                   </div>
                   <button
                     type="button"
@@ -907,7 +1169,8 @@ export default function App() {
                     Retry
                   </button>
                 </div>
-              )}
+              );
+            })()}
 
             {dataLoading &&
               activeTab !== 'security' &&
@@ -1058,6 +1321,19 @@ export default function App() {
                 onAdd={(w) => handleCreateRecord('waterBudgets', w, setWaterBudgets)}
                 onUpdate={(updated) => handleUpdateRecord('waterBudgets', updated, setWaterBudgets)}
                 onDelete={(id) => handleDeleteRecord('waterBudgets', id, setWaterBudgets)}
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+              />
+            )}
+
+            {activeTab === 'netPlan' && (
+              <NetPlanForm
+                netPlans={netPlans}
+                beneficiaries={beneficiaries}
+                permissionError={moduleErrors.netPlans || null}
+                onRetrySync={loadMasterData}
+                onAdd={(n) => handleCreateRecord('netPlans', n, setNetPlans)}
+                onUpdate={(updated) => handleUpdateRecord('netPlans', updated, setNetPlans)}
+                onDelete={(id) => handleDeleteRecord('netPlans', id, setNetPlans)}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
               />
             )}

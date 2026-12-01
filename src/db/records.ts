@@ -29,6 +29,8 @@ import {
   fetchFormDocuments,
   FORM_COLLECTIONS,
   getFormDocumentById,
+  sanitizeFirestorePayload,
+  sanitizeFirestoreValue,
   subscribeFormDocuments,
   updateFormDocument,
 } from '../services/firestoreForms';
@@ -425,7 +427,7 @@ function buildMutableFields(
     case 'waterBudgets': {
       const budgetData =
         body.budgetData && typeof body.budgetData === 'object'
-          ? (body.budgetData as Record<string, unknown>)
+          ? (sanitizeFirestoreValue(body.budgetData) as Record<string, unknown>)
           : {};
       return {
         village: asString(body.village, '', 120),
@@ -448,6 +450,33 @@ function buildMutableFields(
         rabiWaterIndex: asNumber(body.rabiWaterIndex),
         status: asWaterStatus(body.status),
         budgetData,
+      };
+    }
+
+    case 'netPlans': {
+      const netPlanData =
+        body.netPlanData && typeof body.netPlanData === 'object'
+          ? (sanitizeFirestoreValue(body.netPlanData) as Record<string, unknown>)
+          : {};
+      const irrigatedLandHa = asNumber(body.irrigatedLandHa);
+      const unirrigatedLandHa = asNumber(body.unirrigatedLandHa);
+      const wastelandHa = asNumber(body.wastelandHa);
+      const totalAreaRaw = asOptionalNumber(body.totalAreaHa);
+      const totalAreaHa =
+        totalAreaRaw !== null
+          ? totalAreaRaw
+          : Number((irrigatedLandHa + unirrigatedLandHa + wastelandHa).toFixed(3));
+      return {
+        village: asString(body.village, '', 120),
+        farmerName: asString(body.farmerName, '', 160),
+        uniqueId: asString(body.uniqueId, '', 120),
+        khasraNo: asString(body.khasraNo, '', 120),
+        planDate: asString(body.planDate, '', 40),
+        totalAreaHa,
+        irrigatedLandHa,
+        unirrigatedLandHa,
+        wastelandHa,
+        netPlanData,
       };
     }
   }
@@ -492,44 +521,103 @@ export function subscribeModuleRecords(
   );
 }
 
+/**
+ * Subscribes in real time (via Firestore onSnapshot) to all 10 domain form
+ * collections for the authenticated user, returning a combined unsubscribe fn.
+ */
+export function subscribeAllModuleDataForUser(
+  user: DbUser,
+  onModuleUpdate: (module: ModuleKey, records: any[]) => void,
+  options: {
+    onInitialSyncComplete?: () => void;
+    onError?: (module: ModuleKey, error: unknown) => void;
+  } = {}
+): Unsubscribe {
+  const pending = new Set<ModuleKey>(VALID_MODULES);
+  let notifiedInitial = false;
+
+  const markReady = (mod: ModuleKey) => {
+    pending.delete(mod);
+    if (!notifiedInitial && pending.size === 0) {
+      notifiedInitial = true;
+      options.onInitialSyncComplete?.();
+    }
+  };
+
+  const unsubscribers = VALID_MODULES.map((mod) =>
+    subscribeModuleRecords(
+      mod,
+      user,
+      (records) => {
+        onModuleUpdate(mod, records);
+        markReady(mod);
+      },
+      (err) => {
+        markReady(mod);
+        options.onError?.(mod, err);
+      }
+    )
+  );
+
+  return () => {
+    for (const unsub of unsubscribers) {
+      unsub();
+    }
+  };
+}
+
 export async function getAllModuleDataForUser(user: DbUser) {
   const villageFilter = getVillageFilter(user);
 
-  const [
-    beneficiaries,
-    activities,
-    trainings,
-    nutritionLogs,
-    convergences,
-    sprinklers,
-    ffsLogs,
-    vdcMeetings,
-    cropDemoRecords,
-    waterBudgets,
-  ] = await Promise.all([
-    fetchModuleList('beneficiaries', villageFilter),
-    fetchModuleList('activities', villageFilter),
-    fetchModuleList('trainings', villageFilter),
-    fetchModuleList('nutritionLogs', villageFilter),
-    fetchModuleList('convergences', villageFilter),
-    fetchModuleList('sprinklers', villageFilter),
-    fetchModuleList('ffsLogs', villageFilter),
-    fetchModuleList('vdcMeetings', villageFilter),
-    fetchModuleList('cropDemoRecords', villageFilter),
-    fetchModuleList('waterBudgets', villageFilter),
-  ]);
+  const keys: ModuleKey[] = [
+    'beneficiaries',
+    'activities',
+    'trainings',
+    'nutritionLogs',
+    'convergences',
+    'sprinklers',
+    'ffsLogs',
+    'vdcMeetings',
+    'cropDemoRecords',
+    'waterBudgets',
+    'netPlans',
+  ];
+
+  const settled = await Promise.allSettled(
+    keys.map((key) => fetchModuleList(key, villageFilter))
+  );
+
+  const result: Record<ModuleKey, any[]> = {
+    beneficiaries: [],
+    activities: [],
+    trainings: [],
+    nutritionLogs: [],
+    convergences: [],
+    sprinklers: [],
+    ffsLogs: [],
+    vdcMeetings: [],
+    cropDemoRecords: [],
+    waterBudgets: [],
+    netPlans: [],
+  };
+  const errors: Partial<Record<ModuleKey, unknown>> = {};
+
+  settled.forEach((outcome, idx) => {
+    const key = keys[idx];
+    if (outcome.status === 'fulfilled') {
+      result[key] = outcome.value;
+    } else {
+      errors[key] = outcome.reason;
+    }
+  });
+
+  if (Object.keys(errors).length === keys.length) {
+    throw errors.beneficiaries ?? new Error('Unable to load records from Firestore.');
+  }
 
   return {
-    beneficiaries,
-    activities,
-    trainings,
-    nutritionLogs,
-    convergences,
-    sprinklers,
-    ffsLogs,
-    vdcMeetings,
-    cropDemoRecords,
-    waterBudgets,
+    ...result,
+    _errors: errors,
   };
 }
 
@@ -675,8 +763,8 @@ export async function seedAllModuleData(
         colName,
         docId,
         data: {
-          ...buildMutableFields(mod, rawRow),
-          ...buildAuditGeoMetadata(actor, rawRow),
+          ...sanitizeFirestorePayload(buildMutableFields(mod, rawRow)),
+          ...sanitizeFirestorePayload(buildAuditGeoMetadata(actor, rawRow)),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         },

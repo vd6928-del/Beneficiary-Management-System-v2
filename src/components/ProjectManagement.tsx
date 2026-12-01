@@ -38,6 +38,9 @@ import {
   deleteProjectRecord,
   deleteProjectTeamMemberRecord,
   listProjectsBundle,
+  subscribeProjectLocations,
+  subscribeProjects,
+  subscribeProjectTeam,
   updateProjectRecord,
   updateProjectTeamMemberRecord,
 } from '../db/projects';
@@ -144,6 +147,57 @@ export default function ProjectManagement() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Real-time Firestore onSnapshot sync for Projects list
+  useEffect(() => {
+    if (!profile) return;
+    const unsub = subscribeProjects(
+      (liveProjects) => {
+        setProjects(liveProjects);
+        setSelectedProjectId((prev) => {
+          if (prev && liveProjects.some((p) => p.id === prev)) return prev;
+          return liveProjects[0]?.id ?? null;
+        });
+      },
+      (err) => {
+        console.error('Live projects subscription error:', err);
+      }
+    );
+    return () => unsub();
+  }, [profile]);
+
+  // Real-time Firestore onSnapshot sync for selected project's Locations & Team
+  useEffect(() => {
+    if (!profile || !selectedProjectId) return;
+    const unsubLocs = subscribeProjectLocations(
+      selectedProjectId,
+      (liveLocs) => {
+        setLocations((prev) => [
+          ...liveLocs,
+          ...prev.filter((l) => l.projectId !== selectedProjectId),
+        ]);
+      },
+      (err) => {
+        console.error('Live project locations subscription error:', err);
+      }
+    );
+    const unsubTeam = subscribeProjectTeam(
+      selectedProjectId,
+      (liveTeam) => {
+        setTeamMembers((prev) => [
+          ...liveTeam,
+          ...prev.filter((t) => t.projectId !== selectedProjectId),
+        ]);
+      },
+      (err) => {
+        console.error('Live project team subscription error:', err);
+      }
+    );
+    return () => {
+      unsubLocs();
+      unsubTeam();
+    };
+  }, [profile, selectedProjectId]);
 
   const selectedProject = useMemo(
     () => projects.find((p) => p.id === selectedProjectId) || null,
@@ -305,6 +359,9 @@ export default function ProjectManagement() {
         village: village.trim(),
         gramPanchayat: gramPanchayat.trim(),
         createdByUid: profile.uid,
+        createdByEmail: profile.email,
+        stateName: selectedProject?.stateName || profile.stateName,
+        districtName: selectedProject?.districtName || profile.districtName,
       });
 
       void recordAuditLog({
@@ -358,6 +415,8 @@ export default function ProjectManagement() {
         assignedCluster,
         assignedVillage,
         assignedByUid: profile.uid,
+        createdByEmail: profile.email,
+        districtName: selectedProject?.districtName || profile.districtName,
       });
 
       void recordAuditLog({

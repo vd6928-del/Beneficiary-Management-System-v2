@@ -45,6 +45,7 @@ export const FORM_COLLECTIONS: Record<ModuleKey, string> = {
   vdcMeetings: 'vdc_meetings',
   cropDemoRecords: 'crop_demo_records',
   waterBudgets: 'water_budgets',
+  netPlans: 'net_plans',
 };
 
 export interface AuditGeoActor {
@@ -202,6 +203,54 @@ export function buildGeoUpdateMetadata(
   };
 }
 
+function isFirestoreSpecialObject(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  if (value instanceof Date) return true;
+  if ('toMillis' in value && typeof (value as { toMillis?: unknown }).toMillis === 'function') {
+    return true;
+  }
+  if ('_methodName' in value) {
+    // Firestore FieldValue sentinel (e.g., serverTimestamp())
+    return true;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto !== null && proto !== Object.prototype;
+}
+
+/**
+ * Recursively sanitizes any payload before writing to Cloud Firestore so that
+ * `undefined` values (top-level or nested inside objects/arrays) are converted
+ * to `null`, preventing Firestore SDK rejection errors while preserving
+ * `serverTimestamp()`, `Timestamp`, and `Date` instances.
+ */
+export function sanitizeFirestoreValue(value: unknown): unknown {
+  if (value === undefined) return null;
+  if (value === null) return null;
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value !== 'object') return value;
+  if (isFirestoreSpecialObject(value)) return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeFirestoreValue(item));
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+    out[key] = sanitizeFirestoreValue(val);
+  }
+  return out;
+}
+
+export function sanitizeFirestorePayload(
+  payload: object
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(payload as Record<string, unknown>)) {
+    out[key] = sanitizeFirestoreValue(val);
+  }
+  return out;
+}
+
 /**
  * Creates a document in Firestore via addDoc() — collections and documents are
  * created automatically on first submission without manual Firestore Console setup.
@@ -229,8 +278,8 @@ export async function createFormDocument<T extends DocumentData = DocumentData>(
       : {};
 
   const payload: Record<string, unknown> = {
-    ...data,
-    ...auditGeo,
+    ...sanitizeFirestorePayload(data),
+    ...sanitizeFirestorePayload(auditGeo),
     createdAt: serverTimestamp(),
     ...(includeUpdatedAt ? { updatedAt: serverTimestamp() } : {}),
   };
@@ -356,7 +405,7 @@ export async function updateFormDocument<T extends DocumentData = DocumentData>(
 ): Promise<FirestoreFormRecord<T>> {
   const ref = getDocRef(collectionPath, docId);
   const payload = {
-    ...updates,
+    ...sanitizeFirestorePayload(updates),
     updatedAt: serverTimestamp(),
   };
 
@@ -390,6 +439,8 @@ export async function deleteFormDocument(
 
 /**
  * Subscribes to live Firestore updates for a form collection via onSnapshot().
+ * Automatically falls back to an unordered listener with client-side timestamp
+ * sorting if an index is missing.
  */
 export function subscribeFormDocuments<T extends DocumentData = DocumentData>(
   collectionPath: string,
@@ -420,36 +471,66 @@ export function subscribeFormDocuments<T extends DocumentData = DocumentData>(
     constraints.push(limit(maxResults));
   }
 
-  const q = constraints.length > 0 ? query(colRef, ...constraints) : colRef;
+  let activeUnsub: Unsubscribe | null = null;
+  let disposed = false;
 
-  return onSnapshot(
-    q,
-    (snap) => {
-      const rows = snap.docs.map((d) => ({
-        id: d.id,
-        data: d.data() as T,
-      }));
-      if (!useServerOrder && orderByField) {
-        rows.sort((a, b) => {
-          const aTime = toSortableMillis(a.data[orderByField]);
-          const bTime = toSortableMillis(b.data[orderByField]);
-          return orderDirection === 'desc' ? bTime - aTime : aTime - bTime;
-        });
-      }
-      onData(rows);
-    },
-    (error) => {
-      if (onError) {
-        onError(error);
-      } else {
-        try {
-          handleFirestoreError(error, OperationType.LIST, collectionPath);
-        } catch {
-          // Already logged by handleFirestoreError
+  const attachListener = (q: ReturnType<typeof query> | typeof colRef, sortClientSide: boolean) => {
+    activeUnsub = onSnapshot(
+      q,
+      (snap) => {
+        if (disposed) return;
+        const rows = snap.docs.map((d) => ({
+          id: d.id,
+          data: d.data() as T,
+        }));
+        if (sortClientSide && orderByField) {
+          rows.sort((a, b) => {
+            const aTime = toSortableMillis(a.data[orderByField]);
+            const bTime = toSortableMillis(b.data[orderByField]);
+            return orderDirection === 'desc' ? bTime - aTime : aTime - bTime;
+          });
+        }
+        onData(rows);
+      },
+      (error: any) => {
+        if (disposed) return;
+        if (
+          !sortClientSide &&
+          useServerOrder &&
+          (error?.code === 'failed-precondition' ||
+            String(error?.message || '').toLowerCase().includes('requires an index'))
+        ) {
+          if (activeUnsub) activeUnsub();
+          const fallbackQuery =
+            typeof maxResults === 'number' && maxResults > 0
+              ? query(colRef, limit(maxResults))
+              : colRef;
+          attachListener(fallbackQuery, true);
+          return;
+        }
+        if (onError) {
+          onError(error);
+        } else {
+          try {
+            handleFirestoreError(error, OperationType.LIST, collectionPath);
+          } catch {
+            // Already logged by handleFirestoreError
+          }
         }
       }
+    );
+  };
+
+  const initialQuery = constraints.length > 0 ? query(colRef, ...constraints) : colRef;
+  attachListener(initialQuery, !useServerOrder);
+
+  return () => {
+    disposed = true;
+    if (activeUnsub) {
+      activeUnsub();
+      activeUnsub = null;
     }
-  );
+  };
 }
 
 export { db, serverTimestamp, formatFirestoreUserMessage };

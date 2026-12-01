@@ -26,6 +26,10 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
+import {
+  sanitizeFirestorePayload,
+  subscribeFormDocuments,
+} from './firestoreForms';
 
 export interface FirestoreQueryFilter {
   field: string;
@@ -178,7 +182,7 @@ export async function addFirestoreDocument<T extends DocumentData = DocumentData
   const colRef = getCollectionRef(collectionPath);
 
   const payload: Record<string, unknown> = {
-    ...data,
+    ...sanitizeFirestorePayload(data),
     createdAt: serverTimestamp(),
     ...(includeUpdatedAt ? { updatedAt: serverTimestamp() } : {}),
   };
@@ -222,7 +226,7 @@ export async function updateFirestoreDocument<T extends DocumentData = DocumentD
 ): Promise<StoredDocument<T>> {
   const ref = getDocRef(collectionPath, docId);
   const payload = {
-    ...updates,
+    ...sanitizeFirestorePayload(updates),
     updatedAt: serverTimestamp(),
   };
 
@@ -237,6 +241,8 @@ export async function updateFirestoreDocument<T extends DocumentData = DocumentD
     handleFirestoreError(error, OperationType.UPDATE, `${collectionPath}/${docId}`);
   }
 }
+
+export { subscribeFormDocuments as subscribeFirestoreDocuments };
 
 /**
  * Delete a Firestore document by ID.

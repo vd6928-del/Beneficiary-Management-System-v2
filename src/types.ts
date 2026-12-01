@@ -38,7 +38,8 @@ export type ModuleKey =
   | 'ffsLogs'
   | 'vdcMeetings'
   | 'cropDemoRecords'
-  | 'waterBudgets';
+  | 'waterBudgets'
+  | 'netPlans';
 
 export interface UserProfile {
   id: string;
@@ -554,4 +555,114 @@ export interface Form9WaterBudgetRecord extends RecordAuditGeoMetadata {
   rabiWaterIndex: number;
   status: 'Safe' | 'Unsafe';
   budgetData: WaterBudgetData;
+}
+
+// Form 10: भूमि नियोजन पत्रिका (Net Planning Form)
+export interface NetPlanCultivationRow {
+  id: string;
+  season: string; // मौसम
+  irrigationType: string; // सिंचित या असिंचित
+  cropType: string; // फसल का प्रकार
+  areaHa: string; // क्षेत्र (हेक्टर)
+  grainProduction: string; // उत्पादन - अनाज
+  fodderProduction: string; // उत्पादन - चारा
+}
+
+export interface NetPlanLandCapabilityColumn {
+  areaHa: string; // क्षेत्र (हेक्टर)
+  slopePct: string; // ढलान (%)
+  soilDepthCm: string; // मिट्टी की गहराई (से.मी.)
+  soilType: string; // मिट्टी के प्रकार
+  erosionStatus: string; // कटाव की स्थिति
+}
+
+export interface NetPlanLandCapability {
+  irrigated: NetPlanLandCapabilityColumn; // सिंचित क्षेत्र
+  unirrigated: NetPlanLandCapabilityColumn; // असिंचित क्षेत्र
+  wasteland: NetPlanLandCapabilityColumn; // बंजर भूमि
+}
+
+export interface NetPlanWastelandWorkRow {
+  id: string;
+  treatment: string; // उपचार
+  lengthM: string; // लम्बाई (मी.)
+  widthM: string; // चौड़ाई (मी.)
+  heightM: string; // ऊँचाई (मी.)
+  plantCount: string; // पौधों की संख्या
+  plantType: string; // पौधों का प्रकार
+}
+
+export interface NetPlanNalaWorkRow {
+  id: string;
+  treatmentType: string; // उपचार का प्रकार
+  lengthM: string; // लम्बाई (मी.)
+  widthM: string; // चौड़ाई (मी.)
+  avgHeightM: string; // ऊँचाई (मी.) (सभी ऊँचाईयों का औसत)
+  totalEarthworkCum: string; // जमीन पर कुल घन खुदाई
+}
+
+export interface NetPlanCultivableWorkRow {
+  id: string;
+  irrigationType: string; // सिंचित / असिंचित
+  treatmentType: string; // उपचार का प्रकार
+  bundNo: string; // बाँध क्रमांक
+  proposedLength: string; // प्रस्तावित लंबाई
+  currentDimensions: string; // वर्तमान (चौ.ग.ऊ.)
+  proposedDimensions: string; // प्रस्तावित (चौ.ग.ऊ.)
+  outlet: string; // निकास
+  plantTypeAndCount: string; // पौधों का प्रकार एवं संख्या
+}
+
+export interface NetPlanData {
+  // Page 1: वर्तमान में जमीन का उपयोग
+  cultivationRows: NetPlanCultivationRow[];
+  wastelandBreakdown: {
+    grazingLandHa: string; // (अ) चराई की जमीन
+    bushesLandHa: string; // (ब) झाड़ियाँ
+    stonyLandHa: string; // (स) पथरीली जमीन
+  };
+  landCapability: NetPlanLandCapability;
+
+  // Page 2: 1. बंजर भूमि पर होने वाले कार्य
+  wastelandActivities: {
+    afforestation: boolean; // वनीकरण
+    fodderDevelopment: boolean; // चारा विकास
+    agroforestry: boolean; // वन खेती
+    fruitFodder: boolean; // फल, चारा
+  };
+  wastelandWorks: NetPlanWastelandWorkRow[];
+
+  // Page 2: 2. नाला उपचार
+  nalaWorks: NetPlanNalaWorkRow[];
+
+  // Page 3: 3. खेती योग्य जमीन में होने वाले कार्य
+  cultivableActivities: {
+    unirrigatedSingleCrop: boolean; // असिंचित एक फसली
+    unirrigatedDoubleCrop: boolean; // असिंचित दो फसली
+    irrigatedMultiCrop: boolean; // सिंचित भूमि दो/तीन फसली
+    agriHorticulture: boolean; // कृषि, फलोउद्यान
+  };
+  cultivableWorks: NetPlanCultivableWorkRow[];
+
+  // Page 3: हस्ताक्षर (Signatures / Verification Names)
+  signatures: {
+    farmerCouple: string; // किसान दंपत्ति के हस्ताक्षर
+    technicalWorker: string; // तकनीकी कार्यकर्ता के हस्ताक्षर
+    vasundharaSevak: string; // वसुंधरा सेवक के हस्ताक्षर
+    communityOrganizer: string; // सामुदायिक संगठक के हस्ताक्षर
+  };
+}
+
+export interface Form10NetPlanRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village: VillageType;
+  farmerName: string;
+  uniqueId: string;
+  khasraNo: string;
+  planDate: string;
+  totalAreaHa: number;
+  irrigatedLandHa: number;
+  unirrigatedLandHa: number;
+  wastelandHa: number;
+  netPlanData: NetPlanData;
 }
