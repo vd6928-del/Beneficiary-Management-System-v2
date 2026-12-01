@@ -126,10 +126,18 @@ service cloud.firestore {
       return isValidId(data.createdByUid) &&
         isBoundedString(data.createdByEmail, 3, 200) &&
         (!('role' in data) || isValidRole(data.role)) &&
+        isOptionalBoundedString(data, 'organizationId', 128) &&
+        isOptionalBoundedString(data, 'organizationName', 200) &&
+        isOptionalBoundedString(data, 'projectId', 128) &&
+        isOptionalBoundedString(data, 'projectName', 200) &&
         isOptionalBoundedString(data, 'stateName', 120) &&
         isOptionalBoundedString(data, 'districtName', 120) &&
+        isOptionalBoundedString(data, 'tehsilName', 120) &&
         isOptionalBoundedString(data, 'blockName', 120) &&
+        isOptionalBoundedString(data, 'clusterName', 120) &&
         isOptionalBoundedString(data, 'villageName', 120) &&
+        isOptionalBoundedString(data, 'month', 40) &&
+        isOptionalBoundedString(data, 'entryDate', 40) &&
         (!('assignedVillages' in data) || isValidVillagesList(data.assignedVillages)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -222,9 +230,10 @@ service cloud.firestore {
         data.keys().hasOnly([
           'uniqueId', 'name', 'fatherHusbandName', 'gender', 'village',
           'cluster', 'gramPanchayat', 'samagraId', 'mobileNo', 'hamletTola',
-          'headOfHH', 'role', 'stateName', 'districtName', 'blockName',
-          'villageName', 'assignedVillages', 'createdByUid', 'createdByEmail',
-          'createdAt', 'updatedAt'
+          'headOfHH', 'role', 'organizationId', 'organizationName', 'projectId',
+          'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
+          'clusterName', 'villageName', 'month', 'entryDate', 'assignedVillages',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.uniqueId, 1, 120) &&
         isBoundedString(data.name, 1, 160) &&
@@ -251,9 +260,10 @@ service cloud.firestore {
           'cluster', 'village', 'uniqueId', 'nameOfFarmer', 'fatherHusbandName',
           'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
           'unit1Name', 'unit1Value', 'unit2Name', 'unit2Value', 'unit3Name',
-          'unit3Value', 'remark', 'role', 'stateName', 'districtName', 'blockName',
-          'villageName', 'assignedVillages', 'createdByUid', 'createdByEmail',
-          'createdAt', 'updatedAt'
+          'unit3Value', 'remark', 'role', 'organizationId', 'organizationName',
+          'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
+          'blockName', 'clusterName', 'villageName', 'month', 'entryDate',
+          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.cluster, 0, 120) &&
@@ -287,8 +297,10 @@ service cloud.firestore {
           'cluster', 'gramPanchayat', 'village', 'uniqueId', 'nameOfParticipant',
           'fatherHusbandName', 'gender', 'mobileNo', 'theme', 'activityName',
           'dateOfTrainingMeeting', 'year', 'beneficiaryType', 'agenda', 'remarks',
-          'role', 'stateName', 'districtName', 'blockName', 'villageName',
-          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'role', 'organizationId', 'organizationName', 'projectId', 'projectName',
+          'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
+          'villageName', 'month', 'entryDate', 'assignedVillages', 'createdByUid',
+          'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.nameOfParticipant, 0, 160) &&
@@ -317,9 +329,10 @@ service cloud.firestore {
         data.keys().hasOnly([
           'cluster', 'village', 'uniqueId', 'nameOfFarmer', 'fatherHusbandName',
           'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
-          'areaHa', 'remark', 'role', 'stateName', 'districtName', 'blockName',
-          'villageName', 'assignedVillages', 'createdByUid', 'createdByEmail',
-          'createdAt', 'updatedAt'
+          'areaHa', 'remark', 'role', 'organizationId', 'organizationName',
+          'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
+          'blockName', 'clusterName', 'villageName', 'month', 'entryDate',
+          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.cluster, 0, 120) &&
@@ -353,9 +366,10 @@ service cloud.firestore {
           'implementationBy', 'scheme', 'estimatedAmount', 'planSubmittedDate',
           'sanctionDate', 'tsAs', 'areaCoveredHa', 'workStatus', 'workStartingDate',
           'workCompletionDate', 'completionYear', 'actualExpenses', 'evidencePhoto',
-          'evidenceProceedings', 'evidenceLetter', 'role', 'stateName', 'districtName',
-          'blockName', 'villageName', 'assignedVillages',
-          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'evidenceProceedings', 'evidenceLetter', 'role', 'organizationId',
+          'organizationName', 'projectId', 'projectName', 'stateName', 'districtName',
+          'tehsilName', 'blockName', 'clusterName', 'villageName', 'month', 'entryDate',
+          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.nameOfBeneficiary, 0, 160) &&
@@ -377,8 +391,10 @@ service cloud.firestore {
           'fatherHusbandName', 'gender', 'theme', 'activity', 'beneficiaryType',
           'khasraNo', 'contributionAmount', 'receiptNo', 'uniqueId', 'mobileNo',
           'areaCoveredHac', 'photo1', 'photo2', 'relatedDocuments',
-          'role', 'stateName', 'districtName', 'blockName', 'villageName',
-          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'role', 'organizationId', 'organizationName', 'projectId', 'projectName',
+          'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
+          'villageName', 'month', 'entryDate', 'assignedVillages', 'createdByUid',
+          'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.nameOfFarmer, 0, 160) &&
@@ -401,9 +417,10 @@ service cloud.firestore {
           'theme', 'activityName', 'year', 'season', 'dateOfFFS', 'nameOfFarmer',
           'fatherHusbandName', 'gender', 'uniqueId', 'beneficiaryType', 'mobileNo',
           'totalPresenceIncludingPrevious', 'totalPresenceInExposureVisit',
-          'nameOfCrop', 'topicOfFFS', 'role', 'stateName', 'districtName',
-          'blockName', 'villageName', 'assignedVillages', 'createdByUid',
-          'createdByEmail', 'createdAt', 'updatedAt'
+          'nameOfCrop', 'topicOfFFS', 'role', 'organizationId', 'organizationName',
+          'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
+          'blockName', 'clusterName', 'villageName', 'month', 'entryDate',
+          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.nameOfFarmer, 0, 160) &&
@@ -423,8 +440,10 @@ service cloud.firestore {
           'village', 'placeOfMeeting', 'year', 'date', 'nameOfParticipant',
           'headOfHH', 'hamletTola', 'samagraIdNo', 'mobileNo', 'meetingsAttended',
           'agenda', 'decisionTaken', 'activityImplementation',
-          'role', 'stateName', 'districtName', 'blockName', 'villageName',
-          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'role', 'organizationId', 'organizationName', 'projectId', 'projectName',
+          'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
+          'villageName', 'month', 'entryDate', 'assignedVillages', 'createdByUid',
+          'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.nameOfParticipant, 0, 160) &&
@@ -468,8 +487,10 @@ service cloud.firestore {
           'expOnFertilizer', 'expOnWeeding', 'expOnIrrigation', 'expOnTools',
           'expOnIpm', 'expOnNpm', 'otherExp', 'totalExp', 'totalProductionKg',
           'sellValue', 'netProfit', 'photo1', 'photo2', 'relatedDocuments',
-          'role', 'stateName', 'districtName', 'blockName', 'villageName',
-          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'role', 'organizationId', 'organizationName', 'projectId', 'projectName',
+          'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
+          'villageName', 'month', 'entryDate', 'assignedVillages', 'createdByUid',
+          'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.nameOfFarmer, 0, 160) &&
@@ -495,8 +516,10 @@ service cloud.firestore {
           'nonAgriEtLoss', 'waterLeftForCrops', 'kharifTotalWater',
           'kharifWaterIndex', 'remainingAfterKharif', 'rabiSummerTotalWater',
           'finalWaterBalance', 'rabiWaterIndex', 'status', 'budgetData',
-          'role', 'stateName', 'districtName', 'blockName', 'villageName',
-          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'role', 'organizationId', 'organizationName', 'projectId', 'projectName',
+          'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
+          'villageName', 'month', 'entryDate', 'assignedVillages', 'createdByUid',
+          'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.monthYear, 0, 60) &&
@@ -519,9 +542,10 @@ service cloud.firestore {
         data.keys().hasOnly([
           'village', 'farmerName', 'uniqueId', 'khasraNo', 'planDate',
           'totalAreaHa', 'irrigatedLandHa', 'unirrigatedLandHa', 'wastelandHa',
-          'netPlanData', 'role', 'stateName', 'districtName', 'blockName',
-          'villageName', 'assignedVillages', 'createdByUid', 'createdByEmail',
-          'createdAt', 'updatedAt'
+          'netPlanData', 'role', 'organizationId', 'organizationName', 'projectId',
+          'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
+          'clusterName', 'villageName', 'month', 'entryDate', 'assignedVillages',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.farmerName, 1, 160) &&
@@ -536,21 +560,69 @@ service cloud.firestore {
         hasValidAuditGeoMetadata(data);
     }
 
+    function isValidOrganization(data) {
+      return data.keys().hasAll([
+          'name', 'code', 'stateName', 'districtName', 'description', 'status',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'code', 'stateName', 'districtName', 'description',
+          'contactPerson', 'contactEmail', 'contactPhone', 'status',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.name, 1, 200) &&
+        isBoundedString(data.code, 1, 60) &&
+        isBoundedString(data.stateName, 0, 120) &&
+        isBoundedString(data.districtName, 0, 120) &&
+        isBoundedString(data.description, 0, 1500) &&
+        isOptionalBoundedString(data, 'contactPerson', 160) &&
+        isOptionalBoundedString(data, 'contactEmail', 200) &&
+        isOptionalBoundedString(data, 'contactPhone', 30) &&
+        data.status in ['Active', 'Inactive'] &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDropdownOption(data) {
+      return data.keys().hasAll([
+          'fieldKey', 'value', 'createdByUid', 'createdByEmail',
+          'createdByRole', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'fieldKey', 'value', 'createdByUid', 'createdByEmail',
+          'createdByRole', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.fieldKey, 1, 120) &&
+        isBoundedString(data.value, 1, 200) &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        isValidRole(data.createdByRole) &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
     function isValidProject(data) {
       return data.keys().hasAll([
           'name', 'code', 'stateName', 'districtName', 'description', 'status',
           'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'name', 'code', 'stateName', 'districtName', 'blockName', 'villageName',
+          'organizationId', 'organizationName', 'name', 'code', 'stateName',
+          'districtName', 'tehsil', 'blockName', 'clusterName', 'villageName',
           'description', 'status', 'createdByUid', 'createdByEmail',
           'createdAt', 'updatedAt'
         ]) &&
+        isOptionalBoundedString(data, 'organizationId', 128) &&
+        isOptionalBoundedString(data, 'organizationName', 200) &&
         isBoundedString(data.name, 1, 200) &&
         isBoundedString(data.code, 1, 60) &&
         isBoundedString(data.stateName, 0, 120) &&
         isBoundedString(data.districtName, 0, 120) &&
+        isOptionalBoundedString(data, 'tehsil', 120) &&
         isOptionalBoundedString(data, 'blockName', 120) &&
+        isOptionalBoundedString(data, 'clusterName', 120) &&
         isOptionalBoundedString(data, 'villageName', 120) &&
         isBoundedString(data.description, 0, 1500) &&
         data.status in ['Active', 'Completed', 'On Hold'] &&
@@ -791,8 +863,9 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'uniqueId', 'name', 'fatherHusbandName', 'gender', 'village',
           'cluster', 'gramPanchayat', 'samagraId', 'mobileNo', 'hamletTola',
-          'headOfHH', 'stateName', 'districtName', 'blockName', 'villageName',
-          'updatedAt'
+          'headOfHH', 'organizationId', 'organizationName', 'projectId', 'projectName',
+          'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
+          'villageName', 'month', 'entryDate', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -827,8 +900,9 @@ service cloud.firestore {
           'cluster', 'village', 'uniqueId', 'nameOfFarmer', 'fatherHusbandName',
           'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
           'unit1Name', 'unit1Value', 'unit2Name', 'unit2Value', 'unit3Name',
-          'unit3Value', 'remark', 'stateName', 'districtName', 'blockName',
-          'villageName', 'updatedAt'
+          'unit3Value', 'remark', 'organizationId', 'organizationName', 'projectId',
+          'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
+          'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -863,7 +937,9 @@ service cloud.firestore {
           'cluster', 'gramPanchayat', 'village', 'uniqueId', 'nameOfParticipant',
           'fatherHusbandName', 'gender', 'mobileNo', 'theme', 'activityName',
           'dateOfTrainingMeeting', 'year', 'beneficiaryType', 'agenda', 'remarks',
-          'stateName', 'districtName', 'blockName', 'villageName', 'updatedAt'
+          'organizationId', 'organizationName', 'projectId', 'projectName',
+          'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
+          'villageName', 'month', 'entryDate', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -897,8 +973,9 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'cluster', 'village', 'uniqueId', 'nameOfFarmer', 'fatherHusbandName',
           'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
-          'areaHa', 'remark', 'stateName', 'districtName', 'blockName',
-          'villageName', 'updatedAt'
+          'areaHa', 'remark', 'organizationId', 'organizationName', 'projectId',
+          'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
+          'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -937,8 +1014,9 @@ service cloud.firestore {
           'implementationBy', 'scheme', 'estimatedAmount', 'planSubmittedDate',
           'sanctionDate', 'tsAs', 'areaCoveredHa', 'workStatus', 'workStartingDate',
           'workCompletionDate', 'completionYear', 'actualExpenses', 'evidencePhoto',
-          'evidenceProceedings', 'evidenceLetter', 'stateName', 'districtName',
-          'blockName', 'villageName', 'updatedAt'
+          'evidenceProceedings', 'evidenceLetter', 'organizationId', 'organizationName',
+          'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
+          'blockName', 'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -974,7 +1052,9 @@ service cloud.firestore {
           'fatherHusbandName', 'gender', 'theme', 'activity', 'beneficiaryType',
           'khasraNo', 'contributionAmount', 'receiptNo', 'uniqueId', 'mobileNo',
           'areaCoveredHac', 'photo1', 'photo2', 'relatedDocuments',
-          'stateName', 'districtName', 'blockName', 'villageName', 'updatedAt'
+          'organizationId', 'organizationName', 'projectId', 'projectName',
+          'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
+          'villageName', 'month', 'entryDate', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -1010,8 +1090,9 @@ service cloud.firestore {
           'theme', 'activityName', 'year', 'season', 'dateOfFFS', 'nameOfFarmer',
           'fatherHusbandName', 'gender', 'uniqueId', 'beneficiaryType', 'mobileNo',
           'totalPresenceIncludingPrevious', 'totalPresenceInExposureVisit',
-          'nameOfCrop', 'topicOfFFS', 'stateName', 'districtName', 'blockName',
-          'villageName', 'updatedAt'
+          'nameOfCrop', 'topicOfFFS', 'organizationId', 'organizationName',
+          'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
+          'blockName', 'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -1046,7 +1127,9 @@ service cloud.firestore {
           'village', 'placeOfMeeting', 'year', 'date', 'nameOfParticipant',
           'headOfHH', 'hamletTola', 'samagraIdNo', 'mobileNo', 'meetingsAttended',
           'agenda', 'decisionTaken', 'activityImplementation',
-          'stateName', 'districtName', 'blockName', 'villageName', 'updatedAt'
+          'organizationId', 'organizationName', 'projectId', 'projectName',
+          'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
+          'villageName', 'month', 'entryDate', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -1101,7 +1184,9 @@ service cloud.firestore {
           'expOnFertilizer', 'expOnWeeding', 'expOnIrrigation', 'expOnTools',
           'expOnIpm', 'expOnNpm', 'otherExp', 'totalExp', 'totalProductionKg',
           'sellValue', 'netProfit', 'photo1', 'photo2', 'relatedDocuments',
-          'stateName', 'districtName', 'blockName', 'villageName', 'updatedAt'
+          'organizationId', 'organizationName', 'projectId', 'projectName',
+          'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
+          'villageName', 'month', 'entryDate', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -1139,7 +1224,9 @@ service cloud.firestore {
           'nonAgriEtLoss', 'waterLeftForCrops', 'kharifTotalWater',
           'kharifWaterIndex', 'remainingAfterKharif', 'rabiSummerTotalWater',
           'finalWaterBalance', 'rabiWaterIndex', 'status', 'budgetData',
-          'stateName', 'districtName', 'blockName', 'villageName', 'updatedAt'
+          'organizationId', 'organizationName', 'projectId', 'projectName',
+          'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
+          'villageName', 'month', 'entryDate', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -1173,8 +1260,9 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'village', 'farmerName', 'uniqueId', 'khasraNo', 'planDate',
           'totalAreaHa', 'irrigatedLandHa', 'unirrigatedLandHa', 'wastelandHa',
-          'netPlanData', 'stateName', 'districtName', 'blockName', 'villageName',
-          'updatedAt'
+          'netPlanData', 'organizationId', 'organizationName', 'projectId',
+          'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
+          'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -1182,6 +1270,48 @@ service cloud.firestore {
         isValidId(recordId) &&
         isManagerOrAbove() &&
         hasVillageScope(existing().village);
+    }
+
+    // 13c. Implementing Organizations (Read by active users, managed by Manager+)
+    match /organizations/{orgId} {
+      allow get: if isVerifiedUser() && isValidId(orgId) && isActiveUser();
+      allow list: if isVerifiedUser() && isActiveUser() && (
+        isManagerOrAbove() || resource.data.status in ['Active', 'Inactive']
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(orgId) &&
+        isValidOrganization(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isManagerOrAbove();
+      allow update: if isVerifiedUser() &&
+        isValidId(orgId) &&
+        isValidOrganization(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'code', 'stateName', 'districtName', 'description',
+          'contactPerson', 'contactEmail', 'contactPhone', 'status', 'updatedAt'
+        ]) &&
+        isManagerOrAbove();
+      allow delete: if isVerifiedUser() && isValidId(orgId) && isManagerOrAbove();
+    }
+
+    // 13d. Managed Dropdown Options (Read by active users, added/deleted by Manager+)
+    match /dropdown_options/{optionId} {
+      allow get: if isVerifiedUser() && isValidId(optionId) && isActiveUser();
+      allow list: if isVerifiedUser() && isActiveUser();
+      allow create: if isVerifiedUser() &&
+        isValidId(optionId) &&
+        isValidDropdownOption(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (!('updatedAt' in incoming()) || incoming().updatedAt == request.time) &&
+        isManagerOrAbove();
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(optionId) && isManagerOrAbove();
     }
 
     // 14. Projects & Master-Gated Subcollections (Locations & Team)
@@ -1204,7 +1334,9 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'code', 'stateName', 'districtName', 'description', 'status', 'updatedAt'
+          'organizationId', 'organizationName', 'name', 'code', 'stateName',
+          'districtName', 'tehsil', 'blockName', 'clusterName', 'villageName',
+          'description', 'status', 'updatedAt'
         ]) &&
         isManagerOrAbove();
       allow delete: if isVerifiedUser() && isValidId(projectId) && isManagerOrAbove();
@@ -1224,7 +1356,20 @@ service cloud.firestore {
           (!('updatedAt' in incoming()) || incoming().updatedAt == request.time) &&
           isManagerOrAbove() &&
           exists(/databases/$(database)/documents/projects/$(projectId));
-        allow update: if false;
+        allow update: if isVerifiedUser() &&
+          isValidId(projectId) &&
+          isValidId(locationId) &&
+          isValidProjectLocation(incoming(), projectId) &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'tehsil', 'block', 'blockName', 'cluster', 'village', 'villageName',
+            'gramPanchayat', 'stateName', 'districtName', 'updatedAt'
+          ]) &&
+          isManagerOrAbove() &&
+          exists(/databases/$(database)/documents/projects/$(projectId));
         allow delete: if isVerifiedUser() && isValidId(projectId) && isValidId(locationId) &&
           isManagerOrAbove();
       }

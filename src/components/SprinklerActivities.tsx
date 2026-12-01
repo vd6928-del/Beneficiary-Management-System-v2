@@ -3,11 +3,31 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Form5SprinklerActivity, Beneficiary, VILLAGES, VillageType } from '../types';
 import { generateId } from '../utils';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
-import { PlusCircle, Search, Edit2, Trash2, Download, Check, Droplets, RefreshCw } from 'lucide-react';
+import {
+  DatePeriodPicker,
+  DropdownManagerButton,
+  EMPTY_PROJECT_GEO,
+  ManagedDropdown,
+  ProjectGeoLinkSelector,
+  ProjectGeoSelection,
+} from './FormFieldControls';
+import RecordDetailModal from './RecordDetailModal';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
+import {
+  AlertCircle,
+  Check,
+  Download,
+  Droplets,
+  Edit2,
+  Eye,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 
 interface SprinklerActivitiesProps {
   sprinklers: Form5SprinklerActivity[];
@@ -19,7 +39,31 @@ interface SprinklerActivitiesProps {
   hideSummaryTable?: boolean;
   hideEntryForm?: boolean;
   onShowEntryForm?: () => void;
+  externalEditRecord?: Form5SprinklerActivity | null;
+  onClearExternalEdit?: () => void;
 }
+
+const DEFAULT_SPRINKLER_THEMES = [
+  'Micro Irrigation',
+  'Water Use Efficiency',
+  'Climate Resilient Agriculture',
+];
+
+const DEFAULT_SPRINKLER_ACTIVITIES = [
+  'Sprinkler Set Installation (15 Nozzles)',
+  'Sprinkler Set Installation (30 Nozzles)',
+  'Mini Sprinkler System',
+  'Drip Irrigation System',
+  'Portable Rain Gun Unit',
+];
+
+const DROPDOWN_MANAGER_FIELDS = [
+  { fieldKey: 'village_name', label: 'Village' },
+  { fieldKey: 'cluster_name', label: 'Cluster' },
+  { fieldKey: 'gram_panchayat', label: 'Gram Panchayat' },
+  { fieldKey: 'sprinkler_theme', label: 'Theme' },
+  { fieldKey: 'sprinkler_activity', label: 'Activity / Intervention' },
+];
 
 export default function SprinklerActivities({
   sprinklers,
@@ -30,16 +74,25 @@ export default function SprinklerActivities({
   onExportCSV,
   hideSummaryTable = false,
   hideEntryForm = false,
-  onShowEntryForm
+  onShowEntryForm,
+  externalEditRecord,
+  onClearExternalEdit,
 }: SprinklerActivitiesProps) {
+  const { allVillages, allClusters, allGramPanchayats } = usePortalConfig();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [viewingRecord, setViewingRecord] = useState<Form5SprinklerActivity | null>(null);
+
+  const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
 
   // Form Fields
   const [cluster, setCluster] = useState('');
   const [gramPanchayat, setGramPanchayat] = useState('');
   const [village, setVillage] = useState<VillageType>('Sukhram');
   const [year, setYear] = useState('2025-26');
+  const [month, setMonth] = useState('');
+  const [entryDate, setEntryDate] = useState('');
   const [nameOfFarmer, setNameOfFarmer] = useState('');
   const [fatherHusbandName, setFatherHusbandName] = useState('');
   const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
@@ -59,6 +112,12 @@ export default function SprinklerActivities({
   // Table Search
   const [searchTerm, setSearchTerm] = useState('');
 
+  const handleProjectGeoChange = (next: ProjectGeoSelection) => {
+    setProjectGeo(next);
+    if (next.clusterName) setCluster(next.clusterName);
+    if (next.villageName) setVillage(next.villageName);
+  };
+
   const handleAutofill = (b: Beneficiary) => {
     setUniqueId(b.uniqueId);
     setNameOfFarmer(b.name);
@@ -68,15 +127,42 @@ export default function SprinklerActivities({
     if (b.cluster) setCluster(b.cluster);
     if (b.gramPanchayat) setGramPanchayat(b.gramPanchayat);
     if (b.mobileNo) setMobileNo(b.mobileNo);
+    if (b.projectId || b.organizationId || b.stateName || b.districtName) {
+      setProjectGeo((prev) => ({
+        ...prev,
+        organizationId: b.organizationId || prev.organizationId,
+        organizationName: b.organizationName || prev.organizationName,
+        projectId: b.projectId || prev.projectId,
+        projectName: b.projectName || prev.projectName,
+        stateName: b.stateName || prev.stateName,
+        districtName: b.districtName || prev.districtName,
+        tehsilName: b.tehsilName || prev.tehsilName,
+        blockName: b.blockName || prev.blockName,
+        clusterName: b.clusterName || b.cluster || prev.clusterName,
+        villageName: b.village || prev.villageName,
+      }));
+    }
+    setFormError(null);
+  };
+
+  const clearSelectedBeneficiary = () => {
+    setUniqueId('');
+    setNameOfFarmer('');
+    setFatherHusbandName('');
+    setGender('Male');
+    setMobileNo('');
   };
 
   const handleEdit = (s: Form5SprinklerActivity) => {
     setIsEditing(true);
     setEditId(s.id);
+    setFormError(null);
     setCluster(s.cluster);
     setGramPanchayat(s.gramPanchayat);
     setVillage(s.village);
     setYear(s.year);
+    setMonth(s.month || '');
+    setEntryDate(s.entryDate || '');
     setNameOfFarmer(s.nameOfFarmer);
     setFatherHusbandName(s.fatherHusbandName);
     setGender(s.gender);
@@ -92,18 +178,40 @@ export default function SprinklerActivities({
     setPhoto1(s.photo1 || 'Available');
     setPhoto2(s.photo2 || 'Available');
     setRelatedDocuments(s.relatedDocuments || '');
+    setProjectGeo({
+      organizationId: s.organizationId || '',
+      organizationName: s.organizationName || '',
+      projectId: s.projectId || '',
+      projectName: s.projectName || '',
+      stateName: s.stateName || 'Madhya Pradesh',
+      districtName: s.districtName || 'Mandla',
+      tehsilName: s.tehsilName || '',
+      blockName: s.blockName || '',
+      clusterName: s.clusterName || s.cluster || '',
+      villageName: s.village || '',
+    });
     onShowEntryForm?.();
-
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  useEffect(() => {
+    if (externalEditRecord) {
+      handleEdit(externalEditRecord);
+      onClearExternalEdit?.();
+    }
+  }, [externalEditRecord]);
 
   const resetForm = () => {
     setIsEditing(false);
     setEditId(null);
+    setFormError(null);
+    setProjectGeo(EMPTY_PROJECT_GEO);
     setCluster('');
     setGramPanchayat('');
     setVillage('Sukhram');
     setYear('2025-26');
+    setMonth('');
+    setEntryDate('');
     setNameOfFarmer('');
     setFatherHusbandName('');
     setGender('Male');
@@ -123,17 +231,33 @@ export default function SprinklerActivities({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nameOfFarmer || !uniqueId || !activity || contributionAmount === '' || areaCoveredHac === '') {
-      alert("Farmer Name, Unique ID, Activity, Contribution, and Area Covered are required.");
+    if (!uniqueId.trim() || !nameOfFarmer.trim()) {
+      setFormError('Please select a Farmer strictly from the Beneficiary Master list.');
       return;
     }
+    if (!activity.trim() || contributionAmount === '' || areaCoveredHac === '') {
+      setFormError('Activity, Contribution Amount, and Area Covered (ha) are required.');
+      return;
+    }
+    setFormError(null);
 
     const sprinklerData: Form5SprinklerActivity = {
       id: isEditing && editId ? editId : generateId(),
-      cluster: cluster.trim() || `${village} Cluster`,
+      organizationId: projectGeo.organizationId || undefined,
+      organizationName: projectGeo.organizationName || undefined,
+      projectId: projectGeo.projectId || undefined,
+      projectName: projectGeo.projectName || undefined,
+      stateName: projectGeo.stateName || undefined,
+      districtName: projectGeo.districtName || undefined,
+      tehsilName: projectGeo.tehsilName || undefined,
+      blockName: projectGeo.blockName || undefined,
+      clusterName: projectGeo.clusterName || cluster.trim() || `${village} Cluster`,
+      cluster: cluster.trim() || projectGeo.clusterName || `${village} Cluster`,
       gramPanchayat: gramPanchayat.trim() || `${village} GP`,
       village,
       year,
+      month: month || undefined,
+      entryDate: entryDate || undefined,
       nameOfFarmer: nameOfFarmer.trim(),
       fatherHusbandName: fatherHusbandName.trim(),
       gender,
@@ -149,9 +273,10 @@ export default function SprinklerActivities({
       photo1,
       photo2,
       relatedDocuments: relatedDocuments.trim() || undefined,
-      createdAt: isEditing && editId 
-        ? (sprinklers.find(sp => sp.id === editId)?.createdAt || new Date().toISOString()) 
-        : new Date().toISOString()
+      createdAt:
+        isEditing && editId
+          ? sprinklers.find((sp) => sp.id === editId)?.createdAt || new Date().toISOString()
+          : new Date().toISOString(),
     };
 
     if (isEditing) {
@@ -162,451 +287,512 @@ export default function SprinklerActivities({
     resetForm();
   };
 
-  const filtered = sprinklers.filter(s => 
-    s.nameOfFarmer.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    s.uniqueId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    s.activity.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    s.receiptNo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    s.village.toLowerCase().includes(searchTerm.toLowerCase())
+  const filtered = sprinklers.filter(
+    (s) =>
+      s.nameOfFarmer.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      s.uniqueId.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      s.activity.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      s.receiptNo.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      s.village.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
       {/* Left Column: Form */}
       {!hideEntryForm && (
-      <div className={`${hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5'} bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}>
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-xl bg-sky-100 flex items-center justify-center text-sky-700">
-            <Droplets className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-xl font-bold text-gray-900">
-              {isEditing ? 'Edit Sprinkler Activity' : 'Record Sprinkler Activity'}
-            </h2>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Form 5: Micro irrigation, sprinkler sets, subsidies, and farmer shares.
-            </p>
-          </div>
-        </div>
-
-        {!isEditing && (
-          <BeneficiarySearchSelect beneficiaries={beneficiaries} onSelect={handleAutofill} />
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Village <span className="text-red-500">*</span>
-              </label>
-              <select
-                value={village}
-                onChange={(e) => setVillage(e.target.value as VillageType)}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-              >
-                {VILLAGES.map(v => (
-                  <option key={v} value={v}>{v}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Farmer Unique ID <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={uniqueId}
-                onChange={(e) => setUniqueId(e.target.value)}
-                placeholder="BEN-SUK-123"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
-                required
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Name of Farmer <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={nameOfFarmer}
-                onChange={(e) => setNameOfFarmer(e.target.value)}
-                placeholder="Farmer's Full Name"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Father / Husband Name
-              </label>
-              <input
-                type="text"
-                value={fatherHusbandName}
-                onChange={(e) => setFatherHusbandName(e.target.value)}
-                placeholder="Relative's Name"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Gender
-              </label>
-              <div className="flex gap-2">
-                {(['Male', 'Female', 'Other'] as const).map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => setGender(g)}
-                    className={`flex-1 py-1.5 px-3 text-xs border rounded-lg font-medium transition-all ${
-                      gender === g 
-                        ? 'bg-sky-600 text-white border-sky-600' 
-                        : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
-                    }`}
-                  >
-                    {g}
-                  </button>
-                ))}
+        <div
+          className={`${
+            hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5'
+          } bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}
+        >
+          <div className="flex items-start justify-between gap-3 mb-5">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-sky-100 flex items-center justify-center text-sky-700 shrink-0">
+                <Droplets className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-gray-900">
+                  {isEditing ? 'Edit Sprinkler Activity' : 'Record Sprinkler Activity'}
+                </h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Form 5: Micro irrigation, sprinkler sets, subsidies, and farmer shares.
+                </p>
               </div>
             </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Mobile Number
-              </label>
-              <input
-                type="tel"
-                value={mobileNo}
-                onChange={(e) => setMobileNo(e.target.value)}
-                placeholder="Mobile Number"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Year
-              </label>
-              <select
-                value={year}
-                onChange={(e) => setYear(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-              >
-                <option value="2024-25">2024-25</option>
-                <option value="2025-26">2025-26</option>
-                <option value="2026-27">2026-27</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Cluster
-              </label>
-              <input
-                type="text"
-                value={cluster}
-                onChange={(e) => setCluster(e.target.value)}
-                placeholder="Cluster"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Gram Panchayat
-              </label>
-              <input
-                type="text"
-                value={gramPanchayat}
-                onChange={(e) => setGramPanchayat(e.target.value)}
-                placeholder="GP"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Theme
-              </label>
-              <input
-                type="text"
-                value={theme}
-                onChange={(e) => setTheme(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Activity / Intervention <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={activity}
-                onChange={(e) => setActivity(e.target.value)}
-                placeholder="e.g., Sprinkler installation (15 nozzles)"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
-                required
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Beneficiary type
-              </label>
-              <div className="flex gap-2">
-                {(['Direct', 'Indirect'] as const).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setBeneficiaryType(t)}
-                    className={`flex-1 py-1.5 px-3 text-xs border rounded-lg font-medium transition-all ${
-                      beneficiaryType === t 
-                        ? 'bg-sky-600 text-white border-sky-600' 
-                        : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
-                    }`}
-                  >
-                    {t}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Khasra No.
-              </label>
-              <input
-                type="text"
-                value={khasraNo}
-                onChange={(e) => setKhasraNo(e.target.value)}
-                placeholder="Land Survey No."
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Contribution (Rs) *</label>
-              <input
-                type="number"
-                value={contributionAmount}
-                onChange={(e) => setContributionAmount(e.target.value === '' ? '' : Number(e.target.value))}
-                placeholder="Contribution Amount"
-                className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Receipt No.</label>
-              <input
-                type="text"
-                value={receiptNo}
-                onChange={(e) => setReceiptNo(e.target.value)}
-                placeholder="Receipt No."
-                className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs font-mono focus:outline-none focus:ring-1 focus:ring-sky-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Area Covered (ha) *</label>
-              <input
-                type="number"
-                step="any"
-                value={areaCoveredHac}
-                onChange={(e) => setAreaCoveredHac(e.target.value === '' ? '' : Number(e.target.value))}
-                placeholder="Area in Hectare"
-                className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
-                required
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Photo-1 Status</label>
-              <select
-                value={photo1}
-                onChange={(e) => setPhoto1(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-              >
-                <option value="Available">Available</option>
-                <option value="Pending">Pending</option>
-                <option value="N/A">N/A</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Photo-2 Status</label>
-              <select
-                value={photo2}
-                onChange={(e) => setPhoto2(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-              >
-                <option value="Available">Available</option>
-                <option value="Pending">Pending</option>
-                <option value="N/A">N/A</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Related Documents & Verification remarks</label>
-            <input
-              type="text"
-              value={relatedDocuments}
-              onChange={(e) => setRelatedDocuments(e.target.value)}
-              placeholder="e.g., Land map attached, subsidy verified"
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+            <DropdownManagerButton
+              formTitle="Form 5: Sprinkler Activities"
+              fields={DROPDOWN_MANAGER_FIELDS}
             />
           </div>
 
-          <div className="pt-4 flex gap-3">
-            {isEditing && (
-              <button
-                type="button"
-                onClick={resetForm}
-                className="flex-1 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-sm font-semibold transition"
-              >
-                Cancel
+          {formError && (
+            <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{formError}</span>
+              </div>
+              <button type="button" onClick={() => setFormError(null)}>
+                <X className="w-4 h-4" />
               </button>
-            )}
-            <button
-              type="submit"
-              className="flex-1 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
-            >
-              <Check className="w-4 h-4" />
-              {isEditing ? 'Update Sprinkler Activity' : 'Add Sprinkler Record'}
-            </button>
-          </div>
-        </form>
-      </div>
+            </div>
+          )}
+
+          <ProjectGeoLinkSelector value={projectGeo} onChange={handleProjectGeoChange} />
+
+          <BeneficiarySearchSelect
+            beneficiaries={beneficiaries}
+            onSelect={handleAutofill}
+            selectedUniqueId={uniqueId}
+            selectedName={nameOfFarmer}
+            onClear={clearSelectedBeneficiary}
+            required
+          />
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Farmer Numeric Unique ID <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={uniqueId}
+                  readOnly
+                  placeholder="Select from Beneficiary Master"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono bg-slate-50 text-slate-700 cursor-not-allowed"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Name of Farmer <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={nameOfFarmer}
+                  readOnly
+                  placeholder="Auto-filled from Beneficiary Master"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-slate-50 text-slate-700 cursor-not-allowed"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Father / Husband Name
+                </label>
+                <input
+                  type="text"
+                  value={fatherHusbandName}
+                  readOnly
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-slate-50 text-slate-700 cursor-not-allowed"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Gender</label>
+                <input
+                  type="text"
+                  value={gender}
+                  readOnly
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-slate-50 text-slate-700 cursor-not-allowed"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Mobile Number
+                </label>
+                <input
+                  type="tel"
+                  value={mobileNo}
+                  onChange={(e) => setMobileNo(e.target.value)}
+                  placeholder="Mobile Number"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <ManagedDropdown
+                fieldKey="village_name"
+                label="Village"
+                value={village}
+                onChange={setVillage}
+                defaultOptions={allVillages.length ? allVillages : VILLAGES}
+                required
+                accentRingClass="focus:ring-sky-500"
+              />
+              <ManagedDropdown
+                fieldKey="cluster_name"
+                label="Cluster"
+                value={cluster}
+                onChange={setCluster}
+                defaultOptions={allClusters}
+                placeholder="Select Cluster"
+                accentRingClass="focus:ring-sky-500"
+              />
+              <ManagedDropdown
+                fieldKey="gram_panchayat"
+                label="Gram Panchayat"
+                value={gramPanchayat}
+                onChange={setGramPanchayat}
+                defaultOptions={allGramPanchayats}
+                placeholder="Select GP"
+                accentRingClass="focus:ring-sky-500"
+              />
+            </div>
+
+            <DatePeriodPicker
+              year={year}
+              month={month}
+              date={entryDate}
+              onChangeYear={setYear}
+              onChangeMonth={setMonth}
+              onChangeDate={setEntryDate}
+              dateLabel="Installation / Issue Date"
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <ManagedDropdown
+                fieldKey="sprinkler_theme"
+                label="Theme"
+                value={theme}
+                onChange={setTheme}
+                defaultOptions={DEFAULT_SPRINKLER_THEMES}
+                accentRingClass="focus:ring-sky-500"
+              />
+
+              <ManagedDropdown
+                fieldKey="sprinkler_activity"
+                label="Activity / Intervention"
+                value={activity}
+                onChange={setActivity}
+                defaultOptions={DEFAULT_SPRINKLER_ACTIVITIES}
+                required
+                placeholder="Select Irrigation Activity"
+                accentRingClass="focus:ring-sky-500"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Beneficiary Type
+                </label>
+                <div className="flex gap-2">
+                  {(['Direct', 'Indirect'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setBeneficiaryType(t)}
+                      className={`flex-1 py-2 px-3 text-xs border rounded-lg font-medium transition-all ${
+                        beneficiaryType === t
+                          ? 'bg-sky-600 text-white border-sky-600'
+                          : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Khasra No.</label>
+                <input
+                  type="text"
+                  value={khasraNo}
+                  onChange={(e) => setKhasraNo(e.target.value)}
+                  placeholder="Land Survey No."
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Contribution (Rs) *
+                </label>
+                <input
+                  type="number"
+                  value={contributionAmount}
+                  onChange={(e) =>
+                    setContributionAmount(e.target.value === '' ? '' : Number(e.target.value))
+                  }
+                  placeholder="Contribution Amount"
+                  className="w-full px-2.5 py-2 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-sky-500"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Receipt No.
+                </label>
+                <input
+                  type="text"
+                  value={receiptNo}
+                  onChange={(e) => setReceiptNo(e.target.value)}
+                  placeholder="Receipt No."
+                  className="w-full px-2.5 py-2 border border-gray-200 rounded-lg text-xs font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Area Covered (ha) *
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={areaCoveredHac}
+                  onChange={(e) =>
+                    setAreaCoveredHac(e.target.value === '' ? '' : Number(e.target.value))
+                  }
+                  placeholder="Area in Hectare"
+                  className="w-full px-2.5 py-2 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-sky-500"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Photo-1 Status
+                </label>
+                <select
+                  value={photo1}
+                  onChange={(e) => setPhoto1(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                >
+                  <option value="Available">Available</option>
+                  <option value="Pending">Pending</option>
+                  <option value="N/A">N/A</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Photo-2 Status
+                </label>
+                <select
+                  value={photo2}
+                  onChange={(e) => setPhoto2(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                >
+                  <option value="Available">Available</option>
+                  <option value="Pending">Pending</option>
+                  <option value="N/A">N/A</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Related Documents &amp; Verification Remarks
+              </label>
+              <input
+                type="text"
+                value={relatedDocuments}
+                onChange={(e) => setRelatedDocuments(e.target.value)}
+                placeholder="e.g., Land map attached, subsidy verified"
+                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+              />
+            </div>
+
+            <div className="pt-4 flex gap-3">
+              {isEditing && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="flex-1 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-sm font-semibold transition"
+                >
+                  Cancel
+                </button>
+              )}
+              <button
+                type="submit"
+                className="flex-1 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
+              >
+                <Check className="w-4 h-4" />
+                {isEditing ? 'Update Sprinkler Activity' : 'Add Sprinkler Record'}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Right Column: Submitted Table */}
       {!hideSummaryTable && (
-      <div className={`${hideEntryForm ? 'lg:col-span-12' : 'lg:col-span-7'} bg-white rounded-2xl border border-gray-100 shadow-sm p-6 overflow-hidden`}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-          <div className="flex items-center gap-2">
-            <Droplets className="w-5 h-5 text-sky-600" />
-            <h2 className="text-xl font-bold text-gray-900">Sprinkler Projects Directory</h2>
-            <span className="bg-sky-100 text-sky-800 text-xs font-semibold px-2 py-0.5 rounded-full">
-              {filtered.length} entries
-            </span>
+        <div
+          className={`${
+            hideEntryForm ? 'lg:col-span-12' : 'lg:col-span-7'
+          } bg-white rounded-2xl border border-gray-100 shadow-sm p-6 overflow-hidden`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+            <div className="flex items-center gap-2">
+              <Droplets className="w-5 h-5 text-sky-600" />
+              <h2 className="text-xl font-bold text-gray-900">Sprinkler Projects Directory</h2>
+              <span className="bg-sky-100 text-sky-800 text-xs font-semibold px-2 py-0.5 rounded-full">
+                {filtered.length} entries
+              </span>
+            </div>
+
+            <button
+              onClick={onExportCSV}
+              className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export CSV
+            </button>
           </div>
 
-          <button
-            onClick={onExportCSV}
-            className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 transition"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </button>
-        </div>
+          <div className="relative mb-6">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Search by farmer, receipt no, activity, or village..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-sky-500 bg-white"
+            />
+          </div>
 
-        {/* Search */}
-        <div className="relative mb-6">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Search by farmer, receipt no, activity, or village..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-sky-500 bg-white"
-          />
-        </div>
-
-        {/* Table view */}
-        <div className="overflow-x-auto rounded-xl border border-gray-100 max-h-[600px] overflow-y-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-100">
-                <th className="p-3">Farmer Details</th>
-                <th className="p-3">Location & ID</th>
-                <th className="p-3">Activity & Theme</th>
-                <th className="p-3">Financials</th>
-                <th className="p-3">Evidences</th>
-                <th className="p-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-50">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="text-center py-12 text-gray-400">
-                    No records found.
-                  </td>
+          <div className="overflow-x-auto rounded-xl border border-gray-100 max-h-[600px] overflow-y-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-100">
+                  <th className="p-3">Farmer Details</th>
+                  <th className="p-3">Location &amp; ID</th>
+                  <th className="p-3">Activity &amp; Theme</th>
+                  <th className="p-3">Financials</th>
+                  <th className="p-3">Evidences</th>
+                  <th className="p-3 text-right">Actions</th>
                 </tr>
-              ) : (
-                filtered.map((s) => (
-                  <tr key={s.id} className="hover:bg-gray-50/50 transition-colors">
-                    <td className="p-3">
-                      <div className="font-semibold text-gray-900">{s.nameOfFarmer}</div>
-                      <div className="text-[10px] text-gray-500">Father: {s.fatherHusbandName || 'N/A'}</div>
-                      <div className="text-[10px] text-gray-400">Gender: {s.gender} • Mobile: {s.mobileNo || 'N/A'}</div>
-                    </td>
-                    <td className="p-3">
-                      <div className="font-medium text-gray-700">{s.village}</div>
-                      <div className="text-[10px] text-gray-400">GP: {s.gramPanchayat}</div>
-                      <div className="font-mono text-[9px] text-gray-500 bg-gray-100 px-1 py-0.5 rounded inline-block mt-0.5">{s.uniqueId}</div>
-                    </td>
-                    <td className="p-3">
-                      <div className="font-semibold text-sky-900">{s.activity}</div>
-                      <div className="text-[10px] text-gray-500">{s.theme} • {s.year} • {s.beneficiaryType}</div>
-                      {s.khasraNo && <div className="text-[10px] text-gray-400 font-mono">Khasra: {s.khasraNo}</div>}
-                    </td>
-                    <td className="p-3">
-                      <div className="font-semibold text-gray-700">Contr: ₹{s.contributionAmount.toLocaleString()}</div>
-                      <div className="text-[10px] text-gray-500 font-mono">Receipt: {s.receiptNo}</div>
-                      <div className="text-[10px] text-sky-700 font-bold mt-0.5">Area: {s.areaCoveredHac} ha</div>
-                    </td>
-                    <td className="p-3 space-y-0.5">
-                      <div className="text-[10px]">Photo-1: <span className={`font-semibold ${s.photo1 === 'Available' ? 'text-green-600' : 'text-amber-600'}`}>{s.photo1}</span></div>
-                      <div className="text-[10px]">Photo-2: <span className={`font-semibold ${s.photo2 === 'Available' ? 'text-green-600' : 'text-amber-600'}`}>{s.photo2}</span></div>
-                      {s.relatedDocuments && <div className="text-[9px] text-gray-400 truncate max-w-[100px]" title={s.relatedDocuments}>{s.relatedDocuments}</div>}
-                    </td>
-                    <td className="p-3 text-right">
-                      <div className="flex justify-end gap-1.5">
-                        <button
-                          onClick={() => handleEdit(s)}
-                          className="p-1.5 bg-gray-50 hover:bg-sky-50 text-gray-500 hover:text-sky-700 rounded transition"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => {
-                            if (confirm('Are you sure you want to delete this sprinkler record?')) {
-                              onDelete(s.id);
-                            }
-                          }}
-                          className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 rounded transition"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="text-center py-12 text-gray-400">
+                      No records found.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  filtered.map((s) => (
+                    <tr key={s.id} className="hover:bg-gray-50/50 transition-colors">
+                      <td className="p-3">
+                        <div className="font-semibold text-gray-900">{s.nameOfFarmer}</div>
+                        <div className="text-[10px] text-gray-500">
+                          Father: {s.fatherHusbandName || 'N/A'}
+                        </div>
+                        <div className="text-[10px] text-gray-400">
+                          {s.gender} • Mob: {s.mobileNo || 'N/A'}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <div className="font-medium text-gray-700">{s.village}</div>
+                        <div className="text-[10px] text-gray-400">GP: {s.gramPanchayat}</div>
+                        <div className="font-mono text-[9px] text-gray-500 bg-gray-100 px-1 py-0.5 rounded inline-block mt-0.5">
+                          #{s.uniqueId}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <div className="font-semibold text-sky-900">{s.activity}</div>
+                        <div className="text-[10px] text-gray-500">
+                          {s.theme} • {s.month ? `${s.month} ` : ''}
+                          {s.year} • {s.beneficiaryType}
+                        </div>
+                        {s.khasraNo && (
+                          <div className="text-[10px] text-gray-400 font-mono">
+                            Khasra: {s.khasraNo}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        <div className="font-semibold text-gray-700">
+                          Contr: ₹{s.contributionAmount.toLocaleString()}
+                        </div>
+                        <div className="text-[10px] text-gray-500 font-mono">
+                          Receipt: {s.receiptNo}
+                        </div>
+                        <div className="text-[10px] text-sky-700 font-bold mt-0.5">
+                          Area: {s.areaCoveredHac} ha
+                        </div>
+                      </td>
+                      <td className="p-3 space-y-0.5">
+                        <div className="text-[10px]">
+                          Photo-1:{' '}
+                          <span
+                            className={`font-semibold ${
+                              s.photo1 === 'Available' ? 'text-green-600' : 'text-amber-600'
+                            }`}
+                          >
+                            {s.photo1}
+                          </span>
+                        </div>
+                        <div className="text-[10px]">
+                          Photo-2:{' '}
+                          <span
+                            className={`font-semibold ${
+                              s.photo2 === 'Available' ? 'text-green-600' : 'text-amber-600'
+                            }`}
+                          >
+                            {s.photo2}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="p-3 text-right">
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            onClick={() => setViewingRecord(s)}
+                            className="p-1.5 bg-gray-50 hover:bg-blue-50 text-gray-500 hover:text-blue-700 rounded transition"
+                            title="View Details"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleEdit(s)}
+                            className="p-1.5 bg-gray-50 hover:bg-sky-50 text-gray-500 hover:text-sky-700 rounded transition"
+                            title="Edit"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => onDelete(s.id)}
+                            className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 rounded transition"
+                            title="Delete"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
       )}
+
+      <RecordDetailModal
+        isOpen={Boolean(viewingRecord)}
+        title={viewingRecord ? `Sprinkler Activity: ${viewingRecord.activity}` : ''}
+        subtitle={
+          viewingRecord
+            ? `Farmer: ${viewingRecord.nameOfFarmer} (#${viewingRecord.uniqueId}) · ${viewingRecord.village}`
+            : ''
+        }
+        record={viewingRecord}
+        onClose={() => setViewingRecord(null)}
+        onEdit={viewingRecord ? () => handleEdit(viewingRecord) : undefined}
+      />
     </div>
   );
 }

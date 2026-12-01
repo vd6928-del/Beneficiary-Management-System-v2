@@ -35,7 +35,6 @@ import {
   updateFormDocument,
 } from '../services/firestoreForms';
 import type { ModuleKey } from '../types';
-import { VILLAGES } from '../types';
 import type { DbUser } from './users';
 import { canAccessVillage, canModifyRecord, getRoleMetadata } from '../lib/roles';
 
@@ -632,7 +631,7 @@ export async function createModuleRecord(
   }
 
   const village = asString(body.village, '', 120);
-  if (!village || !VILLAGES.includes(village as any)) {
+  if (!village) {
     throw new Error('A valid village must be selected.');
   }
   if (!canAccessVillage(actor.role, actor.assignedVillages, village)) {
@@ -686,7 +685,6 @@ export async function updateModuleRecord(
   const targetVillage = asString(body.village, String(existing.village || ''), 120);
   if (
     !targetVillage ||
-    !VILLAGES.includes(targetVillage as any) ||
     !canAccessVillage(actor.role, actor.assignedVillages, targetVillage)
   ) {
     throw new Error(`You are not authorized to move this record to ${targetVillage}.`);

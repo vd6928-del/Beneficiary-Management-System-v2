@@ -7,17 +7,9 @@ import type { SecurityRole, RolePermissions } from './lib/roles';
 
 export type { SecurityRole, RolePermissions };
 
-export type VillageType =
-  | 'Sukhram'
-  | 'Ghughri'
-  | 'Maldha'
-  | 'Banar'
-  | 'Majhgoan'
-  | 'Gadadeori'
-  | 'Jeora'
-  | 'Bhaiswahi';
+export type VillageType = string;
 
-export const VILLAGES: VillageType[] = [
+export const VILLAGES: string[] = [
   'Sukhram',
   'Ghughri',
   'Maldha',
@@ -81,18 +73,50 @@ export interface AuditLogEntry {
   createdAt: string;
 }
 
+export interface OrganizationRecord {
+  id: string;
+  name: string;
+  code: string;
+  description: string;
+  stateName: string;
+  districtName: string;
+  contactPerson?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  status: 'Active' | 'Inactive';
+  createdByUid: string;
+  createdByEmail: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ProjectRecord {
   id: string;
+  organizationId?: string;
+  organizationName?: string;
   name: string;
   code: string;
   stateName: string;
   districtName: string;
+  tehsil?: string;
+  blockName?: string;
+  clusterName?: string;
   description: string;
   status: 'Active' | 'Completed' | 'On Hold';
   createdByUid: string;
   createdByEmail: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DropdownOptionRecord {
+  id: string;
+  fieldKey: string;
+  value: string;
+  createdByUid: string;
+  createdByEmail: string;
+  createdByRole: SecurityRole;
+  createdAt: string;
 }
 
 export interface ProjectLocation {
@@ -170,10 +194,18 @@ export interface RecordAuditGeoMetadata {
   createdByUid?: string;
   createdByEmail?: string;
   role?: SecurityRole;
+  organizationId?: string;
+  organizationName?: string;
+  projectId?: string;
+  projectName?: string;
   stateName?: string;
   districtName?: string;
+  tehsilName?: string;
   blockName?: string;
+  clusterName?: string;
   villageName?: string;
+  month?: string;
+  entryDate?: string;
   assignedVillages?: string[];
   createdAt: string;
 }

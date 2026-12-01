@@ -190,6 +190,7 @@ export default function App() {
   const [geoFilters, setGeoFilters] = useState<GeoProjectFilters>(EMPTY_GEO_PROJECT_FILTERS);
   const [selectedTableForm, setSelectedTableForm] = useState<FormSelectionKey>('all');
   const [rightSidebarOpen, setRightSidebarOpen] = useState<boolean>(true);
+  const [pendingEdit, setPendingEdit] = useState<{ tab: ActiveTab; record: any } | null>(null);
   const [hideFormSummaryTable, setHideFormSummaryTable] = useState<boolean>(() => {
     try {
       return localStorage.getItem('cra_hide_form_summary_table') === 'true';
@@ -517,6 +518,15 @@ export default function App() {
     }
     setActiveTab(tabId as ActiveTab);
   }, []);
+
+  const handleOpenAndEditRecord = useCallback(
+    (tabId: string, record: any) => {
+      showEntryForm();
+      handleOpenFormTab(tabId);
+      setPendingEdit({ tab: tabId as ActiveTab, record });
+    },
+    [showEntryForm, handleOpenFormTab]
+  );
 
   const openTempFormsSection = (
     mode: 'list' | 'design' | 'fill' | 'import',
@@ -966,7 +976,7 @@ export default function App() {
                   }`}
                 >
                   <FolderKanban className="w-4.5 h-4.5 shrink-0" />
-                  <span className="text-xs font-medium">Projects & Locations</span>
+                  <span className="text-xs font-medium">Organizations & Projects</span>
                 </button>
               )}
 
@@ -1196,7 +1206,7 @@ export default function App() {
               {activeTab === 'dashboard' && 'System Dashboard & All Forms Summary'}
               {activeTab === 'directory' && 'Master Beneficiary Catalog Directory'}
               {activeTab === 'allRecords' && 'All Forms Tabular Records & Data Explorer'}
-              {activeTab === 'projects' && 'Project, Team & Tehsil/Block/Cluster/Village Setup'}
+              {activeTab === 'projects' && 'Organizations, Projects & Tehsil/Block/Cluster/Village Setup'}
               {activeTab === 'tempForms' && 'Temporary Data Collection Forms'}
               {activeTab === 'security' && 'Security Levels, Users & Audit Logs'}
               {activeTab === 'cra' && 'Form 1: Climate Resilient Agriculture Activities'}
@@ -1491,6 +1501,7 @@ export default function App() {
                 filters={geoFilters}
                 onResetFilters={() => setGeoFilters(EMPTY_GEO_PROJECT_FILTERS)}
                 onOpenFormTab={handleOpenFormTab}
+                onEditRecord={handleOpenAndEditRecord}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 profile={profile}
               />
@@ -1523,6 +1534,8 @@ export default function App() {
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'directory' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}
 
@@ -1537,6 +1550,8 @@ export default function App() {
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'cra' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}
 
@@ -1551,6 +1566,8 @@ export default function App() {
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'trainings' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}
 
@@ -1567,6 +1584,8 @@ export default function App() {
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'nutrition' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}
 
@@ -1581,6 +1600,8 @@ export default function App() {
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'convergence' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}
 
@@ -1595,6 +1616,8 @@ export default function App() {
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'sprinkler' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}
 
@@ -1609,6 +1632,8 @@ export default function App() {
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'ffs' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}
 
@@ -1623,6 +1648,8 @@ export default function App() {
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'vdc' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}
 
@@ -1639,6 +1666,8 @@ export default function App() {
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'cropDemo' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}
 
@@ -1652,6 +1681,8 @@ export default function App() {
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'waterBudget' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}
 
@@ -1668,6 +1699,8 @@ export default function App() {
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'netPlan' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}
             </div>

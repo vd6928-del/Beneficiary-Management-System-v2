@@ -3,11 +3,31 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Form2TrainingMeeting, Beneficiary, VILLAGES, VillageType } from '../types';
 import { generateId } from '../utils';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
-import { PlusCircle, Search, Edit2, Trash2, Download, Check, Users, RefreshCw } from 'lucide-react';
+import {
+  DatePeriodPicker,
+  DropdownManagerButton,
+  EMPTY_PROJECT_GEO,
+  ManagedDropdown,
+  ProjectGeoLinkSelector,
+  ProjectGeoSelection,
+} from './FormFieldControls';
+import RecordDetailModal from './RecordDetailModal';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
+import {
+  AlertCircle,
+  Check,
+  Download,
+  Edit2,
+  Eye,
+  Search,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
 
 interface TrainingsMeetingsProps {
   trainings: Form2TrainingMeeting[];
@@ -19,7 +39,35 @@ interface TrainingsMeetingsProps {
   hideSummaryTable?: boolean;
   hideEntryForm?: boolean;
   onShowEntryForm?: () => void;
+  externalEditRecord?: Form2TrainingMeeting | null;
+  onClearExternalEdit?: () => void;
 }
+
+const DEFAULT_TRAINING_THEMES = [
+  'General Capacity Building',
+  'Organic & Natural Farming',
+  'Climate Resilient Agriculture',
+  'Water Budgeting & Conservation',
+  'Nutrition & Health Awareness',
+  'Governance & Institution Building',
+];
+
+const DEFAULT_TRAINING_ACTIVITIES = [
+  'Village Level Training',
+  'Vermicomposting Training',
+  'NPM / Bio-input Preparation Workshop',
+  'Exposure Visit Orientation',
+  'Water Budgeting Meeting',
+  'Farmer Group Review Meeting',
+];
+
+const DROPDOWN_MANAGER_FIELDS = [
+  { fieldKey: 'village_name', label: 'Village' },
+  { fieldKey: 'cluster_name', label: 'Cluster' },
+  { fieldKey: 'gram_panchayat', label: 'Gram Panchayat' },
+  { fieldKey: 'training_theme', label: 'Theme' },
+  { fieldKey: 'training_activity', label: 'Activity Name' },
+];
 
 export default function TrainingsMeetings({
   trainings,
@@ -30,10 +78,17 @@ export default function TrainingsMeetings({
   onExportCSV,
   hideSummaryTable = false,
   hideEntryForm = false,
-  onShowEntryForm
+  onShowEntryForm,
+  externalEditRecord,
+  onClearExternalEdit,
 }: TrainingsMeetingsProps) {
+  const { allVillages, allClusters, allGramPanchayats } = usePortalConfig();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [viewingRecord, setViewingRecord] = useState<Form2TrainingMeeting | null>(null);
+
+  const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
 
   // Form Fields
   const [cluster, setCluster] = useState('');
@@ -44,16 +99,23 @@ export default function TrainingsMeetings({
   const [fatherHusbandName, setFatherHusbandName] = useState('');
   const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
   const [mobileNo, setMobileNo] = useState('');
-  const [theme, setTheme] = useState('');
+  const [theme, setTheme] = useState('General Capacity Building');
   const [activityName, setActivityName] = useState('');
   const [dateOfTrainingMeeting, setDateOfTrainingMeeting] = useState('');
   const [year, setYear] = useState('2025-26');
+  const [month, setMonth] = useState('');
   const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect'>('Direct');
   const [agenda, setAgenda] = useState('');
   const [remarks, setRemarks] = useState('');
 
   // Table Search
   const [searchTerm, setSearchTerm] = useState('');
+
+  const handleProjectGeoChange = (next: ProjectGeoSelection) => {
+    setProjectGeo(next);
+    if (next.clusterName) setCluster(next.clusterName);
+    if (next.villageName) setVillage(next.villageName);
+  };
 
   const handleAutofill = (b: Beneficiary) => {
     setUniqueId(b.uniqueId);
@@ -64,11 +126,36 @@ export default function TrainingsMeetings({
     if (b.cluster) setCluster(b.cluster);
     if (b.gramPanchayat) setGramPanchayat(b.gramPanchayat);
     if (b.mobileNo) setMobileNo(b.mobileNo);
+    if (b.projectId || b.organizationId || b.stateName || b.districtName) {
+      setProjectGeo((prev) => ({
+        ...prev,
+        organizationId: b.organizationId || prev.organizationId,
+        organizationName: b.organizationName || prev.organizationName,
+        projectId: b.projectId || prev.projectId,
+        projectName: b.projectName || prev.projectName,
+        stateName: b.stateName || prev.stateName,
+        districtName: b.districtName || prev.districtName,
+        tehsilName: b.tehsilName || prev.tehsilName,
+        blockName: b.blockName || prev.blockName,
+        clusterName: b.clusterName || b.cluster || prev.clusterName,
+        villageName: b.village || prev.villageName,
+      }));
+    }
+    setFormError(null);
+  };
+
+  const clearSelectedBeneficiary = () => {
+    setUniqueId('');
+    setNameOfParticipant('');
+    setFatherHusbandName('');
+    setGender('Male');
+    setMobileNo('');
   };
 
   const handleEdit = (t: Form2TrainingMeeting) => {
     setIsEditing(true);
     setEditId(t.id);
+    setFormError(null);
     setCluster(t.cluster);
     setGramPanchayat(t.gramPanchayat);
     setVillage(t.village);
@@ -81,17 +168,38 @@ export default function TrainingsMeetings({
     setActivityName(t.activityName);
     setDateOfTrainingMeeting(t.dateOfTrainingMeeting);
     setYear(t.year);
+    setMonth(t.month || '');
     setBeneficiaryType(t.beneficiaryType);
     setAgenda(t.agenda);
     setRemarks(t.remarks || '');
+    setProjectGeo({
+      organizationId: t.organizationId || '',
+      organizationName: t.organizationName || '',
+      projectId: t.projectId || '',
+      projectName: t.projectName || '',
+      stateName: t.stateName || 'Madhya Pradesh',
+      districtName: t.districtName || 'Mandla',
+      tehsilName: t.tehsilName || '',
+      blockName: t.blockName || '',
+      clusterName: t.clusterName || t.cluster || '',
+      villageName: t.village || '',
+    });
     onShowEntryForm?.();
-
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  useEffect(() => {
+    if (externalEditRecord) {
+      handleEdit(externalEditRecord);
+      onClearExternalEdit?.();
+    }
+  }, [externalEditRecord]);
 
   const resetForm = () => {
     setIsEditing(false);
     setEditId(null);
+    setFormError(null);
+    setProjectGeo(EMPTY_PROJECT_GEO);
     setCluster('');
     setGramPanchayat('');
     setVillage('Sukhram');
@@ -100,10 +208,11 @@ export default function TrainingsMeetings({
     setFatherHusbandName('');
     setGender('Male');
     setMobileNo('');
-    setTheme('');
+    setTheme('General Capacity Building');
     setActivityName('');
     setDateOfTrainingMeeting('');
     setYear('2025-26');
+    setMonth('');
     setBeneficiaryType('Direct');
     setAgenda('');
     setRemarks('');
@@ -111,14 +220,28 @@ export default function TrainingsMeetings({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nameOfParticipant || !uniqueId || !activityName || !dateOfTrainingMeeting) {
-      alert("Participant Name, Unique ID, Activity, and Date are required.");
+    if (!uniqueId.trim() || !nameOfParticipant.trim()) {
+      setFormError('Please select a Participant strictly from the Beneficiary Master list.');
       return;
     }
+    if (!activityName.trim() || !dateOfTrainingMeeting) {
+      setFormError('Activity Name and Date of Training/Meeting are required.');
+      return;
+    }
+    setFormError(null);
 
     const trainingData: Form2TrainingMeeting = {
       id: isEditing && editId ? editId : generateId(),
-      cluster: cluster.trim() || `${village} Cluster`,
+      organizationId: projectGeo.organizationId || undefined,
+      organizationName: projectGeo.organizationName || undefined,
+      projectId: projectGeo.projectId || undefined,
+      projectName: projectGeo.projectName || undefined,
+      stateName: projectGeo.stateName || undefined,
+      districtName: projectGeo.districtName || undefined,
+      tehsilName: projectGeo.tehsilName || undefined,
+      blockName: projectGeo.blockName || undefined,
+      clusterName: projectGeo.clusterName || cluster.trim() || `${village} Cluster`,
+      cluster: cluster.trim() || projectGeo.clusterName || `${village} Cluster`,
       gramPanchayat: gramPanchayat.trim() || `${village} GP`,
       village,
       uniqueId: uniqueId.trim(),
@@ -129,13 +252,16 @@ export default function TrainingsMeetings({
       theme: theme.trim() || 'General Capacity Building',
       activityName: activityName.trim(),
       dateOfTrainingMeeting,
+      entryDate: dateOfTrainingMeeting,
       year,
+      month: month || undefined,
       beneficiaryType,
       agenda: agenda.trim(),
       remarks: remarks.trim() || undefined,
-      createdAt: isEditing && editId 
-        ? (trainings.find(tr => tr.id === editId)?.createdAt || new Date().toISOString()) 
-        : new Date().toISOString()
+      createdAt:
+        isEditing && editId
+          ? trainings.find((tr) => tr.id === editId)?.createdAt || new Date().toISOString()
+          : new Date().toISOString(),
     };
 
     if (isEditing) {
@@ -146,224 +272,202 @@ export default function TrainingsMeetings({
     resetForm();
   };
 
-  const filtered = trainings.filter(t => 
-    t.nameOfParticipant.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    t.uniqueId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    t.activityName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    t.agenda.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    t.village.toLowerCase().includes(searchTerm.toLowerCase())
+  const filtered = trainings.filter(
+    (t) =>
+      t.nameOfParticipant.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      t.uniqueId.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      t.activityName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      t.agenda.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      t.village.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
       {/* Left Column: Form */}
       {!hideEntryForm && (
-      <div className={`${hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5'} bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}>
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center text-indigo-700">
-            <Users className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-xl font-bold text-gray-900">
-              {isEditing ? 'Edit Training/Meeting' : 'Record Training/Meeting'}
-            </h2>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Form 2: Tracks farmer presence, agenda, and outcomes of key events.
-            </p>
-          </div>
-        </div>
-
-        {!isEditing && (
-          <BeneficiarySearchSelect beneficiaries={beneficiaries} onSelect={handleAutofill} />
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Village <span className="text-red-500">*</span>
-              </label>
-              <select
-                value={village}
-                onChange={(e) => setVillage(e.target.value as VillageType)}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                {VILLAGES.map(v => (
-                  <option key={v} value={v}>{v}</option>
-                ))}
-              </select>
+        <div
+          className={`${
+            hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5'
+          } bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}
+        >
+          <div className="flex items-start justify-between gap-3 mb-5">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center text-indigo-700 shrink-0">
+                <Users className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-gray-900">
+                  {isEditing ? 'Edit Training/Meeting' : 'Record Training/Meeting'}
+                </h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Form 2: Tracks farmer presence, agenda, and outcomes of key events.
+                </p>
+              </div>
             </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Unique ID <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={uniqueId}
-                onChange={(e) => setUniqueId(e.target.value)}
-                placeholder="BEN-SUK-123"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                required
-              />
-            </div>
+            <DropdownManagerButton
+              formTitle="Form 2: Trainings & Meetings"
+              fields={DROPDOWN_MANAGER_FIELDS}
+            />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Name of Participant <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={nameOfParticipant}
-                onChange={(e) => setNameOfParticipant(e.target.value)}
-                placeholder="Participant Name"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                required
-              />
+          {formError && (
+            <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{formError}</span>
+              </div>
+              <button type="button" onClick={() => setFormError(null)}>
+                <X className="w-4 h-4" />
+              </button>
             </div>
+          )}
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Father / Husband Name
-              </label>
-              <input
-                type="text"
-                value={fatherHusbandName}
-                onChange={(e) => setFatherHusbandName(e.target.value)}
-                placeholder="Relative's Name"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-          </div>
+          <ProjectGeoLinkSelector value={projectGeo} onChange={handleProjectGeoChange} />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Gender
-              </label>
-              <div className="flex gap-2">
-                {(['Male', 'Female', 'Other'] as const).map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => setGender(g)}
-                    className={`flex-1 py-1.5 px-3 text-xs border rounded-lg font-medium transition-all ${
-                      gender === g 
-                        ? 'bg-indigo-600 text-white border-indigo-600' 
-                        : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
-                    }`}
-                  >
-                    {g}
-                  </button>
-                ))}
+          <BeneficiarySearchSelect
+            beneficiaries={beneficiaries}
+            onSelect={handleAutofill}
+            selectedUniqueId={uniqueId}
+            selectedName={nameOfParticipant}
+            onClear={clearSelectedBeneficiary}
+            label="Select Participant strictly from Beneficiary Master"
+            required
+          />
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Beneficiary Unique ID <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={uniqueId}
+                  readOnly
+                  placeholder="Select from Beneficiary Master"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono bg-slate-50 text-slate-700 cursor-not-allowed"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Name of Participant <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={nameOfParticipant}
+                  readOnly
+                  placeholder="Auto-filled from Beneficiary Master"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-slate-50 text-slate-700 cursor-not-allowed"
+                  required
+                />
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Mobile Number
-              </label>
-              <input
-                type="tel"
-                value={mobileNo}
-                onChange={(e) => setMobileNo(e.target.value)}
-                placeholder="10-digit mobile"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Father / Husband Name
+                </label>
+                <input
+                  type="text"
+                  value={fatherHusbandName}
+                  readOnly
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-slate-50 text-slate-700 cursor-not-allowed"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Gender</label>
+                <input
+                  type="text"
+                  value={gender}
+                  readOnly
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-slate-50 text-slate-700 cursor-not-allowed"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Mobile Number
+                </label>
+                <input
+                  type="tel"
+                  value={mobileNo}
+                  onChange={(e) => setMobileNo(e.target.value)}
+                  placeholder="10-digit mobile"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <ManagedDropdown
+                fieldKey="village_name"
+                label="Village"
+                value={village}
+                onChange={setVillage}
+                defaultOptions={allVillages.length ? allVillages : VILLAGES}
+                required
+                accentRingClass="focus:ring-indigo-500"
               />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Year
-              </label>
-              <select
-                value={year}
-                onChange={(e) => setYear(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                <option value="2024-25">2024-25</option>
-                <option value="2025-26">2025-26</option>
-                <option value="2026-27">2026-27</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Cluster
-              </label>
-              <input
-                type="text"
+              <ManagedDropdown
+                fieldKey="cluster_name"
+                label="Cluster"
                 value={cluster}
-                onChange={(e) => setCluster(e.target.value)}
-                placeholder="Cluster"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                onChange={setCluster}
+                defaultOptions={allClusters}
+                placeholder="Select Cluster"
+                accentRingClass="focus:ring-indigo-500"
               />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Gram Panchayat
-              </label>
-              <input
-                type="text"
+              <ManagedDropdown
+                fieldKey="gram_panchayat"
+                label="Gram Panchayat"
                 value={gramPanchayat}
-                onChange={(e) => setGramPanchayat(e.target.value)}
-                placeholder="GP Name"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                onChange={setGramPanchayat}
+                defaultOptions={allGramPanchayats}
+                placeholder="Select GP"
+                accentRingClass="focus:ring-indigo-500"
               />
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Theme
-              </label>
-              <input
-                type="text"
+            <DatePeriodPicker
+              year={year}
+              month={month}
+              date={dateOfTrainingMeeting}
+              onChangeYear={setYear}
+              onChangeMonth={setMonth}
+              onChangeDate={setDateOfTrainingMeeting}
+              dateLabel="Training / Meeting Date"
+              requireDate
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <ManagedDropdown
+                fieldKey="training_theme"
+                label="Theme"
                 value={theme}
-                onChange={(e) => setTheme(e.target.value)}
-                placeholder="e.g., Organic Farming"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                onChange={setTheme}
+                defaultOptions={DEFAULT_TRAINING_THEMES}
+                accentRingClass="focus:ring-indigo-500"
               />
-            </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Activity Name <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
+              <ManagedDropdown
+                fieldKey="training_activity"
+                label="Activity Name"
                 value={activityName}
-                onChange={(e) => setActivityName(e.target.value)}
-                placeholder="e.g., Vermicomposting Training"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                onChange={setActivityName}
+                defaultOptions={DEFAULT_TRAINING_ACTIVITIES}
                 required
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Date <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="date"
-                value={dateOfTrainingMeeting}
-                onChange={(e) => setDateOfTrainingMeeting(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                required
+                placeholder="Select Training / Meeting"
+                accentRingClass="focus:ring-indigo-500"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1">
-                User Group type
+                User Group Type
               </label>
               <div className="flex gap-2">
                 {(['Direct', 'Indirect'] as const).map((t) => (
@@ -372,8 +476,8 @@ export default function TrainingsMeetings({
                     type="button"
                     onClick={() => setBeneficiaryType(t)}
                     className={`flex-1 py-1.5 px-3 text-xs border rounded-lg font-medium transition-all ${
-                      beneficiaryType === t 
-                        ? 'bg-indigo-600 text-white border-indigo-600' 
+                      beneficiaryType === t
+                        ? 'bg-indigo-600 text-white border-indigo-600'
                         : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
                     }`}
                   >
@@ -382,164 +486,190 @@ export default function TrainingsMeetings({
                 ))}
               </div>
             </div>
-          </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">
-              Agenda of Training/Meeting <span className="text-red-500">*</span>
-            </label>
-            <textarea
-              value={agenda}
-              onChange={(e) => setAgenda(e.target.value)}
-              placeholder="Provide a detailed description of topics covered..."
-              rows={3}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              required
-            />
-          </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Agenda of Training/Meeting <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                value={agenda}
+                onChange={(e) => setAgenda(e.target.value)}
+                placeholder="Provide a detailed description of topics covered..."
+                rows={3}
+                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                required
+              />
+            </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Remarks</label>
-            <textarea
-              value={remarks}
-              onChange={(e) => setRemarks(e.target.value)}
-              placeholder="Outcome, next actions, feedback..."
-              rows={2}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Remarks</label>
+              <textarea
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                placeholder="Outcome, next actions, feedback..."
+                rows={2}
+                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
 
-          <div className="pt-4 flex gap-3">
-            {isEditing && (
+            <div className="pt-4 flex gap-3">
+              {isEditing && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="flex-1 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-sm font-semibold transition"
+                >
+                  Cancel
+                </button>
+              )}
               <button
-                type="button"
-                onClick={resetForm}
-                className="flex-1 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-sm font-semibold transition"
+                type="submit"
+                className="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
               >
-                Cancel
+                <Check className="w-4 h-4" />
+                {isEditing ? 'Update Training' : 'Record Attendance'}
               </button>
-            )}
-            <button
-              type="submit"
-              className="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
-            >
-              <Check className="w-4 h-4" />
-              {isEditing ? 'Update Training' : 'Record Attendance'}
-            </button>
-          </div>
-        </form>
-      </div>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Right Column: Submitted Table */}
       {!hideSummaryTable && (
-      <div className={`${hideEntryForm ? 'lg:col-span-12' : 'lg:col-span-7'} bg-white rounded-2xl border border-gray-100 shadow-sm p-6 overflow-hidden`}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-          <div className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-indigo-600" />
-            <h2 className="text-xl font-bold text-gray-900 font-sans">Trainings & Meetings Attendance</h2>
-            <span className="bg-indigo-100 text-indigo-800 text-xs font-semibold px-2 py-0.5 rounded-full">
-              {filtered.length} attendees
-            </span>
+        <div
+          className={`${
+            hideEntryForm ? 'lg:col-span-12' : 'lg:col-span-7'
+          } bg-white rounded-2xl border border-gray-100 shadow-sm p-6 overflow-hidden`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+            <div className="flex items-center gap-2">
+              <Users className="w-5 h-5 text-indigo-600" />
+              <h2 className="text-xl font-bold text-gray-900 font-sans">
+                Trainings &amp; Meetings Attendance
+              </h2>
+              <span className="bg-indigo-100 text-indigo-800 text-xs font-semibold px-2 py-0.5 rounded-full">
+                {filtered.length} attendees
+              </span>
+            </div>
+
+            <button
+              onClick={onExportCSV}
+              className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export CSV
+            </button>
           </div>
 
-          <button
-            onClick={onExportCSV}
-            className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 transition"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </button>
-        </div>
+          <div className="relative mb-6">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Search attendees, activities, agendas, or villages..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+            />
+          </div>
 
-        {/* Search Input */}
-        <div className="relative mb-6">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Search attendees, activities, agendas, or villages..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
-          />
-        </div>
-
-        {/* Scrollable table container */}
-        <div className="overflow-x-auto rounded-xl border border-gray-100 max-h-[600px] overflow-y-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-100">
-                <th className="p-3">Participant</th>
-                <th className="p-3">Location & Mob</th>
-                <th className="p-3">Activity & Agenda</th>
-                <th className="p-3">Theme & Date</th>
-                <th className="p-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-50">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="text-center py-12 text-gray-400">
-                    No attendee records found.
-                  </td>
+          <div className="overflow-x-auto rounded-xl border border-gray-100 max-h-[600px] overflow-y-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-100">
+                  <th className="p-3">Participant</th>
+                  <th className="p-3">Location &amp; Mob</th>
+                  <th className="p-3">Activity &amp; Agenda</th>
+                  <th className="p-3">Theme &amp; Date</th>
+                  <th className="p-3 text-right">Actions</th>
                 </tr>
-              ) : (
-                filtered.map((t) => (
-                  <tr key={t.id} className="hover:bg-gray-50/50 transition-colors">
-                    <td className="p-3">
-                      <div className="font-semibold text-gray-900">{t.nameOfParticipant}</div>
-                      <div className="font-mono text-[10px] text-gray-400">{t.uniqueId}</div>
-                      <div className="text-[10px] text-gray-500">Rel: {t.fatherHusbandName}</div>
-                    </td>
-                    <td className="p-3">
-                      <div className="font-medium text-gray-700">{t.village}</div>
-                      <div className="text-[10px] text-gray-400">GP: {t.gramPanchayat}</div>
-                      {t.mobileNo && <div className="text-[10px] text-gray-500 font-mono">{t.mobileNo}</div>}
-                    </td>
-                    <td className="p-3">
-                      <div className="font-semibold text-indigo-900">{t.activityName}</div>
-                      <p className="text-[10px] text-gray-500 font-medium max-w-[200px]" title={t.agenda}>
-                        Agenda: <span className="text-gray-600 font-normal">{t.agenda}</span>
-                      </p>
-                      {t.remarks && (
-                        <div className="text-[9px] text-gray-400 italic max-w-[200px] truncate" title={t.remarks}>
-                          * {t.remarks}
-                        </div>
-                      )}
-                    </td>
-                    <td className="p-3">
-                      <div className="font-medium text-gray-700">{t.theme}</div>
-                      <div className="text-[10px] text-gray-400 font-mono">{t.dateOfTrainingMeeting}</div>
-                      <div className="text-[10px] text-gray-500 font-semibold">{t.year} • {t.beneficiaryType}</div>
-                    </td>
-                    <td className="p-3 text-right">
-                      <div className="flex justify-end gap-1.5">
-                        <button
-                          onClick={() => handleEdit(t)}
-                          className="p-1.5 bg-gray-50 hover:bg-indigo-50 text-gray-500 hover:text-indigo-700 rounded transition"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => {
-                            if (confirm('Are you sure you want to delete this attendance record?')) {
-                              onDelete(t.id);
-                            }
-                          }}
-                          className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 rounded transition"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="text-center py-12 text-gray-400">
+                      No attendee records found.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  filtered.map((t) => (
+                    <tr key={t.id} className="hover:bg-gray-50/50 transition-colors">
+                      <td className="p-3">
+                        <div className="font-semibold text-gray-900">{t.nameOfParticipant}</div>
+                        <div className="font-mono text-[10px] text-gray-400">#{t.uniqueId}</div>
+                        <div className="text-[10px] text-gray-500">Rel: {t.fatherHusbandName}</div>
+                      </td>
+                      <td className="p-3">
+                        <div className="font-medium text-gray-700">{t.village}</div>
+                        <div className="text-[10px] text-gray-400">GP: {t.gramPanchayat}</div>
+                        {t.mobileNo && (
+                          <div className="text-[10px] text-gray-500 font-mono">{t.mobileNo}</div>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        <div className="font-semibold text-indigo-900">{t.activityName}</div>
+                        <p
+                          className="text-[10px] text-gray-500 font-medium max-w-[200px]"
+                          title={t.agenda}
+                        >
+                          Agenda: <span className="text-gray-600 font-normal">{t.agenda}</span>
+                        </p>
+                      </td>
+                      <td className="p-3">
+                        <div className="font-medium text-gray-700">{t.theme}</div>
+                        <div className="text-[10px] text-gray-400 font-mono">
+                          {t.dateOfTrainingMeeting}
+                        </div>
+                        <div className="text-[10px] text-gray-500 font-semibold">
+                          {t.month ? `${t.month} • ` : ''}
+                          {t.year} • {t.beneficiaryType}
+                        </div>
+                      </td>
+                      <td className="p-3 text-right">
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            onClick={() => setViewingRecord(t)}
+                            className="p-1.5 bg-gray-50 hover:bg-blue-50 text-gray-500 hover:text-blue-700 rounded transition"
+                            title="View Details"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleEdit(t)}
+                            className="p-1.5 bg-gray-50 hover:bg-indigo-50 text-gray-500 hover:text-indigo-700 rounded transition"
+                            title="Edit"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => onDelete(t.id)}
+                            className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 rounded transition"
+                            title="Delete"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
       )}
+
+      <RecordDetailModal
+        isOpen={Boolean(viewingRecord)}
+        title={viewingRecord ? `Training / Meeting: ${viewingRecord.activityName}` : ''}
+        subtitle={
+          viewingRecord
+            ? `Participant: ${viewingRecord.nameOfParticipant} (#${viewingRecord.uniqueId}) · ${viewingRecord.village}`
+            : ''
+        }
+        record={viewingRecord}
+        onClose={() => setViewingRecord(null)}
+        onEdit={viewingRecord ? () => handleEdit(viewingRecord) : undefined}
+      />
     </div>
   );
 }

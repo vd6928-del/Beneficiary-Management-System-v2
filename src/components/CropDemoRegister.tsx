@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Form8CropDemoRecord,
   Beneficiary,
@@ -11,7 +11,17 @@ import {
   VillageType,
 } from '../types';
 import { generateId } from '../utils';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
+import {
+  ProjectGeoLinkSelector,
+  DatePeriodPicker,
+  ManagedDropdown,
+  DropdownManagerButton,
+  EMPTY_PROJECT_GEO,
+  ProjectGeoSelection,
+  deriveYearMonthFromDate,
+} from './FormFieldControls';
 import {
   PlusCircle,
   Search,
@@ -37,6 +47,8 @@ interface CropDemoRegisterProps {
   hideSummaryTable?: boolean;
   hideEntryForm?: boolean;
   onShowEntryForm?: () => void;
+  externalEditRecord?: Form8CropDemoRecord | null;
+  onClearExternalEdit?: () => void;
 }
 
 type YesNo = 'Yes' | 'No';
@@ -294,8 +306,14 @@ export default function CropDemoRegister({
   hideSummaryTable = false,
   hideEntryForm = false,
   onShowEntryForm,
+  externalEditRecord,
+  onClearExternalEdit,
 }: CropDemoRegisterProps) {
+  const { allVillages } = usePortalConfig();
   const [form, setForm] = useState<FormState>(INITIAL_FORM_STATE);
+  const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
+  const [month, setMonth] = useState<string>('');
+  const [selectedMasterUniqueId, setSelectedMasterUniqueId] = useState<string>('');
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<SectionId>('project');
@@ -339,6 +357,7 @@ export default function CropDemoRegister({
   }, [form.sellValue, totalExp]);
 
   const handleAutofill = (b: Beneficiary) => {
+    setSelectedMasterUniqueId(b.uniqueId);
     setForm((prev) => ({
       ...prev,
       nameOfFarmer: b.name,
@@ -347,13 +366,27 @@ export default function CropDemoRegister({
       village: b.village,
       cluster: b.cluster || prev.cluster,
       gramPanchayat: b.gramPanchayat || prev.gramPanchayat,
-      farmerIdSamagra: b.samagraId || b.uniqueId || prev.farmerIdSamagra,
+      farmerIdSamagra: b.samagraId || b.uniqueId,
       mobileNo: b.mobileNo || prev.mobileNo,
+    }));
+  };
+
+  const handleClearFarmer = () => {
+    setSelectedMasterUniqueId('');
+    setForm((prev) => ({
+      ...prev,
+      nameOfFarmer: '',
+      fatherHusbandName: '',
+      farmerIdSamagra: '',
+      mobileNo: '',
     }));
   };
 
   const resetForm = () => {
     setForm(INITIAL_FORM_STATE);
+    setProjectGeo(EMPTY_PROJECT_GEO);
+    setMonth('');
+    setSelectedMasterUniqueId('');
     setIsEditing(false);
     setEditId(null);
     setFormError(null);
@@ -364,6 +397,25 @@ export default function CropDemoRegister({
     setEditId(r.id);
     setFormError(null);
     onShowEntryForm?.();
+    setProjectGeo({
+      organizationId: r.organizationId || '',
+      organizationName: r.organizationName || '',
+      projectId: r.projectId || '',
+      projectName: r.projectName || r.nameOfProject || '',
+      stateName: r.stateName || '',
+      districtName: r.districtName || r.dist || '',
+      tehsilName: r.tehsilName || '',
+      blockName: r.blockName || r.block || '',
+      clusterName: r.clusterName || r.cluster || '',
+      villageName: r.village || '',
+    });
+    setMonth(r.month || deriveYearMonthFromDate(r.sowingTransplantingDate || r.entryDate || '').month || '');
+    const matched = beneficiaries.find(
+      (b) =>
+        (r.farmerIdSamagra && (b.uniqueId === r.farmerIdSamagra || b.samagraId === r.farmerIdSamagra)) ||
+        (b.name.toLowerCase() === (r.nameOfFarmer || '').toLowerCase() && b.village === r.village)
+    );
+    setSelectedMasterUniqueId(matched?.uniqueId || r.farmerIdSamagra || '');
     setForm({
       sn: r.sn || '',
       nameOfProject: r.nameOfProject || '',
@@ -467,16 +519,41 @@ export default function CropDemoRegister({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  useEffect(() => {
+    if (externalEditRecord) {
+      handleEdit(externalEditRecord);
+      onClearExternalEdit?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalEditRecord]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.nameOfProject.trim() || !form.nameOfFarmer.trim()) {
-      setFormError('Name of Project and Name of Farmer are required to save this record.');
+    if (!form.nameOfProject.trim()) {
+      setFormError('Name of Project is required. Please select or enter a Project in Section 1.');
+      setActiveSection('project');
+      return;
+    }
+    if (!selectedMasterUniqueId || !form.nameOfFarmer.trim()) {
+      setFormError('Please strictly select a registered farmer from the Beneficiary Master catalog in Section 2.');
+      setActiveSection('farmer');
       return;
     }
     setFormError(null);
 
     const record: Form8CropDemoRecord = {
       id: isEditing && editId ? editId : generateId(),
+      organizationId: projectGeo.organizationId || undefined,
+      organizationName: projectGeo.organizationName || undefined,
+      projectId: projectGeo.projectId || undefined,
+      projectName: projectGeo.projectName || form.nameOfProject.trim(),
+      stateName: projectGeo.stateName || undefined,
+      districtName: projectGeo.districtName || form.dist.trim() || undefined,
+      tehsilName: projectGeo.tehsilName || undefined,
+      blockName: projectGeo.blockName || form.block.trim() || undefined,
+      clusterName: projectGeo.clusterName || form.cluster.trim() || undefined,
+      month: month || undefined,
+      entryDate: form.sowingTransplantingDate || undefined,
       sn: form.sn.trim() || String(records.length + 1),
       nameOfProject: form.nameOfProject.trim(),
       dist: form.dist.trim(),
@@ -797,15 +874,29 @@ export default function CropDemoRegister({
             </div>
           </div>
 
-          {isEditing && (
-            <button
-              type="button"
-              onClick={resetForm}
-              className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition"
-            >
-              Cancel Edit
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            <DropdownManagerButton
+              formTitle="Form 8: Crop Demo Register"
+              fields={[
+                { fieldKey: 'village_name', label: 'Villages' },
+                { fieldKey: 'cluster_name', label: 'Clusters' },
+                { fieldKey: 'gram_panchayat', label: 'Gram Panchayats' },
+                { fieldKey: 'season', label: 'Seasons' },
+                { fieldKey: 'crop_demo_theme', label: 'Themes' },
+                { fieldKey: 'crop_demo_activity', label: 'Activities' },
+                { fieldKey: 'crop_demo_crop', label: 'Crops' },
+              ]}
+            />
+            {isEditing && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition"
+              >
+                Cancel Edit
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Section Jump Bar */}
@@ -847,47 +938,101 @@ export default function CropDemoRegister({
           {showSection('project') && (
             <section className="space-y-4 pb-5 border-b border-slate-100">
               <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                1. Project Details
+                1. Project, Organization & Period Details
               </h4>
+
+              <ProjectGeoLinkSelector
+                value={projectGeo}
+                onChange={(next) => {
+                  setProjectGeo(next);
+                  setForm((prev) => ({
+                    ...prev,
+                    nameOfProject: next.projectName || prev.nameOfProject,
+                    dist: next.districtName || prev.dist,
+                    block: next.blockName || prev.block,
+                    cluster: next.clusterName || prev.cluster,
+                    village: (next.villageName || prev.village) as VillageType,
+                  }));
+                }}
+                showVillage
+              />
+
+              <DatePeriodPicker
+                year={form.year}
+                onChangeYear={(y) => setField('year', y)}
+                month={month}
+                onChangeMonth={setMonth}
+                date={form.sowingTransplantingDate}
+                onChangeDate={(d) => {
+                  setField('sowingTransplantingDate', d);
+                  const derived = deriveYearMonthFromDate(d);
+                  if (derived.month && !month) setMonth(derived.month);
+                }}
+                dateLabel="Sowing / Entry Date"
+              />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 {renderTextInput('S.N.', 'sn', 'Auto or manual S.N.')}
                 {renderTextInput('Name of Project', 'nameOfProject', 'e.g., CRA Mandla Phase II', true)}
                 {renderTextInput('Dist', 'dist', 'e.g., Mandla')}
                 {renderTextInput('Block', 'block', 'e.g., Ghughri')}
-                {renderTextInput('Cluster', 'cluster', 'e.g., Sukhram Cluster')}
-                {renderTextInput('Gram Panchayat', 'gramPanchayat', 'Gram Panchayat name')}
-                <div>
-                  <label className={labelCls}>
-                    Village <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={form.village}
-                    onChange={(e) => setField('village', e.target.value as VillageType)}
-                    className={inputCls}
-                  >
-                    {VILLAGES.map((v) => (
-                      <option key={v} value={v}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {renderTextInput('Theme', 'theme', 'e.g., Sustainable Agriculture')}
-                {renderTextInput('Activity name', 'activityName', 'e.g., Crop Demonstration')}
-                {renderTextInput('Year', 'year', 'e.g., 2025-26')}
-                <div>
-                  <label className={labelCls}>Season</label>
-                  <select
-                    value={form.season}
-                    onChange={(e) => setField('season', e.target.value)}
-                    className={inputCls}
-                  >
-                    <option value="Kharif">Kharif</option>
-                    <option value="Rabi">Rabi</option>
-                    <option value="Zaid">Zaid</option>
-                    <option value="Whole Year">Whole Year</option>
-                  </select>
-                </div>
+                <ManagedDropdown
+                  fieldKey="cluster_name"
+                  label="Cluster"
+                  value={form.cluster}
+                  onChange={(v) => setField('cluster', v)}
+                  defaultOptions={['Sukhram Cluster', 'Chicholi Cluster', 'Bhamhni Cluster']}
+                  placeholder="Select Cluster"
+                />
+                <ManagedDropdown
+                  fieldKey="gram_panchayat"
+                  label="Gram Panchayat"
+                  value={form.gramPanchayat}
+                  onChange={(v) => setField('gramPanchayat', v)}
+                  defaultOptions={['Sukhram', 'Chicholi', 'Bhamhni']}
+                  placeholder="Select Gram Panchayat"
+                />
+                <ManagedDropdown
+                  fieldKey="village_name"
+                  label="Village"
+                  value={form.village}
+                  onChange={(v) => setField('village', v as VillageType)}
+                  defaultOptions={allVillages.length ? allVillages : VILLAGES}
+                  required
+                />
+                <ManagedDropdown
+                  fieldKey="crop_demo_theme"
+                  label="Theme"
+                  value={form.theme}
+                  onChange={(v) => setField('theme', v)}
+                  defaultOptions={[
+                    'Climate Resilient Agriculture',
+                    'Sustainable Agriculture',
+                    'Soil & Water Conservation',
+                    'Crop Diversification',
+                    'Natural Farming',
+                  ]}
+                />
+                <ManagedDropdown
+                  fieldKey="crop_demo_activity"
+                  label="Activity Name"
+                  value={form.activityName}
+                  onChange={(v) => setField('activityName', v)}
+                  defaultOptions={[
+                    'Crop Demonstration',
+                    'SRI / SCI Demo',
+                    'Seed Replacement Demo',
+                    'Multi-layer Farming',
+                    'Millet Promotion',
+                  ]}
+                />
+                <ManagedDropdown
+                  fieldKey="season"
+                  label="Season"
+                  value={form.season}
+                  onChange={(v) => setField('season', v)}
+                  defaultOptions={['Kharif', 'Rabi', 'Zaid', 'Whole Year']}
+                />
               </div>
             </section>
           )}
@@ -897,7 +1042,7 @@ export default function CropDemoRegister({
             <section className="space-y-4 pb-5 border-b border-slate-100">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                  2. Farmer Details
+                  2. Farmer Details (Strictly Selected from Beneficiary Master)
                 </h4>
               </div>
 
@@ -905,27 +1050,56 @@ export default function CropDemoRegister({
                 <BeneficiarySearchSelect
                   beneficiaries={beneficiaries}
                   onSelect={handleAutofill}
-                  label="Quick Autofill from Master Beneficiary Directory (Optional)"
+                  selectedUniqueId={selectedMasterUniqueId}
+                  selectedName={form.nameOfFarmer}
+                  onClear={handleClearFarmer}
+                  label="Select Farmer from Beneficiary Master Directory (Required)"
+                  required
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                {renderTextInput('Farmer ID (Samagra ID)', 'farmerIdSamagra', 'Samagra / Unique ID')}
-                {renderTextInput('Name of Farmer', 'nameOfFarmer', 'Full farmer name', true)}
-                {renderTextInput('Father/Husband Name', 'fatherHusbandName', 'Father or husband name')}
+                <div>
+                  <label className={labelCls}>Farmer ID (Samagra / Unique ID)</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={form.farmerIdSamagra}
+                    placeholder="Auto-filled from Master"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-slate-100 text-slate-700 cursor-not-allowed"
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>
+                    Name of Farmer <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    required
+                    value={form.nameOfFarmer}
+                    placeholder="Select farmer above"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-slate-100 text-slate-700 font-semibold cursor-not-allowed"
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Father/Husband Name</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={form.fatherHusbandName}
+                    placeholder="Auto-filled from Master"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-slate-100 text-slate-700 cursor-not-allowed"
+                  />
+                </div>
                 <div>
                   <label className={labelCls}>Gender</label>
-                  <select
+                  <input
+                    type="text"
+                    readOnly
                     value={form.gender}
-                    onChange={(e) =>
-                      setField('gender', e.target.value as 'Male' | 'Female' | 'Other')
-                    }
-                    className={inputCls}
-                  >
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
-                    <option value="Other">Other</option>
-                  </select>
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-slate-100 text-slate-700 cursor-not-allowed"
+                  />
                 </div>
                 <div>
                   <label className={labelCls}>Beneficiary type (User group)</label>
@@ -960,8 +1134,20 @@ export default function CropDemoRegister({
                 3. Crop Details
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {renderTextInput('Main crop', 'mainCrop', 'e.g., Paddy, Wheat, Maize')}
-                {renderTextInput('Demo crop', 'demoCrop', 'e.g., SRI Paddy, Kodo Millet')}
+                <ManagedDropdown
+                  fieldKey="crop_demo_crop"
+                  label="Main Crop"
+                  value={form.mainCrop}
+                  onChange={(v) => setField('mainCrop', v)}
+                  defaultOptions={['Paddy', 'Wheat', 'Maize', 'Kodo Millet', 'Kutki', 'Gram', 'Soybean', 'Pigeon Pea', 'Mustard']}
+                />
+                <ManagedDropdown
+                  fieldKey="crop_demo_crop"
+                  label="Demo Crop"
+                  value={form.demoCrop}
+                  onChange={(v) => setField('demoCrop', v)}
+                  defaultOptions={['SRI Paddy', 'Paddy', 'Wheat', 'Maize', 'Kodo Millet', 'Kutki', 'Gram', 'Soybean', 'Pigeon Pea', 'Vegetables']}
+                />
                 <div>
                   <label className={labelCls}>Sowing / transplanting date</label>
                   <input
@@ -1490,6 +1676,28 @@ export default function CropDemoRegister({
                   Docs: Photo-1 ({viewingRecord.photo1 || '—'}) · Photo-2 ({viewingRecord.photo2 || '—'}) · Related ({viewingRecord.relatedDocuments || '—'})
                 </div>
               </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const rec = viewingRecord;
+                  setViewingRecord(null);
+                  handleEdit(rec);
+                }}
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition flex items-center gap-1.5"
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+                <span>Open in Form & Edit</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewingRecord(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold transition"
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>

@@ -61,10 +61,18 @@ export interface RecordAuditGeoPayload {
   createdByUid: string;
   createdByEmail: string;
   role: SecurityRole;
+  organizationId?: string;
+  organizationName?: string;
+  projectId?: string;
+  projectName?: string;
   stateName: string;
   districtName: string;
+  tehsilName?: string;
   blockName: string;
+  clusterName?: string;
   villageName: string;
+  month?: string;
+  entryDate?: string;
   assignedVillages: string[];
 }
 
@@ -153,8 +161,17 @@ export function buildAuditGeoMetadata(
     DEFAULT_DISTRICT_NAME,
     120
   );
+  const tehsilName = cleanString(body.tehsilName ?? body.tehsil, '', 120);
   const blockName = cleanString(body.blockName ?? body.block, '', 120);
+  const clusterName = cleanString(body.clusterName ?? body.cluster, '', 120);
   const villageName = cleanString(body.villageName ?? body.village, '', 120);
+  const organizationId = cleanString(body.organizationId, '', 128);
+  const organizationName = cleanString(body.organizationName, '', 200);
+  const projectId = cleanString(body.projectId, '', 128);
+  const projectName = cleanString(body.projectName ?? body.nameOfProject, '', 200);
+  const month = cleanString(body.month, '', 40);
+  const entryDate = cleanString(body.entryDate, '', 40);
+
   const assignedVillages = Array.isArray(actor.assignedVillages)
     ? actor.assignedVillages
         .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
@@ -166,10 +183,18 @@ export function buildAuditGeoMetadata(
     createdByUid: sanitizeDocId(actor.uid),
     createdByEmail: actor.email.trim().toLowerCase().slice(0, 200),
     role: actor.role,
+    ...(organizationId ? { organizationId } : {}),
+    ...(organizationName ? { organizationName } : {}),
+    ...(projectId ? { projectId } : {}),
+    ...(projectName ? { projectName } : {}),
     stateName,
     districtName,
+    ...(tehsilName ? { tehsilName } : {}),
     blockName,
+    ...(clusterName ? { clusterName } : {}),
     villageName,
+    ...(month ? { month } : {}),
+    ...(entryDate ? { entryDate } : {}),
     assignedVillages,
   };
 }
@@ -181,13 +206,21 @@ export function buildAuditGeoMetadata(
 export function buildGeoUpdateMetadata(
   actor: AuditGeoActor,
   body: Record<string, unknown> = {}
-): {
-  stateName: string;
-  districtName: string;
-  blockName: string;
-  villageName: string;
-} {
+): Record<string, string> {
+  const tehsilName = cleanString(body.tehsilName ?? body.tehsil, '', 120);
+  const clusterName = cleanString(body.clusterName ?? body.cluster, '', 120);
+  const organizationId = cleanString(body.organizationId, '', 128);
+  const organizationName = cleanString(body.organizationName, '', 200);
+  const projectId = cleanString(body.projectId, '', 128);
+  const projectName = cleanString(body.projectName ?? body.nameOfProject, '', 200);
+  const month = cleanString(body.month, '', 40);
+  const entryDate = cleanString(body.entryDate, '', 40);
+
   return {
+    ...(organizationId ? { organizationId } : {}),
+    ...(organizationName ? { organizationName } : {}),
+    ...(projectId ? { projectId } : {}),
+    ...(projectName ? { projectName } : {}),
     stateName: cleanString(
       body.stateName ?? actor.stateName,
       DEFAULT_STATE_NAME,
@@ -198,8 +231,12 @@ export function buildGeoUpdateMetadata(
       DEFAULT_DISTRICT_NAME,
       120
     ),
+    ...(tehsilName ? { tehsilName } : {}),
     blockName: cleanString(body.blockName ?? body.block, '', 120),
+    ...(clusterName ? { clusterName } : {}),
     villageName: cleanString(body.villageName ?? body.village, '', 120),
+    ...(month ? { month } : {}),
+    ...(entryDate ? { entryDate } : {}),
   };
 }
 

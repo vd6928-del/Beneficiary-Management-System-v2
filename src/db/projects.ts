@@ -38,10 +38,15 @@ import type {
 function serializeProject(id: string, row: Record<string, any>): ProjectRecord {
   return {
     id,
+    organizationId: row.organizationId ? String(row.organizationId) : '',
+    organizationName: row.organizationName ? String(row.organizationName) : '',
     name: String(row.name || ''),
     code: String(row.code || ''),
     stateName: String(row.stateName || 'Madhya Pradesh'),
     districtName: String(row.districtName || 'Mandla'),
+    tehsil: row.tehsil ? String(row.tehsil) : '',
+    blockName: row.blockName ? String(row.blockName) : '',
+    clusterName: row.clusterName ? String(row.clusterName) : '',
     description: String(row.description || ''),
     status:
       row.status === 'Completed' || row.status === 'On Hold' ? row.status : 'Active',
@@ -180,11 +185,15 @@ export function subscribeProjectTeam(
 }
 
 export async function createProjectRecord(params: {
+  organizationId?: string;
+  organizationName?: string;
   name: string;
   code: string;
   stateName: string;
   districtName: string;
+  tehsil?: string;
   blockName?: string;
+  clusterName?: string;
   villageName?: string;
   description: string;
   status: 'Active' | 'Completed' | 'On Hold';
@@ -198,11 +207,15 @@ export async function createProjectRecord(params: {
     .slice(0, 60);
 
   const saved = await addFirestoreDocument('projects', {
+    organizationId: (params.organizationId?.trim() || '').slice(0, 128),
+    organizationName: (params.organizationName?.trim() || '').slice(0, 200),
     name: params.name.trim().slice(0, 200),
     code: cleanCode,
     stateName: (params.stateName.trim() || 'Madhya Pradesh').slice(0, 120),
     districtName: (params.districtName.trim() || 'Mandla').slice(0, 120),
+    tehsil: (params.tehsil?.trim() || '').slice(0, 120),
     blockName: (params.blockName?.trim() || '').slice(0, 120),
+    clusterName: (params.clusterName?.trim() || '').slice(0, 120),
     villageName: (params.villageName?.trim() || '').slice(0, 120),
     description: params.description.trim().slice(0, 1500),
     status: params.status,
@@ -215,10 +228,15 @@ export async function createProjectRecord(params: {
 export async function updateProjectRecord(
   id: string,
   updates: {
+    organizationId?: string;
+    organizationName?: string;
     name?: string;
     code?: string;
     stateName?: string;
     districtName?: string;
+    tehsil?: string;
+    blockName?: string;
+    clusterName?: string;
     description?: string;
     status?: 'Active' | 'Completed' | 'On Hold';
   }
@@ -228,6 +246,14 @@ export async function updateProjectRecord(
   const current = serializeProject(existing.id, existing.data);
 
   const refreshed = await updateFirestoreDocument('projects', id, {
+    organizationId:
+      updates.organizationId !== undefined
+        ? updates.organizationId.trim().slice(0, 128)
+        : current.organizationId || '',
+    organizationName:
+      updates.organizationName !== undefined
+        ? updates.organizationName.trim().slice(0, 200)
+        : current.organizationName || '',
     name:
       updates.name !== undefined ? updates.name.trim().slice(0, 200) : current.name,
     code:
@@ -242,6 +268,18 @@ export async function updateProjectRecord(
       updates.districtName !== undefined
         ? updates.districtName.trim().slice(0, 120)
         : current.districtName,
+    tehsil:
+      updates.tehsil !== undefined
+        ? updates.tehsil.trim().slice(0, 120)
+        : current.tehsil || '',
+    blockName:
+      updates.blockName !== undefined
+        ? updates.blockName.trim().slice(0, 120)
+        : current.blockName || '',
+    clusterName:
+      updates.clusterName !== undefined
+        ? updates.clusterName.trim().slice(0, 120)
+        : current.clusterName || '',
     description:
       updates.description !== undefined
         ? updates.description.trim().slice(0, 1500)
@@ -316,6 +354,60 @@ export async function addProjectLocationRecord(params: {
     { includeUpdatedAt: true }
   );
   return serializeLocation(saved.id, saved.data);
+}
+
+export async function updateProjectLocationRecord(
+  projectId: string,
+  locationId: string,
+  updates: {
+    tehsil?: string;
+    block?: string;
+    cluster?: string;
+    village?: string;
+    gramPanchayat?: string;
+  }
+): Promise<ProjectLocation | null> {
+  const existing = await getFirestoreDocumentById(
+    `projects/${projectId}/locations`,
+    locationId
+  );
+  if (!existing) return null;
+  const current = serializeLocation(existing.id, existing.data);
+  const cleanBlock = (
+    updates.block !== undefined ? updates.block : current.block
+  )
+    .trim()
+    .slice(0, 120);
+  const cleanVillage = (
+    updates.village !== undefined ? updates.village : current.village
+  )
+    .trim()
+    .slice(0, 120);
+
+  const refreshed = await updateFirestoreDocument(
+    `projects/${projectId}/locations`,
+    locationId,
+    {
+      tehsil: (updates.tehsil !== undefined ? updates.tehsil : current.tehsil)
+        .trim()
+        .slice(0, 120),
+      block: cleanBlock,
+      blockName: cleanBlock,
+      cluster: (updates.cluster !== undefined ? updates.cluster : current.cluster)
+        .trim()
+        .slice(0, 120),
+      village: cleanVillage,
+      villageName: cleanVillage,
+      gramPanchayat: (
+        updates.gramPanchayat !== undefined
+          ? updates.gramPanchayat
+          : current.gramPanchayat
+      )
+        .trim()
+        .slice(0, 120),
+    }
+  );
+  return serializeLocation(refreshed.id, refreshed.data);
 }
 
 export async function deleteProjectLocationRecord(

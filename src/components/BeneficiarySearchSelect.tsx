@@ -3,60 +3,161 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Beneficiary } from '../types';
-import { Search, UserCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Search, UserCheck, X } from 'lucide-react';
 
 interface BeneficiarySearchSelectProps {
   beneficiaries: Beneficiary[];
   onSelect: (beneficiary: Beneficiary) => void;
+  selectedUniqueId?: string;
+  selectedName?: string;
+  onClear?: () => void;
   label?: string;
+  required?: boolean;
 }
 
 export default function BeneficiarySearchSelect({
   beneficiaries,
   onSelect,
-  label = "Quick Autofill: Search & Select Master Beneficiary"
+  selectedUniqueId,
+  selectedName,
+  onClear,
+  label = 'Select Farmer / Beneficiary from Beneficiary Master',
+  required = true,
 }: BeneficiarySearchSelectProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [isOpen, setIsOpen] = useState(false);
 
-  const filtered = searchTerm.trim() === '' 
-    ? [] 
-    : beneficiaries.filter(b => 
-        b.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        b.uniqueId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (b.mobileNo && b.mobileNo.includes(searchTerm)) ||
-        b.village.toLowerCase().includes(searchTerm.toLowerCase())
-      ).slice(0, 5);
+  const selectedBeneficiary = useMemo(() => {
+    if (!selectedUniqueId && !selectedName) return null;
+    if (selectedUniqueId) {
+      const byId = beneficiaries.find(
+        (b) => b.uniqueId.trim().toLowerCase() === selectedUniqueId.trim().toLowerCase()
+      );
+      if (byId) return byId;
+    }
+    if (selectedName) {
+      return (
+        beneficiaries.find(
+          (b) => b.name.trim().toLowerCase() === selectedName.trim().toLowerCase()
+        ) || null
+      );
+    }
+    return null;
+  }, [beneficiaries, selectedUniqueId, selectedName]);
+
+  const filtered = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const list = !q
+      ? beneficiaries
+      : beneficiaries.filter(
+          (b) =>
+            b.name.toLowerCase().includes(q) ||
+            b.uniqueId.toLowerCase().includes(q) ||
+            (b.fatherHusbandName && b.fatherHusbandName.toLowerCase().includes(q)) ||
+            (b.mobileNo && b.mobileNo.includes(q)) ||
+            (b.samagraId && b.samagraId.toLowerCase().includes(q)) ||
+            b.village.toLowerCase().includes(q)
+        );
+    return list.slice(0, 25);
+  }, [beneficiaries, searchTerm]);
+
+  const hasSelection = Boolean(selectedBeneficiary || (selectedUniqueId && selectedName));
 
   return (
-    <div className="relative mb-6 p-4 bg-emerald-50/70 border border-emerald-100 rounded-xl">
-      <label className="block text-sm font-semibold text-emerald-900 mb-1 flex items-center gap-1.5">
-        <UserCheck className="w-4 h-4 text-emerald-600" />
-        {label}
-      </label>
-      <p className="text-xs text-emerald-700/80 mb-2">
-        Type beneficiary name, village, mobile, or Unique ID to auto-fill this form instantly.
-      </p>
-      
-      <div className="relative">
-        <Search className="absolute left-3 top-2.5 h-4.5 w-4.5 text-emerald-500" />
-        <input
-          type="text"
-          placeholder="Type to search (e.g., 'Ramesh' or 'Sushila')..."
-          value={searchTerm}
-          onChange={(e) => {
-            setSearchTerm(e.target.value);
-            setIsOpen(true);
-          }}
-          onFocus={() => setIsOpen(true)}
-          className="w-full pl-10 pr-4 py-2 border border-emerald-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent placeholder:text-emerald-300"
-        />
+    <div className="relative mb-5 p-4 bg-emerald-50/80 border border-emerald-200 rounded-xl">
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <label className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
+          <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>
+            {label} {required && <span className="text-red-500">*</span>}
+          </span>
+        </label>
+        <span className="text-[10px] font-semibold text-emerald-700 bg-white px-2 py-0.5 rounded border border-emerald-200">
+          Master Catalog Only ({beneficiaries.length})
+        </span>
       </div>
 
-      {isOpen && searchTerm.trim() !== '' && (
-        <div className="absolute z-30 left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-white border border-emerald-100 rounded-lg shadow-xl divide-y divide-gray-100">
+      <p className="text-[11px] text-emerald-800/80 mb-2.5">
+        Farmer / Beneficiary must be strictly selected from the registered Beneficiary Master list.
+      </p>
+
+      {hasSelection && !isOpen ? (
+        <div className="p-3 bg-white border border-emerald-300 rounded-lg flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="text-sm font-bold text-slate-900">
+                {selectedBeneficiary?.name || selectedName}
+              </span>
+              <span className="text-[11px] font-mono font-bold bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded">
+                ID #{selectedBeneficiary?.uniqueId || selectedUniqueId}
+              </span>
+            </div>
+            {selectedBeneficiary && (
+              <p className="text-[11px] text-slate-500 mt-1">
+                S/O or W/O: {selectedBeneficiary.fatherHusbandName || 'N/A'} · Village:{' '}
+                <span className="font-semibold text-slate-700">
+                  {selectedBeneficiary.village}
+                </span>{' '}
+                · {selectedBeneficiary.gender}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsOpen(true)}
+              className="px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition"
+            >
+              Change
+            </button>
+            {onClear && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClear();
+                  setSearchTerm('');
+                  setIsOpen(false);
+                }}
+                className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg"
+                title="Clear selection"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="relative">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-emerald-500" />
+          <input
+            type="text"
+            placeholder="Search by Numeric ID, Farmer Name, Village, Mobile, or Samagra ID..."
+            value={searchTerm}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setIsOpen(true);
+            }}
+            onFocus={() => setIsOpen(true)}
+            className="w-full pl-9 pr-8 py-2 border border-emerald-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent placeholder:text-slate-400"
+          />
+          {isOpen && (
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700"
+              title="Close dropdown"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {isOpen && (
+        <div className="mt-1.5 max-h-60 overflow-y-auto bg-white border border-emerald-200 rounded-lg shadow-xl divide-y divide-slate-100">
           {filtered.length > 0 ? (
             filtered.map((b) => (
               <button
@@ -67,27 +168,33 @@ export default function BeneficiarySearchSelect({
                   setSearchTerm('');
                   setIsOpen(false);
                 }}
-                className="w-full text-left px-4 py-2.5 hover:bg-emerald-50/50 transition-colors flex items-center justify-between text-sm"
+                className="w-full text-left px-3.5 py-2.5 hover:bg-emerald-50 transition-colors flex items-center justify-between gap-2 text-sm"
               >
-                <div>
-                  <span className="font-semibold text-gray-900">{b.name}</span>
-                  <span className="text-xs text-gray-500 ml-2">({b.uniqueId})</span>
-                  <div className="text-xs text-gray-400 mt-0.5">
-                    Father/Husband: {b.fatherHusbandName} • Village: <span className="text-emerald-700 font-medium">{b.village}</span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900">
+                      #{b.uniqueId}
+                    </span>
+                    <span className="font-semibold text-gray-900 truncate">{b.name}</span>
+                  </div>
+                  <div className="text-[11px] text-gray-500 mt-0.5 truncate">
+                    Father/Husband: {b.fatherHusbandName || 'N/A'} · Village:{' '}
+                    <span className="text-emerald-700 font-medium">{b.village}</span>
+                    {b.mobileNo ? ` · ${b.mobileNo}` : ''}
                   </div>
                 </div>
-                <div className="text-right">
-                  <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-800">
-                    {b.gender}
-                  </span>
-                </div>
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 shrink-0">
+                  {b.gender}
+                </span>
               </button>
             ))
           ) : (
-            <div className="px-4 py-3 text-sm text-gray-500 text-center">
-              No matching registered beneficiaries found. 
-              <br />
-              <span className="text-xs text-emerald-600">You can still type the values manually.</span>
+            <div className="px-4 py-4 text-xs text-slate-600 text-center space-y-1">
+              <AlertCircle className="w-4 h-4 text-amber-500 mx-auto" />
+              <p className="font-semibold">No matching Master Beneficiary found.</p>
+              <p className="text-[11px] text-slate-500">
+                Please register the farmer in <strong>Farmer Catalog (Beneficiary Master)</strong> first.
+              </p>
             </div>
           )}
         </div>

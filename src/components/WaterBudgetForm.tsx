@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   VILLAGES,
   type CropWaterRow,
@@ -16,6 +16,17 @@ import {
   type WaterStructureRow,
 } from '../types';
 import { generateId } from '../utils';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
+import RecordDetailModal from './RecordDetailModal';
+import {
+  ProjectGeoLinkSelector,
+  DatePeriodPicker,
+  ManagedDropdown,
+  DropdownManagerButton,
+  EMPTY_PROJECT_GEO,
+  ProjectGeoSelection,
+  MONTH_OPTIONS,
+} from './FormFieldControls';
 import {
   Droplets,
   Plus,
@@ -24,6 +35,8 @@ import {
   AlertCircle,
   Download,
   Edit2,
+  Eye,
+  Lock,
   X,
   CheckCircle2,
   AlertTriangle,
@@ -40,6 +53,8 @@ interface WaterBudgetFormProps {
   hideSummaryTable?: boolean;
   hideEntryForm?: boolean;
   onShowEntryForm?: () => void;
+  externalEditRecord?: Form9WaterBudgetRecord | null;
+  onClearExternalEdit?: () => void;
 }
 
 function n(val: string | number | undefined): number {
@@ -172,6 +187,91 @@ function createBlankBudgetData(): WaterBudgetData {
   };
 }
 
+// Enforce that EVERY pre-provided standard constant in the Water Budget template
+// remains strictly immutable for ALL user roles (including Admin).
+function enforceFixedTemplateValues(raw: WaterBudgetData): WaterBudgetData {
+  const tpl = createBlankBudgetData();
+
+  const mergeCrops = (tplRows: CropWaterRow[], userRows?: CropWaterRow[]): CropWaterRow[] => {
+    const incoming = Array.isArray(userRows) ? userRows : [];
+    const byId = new Map(incoming.map((r) => [r.id, r]));
+    const lockedBase = tplRows.map((tr) => {
+      const existing = byId.get(tr.id);
+      return {
+        ...tr,
+        rainfedAreaHa: existing?.rainfedAreaHa ?? '',
+        floodAreaHa: existing?.floodAreaHa ?? '',
+        microAreaHa: existing?.microAreaHa ?? '',
+        // Always lock pre-provided cropName, rainfedReqPerHa, floodReqPerHa
+        cropName: tr.cropName,
+        rainfedReqPerHa: tr.rainfedReqPerHa,
+        floodReqPerHa: tr.floodReqPerHa,
+      };
+    });
+    const customRows = incoming.filter((r) => r.id.startsWith('custom_'));
+    return [...lockedBase, ...customRows];
+  };
+
+  return {
+    soilMoisturePct: tpl.soilMoisturePct,
+    groundwaterPct: tpl.groundwaterPct,
+    structures: tpl.structures.map((ts) => {
+      const ex = (raw.structures || []).find((s) => s.id === ts.id);
+      return {
+        ...ts,
+        countOrHa: ex?.countOrHa ?? '',
+        totalCapacityCrL: ex?.totalCapacityCrL ?? '',
+        actualStorageCrL: ex?.actualStorageCrL ?? '',
+        fillingsCount: ex?.fillingsCount ?? '',
+        // Always lock name, rateHint, evaporationPct
+        name: ts.name,
+        rateHint: ts.rateHint,
+        evaporationPct: ts.evaporationPct,
+      };
+    }),
+    imports: tpl.imports.map((ti) => {
+      const ex = (raw.imports || []).find((i) => i.id === ti.id);
+      return {
+        ...ti,
+        pumpCount: ex?.pumpCount ?? '',
+        dischargeLph: ex?.dischargeLph ?? '',
+        daysPerYear: ex?.daysPerYear ?? '',
+        hoursPerDay: ex?.hoursPerDay ?? '',
+        // Always lock source label
+        source: ti.source,
+      };
+    }),
+    drinking: tpl.drinking.map((td) => {
+      const ex = (raw.drinking || []).find((d) => d.id === td.id);
+      return {
+        ...td,
+        count: ex?.count ?? '',
+        // Always lock usage, dailyNeedLiters, days
+        usage: td.usage,
+        dailyNeedLiters: td.dailyNeedLiters,
+        days: td.days,
+      };
+    }),
+    nonAgriEt: tpl.nonAgriEt.map((te) => {
+      const ex = (raw.nonAgriEt || []).find((e) => e.id === te.id);
+      return {
+        ...te,
+        areaHa: ex?.areaHa ?? '',
+        // Always lock landType and etMm
+        landType: te.landType,
+        etMm: te.etMm,
+      };
+    }),
+    kharifMajor: mergeCrops(tpl.kharifMajor, raw.kharifMajor),
+    kharifVegetables: mergeCrops(tpl.kharifVegetables, raw.kharifVegetables),
+    kharifBiSeasonal: mergeCrops(tpl.kharifBiSeasonal, raw.kharifBiSeasonal),
+    kharifPerennial: mergeCrops(tpl.kharifPerennial, raw.kharifPerennial),
+    rabiMajor: mergeCrops(tpl.rabiMajor, raw.rabiMajor),
+    rabiVegetables: mergeCrops(tpl.rabiVegetables, raw.rabiVegetables),
+    summerCrops: mergeCrops(tpl.summerCrops, raw.summerCrops),
+  };
+}
+
 function calcCropRow(row: CropWaterRow) {
   const rainfedArea = n(row.rainfedAreaHa);
   const rainfedReq = n(row.rainfedReqPerHa);
@@ -222,9 +322,15 @@ export default function WaterBudgetForm({
   hideSummaryTable = false,
   hideEntryForm = false,
   onShowEntryForm,
+  externalEditRecord,
+  onClearExternalEdit,
 }: WaterBudgetFormProps) {
+  const { allVillages } = usePortalConfig();
+  const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
   const [village, setVillage] = useState<VillageType>('Sukhram');
-  const [monthYear, setMonthYear] = useState('');
+  const [budgetYear, setBudgetYear] = useState<string>(String(new Date().getFullYear()));
+  const [budgetMonth, setBudgetMonth] = useState<string>(MONTH_OPTIONS[new Date().getMonth()] || 'January');
+  const [entryDate, setEntryDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [villageAreaHa, setVillageAreaHa] = useState('');
   const [rainfallMm, setRainfallMm] = useState('');
   const [budget, setBudget] = useState<WaterBudgetData>(() => createBlankBudgetData());
@@ -233,6 +339,9 @@ export default function WaterBudgetForm({
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [viewingRecord, setViewingRecord] = useState<Form9WaterBudgetRecord | null>(null);
+
+  const monthYear = `${budgetMonth} ${budgetYear}`.trim();
 
   // Live Formula Engine (mirrors exact spreadsheet formulas)
   const calc = useMemo(() => {
@@ -366,8 +475,9 @@ export default function WaterBudgetForm({
     };
   }, [villageAreaHa, rainfallMm, budget]);
 
-  // Row Updaters
+  // Row Updaters (pre-provided standard constants are strictly blocked from editing for all user roles)
   const updateStructure = (idx: number, field: keyof WaterStructureRow, value: string) => {
+    if (field === 'name' || field === 'evaporationPct' || field === 'rateHint') return;
     setBudget((prev) => {
       const next = [...prev.structures];
       const updated = { ...next[idx], [field]: value };
@@ -385,6 +495,7 @@ export default function WaterBudgetForm({
   };
 
   const updateImport = (idx: number, field: keyof WaterImportRow, value: string) => {
+    if (field === 'source') return;
     setBudget((prev) => {
       const next = [...prev.imports];
       next[idx] = { ...next[idx], [field]: value };
@@ -393,6 +504,7 @@ export default function WaterBudgetForm({
   };
 
   const updateDrinking = (idx: number, field: keyof DrinkingWaterRow, value: string) => {
+    if (field === 'usage' || field === 'dailyNeedLiters' || field === 'days') return;
     setBudget((prev) => {
       const next = [...prev.drinking];
       next[idx] = { ...next[idx], [field]: value };
@@ -401,6 +513,7 @@ export default function WaterBudgetForm({
   };
 
   const updateNonAgri = (idx: number, field: keyof NonAgriEtRow, value: string) => {
+    if (field === 'landType' || field === 'etMm') return;
     setBudget((prev) => {
       const next = [...prev.nonAgriEt];
       next[idx] = { ...next[idx], [field]: value };
@@ -424,6 +537,14 @@ export default function WaterBudgetForm({
     value: string
   ) => {
     setBudget((prev) => {
+      const target = prev[section][idx];
+      const isFixedRow = target && !target.id.startsWith('custom_');
+      if (
+        isFixedRow &&
+        (field === 'cropName' || field === 'rainfedReqPerHa' || field === 'floodReqPerHa')
+      ) {
+        return prev;
+      }
       const next = [...prev[section]];
       next[idx] = { ...next[idx], [field]: value };
       return { ...prev, [section]: next };
@@ -441,15 +562,24 @@ export default function WaterBudgetForm({
   };
 
   const removeCropRow = (section: CropSectionKey, idx: number) => {
-    setBudget((prev) => ({
-      ...prev,
-      [section]: prev[section].filter((_, i) => i !== idx),
-    }));
+    setBudget((prev) => {
+      const target = prev[section][idx];
+      if (target && !target.id.startsWith('custom_')) {
+        return prev;
+      }
+      return {
+        ...prev,
+        [section]: prev[section].filter((_, i) => i !== idx),
+      };
+    });
   };
 
   const resetForm = () => {
+    setProjectGeo(EMPTY_PROJECT_GEO);
     setVillage('Sukhram');
-    setMonthYear('');
+    setBudgetYear(String(new Date().getFullYear()));
+    setBudgetMonth(MONTH_OPTIONS[new Date().getMonth()] || 'January');
+    setEntryDate(new Date().toISOString().slice(0, 10));
     setVillageAreaHa('');
     setRainfallMm('');
     setBudget(createBlankBudgetData());
@@ -462,16 +592,31 @@ export default function WaterBudgetForm({
     setIsEditing(true);
     setEditId(rec.id);
     onShowEntryForm?.();
+    setProjectGeo({
+      organizationId: rec.organizationId || '',
+      organizationName: rec.organizationName || '',
+      projectId: rec.projectId || '',
+      projectName: rec.projectName || '',
+      stateName: rec.stateName || '',
+      districtName: rec.districtName || '',
+      tehsilName: rec.tehsilName || '',
+      blockName: rec.blockName || '',
+      clusterName: rec.clusterName || '',
+      villageName: rec.village || '',
+    });
     setVillage(rec.village);
-    setMonthYear(rec.monthYear || '');
+    const matchedMonth =
+      rec.month ||
+      MONTH_OPTIONS.find((m) => (rec.monthYear || '').toLowerCase().includes(m.toLowerCase().slice(0, 3))) ||
+      MONTH_OPTIONS[new Date().getMonth()];
+    const yearMatch = (rec.monthYear || '').match(/\d{4}(?:-\d{2})?/);
+    setBudgetMonth(matchedMonth);
+    setBudgetYear(yearMatch ? yearMatch[0] : String(new Date().getFullYear()));
+    setEntryDate(rec.entryDate || new Date().toISOString().slice(0, 10));
     setVillageAreaHa(rec.villageAreaHa ? String(rec.villageAreaHa) : '');
     setRainfallMm(rec.rainfallMm ? String(rec.rainfallMm) : '');
     if (rec.budgetData && typeof rec.budgetData === 'object') {
-      const blank = createBlankBudgetData();
-      setBudget({
-        ...blank,
-        ...rec.budgetData,
-      });
+      setBudget(enforceFixedTemplateValues(rec.budgetData));
     } else {
       setBudget(createBlankBudgetData());
     }
@@ -479,9 +624,17 @@ export default function WaterBudgetForm({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  useEffect(() => {
+    if (externalEditRecord) {
+      handleEdit(externalEditRecord);
+      onClearExternalEdit?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalEditRecord]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!monthYear.trim() || !villageAreaHa.trim() || !rainfallMm.trim()) {
+    if (!budgetYear.trim() || !budgetMonth.trim() || !villageAreaHa.trim() || !rainfallMm.trim()) {
       setFormError(
         'कृपया महीना और साल (Month & Year), गाँव का क्षेत्रफल (हेक्टेयर), और वर्षा (मिमी) दर्ज करें।'
       );
@@ -489,8 +642,21 @@ export default function WaterBudgetForm({
     }
     setFormError(null);
 
+    const lockedBudget = enforceFixedTemplateValues(budget);
+
     const record: Form9WaterBudgetRecord = {
       id: isEditing && editId ? editId : generateId(),
+      organizationId: projectGeo.organizationId || undefined,
+      organizationName: projectGeo.organizationName || undefined,
+      projectId: projectGeo.projectId || undefined,
+      projectName: projectGeo.projectName || undefined,
+      stateName: projectGeo.stateName || undefined,
+      districtName: projectGeo.districtName || undefined,
+      tehsilName: projectGeo.tehsilName || undefined,
+      blockName: projectGeo.blockName || undefined,
+      clusterName: projectGeo.clusterName || undefined,
+      month: budgetMonth,
+      entryDate: entryDate || undefined,
       village,
       monthYear: monthYear.trim(),
       villageAreaHa: n(villageAreaHa),
@@ -510,7 +676,7 @@ export default function WaterBudgetForm({
       finalWaterBalance: Number(calc.finalWaterBalance.toFixed(2)),
       rabiWaterIndex: Number(calc.rabiWaterIndex.toFixed(2)),
       status: calc.status,
-      budgetData: budget,
+      budgetData: lockedBudget,
       createdAt:
         isEditing && editId
           ? waterBudgets.find((x) => x.id === editId)?.createdAt || new Date().toISOString()
@@ -634,15 +800,26 @@ export default function WaterBudgetForm({
           <tbody className="divide-y divide-slate-100">
             {rows.map((row, idx) => {
               const c = calcCropRow(row);
+              const isFixedRow = !row.id.startsWith('custom_');
               return (
                 <tr key={row.id} className="hover:bg-slate-50/70">
                   <td className="py-1.5 px-2.5">
-                    <input
-                      type="text"
-                      value={row.cropName}
-                      onChange={(e) => updateCropRow(sectionKey, idx, 'cropName', e.target.value)}
-                      className="w-full px-2 py-1 border border-transparent hover:border-slate-200 focus:border-sky-400 rounded text-xs font-medium text-slate-800 bg-transparent focus:bg-white focus:outline-none"
-                    />
+                    {isFixedRow ? (
+                      <div
+                        className="flex items-center gap-1.5 px-1.5 py-1 text-xs font-semibold text-slate-800"
+                        title="Fixed standard crop — cannot be modified by any user"
+                      >
+                        <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span>{row.cropName}</span>
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        value={row.cropName}
+                        onChange={(e) => updateCropRow(sectionKey, idx, 'cropName', e.target.value)}
+                        className="w-full px-2 py-1 border border-slate-200 focus:border-sky-400 rounded text-xs font-medium text-slate-800 bg-white focus:outline-none"
+                      />
+                    )}
                   </td>
                   <td className="py-1.5 px-2 text-right font-mono font-semibold text-slate-700">
                     {fmt(c.totalArea)}
@@ -660,17 +837,27 @@ export default function WaterBudgetForm({
                       className={cellInput}
                     />
                   </td>
-                  <td className="py-1.5 px-1.5">
-                    <input
-                      type="number"
-                      step="any"
-                      min="0"
-                      value={row.rainfedReqPerHa}
-                      onChange={(e) =>
-                        updateCropRow(sectionKey, idx, 'rainfedReqPerHa', e.target.value)
-                      }
-                      className="w-16 px-1.5 py-1 border border-slate-200 rounded text-xs text-right font-mono bg-slate-50 text-slate-600"
-                    />
+                  <td className="py-1.5 px-1.5 text-right">
+                    {isFixedRow ? (
+                      <span
+                        className="inline-flex items-center justify-end gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-mono font-semibold text-slate-700 select-none"
+                        title="Fixed standard water rate — locked for all users"
+                      >
+                        <Lock className="w-2.5 h-2.5 text-slate-400" />
+                        {row.rainfedReqPerHa}
+                      </span>
+                    ) : (
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={row.rainfedReqPerHa}
+                        onChange={(e) =>
+                          updateCropRow(sectionKey, idx, 'rainfedReqPerHa', e.target.value)
+                        }
+                        className="w-16 px-1.5 py-1 border border-slate-200 rounded text-xs text-right font-mono bg-white text-slate-700"
+                      />
+                    )}
                   </td>
                   <td className="py-1.5 px-2 text-right font-mono text-sky-800 bg-sky-50/30">
                     {fmt(c.rainfedWater)}
@@ -688,17 +875,27 @@ export default function WaterBudgetForm({
                       className={cellInput}
                     />
                   </td>
-                  <td className="py-1.5 px-1.5">
-                    <input
-                      type="number"
-                      step="any"
-                      min="0"
-                      value={row.floodReqPerHa}
-                      onChange={(e) =>
-                        updateCropRow(sectionKey, idx, 'floodReqPerHa', e.target.value)
-                      }
-                      className="w-16 px-1.5 py-1 border border-slate-200 rounded text-xs text-right font-mono bg-slate-50 text-slate-600"
-                    />
+                  <td className="py-1.5 px-1.5 text-right">
+                    {isFixedRow ? (
+                      <span
+                        className="inline-flex items-center justify-end gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-mono font-semibold text-slate-700 select-none"
+                        title="Fixed standard water rate — locked for all users"
+                      >
+                        <Lock className="w-2.5 h-2.5 text-slate-400" />
+                        {row.floodReqPerHa}
+                      </span>
+                    ) : (
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={row.floodReqPerHa}
+                        onChange={(e) =>
+                          updateCropRow(sectionKey, idx, 'floodReqPerHa', e.target.value)
+                        }
+                        className="w-16 px-1.5 py-1 border border-slate-200 rounded text-xs text-right font-mono bg-white text-slate-700"
+                      />
+                    )}
                   </td>
                   <td className="py-1.5 px-2 text-right font-mono text-sky-800 bg-sky-50/30">
                     {fmt(c.floodWater)}
@@ -726,12 +923,12 @@ export default function WaterBudgetForm({
                     {fmt(c.totalWater)}
                   </td>
                   <td className="py-1.5 px-1.5 text-right">
-                    {rows.length > 1 && (
+                    {!isFixedRow && rows.length > 1 && (
                       <button
                         type="button"
                         onClick={() => removeCropRow(sectionKey, idx)}
-                        className="p-1 text-slate-300 hover:text-rose-600 rounded"
-                        title="Remove row"
+                        className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                        title="Remove custom crop row"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -852,7 +1049,11 @@ export default function WaterBudgetForm({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <DropdownManagerButton
+              formTitle="Form 9: Water Budget"
+              fields={[{ fieldKey: 'village_name', label: 'Villages' }]}
+            />
             <button
               type="button"
               onClick={resetForm}
@@ -871,69 +1072,76 @@ export default function WaterBudgetForm({
           </div>
         </div>
 
-        {/* Village & Month Header Inputs */}
-        <div className="p-5 bg-slate-50/60 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              गाँव का नाम (Village) <span className="text-rose-500">*</span>
-            </label>
-            <select
+        {/* Locked Standard Constants Notice */}
+        <div className="px-5 py-2.5 bg-amber-50/80 border-b border-amber-200/80 flex items-center gap-2 text-[11px] font-semibold text-amber-900">
+          <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+          <span>
+            Pre-provided standard constants (Soil Moisture %, Groundwater %, Structure Evaporation %, Drinking daily norms, ET mm & Crop water rates) are fixed and locked for all user roles.
+          </span>
+        </div>
+
+        {/* Project / Geo & Village / Period Header Inputs */}
+        <div className="p-5 bg-slate-50/60 border-b border-slate-200 space-y-4">
+          <ProjectGeoLinkSelector
+            value={projectGeo}
+            onChange={(next) => {
+              setProjectGeo(next);
+              if (next.villageName) setVillage(next.villageName as VillageType);
+            }}
+            showVillage
+          />
+
+          <DatePeriodPicker
+            year={budgetYear}
+            onChangeYear={setBudgetYear}
+            month={budgetMonth}
+            onChangeMonth={setBudgetMonth}
+            date={entryDate}
+            onChangeDate={setEntryDate}
+            dateLabel="Survey / Entry Date"
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <ManagedDropdown
+              fieldKey="village_name"
+              label="गाँव का नाम (Village)"
               value={village}
-              onChange={(e) => setVillage(e.target.value as VillageType)}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-            >
-              {VILLAGES.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              महिना और साल (Month & Year) <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
+              onChange={(v) => setVillage(v as VillageType)}
+              defaultOptions={allVillages.length ? allVillages : VILLAGES}
               required
-              value={monthYear}
-              onChange={(e) => setMonthYear(e.target.value)}
-              placeholder="e.g., Jun-2025 / Kharif 2025"
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
             />
-          </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              1. गाँव का क्षेत्रफल (हेक्टेयर) <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="number"
-              step="any"
-              min="0"
-              required
-              value={villageAreaHa}
-              onChange={(e) => setVillageAreaHa(e.target.value)}
-              placeholder="Enter village area (ha)"
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
-          </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                1. गाँव का क्षेत्रफल (हेक्टेयर) <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="number"
+                step="any"
+                min="0"
+                required
+                value={villageAreaHa}
+                onChange={(e) => setVillageAreaHa(e.target.value)}
+                placeholder="Enter village area (ha)"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+              />
+            </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              1. वर्षा (मिलीमीटर / mm) <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="number"
-              step="any"
-              min="0"
-              required
-              value={rainfallMm}
-              onChange={(e) => setRainfallMm(e.target.value)}
-              placeholder="Enter rainfall (mm)"
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                1. वर्षा (मिलीमीटर / mm) <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="number"
+                step="any"
+                min="0"
+                required
+                value={rainfallMm}
+                onChange={(e) => setRainfallMm(e.target.value)}
+                placeholder="Enter rainfall (mm)"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+              />
+            </div>
           </div>
         </div>
 
@@ -1025,15 +1233,13 @@ export default function WaterBudgetForm({
                         <td className="py-2 px-3 font-mono text-slate-500">2.1</td>
                         <td className="py-2 px-3 font-medium">मिट्टी की नमी (Soil Moisture)</td>
                         <td className="py-2 px-3 text-right">
-                          <input
-                            type="number"
-                            step="any"
-                            value={budget.soilMoisturePct}
-                            onChange={(e) =>
-                              setBudget((p) => ({ ...p, soilMoisturePct: e.target.value }))
-                            }
-                            className="w-16 px-2 py-1 border border-slate-200 rounded text-right font-mono text-xs bg-slate-50"
-                          />
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 font-mono text-xs font-bold text-slate-700 select-none"
+                            title="Fixed constant — locked for all users"
+                          >
+                            <Lock className="w-3 h-3 text-slate-400" />
+                            {budget.soilMoisturePct}%
+                          </span>
                         </td>
                         <td className="py-2 px-3 text-right font-mono text-slate-600">
                           {fmt(calc.totalRainfallWater)}
@@ -1046,15 +1252,13 @@ export default function WaterBudgetForm({
                         <td className="py-2 px-3 font-mono text-slate-500">2.2</td>
                         <td className="py-2 px-3 font-medium">प्राकृतिक भूजल भण्डार (Groundwater)</td>
                         <td className="py-2 px-3 text-right">
-                          <input
-                            type="number"
-                            step="any"
-                            value={budget.groundwaterPct}
-                            onChange={(e) =>
-                              setBudget((p) => ({ ...p, groundwaterPct: e.target.value }))
-                            }
-                            className="w-16 px-2 py-1 border border-slate-200 rounded text-right font-mono text-xs bg-slate-50"
-                          />
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 font-mono text-xs font-bold text-slate-700 select-none"
+                            title="Fixed constant — locked for all users"
+                          >
+                            <Lock className="w-3 h-3 text-slate-400" />
+                            {budget.groundwaterPct}%
+                          </span>
                         </td>
                         <td className="py-2 px-3 text-right font-mono text-slate-600">
                           {fmt(calc.totalRainfallWater)}
@@ -1187,18 +1391,14 @@ export default function WaterBudgetForm({
                             <td className="py-1.5 px-2 text-right font-mono text-sky-800 bg-sky-50/30">
                               {fmt(res.effectiveStorage)}
                             </td>
-                            <td className="py-1.5 px-1.5">
-                              <input
-                                type="number"
-                                step="any"
-                                min="0"
-                                max="100"
-                                value={s.evaporationPct}
-                                onChange={(e) =>
-                                  updateStructure(idx, 'evaporationPct', e.target.value)
-                                }
-                                className="w-16 px-1.5 py-1 border border-slate-200 rounded text-xs text-right font-mono bg-slate-50 text-slate-600"
-                              />
+                            <td className="py-1.5 px-1.5 text-right">
+                              <span
+                                className="inline-flex items-center justify-end gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-mono font-semibold text-slate-700 select-none"
+                                title="Fixed evaporation % — locked for all users"
+                              >
+                                <Lock className="w-2.5 h-2.5 text-slate-400" />
+                                {s.evaporationPct}%
+                              </span>
                             </td>
                             <td className="py-1.5 px-2 text-right font-mono text-slate-600 bg-slate-50">
                               {fmt(res.remainingPct, 0)}%
@@ -1377,27 +1577,23 @@ export default function WaterBudgetForm({
                               className={cellInput}
                             />
                           </td>
-                          <td className="py-1.5 px-2">
-                            <input
-                              type="number"
-                              step="any"
-                              min="0"
-                              value={d.dailyNeedLiters}
-                              onChange={(e) =>
-                                updateDrinking(idx, 'dailyNeedLiters', e.target.value)
-                              }
-                              className="w-20 px-2 py-1 border border-slate-200 rounded text-xs text-right font-mono bg-slate-50 text-slate-600"
-                            />
+                          <td className="py-1.5 px-2 text-right">
+                            <span
+                              className="inline-flex items-center justify-end gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-mono font-semibold text-slate-700 select-none"
+                              title="Fixed standard daily requirement — locked for all users"
+                            >
+                              <Lock className="w-2.5 h-2.5 text-slate-400" />
+                              {d.dailyNeedLiters}
+                            </span>
                           </td>
-                          <td className="py-1.5 px-2">
-                            <input
-                              type="number"
-                              step="1"
-                              min="1"
-                              value={d.days}
-                              onChange={(e) => updateDrinking(idx, 'days', e.target.value)}
-                              className="w-20 px-2 py-1 border border-slate-200 rounded text-xs text-right font-mono bg-slate-50 text-slate-600"
-                            />
+                          <td className="py-1.5 px-2 text-right">
+                            <span
+                              className="inline-flex items-center justify-end gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-mono font-semibold text-slate-700 select-none"
+                              title="Fixed standard days — locked for all users"
+                            >
+                              <Lock className="w-2.5 h-2.5 text-slate-400" />
+                              {d.days}
+                            </span>
                           </td>
                           <td className="py-1.5 px-3 text-right font-mono font-bold text-amber-900 bg-amber-50/40">
                             {fmt(calc.drinkingRows[idx].needCrL)}
@@ -1456,15 +1652,14 @@ export default function WaterBudgetForm({
                             className={cellInput}
                           />
                         </td>
-                        <td className="py-1.5 px-2">
-                          <input
-                            type="number"
-                            step="any"
-                            min="0"
-                            value={et.etMm}
-                            onChange={(e) => updateNonAgri(idx, 'etMm', e.target.value)}
-                            className="w-20 px-2 py-1 border border-slate-200 rounded text-xs text-right font-mono bg-slate-50 text-slate-600"
-                          />
+                        <td className="py-1.5 px-2 text-right">
+                          <span
+                            className="inline-flex items-center justify-end gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-mono font-semibold text-slate-700 select-none"
+                            title="Fixed ET (mm) constant — locked for all users"
+                          >
+                            <Lock className="w-2.5 h-2.5 text-slate-400" />
+                            {et.etMm}
+                          </span>
                         </td>
                         <td className="py-1.5 px-3 text-right font-mono font-bold text-amber-900 bg-amber-50/40">
                           {fmt(calc.etRows[idx].lossCrL)}
@@ -1823,6 +2018,14 @@ export default function WaterBudgetForm({
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
+                          onClick={() => setViewingRecord(w)}
+                          className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded"
+                          title="View full water budget details"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleEdit(w)}
                           className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded"
                           title="Load & edit budget"
@@ -1847,6 +2050,23 @@ export default function WaterBudgetForm({
         </div>
       </div>
       )}
+
+      <RecordDetailModal
+        isOpen={!!viewingRecord}
+        onClose={() => setViewingRecord(null)}
+        title={viewingRecord ? `Water Budget — ${viewingRecord.village}` : ''}
+        subtitle={viewingRecord ? `${viewingRecord.monthYear} · Status: ${viewingRecord.status}` : undefined}
+        record={viewingRecord}
+        onEdit={
+          viewingRecord
+            ? () => {
+                const rec = viewingRecord;
+                setViewingRecord(null);
+                handleEdit(rec);
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

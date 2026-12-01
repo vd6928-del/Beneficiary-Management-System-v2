@@ -1,0 +1,204 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React from 'react';
+import { Edit2, Eye, X } from 'lucide-react';
+
+interface RecordDetailModalProps {
+  isOpen: boolean;
+  title: string;
+  subtitle?: string;
+  record: Record<string, any> | null;
+  onClose: () => void;
+  onEdit?: () => void;
+  canEdit?: boolean;
+}
+
+const HIDDEN_KEYS = new Set([
+  'id',
+  'createdByUid',
+  'assignedVillages',
+  'organizationId',
+  'projectId',
+  'role',
+  'budgetData',
+  'netPlanData',
+]);
+
+function formatLabel(key: string): string {
+  const customLabels: Record<string, string> = {
+    uniqueId: 'Beneficiary Unique ID',
+    nameOfFarmer: 'Farmer Name',
+    nameOfParticipant: 'Participant Name',
+    nameOfBeneficiary: 'Beneficiary Name',
+    farmerName: 'Farmer Name',
+    fatherHusbandName: 'Father / Husband Name',
+    organizationName: 'Organization',
+    projectName: 'Project Name',
+    nameOfProject: 'Project Name',
+    stateName: 'State',
+    districtName: 'District',
+    dist: 'District',
+    tehsilName: 'Tehsil',
+    blockName: 'Block',
+    block: 'Block',
+    clusterName: 'Cluster',
+    cluster: 'Cluster',
+    village: 'Village',
+    villageName: 'Village',
+    gramPanchayat: 'Gram Panchayat',
+    samagraId: 'Samagra ID',
+    samagraIdNo: 'Samagra ID',
+    farmerIdSamagra: 'Farmer ID / Samagra',
+    mobileNo: 'Mobile Number',
+    headOfHH: 'Head of Household',
+    hamletTola: 'Hamlet / Tola',
+    beneficiaryType: 'Beneficiary Type',
+    entryDate: 'Entry Date',
+    dateOfTrainingMeeting: 'Training / Meeting Date',
+    dateOfFFS: 'FFS Date',
+    planDate: 'Plan Date',
+    monthYear: 'Month & Year',
+    areaHa: 'Area (Ha)',
+    areaPlannedHa: 'Planned Area (Ha)',
+    areaCoveredHa: 'Covered Area (Ha)',
+    areaCoveredHac: 'Area Covered (Ha)',
+    estimatedAmount: 'Estimated Amount (₹)',
+    actualExpenses: 'Actual Expenses (₹)',
+    contributionAmount: 'Contribution Amount (₹)',
+    khasraNo: 'Khasra No.',
+    createdByEmail: 'Recorded By',
+    createdAt: 'Created At',
+  };
+  if (customLabels[key]) return customLabels[key];
+  return key
+    .replace(/([A-Z])/g, ' $1')
+    .replace(/^./, (s) => s.toUpperCase())
+    .trim();
+}
+
+function formatValue(val: unknown): string {
+  if (val === null || val === undefined || val === '') return '—';
+  if (typeof val === 'boolean') return val ? 'Yes' : 'No';
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? val.toLocaleString('en-IN', { maximumFractionDigits: 4 }) : '—';
+  }
+  if (Array.isArray(val)) {
+    return val.length === 0 ? '—' : `${val.length} items`;
+  }
+  if (typeof val === 'object') {
+    return JSON.stringify(val);
+  }
+  return String(val);
+}
+
+export default function RecordDetailModal({
+  isOpen,
+  title,
+  subtitle,
+  record,
+  onClose,
+  onEdit,
+  canEdit = true,
+}: RecordDetailModalProps) {
+  if (!isOpen || !record) return null;
+
+  const entries = Object.entries(record).filter(
+    ([key, val]) =>
+      !HIDDEN_KEYS.has(key) &&
+      val !== undefined &&
+      val !== null &&
+      val !== '' &&
+      typeof val !== 'object'
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1px] flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
+        {/* Header */}
+        <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+              <Eye className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-slate-900 truncate">{title}</h3>
+              {subtitle && (
+                <p className="text-xs text-slate-500 truncate mt-0.5">{subtitle}</p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {canEdit && onEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onEdit();
+                }}
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition"
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+                <span>Edit Record</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 rounded-lg transition"
+              title="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {entries.map(([key, value]) => (
+              <div
+                key={key}
+                className="p-3 rounded-xl bg-slate-50/70 border border-slate-100"
+              >
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  {formatLabel(key)}
+                </div>
+                <div className="text-sm font-semibold text-slate-800 mt-1 break-words">
+                  {formatValue(value)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold transition"
+          >
+            Close
+          </button>
+          {canEdit && onEdit && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onEdit();
+              }}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+            >
+              <Edit2 className="w-3.5 h-3.5" />
+              <span>Open in Form &amp; Edit</span>
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

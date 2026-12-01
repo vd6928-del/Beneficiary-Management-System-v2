@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Beneficiary,
   Form10NetPlanRecord,
@@ -17,7 +17,17 @@ import {
   VillageType,
 } from '../types';
 import { generateId } from '../utils';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
+import {
+  ProjectGeoLinkSelector,
+  DatePeriodPicker,
+  ManagedDropdown,
+  DropdownManagerButton,
+  EMPTY_PROJECT_GEO,
+  ProjectGeoSelection,
+  deriveYearMonthFromDate,
+} from './FormFieldControls';
 import {
   AlertCircle,
   CheckCircle2,
@@ -54,6 +64,8 @@ interface NetPlanFormProps {
   hideSummaryTable?: boolean;
   hideEntryForm?: boolean;
   onShowEntryForm?: () => void;
+  externalEditRecord?: Form10NetPlanRecord | null;
+  onClearExternalEdit?: () => void;
 }
 
 const SEASON_OPTIONS = ['खरीफ', 'रबी', 'जायद', 'वार्षिक'];
@@ -229,8 +241,19 @@ export default function NetPlanForm({
   hideSummaryTable = false,
   hideEntryForm = false,
   onShowEntryForm,
+  externalEditRecord,
+  onClearExternalEdit,
 }: NetPlanFormProps) {
+  const { allVillages, getOptions } = usePortalConfig();
+  const seasonOptions = useMemo(() => getOptions('netplan_season', SEASON_OPTIONS), [getOptions]);
+  const irrigationOptions = useMemo(() => getOptions('netplan_irrigation', IRRIGATION_OPTIONS), [getOptions]);
+  const slopeOptions = useMemo(() => getOptions('netplan_slope', SLOPE_OPTIONS), [getOptions]);
+  const soilDepthOptions = useMemo(() => getOptions('netplan_soil_depth', SOIL_DEPTH_OPTIONS), [getOptions]);
+  const soilTypeOptions = useMemo(() => getOptions('netplan_soil_type', SOIL_TYPE_OPTIONS), [getOptions]);
+  const erosionOptions = useMemo(() => getOptions('netplan_erosion', EROSION_OPTIONS), [getOptions]);
+
   const todayStr = new Date().toISOString().slice(0, 10);
+  const initialPeriod = deriveYearMonthFromDate(todayStr);
 
   const [activePage, setActivePage] = useState<1 | 2 | 3>(1);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -239,11 +262,14 @@ export default function NetPlanForm({
   const [copiedRule, setCopiedRule] = useState<boolean>(false);
 
   // Header / Land Summary fields
+  const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
   const [village, setVillage] = useState<VillageType>(VILLAGES[0]);
   const [farmerName, setFarmerName] = useState<string>('');
   const [uniqueId, setUniqueId] = useState<string>('');
   const [khasraNo, setKhasraNo] = useState<string>('');
   const [planDate, setPlanDate] = useState<string>(todayStr);
+  const [planYear, setPlanYear] = useState<string>(initialPeriod.year || String(new Date().getFullYear()));
+  const [planMonth, setPlanMonth] = useState<string>(initialPeriod.month || '');
   const [irrigatedLandHa, setIrrigatedLandHa] = useState<string>('');
   const [unirrigatedLandHa, setUnirrigatedLandHa] = useState<string>('');
   const [wastelandHa, setWastelandHa] = useState<string>('');
@@ -310,11 +336,15 @@ export default function NetPlanForm({
     setEditingId(null);
     setFormError(null);
     setActivePage(1);
+    setProjectGeo(EMPTY_PROJECT_GEO);
     setVillage(VILLAGES[0]);
     setFarmerName('');
     setUniqueId('');
     setKhasraNo('');
     setPlanDate(todayStr);
+    const p = deriveYearMonthFromDate(todayStr);
+    setPlanYear(p.year || String(new Date().getFullYear()));
+    setPlanMonth(p.month || '');
     setIrrigatedLandHa('');
     setUnirrigatedLandHa('');
     setWastelandHa('');
@@ -325,7 +355,7 @@ export default function NetPlanForm({
   const handleBeneficiaryAutofill = (b: Beneficiary) => {
     setFarmerName(b.name);
     setUniqueId(b.uniqueId);
-    if (VILLAGES.includes(b.village)) {
+    if (b.village) {
       setVillage(b.village);
     }
     setNetPlanData((prev) => ({
@@ -335,6 +365,11 @@ export default function NetPlanForm({
         farmerCouple: prev.signatures.farmerCouple || b.name,
       },
     }));
+  };
+
+  const handleClearBeneficiary = () => {
+    setFarmerName('');
+    setUniqueId('');
   };
 
   // Updaters for Page 1
@@ -492,8 +527,8 @@ export default function NetPlanForm({
     e.preventDefault();
     setFormError(null);
 
-    if (!farmerName.trim()) {
-      setFormError('कृपया कृषक का नाम दर्ज करें (Farmer Name is required)।');
+    if (!farmerName.trim() || !uniqueId.trim()) {
+      setFormError('कृपया Beneficiary Master से पंजीकृत कृषक का चयन करें (Farmer must be strictly selected from Beneficiary Master)।');
       setActivePage(1);
       return;
     }
@@ -502,6 +537,17 @@ export default function NetPlanForm({
 
     const payload: Form10NetPlanRecord = {
       id: editingId || generateId(),
+      organizationId: projectGeo.organizationId || undefined,
+      organizationName: projectGeo.organizationName || undefined,
+      projectId: projectGeo.projectId || undefined,
+      projectName: projectGeo.projectName || undefined,
+      stateName: projectGeo.stateName || undefined,
+      districtName: projectGeo.districtName || undefined,
+      tehsilName: projectGeo.tehsilName || undefined,
+      blockName: projectGeo.blockName || undefined,
+      clusterName: projectGeo.clusterName || undefined,
+      month: planMonth || undefined,
+      entryDate: planDate || todayStr,
       village,
       farmerName: farmerName.trim(),
       uniqueId: uniqueId.trim(),
@@ -528,11 +574,27 @@ export default function NetPlanForm({
     setFormError(null);
     setActivePage(1);
     onShowEntryForm?.();
-    setVillage(VILLAGES.includes(record.village) ? record.village : VILLAGES[0]);
+    setProjectGeo({
+      organizationId: record.organizationId || '',
+      organizationName: record.organizationName || '',
+      projectId: record.projectId || '',
+      projectName: record.projectName || '',
+      stateName: record.stateName || '',
+      districtName: record.districtName || '',
+      tehsilName: record.tehsilName || '',
+      blockName: record.blockName || '',
+      clusterName: record.clusterName || '',
+      villageName: record.village || '',
+    });
+    setVillage(record.village || VILLAGES[0]);
     setFarmerName(record.farmerName || '');
     setUniqueId(record.uniqueId || '');
     setKhasraNo(record.khasraNo || '');
-    setPlanDate(record.planDate || todayStr);
+    const pDate = record.planDate || record.entryDate || todayStr;
+    setPlanDate(pDate);
+    const derived = deriveYearMonthFromDate(pDate);
+    setPlanYear(derived.year || String(new Date().getFullYear()));
+    setPlanMonth(record.month || derived.month || '');
     setIrrigatedLandHa(record.irrigatedLandHa ? String(record.irrigatedLandHa) : '');
     setUnirrigatedLandHa(record.unirrigatedLandHa ? String(record.unirrigatedLandHa) : '');
     setWastelandHa(record.wastelandHa ? String(record.wastelandHa) : '');
@@ -547,6 +609,14 @@ export default function NetPlanForm({
     setNetPlanData(normalizeNetPlanData(record.netPlanData));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  useEffect(() => {
+    if (externalEditRecord) {
+      handleLoadForEdit(externalEditRecord);
+      onClearExternalEdit?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalEditRecord]);
 
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -726,7 +796,19 @@ export default function NetPlanForm({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <DropdownManagerButton
+              formTitle="Form 10: भूमि नियोजन पत्रिका (Net Plan)"
+              fields={[
+                { fieldKey: 'village_name', label: 'Villages' },
+                { fieldKey: 'netplan_season', label: 'Seasons (मौसम)' },
+                { fieldKey: 'netplan_irrigation', label: 'Irrigation Types' },
+                { fieldKey: 'netplan_slope', label: 'Slope % (ढलान)' },
+                { fieldKey: 'netplan_soil_depth', label: 'Soil Depth (मिट्टी की गहराई)' },
+                { fieldKey: 'netplan_soil_type', label: 'Soil Types (मिट्टी के प्रकार)' },
+                { fieldKey: 'netplan_erosion', label: 'Erosion Status (कटाव की स्थिति)' },
+              ]}
+            />
             <button
               type="button"
               onClick={resetForm}
@@ -829,11 +911,41 @@ export default function NetPlanForm({
           {/* ==================== PAGE 1 ==================== */}
           {activePage === 1 && (
             <div className="space-y-6">
-              {/* Quick Autofill from Beneficiary Master */}
+              {/* Organization / Project / Geo Link */}
+              <ProjectGeoLinkSelector
+                value={projectGeo}
+                onChange={(next) => {
+                  setProjectGeo(next);
+                  if (next.villageName) setVillage(next.villageName as VillageType);
+                }}
+                showVillage
+              />
+
+              {/* Strict Selection from Beneficiary Master */}
               <BeneficiarySearchSelect
                 beneficiaries={beneficiaries}
                 onSelect={handleBeneficiaryAutofill}
-                label="त्वरित चयन: पंजीकृत कृषक खोजें (Quick Autofill from Farmer Catalog)"
+                selectedUniqueId={uniqueId}
+                selectedName={farmerName}
+                onClear={handleClearBeneficiary}
+                label="पंजीकृत कृषक चयन (Required: Strictly from Beneficiary Master)"
+                required
+              />
+
+              {/* Period Selection */}
+              <DatePeriodPicker
+                year={planYear}
+                onChangeYear={setPlanYear}
+                month={planMonth}
+                onChangeMonth={setPlanMonth}
+                date={planDate}
+                onChangeDate={(d) => {
+                  setPlanDate(d);
+                  const derived = deriveYearMonthFromDate(d);
+                  if (derived.year) setPlanYear(derived.year);
+                  if (derived.month) setPlanMonth(derived.month);
+                }}
+                dateLabel="नियोजन दिनांक (Plan Date)"
               />
 
               {/* Farmer & Land Holding Header Fields */}
@@ -847,23 +959,14 @@ export default function NetPlanForm({
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      गाँव का नाम <span className="text-rose-500">*</span>
-                    </label>
-                    <select
-                      value={village}
-                      onChange={(e) => setVillage(e.target.value as VillageType)}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
-                      required
-                    >
-                      {VILLAGES.map((v) => (
-                        <option key={v} value={v}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <ManagedDropdown
+                    fieldKey="village_name"
+                    label="गाँव का नाम (Village)"
+                    value={village}
+                    onChange={(v) => setVillage(v as VillageType)}
+                    defaultOptions={allVillages.length ? allVillages : VILLAGES}
+                    required
+                  />
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -871,11 +974,24 @@ export default function NetPlanForm({
                     </label>
                     <input
                       type="text"
+                      readOnly
                       value={farmerName}
-                      onChange={(e) => setFarmerName(e.target.value)}
-                      placeholder="कृषक का पूरा नाम"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                      placeholder="ऊपर मास्टर सूची से कृषक चुनें"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-700 font-semibold text-sm cursor-not-allowed"
                       required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      किसान Unique ID <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={uniqueId}
+                      placeholder="मास्टर सूची से स्वतः भरा जाएगा"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-700 font-mono text-sm cursor-not-allowed"
                     />
                   </div>
 
@@ -891,21 +1007,9 @@ export default function NetPlanForm({
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                     />
                   </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      नियोजन दिनांक (Date)
-                    </label>
-                    <input
-                      type="date"
-                      value={planDate}
-                      onChange={(e) => setPlanDate(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
-                    />
-                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-1">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       1. सिंचित भूमि (हे.)
@@ -963,19 +1067,6 @@ export default function NetPlanForm({
                       onChange={(e) => setManualTotalArea(e.target.value)}
                       placeholder={computedSumAreaHa.toFixed(2)}
                       className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50/70 text-sm font-bold text-emerald-900 focus:ring-2 focus:ring-emerald-500 outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      किसान Unique ID (वैकल्पिक)
-                    </label>
-                    <input
-                      type="text"
-                      value={uniqueId}
-                      onChange={(e) => setUniqueId(e.target.value)}
-                      placeholder="उदा. MP-MND-001"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                     />
                   </div>
                 </div>
@@ -1043,7 +1134,7 @@ export default function NetPlanForm({
                               onChange={(e) => updateCultivationRow(row.id, 'season', e.target.value)}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             >
-                              {SEASON_OPTIONS.map((opt) => (
+                              {seasonOptions.map((opt) => (
                                 <option key={opt} value={opt}>
                                   {opt}
                                 </option>
@@ -1056,7 +1147,7 @@ export default function NetPlanForm({
                               onChange={(e) => updateCultivationRow(row.id, 'irrigationType', e.target.value)}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             >
-                              {IRRIGATION_OPTIONS.map((opt) => (
+                              {irrigationOptions.map((opt) => (
                                 <option key={opt} value={opt}>
                                   {opt}
                                 </option>
@@ -1265,7 +1356,7 @@ export default function NetPlanForm({
                               className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             >
                               <option value="">-- चुनें --</option>
-                              {SLOPE_OPTIONS.map((opt) => (
+                              {slopeOptions.map((opt) => (
                                 <option key={opt} value={opt}>
                                   {opt}%
                                 </option>
@@ -1291,7 +1382,7 @@ export default function NetPlanForm({
                               className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             >
                               <option value="">-- चुनें --</option>
-                              {SOIL_DEPTH_OPTIONS.map((opt) => (
+                              {soilDepthOptions.map((opt) => (
                                 <option key={opt} value={opt}>
                                   {opt} से.मी.
                                 </option>
@@ -1317,7 +1408,7 @@ export default function NetPlanForm({
                               className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             >
                               <option value="">-- चुनें --</option>
-                              {SOIL_TYPE_OPTIONS.map((opt) => (
+                              {soilTypeOptions.map((opt) => (
                                 <option key={opt} value={opt}>
                                   {opt}
                                 </option>
@@ -1343,7 +1434,7 @@ export default function NetPlanForm({
                               className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             >
                               <option value="">-- चुनें --</option>
-                              {EROSION_OPTIONS.map((opt) => (
+                              {erosionOptions.map((opt) => (
                                 <option key={opt} value={opt}>
                                   {opt}
                                 </option>

@@ -3,11 +3,31 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Form3HealthNutrition, Beneficiary, VILLAGES, VillageType } from '../types';
 import { generateId } from '../utils';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
-import { PlusCircle, Search, Edit2, Trash2, Download, Check, Heart, RefreshCw } from 'lucide-react';
+import {
+  DatePeriodPicker,
+  DropdownManagerButton,
+  EMPTY_PROJECT_GEO,
+  ManagedDropdown,
+  ProjectGeoLinkSelector,
+  ProjectGeoSelection,
+} from './FormFieldControls';
+import RecordDetailModal from './RecordDetailModal';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
+import {
+  AlertCircle,
+  Check,
+  Download,
+  Edit2,
+  Eye,
+  Heart,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 
 interface HealthNutritionProps {
   nutritionLogs: Form3HealthNutrition[];
@@ -19,7 +39,32 @@ interface HealthNutritionProps {
   hideSummaryTable?: boolean;
   hideEntryForm?: boolean;
   onShowEntryForm?: () => void;
+  externalEditRecord?: Form3HealthNutrition | null;
+  onClearExternalEdit?: () => void;
 }
+
+const DEFAULT_SEASONS = ['Kharif', 'Rabi', 'Zaid', 'Whole Year'];
+const DEFAULT_NUTRITION_THEMES = [
+  'Nutri-Kitchen Garden',
+  'Maternal & Child Nutrition',
+  'Millet & Dietary Diversity',
+  'Backyard Fruit & Vegetable Cultivation',
+];
+const DEFAULT_NUTRITION_ACTIVITIES = [
+  'Circular Nutri-Garden Setup',
+  'Backyard Vegetable Seed Kit Distribution',
+  'Fruit Sapling Plantation',
+  'Moringa / Drumstick Plantation',
+  'Dietary Diversity Awareness Session',
+];
+
+const DROPDOWN_MANAGER_FIELDS = [
+  { fieldKey: 'village_name', label: 'Village' },
+  { fieldKey: 'cluster_name', label: 'Cluster' },
+  { fieldKey: 'season', label: 'Season' },
+  { fieldKey: 'nutrition_theme', label: 'Theme' },
+  { fieldKey: 'nutrition_activity', label: 'Activity Name' },
+];
 
 export default function HealthNutrition({
   nutritionLogs,
@@ -30,10 +75,17 @@ export default function HealthNutrition({
   onExportCSV,
   hideSummaryTable = false,
   hideEntryForm = false,
-  onShowEntryForm
+  onShowEntryForm,
+  externalEditRecord,
+  onClearExternalEdit,
 }: HealthNutritionProps) {
+  const { allVillages, allClusters } = usePortalConfig();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [viewingRecord, setViewingRecord] = useState<Form3HealthNutrition | null>(null);
+
+  const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
 
   // Form Fields
   const [cluster, setCluster] = useState('');
@@ -44,6 +96,8 @@ export default function HealthNutrition({
   const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
   const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect'>('Direct');
   const [year, setYear] = useState('2025-26');
+  const [month, setMonth] = useState('');
+  const [entryDate, setEntryDate] = useState('');
   const [season, setSeason] = useState('Whole Year');
   const [theme, setTheme] = useState('Nutri-Kitchen Garden');
   const [activityName, setActivityName] = useState('');
@@ -53,6 +107,12 @@ export default function HealthNutrition({
   // Table Search
   const [searchTerm, setSearchTerm] = useState('');
 
+  const handleProjectGeoChange = (next: ProjectGeoSelection) => {
+    setProjectGeo(next);
+    if (next.clusterName) setCluster(next.clusterName);
+    if (next.villageName) setVillage(next.villageName);
+  };
+
   const handleAutofill = (b: Beneficiary) => {
     setUniqueId(b.uniqueId);
     setNameOfFarmer(b.name);
@@ -60,11 +120,35 @@ export default function HealthNutrition({
     setGender(b.gender);
     setVillage(b.village);
     if (b.cluster) setCluster(b.cluster);
+    if (b.projectId || b.organizationId || b.stateName || b.districtName) {
+      setProjectGeo((prev) => ({
+        ...prev,
+        organizationId: b.organizationId || prev.organizationId,
+        organizationName: b.organizationName || prev.organizationName,
+        projectId: b.projectId || prev.projectId,
+        projectName: b.projectName || prev.projectName,
+        stateName: b.stateName || prev.stateName,
+        districtName: b.districtName || prev.districtName,
+        tehsilName: b.tehsilName || prev.tehsilName,
+        blockName: b.blockName || prev.blockName,
+        clusterName: b.clusterName || b.cluster || prev.clusterName,
+        villageName: b.village || prev.villageName,
+      }));
+    }
+    setFormError(null);
+  };
+
+  const clearSelectedBeneficiary = () => {
+    setUniqueId('');
+    setNameOfFarmer('');
+    setFatherHusbandName('');
+    setGender('Male');
   };
 
   const handleEdit = (hn: Form3HealthNutrition) => {
     setIsEditing(true);
     setEditId(hn.id);
+    setFormError(null);
     setCluster(hn.cluster);
     setVillage(hn.village);
     setUniqueId(hn.uniqueId);
@@ -73,19 +157,41 @@ export default function HealthNutrition({
     setGender(hn.gender);
     setBeneficiaryType(hn.beneficiaryType);
     setYear(hn.year);
+    setMonth(hn.month || '');
+    setEntryDate(hn.entryDate || '');
     setSeason(hn.season);
     setTheme(hn.theme);
     setActivityName(hn.activityName);
     setAreaHa(hn.areaHa);
     setRemark(hn.remark || '');
+    setProjectGeo({
+      organizationId: hn.organizationId || '',
+      organizationName: hn.organizationName || '',
+      projectId: hn.projectId || '',
+      projectName: hn.projectName || '',
+      stateName: hn.stateName || 'Madhya Pradesh',
+      districtName: hn.districtName || 'Mandla',
+      tehsilName: hn.tehsilName || '',
+      blockName: hn.blockName || '',
+      clusterName: hn.clusterName || hn.cluster || '',
+      villageName: hn.village || '',
+    });
     onShowEntryForm?.();
-
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  useEffect(() => {
+    if (externalEditRecord) {
+      handleEdit(externalEditRecord);
+      onClearExternalEdit?.();
+    }
+  }, [externalEditRecord]);
 
   const resetForm = () => {
     setIsEditing(false);
     setEditId(null);
+    setFormError(null);
+    setProjectGeo(EMPTY_PROJECT_GEO);
     setCluster('');
     setVillage('Sukhram');
     setUniqueId('');
@@ -94,6 +200,8 @@ export default function HealthNutrition({
     setGender('Male');
     setBeneficiaryType('Direct');
     setYear('2025-26');
+    setMonth('');
+    setEntryDate('');
     setSeason('Whole Year');
     setTheme('Nutri-Kitchen Garden');
     setActivityName('');
@@ -103,14 +211,28 @@ export default function HealthNutrition({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nameOfFarmer || !uniqueId || !activityName || areaHa === '') {
-      alert("Farmer Name, Unique ID, Activity, and Area (ha) are required.");
+    if (!uniqueId.trim() || !nameOfFarmer.trim()) {
+      setFormError('Please select a Farmer strictly from the Beneficiary Master list.');
       return;
     }
+    if (!activityName.trim() || areaHa === '') {
+      setFormError('Activity Name and Area Covered (ha) are required.');
+      return;
+    }
+    setFormError(null);
 
     const nutritionData: Form3HealthNutrition = {
       id: isEditing && editId ? editId : generateId(),
-      cluster: cluster.trim() || `${village} Cluster`,
+      organizationId: projectGeo.organizationId || undefined,
+      organizationName: projectGeo.organizationName || undefined,
+      projectId: projectGeo.projectId || undefined,
+      projectName: projectGeo.projectName || undefined,
+      stateName: projectGeo.stateName || undefined,
+      districtName: projectGeo.districtName || undefined,
+      tehsilName: projectGeo.tehsilName || undefined,
+      blockName: projectGeo.blockName || undefined,
+      clusterName: projectGeo.clusterName || cluster.trim() || `${village} Cluster`,
+      cluster: cluster.trim() || projectGeo.clusterName || `${village} Cluster`,
       village,
       uniqueId: uniqueId.trim(),
       nameOfFarmer: nameOfFarmer.trim(),
@@ -118,14 +240,17 @@ export default function HealthNutrition({
       gender,
       beneficiaryType,
       year,
+      month: month || undefined,
+      entryDate: entryDate || undefined,
       season,
       theme,
       activityName: activityName.trim(),
       areaHa: Number(areaHa) || 0,
       remark: remark.trim() || undefined,
-      createdAt: isEditing && editId 
-        ? (nutritionLogs.find(n => n.id === editId)?.createdAt || new Date().toISOString()) 
-        : new Date().toISOString()
+      createdAt:
+        isEditing && editId
+          ? nutritionLogs.find((n) => n.id === editId)?.createdAt || new Date().toISOString()
+          : new Date().toISOString(),
     };
 
     if (isEditing) {
@@ -136,366 +261,383 @@ export default function HealthNutrition({
     resetForm();
   };
 
-  const filtered = nutritionLogs.filter(hn => 
-    hn.nameOfFarmer.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    hn.uniqueId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    hn.activityName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    hn.village.toLowerCase().includes(searchTerm.toLowerCase())
+  const filtered = nutritionLogs.filter(
+    (hn) =>
+      hn.nameOfFarmer.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      hn.uniqueId.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      hn.activityName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      hn.village.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
       {/* Left Column: Form */}
       {!hideEntryForm && (
-      <div className={`${hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5'} bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}>
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center text-rose-700">
-            <Heart className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-xl font-bold text-gray-900">
-              {isEditing ? 'Edit Health & Nutrition' : 'Record Health & Nutrition'}
-            </h2>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Form 3: Circular nutri-gardens and village dietary health interventions.
-            </p>
-          </div>
-        </div>
-
-        {!isEditing && (
-          <BeneficiarySearchSelect beneficiaries={beneficiaries} onSelect={handleAutofill} />
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Village <span className="text-red-500">*</span>
-              </label>
-              <select
-                value={village}
-                onChange={(e) => setVillage(e.target.value as VillageType)}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-rose-500"
-              >
-                {VILLAGES.map(v => (
-                  <option key={v} value={v}>{v}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Farmer Unique ID <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={uniqueId}
-                onChange={(e) => setUniqueId(e.target.value)}
-                placeholder="BEN-SUK-123"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-rose-500"
-                required
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Name of Farmer <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={nameOfFarmer}
-                onChange={(e) => setNameOfFarmer(e.target.value)}
-                placeholder="Farmer's Full Name"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Father / Husband Name
-              </label>
-              <input
-                type="text"
-                value={fatherHusbandName}
-                onChange={(e) => setFatherHusbandName(e.target.value)}
-                placeholder="Relative's Name"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Gender
-              </label>
-              <div className="flex gap-2">
-                {(['Male', 'Female', 'Other'] as const).map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => setGender(g)}
-                    className={`flex-1 py-1.5 px-3 text-xs border rounded-lg font-medium transition-all ${
-                      gender === g 
-                        ? 'bg-rose-600 text-white border-rose-600' 
-                        : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
-                    }`}
-                  >
-                    {g}
-                  </button>
-                ))}
+        <div
+          className={`${
+            hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5'
+          } bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}
+        >
+          <div className="flex items-start justify-between gap-3 mb-5">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center text-rose-700 shrink-0">
+                <Heart className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-gray-900">
+                  {isEditing ? 'Edit Health & Nutrition' : 'Record Health & Nutrition'}
+                </h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Form 3: Circular nutri-gardens and village dietary health interventions.
+                </p>
               </div>
             </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                User Group type
-              </label>
-              <div className="flex gap-2">
-                {(['Direct', 'Indirect'] as const).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setBeneficiaryType(t)}
-                    className={`flex-1 py-1.5 px-3 text-xs border rounded-lg font-medium transition-all ${
-                      beneficiaryType === t 
-                        ? 'bg-rose-600 text-white border-rose-600' 
-                        : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
-                    }`}
-                  >
-                    {t}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Year
-              </label>
-              <select
-                value={year}
-                onChange={(e) => setYear(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-rose-500"
-              >
-                <option value="2024-25">2024-25</option>
-                <option value="2025-26">2025-26</option>
-                <option value="2026-27">2026-27</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Season
-              </label>
-              <select
-                value={season}
-                onChange={(e) => setSeason(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-rose-500"
-              >
-                <option value="Kharif">Kharif</option>
-                <option value="Rabi">Rabi</option>
-                <option value="Zaid">Zaid</option>
-                <option value="Whole Year">Whole Year</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Cluster
-              </label>
-              <input
-                type="text"
-                value={cluster}
-                onChange={(e) => setCluster(e.target.value)}
-                placeholder="Cluster Name"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Theme
-              </label>
-              <input
-                type="text"
-                value={theme}
-                onChange={(e) => setTheme(e.target.value)}
-                placeholder="e.g., Nutri-Kitchen Garden"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Activity Name <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={activityName}
-                onChange={(e) => setActivityName(e.target.value)}
-                placeholder="e.g., Backyard Seed kit distribution"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
-                required
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">
-              Area Covered (Hectares) <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="number"
-              step="any"
-              value={areaHa}
-              onChange={(e) => setAreaHa(e.target.value === '' ? '' : Number(e.target.value))}
-              placeholder="e.g., 0.02"
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
-              required
+            <DropdownManagerButton
+              formTitle="Form 3: Health & Nutrition"
+              fields={DROPDOWN_MANAGER_FIELDS}
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Remark</label>
-            <textarea
-              value={remark}
-              onChange={(e) => setRemark(e.target.value)}
-              placeholder="Health status, species planted, remarks..."
-              rows={2}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
-            />
-          </div>
-
-          <div className="pt-4 flex gap-3">
-            {isEditing && (
-              <button
-                type="button"
-                onClick={resetForm}
-                className="flex-1 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-sm font-semibold transition"
-              >
-                Cancel
+          {formError && (
+            <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{formError}</span>
+              </div>
+              <button type="button" onClick={() => setFormError(null)}>
+                <X className="w-4 h-4" />
               </button>
-            )}
-            <button
-              type="submit"
-              className="flex-1 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
-            >
-              <Check className="w-4 h-4" />
-              {isEditing ? 'Update Entry' : 'Record Interventions'}
-            </button>
-          </div>
-        </form>
-      </div>
+            </div>
+          )}
+
+          <ProjectGeoLinkSelector value={projectGeo} onChange={handleProjectGeoChange} />
+
+          <BeneficiarySearchSelect
+            beneficiaries={beneficiaries}
+            onSelect={handleAutofill}
+            selectedUniqueId={uniqueId}
+            selectedName={nameOfFarmer}
+            onClear={clearSelectedBeneficiary}
+            required
+          />
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Farmer Numeric Unique ID <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={uniqueId}
+                  readOnly
+                  placeholder="Select from Beneficiary Master"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono bg-slate-50 text-slate-700 cursor-not-allowed"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Name of Farmer <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={nameOfFarmer}
+                  readOnly
+                  placeholder="Auto-filled from Beneficiary Master"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-slate-50 text-slate-700 cursor-not-allowed"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Father / Husband Name
+                </label>
+                <input
+                  type="text"
+                  value={fatherHusbandName}
+                  readOnly
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-slate-50 text-slate-700 cursor-not-allowed"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Gender</label>
+                <input
+                  type="text"
+                  value={gender}
+                  readOnly
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-slate-50 text-slate-700 cursor-not-allowed"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <ManagedDropdown
+                fieldKey="village_name"
+                label="Village"
+                value={village}
+                onChange={setVillage}
+                defaultOptions={allVillages.length ? allVillages : VILLAGES}
+                required
+                accentRingClass="focus:ring-rose-500"
+              />
+
+              <ManagedDropdown
+                fieldKey="cluster_name"
+                label="Cluster"
+                value={cluster}
+                onChange={setCluster}
+                defaultOptions={allClusters}
+                placeholder="Select Cluster"
+                accentRingClass="focus:ring-rose-500"
+              />
+            </div>
+
+            <DatePeriodPicker
+              year={year}
+              month={month}
+              date={entryDate}
+              onChangeYear={setYear}
+              onChangeMonth={setMonth}
+              onChangeDate={setEntryDate}
+              dateLabel="Intervention Date"
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <ManagedDropdown
+                fieldKey="season"
+                label="Season"
+                value={season}
+                onChange={setSeason}
+                defaultOptions={DEFAULT_SEASONS}
+                accentRingClass="focus:ring-rose-500"
+              />
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  User Group Type
+                </label>
+                <div className="flex gap-2">
+                  {(['Direct', 'Indirect'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setBeneficiaryType(t)}
+                      className={`flex-1 py-2 px-3 text-xs border rounded-lg font-medium transition-all ${
+                        beneficiaryType === t
+                          ? 'bg-rose-600 text-white border-rose-600'
+                          : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <ManagedDropdown
+                fieldKey="nutrition_theme"
+                label="Theme"
+                value={theme}
+                onChange={setTheme}
+                defaultOptions={DEFAULT_NUTRITION_THEMES}
+                accentRingClass="focus:ring-rose-500"
+              />
+
+              <ManagedDropdown
+                fieldKey="nutrition_activity"
+                label="Activity Name"
+                value={activityName}
+                onChange={setActivityName}
+                defaultOptions={DEFAULT_NUTRITION_ACTIVITIES}
+                required
+                placeholder="Select Nutrition Activity"
+                accentRingClass="focus:ring-rose-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Area Covered (Hectares) <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="number"
+                step="any"
+                value={areaHa}
+                onChange={(e) => setAreaHa(e.target.value === '' ? '' : Number(e.target.value))}
+                placeholder="e.g., 0.02"
+                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Remark</label>
+              <textarea
+                value={remark}
+                onChange={(e) => setRemark(e.target.value)}
+                placeholder="Health status, species planted, remarks..."
+                rows={2}
+                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
+              />
+            </div>
+
+            <div className="pt-4 flex gap-3">
+              {isEditing && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="flex-1 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-sm font-semibold transition"
+                >
+                  Cancel
+                </button>
+              )}
+              <button
+                type="submit"
+                className="flex-1 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
+              >
+                <Check className="w-4 h-4" />
+                {isEditing ? 'Update Entry' : 'Record Intervention'}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Right Column: List Table */}
       {!hideSummaryTable && (
-      <div className={`${hideEntryForm ? 'lg:col-span-12' : 'lg:col-span-7'} bg-white rounded-2xl border border-gray-100 shadow-sm p-6 overflow-hidden`}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-          <div className="flex items-center gap-2">
-            <Heart className="w-5 h-5 text-rose-600" />
-            <h2 className="text-xl font-bold text-gray-900">Health & Nutrition Records</h2>
-            <span className="bg-rose-100 text-rose-800 text-xs font-semibold px-2 py-0.5 rounded-full">
-              {filtered.length} logs
-            </span>
+        <div
+          className={`${
+            hideEntryForm ? 'lg:col-span-12' : 'lg:col-span-7'
+          } bg-white rounded-2xl border border-gray-100 shadow-sm p-6 overflow-hidden`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+            <div className="flex items-center gap-2">
+              <Heart className="w-5 h-5 text-rose-600" />
+              <h2 className="text-xl font-bold text-gray-900">Health &amp; Nutrition Records</h2>
+              <span className="bg-rose-100 text-rose-800 text-xs font-semibold px-2 py-0.5 rounded-full">
+                {filtered.length} logs
+              </span>
+            </div>
+
+            <button
+              onClick={onExportCSV}
+              className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export CSV
+            </button>
           </div>
 
-          <button
-            onClick={onExportCSV}
-            className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 transition"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </button>
-        </div>
+          <div className="relative mb-6">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Search by name, ID, village, or activity..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white"
+            />
+          </div>
 
-        {/* Search */}
-        <div className="relative mb-6">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Search by name, ID, village, or activity..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white"
-          />
-        </div>
-
-        {/* Table view */}
-        <div className="overflow-x-auto rounded-xl border border-gray-100 max-h-[600px] overflow-y-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-100">
-                <th className="p-3">Farmer & ID</th>
-                <th className="p-3">Location</th>
-                <th className="p-3">Activity & Details</th>
-                <th className="p-3">Area (Ha)</th>
-                <th className="p-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-50">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="text-center py-12 text-gray-400">
-                    No records found.
-                  </td>
+          <div className="overflow-x-auto rounded-xl border border-gray-100 max-h-[600px] overflow-y-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-100">
+                  <th className="p-3">Farmer &amp; ID</th>
+                  <th className="p-3">Location</th>
+                  <th className="p-3">Activity &amp; Details</th>
+                  <th className="p-3">Area (Ha)</th>
+                  <th className="p-3 text-right">Actions</th>
                 </tr>
-              ) : (
-                filtered.map((hn) => (
-                  <tr key={hn.id} className="hover:bg-gray-50/50 transition-colors">
-                    <td className="p-3">
-                      <div className="font-semibold text-gray-900">{hn.nameOfFarmer}</div>
-                      <div className="font-mono text-[10px] text-gray-400">{hn.uniqueId}</div>
-                      <div className="text-[10px] text-gray-500">Gender: {hn.gender} • {hn.beneficiaryType}</div>
-                    </td>
-                    <td className="p-3">
-                      <div className="font-medium text-gray-700">{hn.village}</div>
-                      <div className="text-[10px] text-gray-400">{hn.cluster}</div>
-                    </td>
-                    <td className="p-3">
-                      <div className="font-semibold text-rose-900">{hn.activityName}</div>
-                      <div className="text-[10px] text-gray-500">{hn.theme} • {hn.season} • {hn.year}</div>
-                      {hn.remark && <div className="text-[10px] text-gray-400 italic mt-0.5" title={hn.remark}>{hn.remark}</div>}
-                    </td>
-                    <td className="p-3 font-semibold text-gray-700 font-mono">
-                      {hn.areaHa} ha
-                    </td>
-                    <td className="p-3 text-right">
-                      <div className="flex justify-end gap-1.5">
-                        <button
-                          onClick={() => handleEdit(hn)}
-                          className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 rounded transition"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => {
-                            if (confirm('Are you sure you want to delete this record?')) {
-                              onDelete(hn.id);
-                            }
-                          }}
-                          className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 rounded transition"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="text-center py-12 text-gray-400">
+                      No records found.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  filtered.map((hn) => (
+                    <tr key={hn.id} className="hover:bg-gray-50/50 transition-colors">
+                      <td className="p-3">
+                        <div className="font-semibold text-gray-900">{hn.nameOfFarmer}</div>
+                        <div className="font-mono text-[10px] text-gray-400">#{hn.uniqueId}</div>
+                        <div className="text-[10px] text-gray-500">
+                          {hn.gender} • {hn.beneficiaryType}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <div className="font-medium text-gray-700">{hn.village}</div>
+                        <div className="text-[10px] text-gray-400">{hn.cluster}</div>
+                      </td>
+                      <td className="p-3">
+                        <div className="font-semibold text-rose-900">{hn.activityName}</div>
+                        <div className="text-[10px] text-gray-500">
+                          {hn.theme} • {hn.season} • {hn.month ? `${hn.month} ` : ''}
+                          {hn.year}
+                        </div>
+                        {hn.remark && (
+                          <div className="text-[10px] text-gray-400 italic mt-0.5" title={hn.remark}>
+                            {hn.remark}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-3 font-semibold text-gray-700 font-mono">{hn.areaHa} ha</td>
+                      <td className="p-3 text-right">
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            onClick={() => setViewingRecord(hn)}
+                            className="p-1.5 bg-gray-50 hover:bg-blue-50 text-gray-500 hover:text-blue-700 rounded transition"
+                            title="View Details"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleEdit(hn)}
+                            className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 rounded transition"
+                            title="Edit"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => onDelete(hn.id)}
+                            className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 rounded transition"
+                            title="Delete"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
       )}
+
+      <RecordDetailModal
+        isOpen={Boolean(viewingRecord)}
+        title={viewingRecord ? `Health & Nutrition: ${viewingRecord.activityName}` : ''}
+        subtitle={
+          viewingRecord
+            ? `Farmer: ${viewingRecord.nameOfFarmer} (#${viewingRecord.uniqueId}) · ${viewingRecord.village}`
+            : ''
+        }
+        record={viewingRecord}
+        onClose={() => setViewingRecord(null)}
+        onEdit={viewingRecord ? () => handleEdit(viewingRecord) : undefined}
+      />
     </div>
   );
 }

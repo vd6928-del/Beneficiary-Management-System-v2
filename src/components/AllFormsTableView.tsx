@@ -15,12 +15,15 @@ import {
   type FormSelectionKey,
   type GeoProjectFilters,
 } from '../utils/analytics';
+import RecordDetailModal from './RecordDetailModal';
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
   Download,
+  Edit2,
   ExternalLink,
+  Eye,
   RotateCcw,
   Search,
   Table2,
@@ -33,6 +36,7 @@ interface AllFormsTableViewProps {
   filters: GeoProjectFilters;
   onResetFilters: () => void;
   onOpenFormTab: (tabId: string) => void;
+  onEditRecord?: (tabId: string, record: any) => void;
   onExportCSV: (rows: Record<string, any>[], filename: string) => void;
   profile: UserProfile;
 }
@@ -66,6 +70,7 @@ export default function AllFormsTableView({
   filters,
   onResetFilters,
   onOpenFormTab,
+  onEditRecord,
   onExportCSV,
   profile,
 }: AllFormsTableViewProps) {
@@ -74,6 +79,12 @@ export default function AllFormsTableView({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortCol, setSortCol] = useState<string>('');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [viewingItem, setViewingItem] = useState<{
+    title: string;
+    subtitle?: string;
+    tabId: string;
+    record: any;
+  } | null>(null);
 
   // Dynamic loading for Temporary Form submissions when a custom form is chosen in dropdown
   const [customSubs, setCustomSubs] = useState<CustomFormSubmission[]>([]);
@@ -154,6 +165,10 @@ export default function AllFormsTableView({
             { key: 'stateName', label: 'State' },
           ],
           rows: filtered.beneficiaries.map((b) => ({
+            _rawRecord: b,
+            _tabId: 'directory',
+            _title: `Beneficiary #${b.uniqueId} — ${b.name}`,
+            _subtitle: `${b.village} · ${b.cluster || ''}`,
             uniqueId: b.uniqueId,
             name: b.name,
             fatherHusbandName: b.fatherHusbandName,
@@ -191,6 +206,10 @@ export default function AllFormsTableView({
             { key: 'remark', label: 'Remark' },
           ],
           rows: filtered.activities.map((a) => ({
+            _rawRecord: a,
+            _tabId: 'cra',
+            _title: `Form 1: CRA Activity — ${a.nameOfFarmer}`,
+            _subtitle: `${a.village} · ${a.activityName} (${a.year})`,
             village: a.village,
             cluster: a.cluster,
             uniqueId: a.uniqueId,
@@ -227,6 +246,10 @@ export default function AllFormsTableView({
             { key: 'agenda', label: 'Agenda' },
           ],
           rows: filtered.trainings.map((t) => ({
+            _rawRecord: t,
+            _tabId: 'trainings',
+            _title: `Form 2: Training — ${t.nameOfParticipant}`,
+            _subtitle: `${t.village} · ${t.dateOfTrainingMeeting || ''}`,
             dateOfTrainingMeeting: t.dateOfTrainingMeeting || '—',
             village: t.village,
             gramPanchayat: t.gramPanchayat,
@@ -261,6 +284,10 @@ export default function AllFormsTableView({
             { key: 'remark', label: 'Remark' },
           ],
           rows: filtered.nutritionLogs.map((n) => ({
+            _rawRecord: n,
+            _tabId: 'nutrition',
+            _title: `Form 3: Health & Nutrition — ${n.nameOfFarmer}`,
+            _subtitle: `${n.village} · ${n.activityName} (${n.year})`,
             village: n.village,
             cluster: n.cluster,
             uniqueId: n.uniqueId,
@@ -295,6 +322,10 @@ export default function AllFormsTableView({
             { key: 'workStatus', label: 'Status' },
           ],
           rows: filtered.convergences.map((c) => ({
+            _rawRecord: c,
+            _tabId: 'convergence',
+            _title: `Form 4: Convergence — ${c.nameOfBeneficiary}`,
+            _subtitle: `${c.village} · ${c.scheme} (${c.workStatus})`,
             village: c.village,
             nameOfBeneficiary: c.nameOfBeneficiary,
             khasraNo: c.khasraNo || '—',
@@ -327,6 +358,10 @@ export default function AllFormsTableView({
             { key: 'mobileNo', label: 'Mobile' },
           ],
           rows: filtered.sprinklers.map((s) => ({
+            _rawRecord: s,
+            _tabId: 'sprinkler',
+            _title: `Form 5: Sprinkler — ${s.nameOfFarmer}`,
+            _subtitle: `${s.village} · ${s.activity} (${s.year})`,
             village: s.village,
             year: s.year,
             nameOfFarmer: s.nameOfFarmer,
@@ -358,6 +393,10 @@ export default function AllFormsTableView({
             { key: 'totalPresenceInExposureVisit', label: 'Exposure Visits', align: 'right', numeric: true },
           ],
           rows: filtered.ffsLogs.map((f) => ({
+            _rawRecord: f,
+            _tabId: 'ffs',
+            _title: `Form 6: FFS Training — ${f.nameOfFarmer}`,
+            _subtitle: `${f.village} · ${f.nameOfCrop} (${f.dateOfFFS || ''})`,
             dateOfFFS: f.dateOfFFS || '—',
             nameOfProject: f.nameOfProject || '—',
             dist: f.dist || f.districtName || 'Mandla',
@@ -389,6 +428,10 @@ export default function AllFormsTableView({
             { key: 'activityImplementation', label: 'Implementation' },
           ],
           rows: filtered.vdcMeetings.map((v) => ({
+            _rawRecord: v,
+            _tabId: 'vdc',
+            _title: `Form 7: VDC Meeting — ${v.nameOfParticipant}`,
+            _subtitle: `${v.village} · ${v.date || ''}`,
             date: v.date || '—',
             village: v.village,
             placeOfMeeting: v.placeOfMeeting,
@@ -422,6 +465,10 @@ export default function AllFormsTableView({
             { key: 'netProfit', label: 'Net Profit', align: 'right', numeric: true, sumPrefix: '₹' },
           ],
           rows: filtered.cropDemoRecords.map((c) => ({
+            _rawRecord: c,
+            _tabId: 'cropDemo',
+            _title: `Form 8: Crop Demo — ${c.nameOfFarmer}`,
+            _subtitle: `${c.village} · ${c.nameOfProject || ''} (${c.year})`,
             nameOfProject: c.nameOfProject || '—',
             village: c.village,
             year: [c.year, c.season].filter(Boolean).join(' · ') || '—',
@@ -455,6 +502,10 @@ export default function AllFormsTableView({
             { key: 'status', label: 'Status' },
           ],
           rows: filtered.waterBudgets.map((w) => ({
+            _rawRecord: w,
+            _tabId: 'waterBudget',
+            _title: `Form 9: Water Budget — ${w.village}`,
+            _subtitle: `${w.monthYear} · Status: ${w.status}`,
             village: w.village,
             monthYear: w.monthYear,
             villageAreaHa: toNum(w.villageAreaHa),
@@ -495,6 +546,10 @@ export default function AllFormsTableView({
               0
             );
             return {
+              _rawRecord: n,
+              _tabId: 'netPlan',
+              _title: `Form 10: भूमि नियोजन पत्रिका — ${n.farmerName}`,
+              _subtitle: `${n.village} · Khasra ${n.khasraNo || '—'} (${n.planDate || ''})`,
               planDate: n.planDate || '—',
               village: n.village,
               farmerName: n.farmerName,
@@ -534,6 +589,15 @@ export default function AllFormsTableView({
           ];
           const dynamicRows = filteredCustomSubs.map((sub) => {
             const out: Record<string, any> = {
+              _rawRecord: {
+                village: sub.village,
+                submittedByEmail: sub.submittedByEmail,
+                createdAt: sub.createdAt,
+                ...sub.responses,
+              },
+              _tabId: 'tempForms',
+              _title: `Temp Form: ${selectedCustomForm.title}`,
+              _subtitle: `${sub.village || '—'} · ${formatDateShort(sub.createdAt)}`,
               createdAt: formatDateShort(sub.createdAt),
               village: sub.village || '—',
               submittedByEmail: sub.submittedByEmail || '—',
@@ -563,6 +627,10 @@ export default function AllFormsTableView({
         // Combined "All Forms" Unified Table
         const unifiedRows: Record<string, any>[] = [
           ...filtered.activities.map((a) => ({
+            _rawRecord: a,
+            _tabId: 'cra',
+            _title: `Form 1: CRA Activity — ${a.nameOfFarmer}`,
+            _subtitle: `${a.village} · ${a.activityName}`,
             formName: 'Form 1: CRA Activities',
             village: a.village,
             district: a.districtName || 'Mandla',
@@ -575,6 +643,10 @@ export default function AllFormsTableView({
             date: formatDateShort(a.createdAt),
           })),
           ...filtered.trainings.map((t) => ({
+            _rawRecord: t,
+            _tabId: 'trainings',
+            _title: `Form 2: Training — ${t.nameOfParticipant}`,
+            _subtitle: `${t.village} · ${t.dateOfTrainingMeeting || ''}`,
             formName: 'Form 2: Trainings & Meetings',
             village: t.village,
             district: t.districtName || 'Mandla',
@@ -587,6 +659,10 @@ export default function AllFormsTableView({
             date: t.dateOfTrainingMeeting || formatDateShort(t.createdAt),
           })),
           ...filtered.nutritionLogs.map((n) => ({
+            _rawRecord: n,
+            _tabId: 'nutrition',
+            _title: `Form 3: Health & Nutrition — ${n.nameOfFarmer}`,
+            _subtitle: `${n.village} · ${n.activityName}`,
             formName: 'Form 3: Health & Nutrition',
             village: n.village,
             district: n.districtName || 'Mandla',
@@ -599,6 +675,10 @@ export default function AllFormsTableView({
             date: formatDateShort(n.createdAt),
           })),
           ...filtered.convergences.map((c) => ({
+            _rawRecord: c,
+            _tabId: 'convergence',
+            _title: `Form 4: Convergence — ${c.nameOfBeneficiary}`,
+            _subtitle: `${c.village} · ${c.scheme}`,
             formName: 'Form 4: Convergence',
             village: c.village,
             district: c.districtName || 'Mandla',
@@ -611,6 +691,10 @@ export default function AllFormsTableView({
             date: c.sanctionDate || formatDateShort(c.createdAt),
           })),
           ...filtered.sprinklers.map((s) => ({
+            _rawRecord: s,
+            _tabId: 'sprinkler',
+            _title: `Form 5: Sprinkler — ${s.nameOfFarmer}`,
+            _subtitle: `${s.village} · ${s.activity}`,
             formName: 'Form 5: Sprinklers',
             village: s.village,
             district: s.districtName || 'Mandla',
@@ -625,6 +709,10 @@ export default function AllFormsTableView({
             date: formatDateShort(s.createdAt),
           })),
           ...filtered.ffsLogs.map((f) => ({
+            _rawRecord: f,
+            _tabId: 'ffs',
+            _title: `Form 6: FFS Training — ${f.nameOfFarmer}`,
+            _subtitle: `${f.village} · ${f.nameOfCrop}`,
             formName: 'Form 6: FFS Training',
             village: f.village,
             district: f.dist || f.districtName || 'Mandla',
@@ -637,6 +725,10 @@ export default function AllFormsTableView({
             date: f.dateOfFFS || formatDateShort(f.createdAt),
           })),
           ...filtered.vdcMeetings.map((v) => ({
+            _rawRecord: v,
+            _tabId: 'vdc',
+            _title: `Form 7: VDC Meeting — ${v.nameOfParticipant}`,
+            _subtitle: `${v.village} · ${v.date || ''}`,
             formName: 'Form 7: VDC Meetings',
             village: v.village,
             district: v.districtName || 'Mandla',
@@ -649,6 +741,10 @@ export default function AllFormsTableView({
             date: v.date || formatDateShort(v.createdAt),
           })),
           ...filtered.cropDemoRecords.map((c) => ({
+            _rawRecord: c,
+            _tabId: 'cropDemo',
+            _title: `Form 8: Crop Demo — ${c.nameOfFarmer}`,
+            _subtitle: `${c.village} · ${c.nameOfProject || ''}`,
             formName: 'Form 8: Crop Demo Sheet',
             village: c.village,
             district: c.dist || c.districtName || 'Mandla',
@@ -661,6 +757,10 @@ export default function AllFormsTableView({
             date: c.sowingTransplantingDate || formatDateShort(c.createdAt),
           })),
           ...filtered.waterBudgets.map((w) => ({
+            _rawRecord: w,
+            _tabId: 'waterBudget',
+            _title: `Form 9: Water Budget — ${w.village}`,
+            _subtitle: `${w.monthYear} · ${w.status}`,
             formName: 'Form 9: Water Budget',
             village: w.village,
             district: w.districtName || 'Mandla',
@@ -673,6 +773,10 @@ export default function AllFormsTableView({
             date: formatDateShort(w.createdAt),
           })),
           ...filtered.netPlans.map((n) => ({
+            _rawRecord: n,
+            _tabId: 'netPlan',
+            _title: `Form 10: भूमि नियोजन पत्रिका — ${n.farmerName}`,
+            _subtitle: `${n.village} · Khasra ${n.khasraNo || '—'}`,
             formName: 'Form 10: भूमि नियोजन पत्रिका',
             village: n.village,
             district: n.districtName || 'Mandla',
@@ -712,7 +816,9 @@ export default function AllFormsTableView({
     const q = searchQuery.trim().toLowerCase();
     let list = q
       ? rows.filter((row) =>
-          Object.values(row).some((val) => String(val ?? '').toLowerCase().includes(q))
+          Object.entries(row)
+            .filter(([k]) => !k.startsWith('_'))
+            .some(([, val]) => String(val ?? '').toLowerCase().includes(q))
         )
       : rows;
 
@@ -784,7 +890,12 @@ export default function AllFormsTableView({
             )}
             <button
               type="button"
-              onClick={() => onExportCSV(visibleRows, exportFileName)}
+              onClick={() => {
+                const exportableRows = visibleRows.map((row) =>
+                  Object.fromEntries(Object.entries(row).filter(([k]) => !k.startsWith('_')))
+                );
+                onExportCSV(exportableRows, exportFileName);
+              }}
               disabled={visibleRows.length === 0}
               className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap"
             >
@@ -994,6 +1105,9 @@ export default function AllFormsTableView({
                       </th>
                     );
                   })}
+                  <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap border-l border-slate-200/70">
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
@@ -1023,6 +1137,37 @@ export default function AllFormsTableView({
                         </td>
                       );
                     })}
+                    <td className="px-3 py-2 text-right whitespace-nowrap border-l border-slate-100">
+                      <div className="inline-flex items-center gap-1">
+                        {row._rawRecord && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setViewingItem({
+                                title: row._title || formTitle,
+                                subtitle: row._subtitle,
+                                tabId: row._tabId || openTabId,
+                                record: row._rawRecord,
+                              })
+                            }
+                            className="p-1.5 rounded text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 transition"
+                            title="View full record details"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {onEditRecord && row._rawRecord && row._tabId && row._tabId !== 'tempForms' && (
+                          <button
+                            type="button"
+                            onClick={() => onEditRecord(row._tabId, row._rawRecord)}
+                            className="p-1.5 rounded text-slate-500 hover:text-blue-700 hover:bg-blue-50 transition"
+                            title="Open in entry form & edit"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1052,6 +1197,7 @@ export default function AllFormsTableView({
                         </td>
                       );
                     })}
+                    <td className="px-3 py-2.5 border-l border-slate-200" />
                   </tr>
                 </tfoot>
               )}
@@ -1059,6 +1205,23 @@ export default function AllFormsTableView({
           </div>
         )}
       </div>
+
+      <RecordDetailModal
+        isOpen={!!viewingItem}
+        onClose={() => setViewingItem(null)}
+        title={viewingItem?.title || ''}
+        subtitle={viewingItem?.subtitle}
+        record={viewingItem?.record || null}
+        onEdit={
+          viewingItem && onEditRecord && viewingItem.tabId && viewingItem.tabId !== 'tempForms'
+            ? () => {
+                const target = viewingItem;
+                setViewingItem(null);
+                onEditRecord(target.tabId, target.record);
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }
