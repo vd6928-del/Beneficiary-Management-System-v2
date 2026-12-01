@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Beneficiary,
   Form1CRAActivity,
@@ -18,6 +18,8 @@ import {
   Form10NetPlanRecord,
   type CustomForm,
   type ModuleKey,
+  type ProjectLocation,
+  type ProjectRecord,
 } from './types';
 import {
   downloadCSV,
@@ -41,6 +43,7 @@ import {
   updateModuleRecord,
 } from './db/records';
 import { listCustomFormsWithCounts, subscribeCustomForms } from './db/customForms';
+import { listProjectsBundle } from './db/projects';
 import { recordAuditLog } from './db/users';
 import { formatFirestoreUserMessage } from './services/firestoreForms';
 import {
@@ -50,9 +53,18 @@ import {
   syncLocalStorageEntriesToFirestore,
   type LocalStorageScanResult,
 } from './services/localStorageSync';
+import {
+  buildFilterOptions,
+  computeFilteredAnalytics,
+  EMPTY_GEO_PROJECT_FILTERS,
+  type FormSelectionKey,
+  type GeoProjectFilters,
+} from './utils/analytics';
 
 // Components
 import DashboardOverview from './components/DashboardOverview';
+import AllFormsTableView from './components/AllFormsTableView';
+import AnalyticsRightSidebar from './components/AnalyticsRightSidebar';
 import BeneficiaryMaster from './components/BeneficiaryMaster';
 import CRAActivities from './components/CRAActivities';
 import TrainingsMeetings from './components/TrainingsMeetings';
@@ -100,11 +112,15 @@ import {
   Map as MapIcon,
   RefreshCw,
   UploadCloud,
+  Table2,
+  PanelRightOpen,
+  PanelRightClose,
 } from 'lucide-react';
 
 type ActiveTab =
   | 'dashboard'
   | 'directory'
+  | 'allRecords'
   | 'projects'
   | 'tempForms'
   | 'cra'
@@ -165,6 +181,13 @@ export default function App() {
     'list' | 'design' | 'fill' | 'import'
   >('list');
   const [tempFormNavKey, setTempFormNavKey] = useState<number>(0);
+
+  // Projects / Locations & Analytics Right Sidebar + All Forms Tabular Explorer State
+  const [projects, setProjects] = useState<ProjectRecord[]>([]);
+  const [projectLocations, setProjectLocations] = useState<ProjectLocation[]>([]);
+  const [geoFilters, setGeoFilters] = useState<GeoProjectFilters>(EMPTY_GEO_PROJECT_FILTERS);
+  const [selectedTableForm, setSelectedTableForm] = useState<FormSelectionKey>('all');
+  const [rightSidebarOpen, setRightSidebarOpen] = useState<boolean>(true);
 
   const showNotice = useCallback((type: 'success' | 'error', message: string) => {
     setToast({ type, message });
@@ -238,13 +261,32 @@ export default function App() {
     }
   }, [profile]);
 
+  const loadProjectsAndLocations = useCallback(async () => {
+    if (!profile) {
+      setProjects([]);
+      setProjectLocations([]);
+      return;
+    }
+    try {
+      const bundle = await listProjectsBundle(false);
+      setProjects(Array.isArray(bundle.projects) ? bundle.projects : []);
+      setProjectLocations(Array.isArray(bundle.locations) ? bundle.locations : []);
+    } catch {
+      // Non-blocking project filter metadata load
+    }
+  }, [profile]);
+
   useEffect(() => {
     if (!profile) {
       applyServerPayload({});
       setSidebarTempForms([]);
+      setProjects([]);
+      setProjectLocations([]);
       setLocalScan(null);
       return;
     }
+
+    void loadProjectsAndLocations();
 
     setDataLoading(true);
     setDataError(null);
@@ -339,7 +381,77 @@ export default function App() {
       unsubModules();
       unsubTempForms();
     };
-  }, [profile, applyServerPayload]);
+  }, [profile, applyServerPayload, loadProjectsAndLocations]);
+
+  // Shared Domain Analytics & Cascading Filter Options (State -> District -> Project -> Village)
+  const domainData = useMemo(
+    () => ({
+      beneficiaries,
+      activities,
+      trainings,
+      nutritionLogs,
+      convergences,
+      sprinklers,
+      ffsLogs,
+      vdcMeetings,
+      cropDemoRecords,
+      waterBudgets,
+      netPlans,
+      projects,
+      projectLocations,
+      customForms: sidebarTempForms,
+    }),
+    [
+      beneficiaries,
+      activities,
+      trainings,
+      nutritionLogs,
+      convergences,
+      sprinklers,
+      ffsLogs,
+      vdcMeetings,
+      cropDemoRecords,
+      waterBudgets,
+      netPlans,
+      projects,
+      projectLocations,
+      sidebarTempForms,
+    ]
+  );
+
+  const filterOptions = useMemo(
+    () => buildFilterOptions(domainData, geoFilters),
+    [domainData, geoFilters]
+  );
+
+  const analytics = useMemo(
+    () => computeFilteredAnalytics(domainData, geoFilters),
+    [domainData, geoFilters]
+  );
+
+  const handleViewFormTable = useCallback((formKey: FormSelectionKey) => {
+    setSelectedTableForm(formKey);
+    setActiveTab('allRecords');
+  }, []);
+
+  const handleOpenFormTab = useCallback((tabId: string) => {
+    const predefinedIds: ActiveTab[] = [
+      'cra',
+      'trainings',
+      'nutrition',
+      'convergence',
+      'sprinkler',
+      'ffs',
+      'vdc',
+      'cropDemo',
+      'waterBudget',
+      'netPlan',
+    ];
+    if (predefinedIds.includes(tabId as ActiveTab)) {
+      setPredefinedDropdownOpen(true);
+    }
+    setActiveTab(tabId as ActiveTab);
+  }, []);
 
   const openTempFormsSection = (
     mode: 'list' | 'design' | 'fill' | 'import',
@@ -756,6 +868,29 @@ export default function App() {
                 );
               })}
 
+              <button
+                onClick={() => setActiveTab('allRecords')}
+                className={`w-full flex items-center justify-between gap-2 px-6 py-2.5 text-left transition-colors ${
+                  activeTab === 'allRecords'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <Table2 className="w-4.5 h-4.5 shrink-0" />
+                  <span className="text-xs font-medium truncate">All Form Records</span>
+                </span>
+                <span
+                  className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${
+                    activeTab === 'allRecords'
+                      ? 'bg-blue-700 text-blue-100'
+                      : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  {analytics.totals.totalFormEntries}
+                </span>
+              </button>
+
               {permissions.canManageProjects && (
                 <button
                   onClick={() => setActiveTab('projects')}
@@ -975,24 +1110,27 @@ export default function App() {
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col h-full overflow-hidden">
         {/* Header Bar */}
-        <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-8 shrink-0">
-          <div className="flex items-center space-x-4">
-            <span className="bg-blue-100 text-blue-700 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider">
+        <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 lg:px-8 shrink-0">
+          <div className="flex items-center space-x-3 min-w-0">
+            <span className="bg-blue-50 text-blue-700 border border-blue-200/80 px-2.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider shrink-0">
               {activeTab === 'dashboard'
                 ? 'SYS-DB'
                 : activeTab === 'directory'
                   ? 'CAT-01'
-                  : activeTab === 'projects'
-                    ? 'PRJ-MGR'
-                    : activeTab === 'tempForms'
-                      ? 'TMP-FRM'
-                      : activeTab === 'security'
-                        ? 'SEC-RBAC'
-                        : `CRA-${String(tabs.findIndex((t) => t.id === activeTab) - 1).padStart(2, '0')}`}
+                  : activeTab === 'allRecords'
+                    ? 'TBL-ALL'
+                    : activeTab === 'projects'
+                      ? 'PRJ-MGR'
+                      : activeTab === 'tempForms'
+                        ? 'TMP-FRM'
+                        : activeTab === 'security'
+                          ? 'SEC-RBAC'
+                          : `CRA-${String(tabs.findIndex((t) => t.id === activeTab) - 1).padStart(2, '0')}`}
             </span>
-            <h2 className="text-base font-bold text-slate-800">
-              {activeTab === 'dashboard' && 'System Dashboard & Metrics'}
+            <h2 className="text-base font-bold text-slate-800 truncate">
+              {activeTab === 'dashboard' && 'System Dashboard & All Forms Summary'}
               {activeTab === 'directory' && 'Master Beneficiary Catalog Directory'}
+              {activeTab === 'allRecords' && 'All Forms Tabular Records & Data Explorer'}
               {activeTab === 'projects' && 'Project, Team & Tehsil/Block/Cluster/Village Setup'}
               {activeTab === 'tempForms' && 'Temporary Data Collection Forms'}
               {activeTab === 'security' && 'Security Levels, Users & Audit Logs'}
@@ -1010,15 +1148,16 @@ export default function App() {
           </div>
 
           {/* Header Controls & Role Indicator */}
-          <div className="flex items-center space-x-3 text-xs">
+          <div className="flex items-center space-x-2.5 text-xs shrink-0">
             <button
               type="button"
               onClick={() => {
                 void loadMasterData();
                 void loadSidebarTempForms();
+                void loadProjectsAndLocations();
               }}
               disabled={dataLoading}
-              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 font-semibold rounded transition flex items-center gap-1.5"
+              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 font-semibold rounded transition flex items-center gap-1.5 whitespace-nowrap"
               title="Refresh live data from Cloud Firestore"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${dataLoading ? 'animate-spin' : ''}`} />
@@ -1026,7 +1165,7 @@ export default function App() {
             </button>
 
             <span
-              className={`px-2.5 py-1 rounded border text-[11px] font-bold ${roleMeta.badgeColor}`}
+              className={`px-2.5 py-1 rounded border text-[11px] font-bold whitespace-nowrap ${roleMeta.badgeColor}`}
               title={roleMeta.description}
             >
               {roleMeta.shortLabel}
@@ -1039,7 +1178,7 @@ export default function App() {
                   type="button"
                   onClick={handleBackupData}
                   disabled={backingUp}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 font-semibold rounded transition flex items-center gap-1"
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 font-semibold rounded transition flex items-center gap-1 whitespace-nowrap"
                   title="Download full Cloud Firestore dataset backup (all forms, projects & temporary forms)"
                 >
                   <FolderDown className="w-3.5 h-3.5" />
@@ -1047,6 +1186,25 @@ export default function App() {
                 </button>
               </>
             )}
+
+            <span className="h-4 w-px bg-slate-200" />
+            <button
+              type="button"
+              onClick={() => setRightSidebarOpen((prev) => !prev)}
+              className={`px-2.5 py-1.5 rounded font-semibold transition flex items-center gap-1.5 whitespace-nowrap border ${
+                rightSidebarOpen
+                  ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
+                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+              }`}
+              title={rightSidebarOpen ? 'Hide Farms & Analytics Sidebar' : 'Show Farms & Analytics Sidebar'}
+            >
+              {rightSidebarOpen ? (
+                <PanelRightClose className="w-3.5 h-3.5" />
+              ) : (
+                <PanelRightOpen className="w-3.5 h-3.5" />
+              )}
+              <span>Analytics</span>
+            </button>
           </div>
         </header>
 
@@ -1078,9 +1236,10 @@ export default function App() {
           </div>
         )}
 
-        {/* Content Workspace Wrapper */}
-        <div className="flex-1 overflow-y-auto p-8 bg-slate-50">
-          <div className="max-w-6xl mx-auto pb-12">
+        {/* Workspace Split: Main Content + Right Farms & Calculations Sidebar */}
+        <div className="flex-1 flex min-h-0 overflow-hidden">
+          <div className="flex-1 overflow-y-auto p-6 lg:p-8 bg-slate-50 min-w-0">
+            <div className="max-w-6xl mx-auto pb-12">
             {localScan && localScan.totalRecords > 0 && (
               <div className="mb-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-2.5">
@@ -1184,17 +1343,27 @@ export default function App() {
 
             {activeTab === 'dashboard' && (
               <DashboardOverview
-                beneficiaries={beneficiaries}
-                activities={activities}
-                trainings={trainings}
-                nutritionLogs={nutritionLogs}
-                convergences={convergences}
-                sprinklers={sprinklers}
-                ffsLogs={ffsLogs}
-                vdcMeetings={vdcMeetings}
+                analytics={analytics}
+                filters={geoFilters}
+                onResetFilters={() => setGeoFilters(EMPTY_GEO_PROJECT_FILTERS)}
+                onOpenFormTab={handleOpenFormTab}
+                onViewFormTable={handleViewFormTable}
                 onLoadSeedData={handleLoadSeedData}
                 canSeedOrReset={permissions.canSeedOrReset}
                 roleLabel={`${roleMeta.shortLabel} · ${villageScopeLabel}`}
+              />
+            )}
+
+            {activeTab === 'allRecords' && (
+              <AllFormsTableView
+                selectedForm={selectedTableForm}
+                onChangeSelectedForm={setSelectedTableForm}
+                analytics={analytics}
+                filters={geoFilters}
+                onResetFilters={() => setGeoFilters(EMPTY_GEO_PROJECT_FILTERS)}
+                onOpenFormTab={handleOpenFormTab}
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                profile={profile}
               />
             )}
 
@@ -1337,7 +1506,19 @@ export default function App() {
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
               />
             )}
+            </div>
           </div>
+
+          {rightSidebarOpen && (
+            <AnalyticsRightSidebar
+              filters={geoFilters}
+              filterOptions={filterOptions}
+              analytics={analytics}
+              onChangeFilters={setGeoFilters}
+              onSelectFormTable={handleViewFormTable}
+              onClose={() => setRightSidebarOpen(false)}
+            />
+          )}
         </div>
       </main>
     </div>

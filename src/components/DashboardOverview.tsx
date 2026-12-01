@@ -3,437 +3,724 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useMemo } from 'react';
+import { VILLAGES } from '../types';
 import {
-  Beneficiary,
-  Form1CRAActivity,
-  Form2TrainingMeeting,
-  Form3HealthNutrition,
-  Form4Convergence,
-  Form5SprinklerActivity,
-  Form6FarmerFieldSchool,
-  Form7VDCMeetingRecord,
-  VILLAGES
-} from '../types';
-import { 
-  Users, 
-  TrendingUp, 
-  Database, 
-  Award, 
-  MapPin, 
-  Droplets, 
-  Sparkles, 
-  FileText, 
-  ShieldAlert, 
-  UserCheck, 
-  ChevronRight,
-  RefreshCcw,
-  BookOpen
+  type FilteredAnalyticsResult,
+  type FormSelectionKey,
+  type GeoProjectFilters,
+} from '../utils/analytics';
+import {
+  Database,
+  ExternalLink,
+  FileText,
+  IndianRupee,
+  LandPlot,
+  MapPin,
+  RotateCcw,
+  Sparkles,
+  Table2,
+  Users,
 } from 'lucide-react';
 import {
-  ResponsiveContainer,
-  BarChart,
   Bar,
+  BarChart,
+  Cell,
+  Legend,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  Tooltip,
-  PieChart,
-  Pie,
-  Cell,
-  Legend
 } from 'recharts';
 
 interface DashboardOverviewProps {
-  beneficiaries: Beneficiary[];
-  activities: Form1CRAActivity[];
-  trainings: Form2TrainingMeeting[];
-  nutritionLogs: Form3HealthNutrition[];
-  convergences: Form4Convergence[];
-  sprinklers: Form5SprinklerActivity[];
-  ffsLogs: Form6FarmerFieldSchool[];
-  vdcMeetings: Form7VDCMeetingRecord[];
+  analytics: FilteredAnalyticsResult;
+  filters: GeoProjectFilters;
+  onResetFilters: () => void;
+  onOpenFormTab: (tabId: string) => void;
+  onViewFormTable: (formKey: FormSelectionKey) => void;
   onLoadSeedData: () => void;
   canSeedOrReset?: boolean;
   roleLabel?: string;
 }
 
-export default function DashboardOverview({
-  beneficiaries,
-  activities,
-  trainings,
-  nutritionLogs,
-  convergences,
-  sprinklers,
-  ffsLogs,
-  vdcMeetings,
-  onLoadSeedData,
-  canSeedOrReset = false,
-  roleLabel
-}: DashboardOverviewProps) {
-  
-  // Counts & Calculations
-  const totalBeneficiaries = beneficiaries.length;
-  
-  const totalInterventions = 
-    activities.length + 
-    trainings.length + 
-    nutritionLogs.length + 
-    convergences.length + 
-    sprinklers.length + 
-    ffsLogs.length + 
-    vdcMeetings.length;
-
-  const totalVillagesCount = VILLAGES.filter(v => 
-    beneficiaries.some(b => b.village === v) ||
-    activities.some(a => a.village === v) ||
-    convergences.some(c => c.village === v)
-  ).length;
-
-  // Financial Estimation
-  const estimatedConvergenceFund = convergences.reduce((acc, curr) => acc + curr.estimatedAmount, 0);
-  const actualConvergenceFund = convergences.reduce((acc, curr) => acc + (curr.actualExpenses || 0), 0);
-  const sprinklerFarmerShares = sprinklers.reduce((acc, curr) => acc + curr.contributionAmount, 0);
-  const totalFundingPower = estimatedConvergenceFund + sprinklerFarmerShares;
-
-  // Village Wise Beneficiaries Count
-  const villageData = VILLAGES.map(v => {
-    const benCount = beneficiaries.filter(b => b.village === v).length;
-    const actCount = 
-      activities.filter(a => a.village === v).length +
-      trainings.filter(t => t.village === v).length +
-      nutritionLogs.filter(n => n.village === v).length +
-      convergences.filter(c => c.village === v).length +
-      sprinklers.filter(s => s.village === v).length +
-      ffsLogs.filter(f => f.village === v).length +
-      vdcMeetings.filter(vd => vd.village === v).length;
-
-    return {
-      name: v,
-      Beneficiaries: benCount,
-      Interventions: actCount
-    };
+const fmtNum = (n: number, decimals = 2) =>
+  n.toLocaleString('en-IN', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
   });
 
+const fmtRs = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+
+export default function DashboardOverview({
+  analytics,
+  filters,
+  onResetFilters,
+  onOpenFormTab,
+  onViewFormTable,
+  onLoadSeedData,
+  canSeedOrReset = false,
+  roleLabel,
+}: DashboardOverviewProps) {
+  const { filtered, totals, formSummaries } = analytics;
+
+  const hasActiveFilters =
+    filters.state !== 'ALL' ||
+    filters.district !== 'ALL' ||
+    filters.project !== 'ALL' ||
+    filters.village !== 'ALL';
+
+  const activeScopeParts = [
+    filters.state !== 'ALL' ? `State: ${filters.state}` : null,
+    filters.district !== 'ALL' ? `District: ${filters.district}` : null,
+    filters.project !== 'ALL' ? 'Project Filter Active' : null,
+    filters.village !== 'ALL' ? `Village: ${filters.village}` : null,
+  ].filter(Boolean);
+
+  // Village-wise chart covering Master Catalog + ALL 10 Pre-defined Forms
+  const villageData = useMemo(() => {
+    const villageNames = Array.from(
+      new Set<string>([
+        ...(filters.village !== 'ALL' ? [filters.village] : VILLAGES),
+        ...totals.activeVillagesList,
+      ])
+    ).filter((v) =>
+      filters.village === 'ALL'
+        ? true
+        : v.trim().toLowerCase() === filters.village.trim().toLowerCase()
+    );
+
+    const sameVillage = (val: string | undefined, target: string) =>
+      (val || '').trim().toLowerCase() === target.trim().toLowerCase();
+
+    return villageNames.map((v) => {
+      const benCount = filtered.beneficiaries.filter((b) => sameVillage(b.village, v)).length;
+      const formCount =
+        filtered.activities.filter((r) => sameVillage(r.village, v)).length +
+        filtered.trainings.filter((r) => sameVillage(r.village, v)).length +
+        filtered.nutritionLogs.filter((r) => sameVillage(r.village, v)).length +
+        filtered.convergences.filter((r) => sameVillage(r.village, v)).length +
+        filtered.sprinklers.filter((r) => sameVillage(r.village, v)).length +
+        filtered.ffsLogs.filter((r) => sameVillage(r.village, v)).length +
+        filtered.vdcMeetings.filter((r) => sameVillage(r.village, v)).length +
+        filtered.cropDemoRecords.filter((r) => sameVillage(r.village, v)).length +
+        filtered.waterBudgets.filter((r) => sameVillage(r.village, v)).length +
+        filtered.netPlans.filter((r) => sameVillage(r.village, v)).length;
+
+      return {
+        name: v,
+        Beneficiaries: benCount,
+        'Form Entries': formCount,
+      };
+    });
+  }, [filtered, filters.village, totals.activeVillagesList]);
+
   // Gender Distribution
-  const maleCount = beneficiaries.filter(b => b.gender === 'Male').length;
-  const femaleCount = beneficiaries.filter(b => b.gender === 'Female').length;
-  const otherCount = beneficiaries.filter(b => b.gender === 'Other').length;
+  const maleCount = filtered.beneficiaries.filter((b) => b.gender === 'Male').length;
+  const femaleCount = filtered.beneficiaries.filter((b) => b.gender === 'Female').length;
+  const otherCount = filtered.beneficiaries.filter((b) => b.gender === 'Other').length;
 
   const genderData = [
-    { name: 'Male', value: maleCount, color: '#2563eb' }, // Blue 600
-    { name: 'Female', value: femaleCount, color: '#ec4899' }, // Pink 500
-    { name: 'Other', value: otherCount, color: '#64748b' } // Slate 500
-  ].filter(g => g.value > 0);
+    { name: 'Male', value: maleCount, color: '#2563eb' },
+    { name: 'Female', value: femaleCount, color: '#0d9488' },
+    { name: 'Other', value: otherCount, color: '#64748b' },
+  ].filter((g) => g.value > 0);
 
-  // Default display if genderData is empty to make charts look great
-  const displayGenderData = genderData.length > 0 ? genderData : [
-    { name: 'Male', value: 1, color: '#2563eb' },
-    { name: 'Female', value: 1, color: '#ec4899' }
-  ];
+  // Direct vs Indirect split
+  const totalCategorized = totals.directBeneficiariesCount + totals.indirectBeneficiariesCount;
+  const directPercentage =
+    totalCategorized > 0
+      ? Math.round((totals.directBeneficiariesCount / totalCategorized) * 100)
+      : 0;
+  const indirectPercentage =
+    totalCategorized > 0 ? 100 - directPercentage : 0;
 
-  // User type count (Direct vs Indirect across forms that record it)
-  let directCount = 0;
-  let indirectCount = 0;
+  // Recent Activity Feed across ALL 10 Pre-defined Forms
+  const recentActivities = useMemo(() => {
+    const items = [
+      ...filtered.activities.map((a) => ({
+        formKey: 'activities' as FormSelectionKey,
+        code: 'Form 1',
+        type: 'CRA Activity',
+        name: a.nameOfFarmer,
+        detail: a.activityName,
+        village: a.village,
+        date: a.createdAt,
+      })),
+      ...filtered.trainings.map((t) => ({
+        formKey: 'trainings' as FormSelectionKey,
+        code: 'Form 2',
+        type: 'Training / Meet',
+        name: t.nameOfParticipant,
+        detail: t.activityName || t.agenda,
+        village: t.village,
+        date: t.createdAt,
+      })),
+      ...filtered.nutritionLogs.map((n) => ({
+        formKey: 'nutritionLogs' as FormSelectionKey,
+        code: 'Form 3',
+        type: 'Health & Nutrition',
+        name: n.nameOfFarmer,
+        detail: n.activityName,
+        village: n.village,
+        date: n.createdAt,
+      })),
+      ...filtered.convergences.map((c) => ({
+        formKey: 'convergences' as FormSelectionKey,
+        code: 'Form 4',
+        type: 'Convergence',
+        name: c.nameOfBeneficiary,
+        detail: `${c.activityName} (${c.workStatus})`,
+        village: c.village,
+        date: c.createdAt,
+      })),
+      ...filtered.sprinklers.map((s) => ({
+        formKey: 'sprinklers' as FormSelectionKey,
+        code: 'Form 5',
+        type: 'Sprinkler Setup',
+        name: s.nameOfFarmer,
+        detail: s.activity,
+        village: s.village,
+        date: s.createdAt,
+      })),
+      ...filtered.ffsLogs.map((f) => ({
+        formKey: 'ffsLogs' as FormSelectionKey,
+        code: 'Form 6',
+        type: 'FFS Session',
+        name: f.nameOfFarmer,
+        detail: `${f.nameOfCrop} — ${f.topicOfFFS}`,
+        village: f.village,
+        date: f.createdAt,
+      })),
+      ...filtered.vdcMeetings.map((vd) => ({
+        formKey: 'vdcMeetings' as FormSelectionKey,
+        code: 'Form 7',
+        type: 'VDC Meeting',
+        name: vd.nameOfParticipant,
+        detail: vd.agenda,
+        village: vd.village,
+        date: vd.createdAt,
+      })),
+      ...filtered.cropDemoRecords.map((cd) => ({
+        formKey: 'cropDemoRecords' as FormSelectionKey,
+        code: 'Form 8',
+        type: 'Crop Demo Sheet',
+        name: cd.nameOfFarmer,
+        detail: `${cd.mainCrop} → ${cd.demoCrop} (${cd.demoAreaHa || 0} Ha)`,
+        village: cd.village,
+        date: cd.createdAt,
+      })),
+      ...filtered.waterBudgets.map((wb) => ({
+        formKey: 'waterBudgets' as FormSelectionKey,
+        code: 'Form 9',
+        type: 'Water Budget',
+        name: `${wb.village} (${wb.monthYear})`,
+        detail: `Balance ${Number(wb.finalWaterBalance || 0).toFixed(2)} Cr.L · ${wb.status}`,
+        village: wb.village,
+        date: wb.createdAt,
+      })),
+      ...filtered.netPlans.map((np) => ({
+        formKey: 'netPlans' as FormSelectionKey,
+        code: 'Form 10',
+        type: 'भूमि नियोजन पत्रिका',
+        name: np.farmerName,
+        detail: `Khasra ${np.khasraNo || '—'} · ${Number(np.totalAreaHa || 0).toFixed(2)} Ha`,
+        village: np.village,
+        date: np.createdAt,
+      })),
+    ];
 
-  const addDirectIndirect = (list: any[]) => {
-    list.forEach(item => {
-      if (item.beneficiaryType === 'Direct') directCount++;
-      else if (item.beneficiaryType === 'Indirect') indirectCount++;
-    });
-  };
-
-  addDirectIndirect(activities);
-  addDirectIndirect(trainings);
-  addDirectIndirect(nutritionLogs);
-  addDirectIndirect(convergences);
-  addDirectIndirect(sprinklers);
-  addDirectIndirect(ffsLogs);
-
-  const totalCategorized = directCount + indirectCount;
-  const directPercentage = totalCategorized > 0 ? Math.round((directCount / totalCategorized) * 100) : 75;
-  const indirectPercentage = totalCategorized > 0 ? Math.round((indirectCount / totalCategorized) * 100) : 25;
-
-  // Recent Activity Feed
-  const recentActivities = [
-    ...activities.map(a => ({ name: a.nameOfFarmer, type: 'CRA Intervention', date: a.createdAt, detail: a.activityName, village: a.village, color: 'text-blue-600 bg-blue-50 border-blue-100' })),
-    ...trainings.map(t => ({ name: t.nameOfParticipant, type: 'Training/Meeting', date: t.createdAt, detail: t.activityName, village: t.village, color: 'text-indigo-600 bg-indigo-50 border-indigo-100' })),
-    ...nutritionLogs.map(n => ({ name: n.nameOfFarmer, type: 'Health & Nutrition', date: n.createdAt, detail: n.activityName, village: n.village, color: 'text-rose-600 bg-rose-50 border-rose-100' })),
-    ...convergences.map(c => ({ name: c.nameOfBeneficiary, type: 'Convergence Project', date: c.createdAt, detail: c.activityName, village: c.village, color: 'text-violet-600 bg-violet-50 border-violet-100' })),
-    ...sprinklers.map(s => ({ name: s.nameOfFarmer, type: 'Sprinkler Setup', date: s.createdAt, detail: s.activity, village: s.village, color: 'text-sky-600 bg-sky-50 border-sky-100' })),
-    ...ffsLogs.map(f => ({ name: f.nameOfFarmer, type: 'FFS Session', date: f.createdAt, detail: f.topicOfFFS, village: f.village, color: 'text-emerald-600 bg-emerald-50 border-emerald-100' })),
-    ...vdcMeetings.map(vd => ({ name: vd.nameOfParticipant, type: 'VDC Meeting', date: vd.createdAt, detail: vd.agenda, village: vd.village, color: 'text-slate-600 bg-slate-50 border-slate-200' }))
-  ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 5);
+    return items
+      .sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime())
+      .slice(0, 7);
+  }, [filtered]);
 
   return (
-    <div className="space-y-8 animate-fade-in">
-      
-      {/* Visual Header / Welcome Hero Banner */}
-      <div className="relative rounded-2xl overflow-hidden bg-gradient-to-r from-slate-900 to-blue-950 text-white p-8 shadow-md">
-        <div className="absolute right-0 bottom-0 top-0 opacity-15 pointer-events-none flex items-center justify-center p-8">
-          <Sparkles className="w-64 h-64 text-blue-300" />
-        </div>
-        <div className="relative max-w-xl space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 px-3 py-1 bg-slate-800/60 rounded-full text-xs font-semibold tracking-wider text-blue-300 uppercase border border-slate-700">
-              <Award className="w-3.5 h-3.5" />
-              Rural Development Office
-            </span>
-            {roleLabel && (
-              <span className="inline-flex items-center gap-1 px-3 py-1 bg-blue-500/20 rounded-full text-xs font-semibold text-blue-200 border border-blue-400/30">
-                {roleLabel}
-              </span>
-            )}
+    <div className="space-y-6">
+      {/* Executive Overview Header */}
+      <div className="bg-white rounded-xl border border-slate-200 p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="text-xs font-medium text-slate-500">
+            Rural Development & CRA Monitoring
+            {roleLabel ? ` · ${roleLabel}` : ''}
+            {` · ${totals.totalFormsConfigured} Forms Configured`}
           </div>
-          <h1 className="text-3xl font-bold tracking-tight font-sans text-blue-400">
-            Beneficiary & Activity Dashboard
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            All Forms Summary & Field Monitoring Dashboard
           </h1>
-          <p className="text-sm text-slate-300 leading-relaxed">
-            Welcome to the master data monitoring portal. Select the tabs on the sidebar to manage the master beneficiary catalog or submit entries for any of the seven community forms.
+          <p className="text-xs text-slate-500 max-w-2xl">
+            Live overview of Master Beneficiary Catalog, Pre-defined Forms 1–10, and Temporary Forms. Use the right sidebar to filter by State, District, Project, or Village.
           </p>
         </div>
 
-        {/* Admin-only Demo Data Quick Button (Only when empty) */}
-        {canSeedOrReset && totalBeneficiaries === 0 && (
-          <div className="mt-6 flex flex-wrap gap-3">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {canSeedOrReset && totals.totalBeneficiaries === 0 && !hasActiveFilters && (
             <button
+              type="button"
               onClick={onLoadSeedData}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-lg shadow-lg shadow-blue-500/20 transition flex items-center gap-2"
+              className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              Populate Demo Data (Highly Recommended)
+              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+              <span>Populate Demo Data</span>
             </button>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            onClick={() => onViewFormTable('all')}
+            className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Table2 className="w-3.5 h-3.5" />
+            <span>View All Records Table</span>
+          </button>
+        </div>
       </div>
 
-      {/* KPI Summary Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1 */}
-        <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-sm flex items-center gap-4 hover:shadow-md transition">
-          <div className="w-12 h-12 rounded-lg bg-blue-50 flex items-center justify-center text-blue-700">
-            <Users className="w-6 h-6" />
+      {/* Active Filter Strip */}
+      {hasActiveFilters && (
+        <div className="bg-blue-50/70 border border-blue-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="text-blue-900 font-medium">
+            Showing filtered summary for:{' '}
+            <span className="font-bold">{activeScopeParts.join(' · ')}</span>
           </div>
-          <div>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Beneficiaries Registered</p>
-            <h3 className="text-2xl font-bold text-slate-800 mt-1">{totalBeneficiaries}</h3>
-            <p className="text-[10px] text-slate-500 mt-0.5">Master catalog directory</p>
+          <button
+            type="button"
+            onClick={onResetFilters}
+            className="text-blue-700 hover:text-blue-900 font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset Filters</span>
+          </button>
+        </div>
+      )}
+
+      {/* Top 4 KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-2">
+          <div className="flex items-center justify-between text-slate-500">
+            <span className="text-xs font-semibold">Unique Farms / Farmers</span>
+            <Users className="w-4 h-4 text-blue-600" />
+          </div>
+          <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
+            {totals.uniqueFarmsCount.toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] text-slate-500">
+            {totals.totalBeneficiaries} in Master Catalog · {totals.activeVillagesCount} active villages
           </div>
         </div>
 
-        {/* Card 2 */}
-        <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-sm flex items-center gap-4 hover:shadow-md transition">
-          <div className="w-12 h-12 rounded-lg bg-slate-100 flex items-center justify-center text-slate-700">
-            <Database className="w-6 h-6" />
+        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-2">
+          <div className="flex items-center justify-between text-slate-500">
+            <span className="text-xs font-semibold">Total Form Entries</span>
+            <Database className="w-4 h-4 text-indigo-600" />
           </div>
-          <div>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Form Submissions</p>
-            <h3 className="text-2xl font-bold text-slate-800 mt-1">{totalInterventions}</h3>
-            <p className="text-[10px] text-slate-500 mt-0.5">Across all 7 tracking modules</p>
+          <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
+            {totals.totalFormEntries.toLocaleString('en-IN')}
           </div>
-        </div>
-
-        {/* Card 3 */}
-        <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-sm flex items-center gap-4 hover:shadow-md transition">
-          <div className="w-12 h-12 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-700">
-            <MapPin className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Active Villages</p>
-            <h3 className="text-2xl font-bold text-slate-800 mt-1">{totalVillagesCount} <span className="text-xs text-slate-400">/ 8</span></h3>
-            <p className="text-[10px] text-slate-500 mt-0.5">Participating communities</p>
+          <div className="text-[11px] text-slate-500">
+            {totals.formsWithEntriesCount}/{totals.predefinedFormCount} pre-defined active · {totals.temporaryFormCount} temp forms
           </div>
         </div>
 
-        {/* Card 4 */}
-        <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-sm flex items-center gap-4 hover:shadow-md transition">
-          <div className="w-12 h-12 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-700">
-            <Droplets className="w-6 h-6" />
+        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-2">
+          <div className="flex items-center justify-between text-slate-500">
+            <span className="text-xs font-semibold">Farm & Treated Area</span>
+            <LandPlot className="w-4 h-4 text-emerald-600" />
           </div>
+          <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
+            {fmtNum(totals.combinedFarmAreaHa)} Ha
+          </div>
+          <div className="text-[11px] text-slate-500">
+            {fmtNum(totals.totalTreatedInterventionAreaHa)} Ha treated (Sprinkler, Demo, Conv.)
+          </div>
+        </div>
+
+        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-2">
+          <div className="flex items-center justify-between text-slate-500">
+            <span className="text-xs font-semibold">Program Funding & Profit</span>
+            <IndianRupee className="w-4 h-4 text-teal-600" />
+          </div>
+          <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
+            {fmtRs(totals.totalProgramFunding)}
+          </div>
+          <div className="text-[11px] text-slate-500">
+            Crop Demo Net Profit: {fmtRs(totals.cropDemoNetProfit)}
+          </div>
+        </div>
+      </div>
+
+      {/* Complete All-Forms Summary Matrix */}
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Est. Convergence & Share</p>
-            <h3 className="text-2xl font-bold text-slate-800 mt-1">₹{totalFundingPower.toLocaleString()}</h3>
-            <p className="text-[10px] text-slate-500 mt-0.5">Infrastructural investment</p>
+            <h2 className="text-base font-bold text-slate-900">
+              All Forms Summary Breakdown
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Complete record counts, village reach, and calculated indicators across Master Catalog, Forms 1–10, and Temporary Forms.
+            </p>
           </div>
+          <button
+            type="button"
+            onClick={() => onViewFormTable('all')}
+            className="text-xs font-semibold text-blue-600 hover:text-blue-800 inline-flex items-center gap-1.5 whitespace-nowrap transition"
+          >
+            <Table2 className="w-3.5 h-3.5" />
+            <span>Open Combined Table</span>
+          </button>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs border-collapse">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+              <tr>
+                <th className="px-4 py-3 text-left font-semibold whitespace-nowrap">Form</th>
+                <th className="px-4 py-3 text-right font-semibold whitespace-nowrap">Entries</th>
+                <th className="px-4 py-3 text-right font-semibold whitespace-nowrap">Villages</th>
+                <th className="px-4 py-3 text-left font-semibold whitespace-nowrap">Key Calculation</th>
+                <th className="px-4 py-3 text-left font-semibold whitespace-nowrap">Additional Details</th>
+                <th className="px-4 py-3 text-right font-semibold whitespace-nowrap">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {formSummaries.map((item) => (
+                <tr key={item.key} className="hover:bg-slate-50/70 transition-colors">
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <div className="font-semibold text-slate-900">{item.name}</div>
+                    <div className="text-[11px] text-slate-500">{item.code}</div>
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono tabular-nums font-bold text-slate-900">
+                    {item.count.toLocaleString('en-IN')}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
+                    {item.villagesCount}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <span className="font-mono tabular-nums font-semibold text-slate-900">
+                      {item.primaryMetricValue}
+                    </span>
+                    <span className="text-slate-500 ml-1.5">· {item.primaryMetricLabel}</span>
+                  </td>
+                  <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                    {item.secondaryMetricText}
+                  </td>
+                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onViewFormTable(item.key)}
+                        className="px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition inline-flex items-center gap-1"
+                      >
+                        <Table2 className="w-3 h-3" />
+                        <span>Table</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenFormTab(item.tabId)}
+                        className="px-2.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold transition inline-flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Open</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+
+              {/* Temporary Forms Summary Row */}
+              <tr className="bg-slate-50/40 hover:bg-slate-50 transition-colors">
+                <td className="px-4 py-3 whitespace-nowrap">
+                  <div className="font-semibold text-slate-900">Temporary / Custom Forms</div>
+                  <div className="text-[11px] text-slate-500">Dynamic Builder</div>
+                </td>
+                <td className="px-4 py-3 text-right font-mono tabular-nums font-bold text-slate-900">
+                  {filtered.customForms.reduce((acc, cf) => acc + (cf.submissionCount || 0), 0)}
+                </td>
+                <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
+                  —
+                </td>
+                <td className="px-4 py-3 whitespace-nowrap">
+                  <span className="font-mono tabular-nums font-semibold text-slate-900">
+                    {filtered.customForms.length}
+                  </span>
+                  <span className="text-slate-500 ml-1.5">· Custom Forms</span>
+                </td>
+                <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                  {filtered.customForms.filter((f) => f.isActive).length} active forms available in dropdown
+                </td>
+                <td className="px-4 py-3 text-right whitespace-nowrap">
+                  <div className="inline-flex items-center justify-end gap-2">
+                    {filtered.customForms.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onViewFormTable(`custom:${filtered.customForms[0].id}`)}
+                        className="px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition inline-flex items-center gap-1"
+                      >
+                        <Table2 className="w-3 h-3" />
+                        <span>Table</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onOpenFormTab('tempForms')}
+                      className="px-2.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold transition inline-flex items-center gap-1"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>Manage</span>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+            <tfoot className="bg-slate-100 border-t border-slate-300 font-bold text-slate-900">
+              <tr>
+                <td className="px-4 py-3">Grand Total (Catalog + Forms 1–10)</td>
+                <td className="px-4 py-3 text-right font-mono tabular-nums">
+                  {totals.totalAllRecordsIncludingCatalog.toLocaleString('en-IN')}
+                </td>
+                <td className="px-4 py-3 text-right font-mono tabular-nums">
+                  {totals.activeVillagesCount}
+                </td>
+                <td className="px-4 py-3 font-mono tabular-nums" colSpan={3}>
+                  {totals.uniqueFarmsCount} Unique Farms · {fmtNum(totals.combinedFarmAreaHa)} Ha Farm Area ·{' '}
+                  {fmtRs(totals.totalProgramFunding)} Program Fund
+                </td>
+              </tr>
+            </tfoot>
+          </table>
         </div>
       </div>
 
       {/* Main Graph & Demographics Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* Left Grid: Village Wise Analysis */}
-        <div className="lg:col-span-8 bg-white p-6 rounded-lg border border-slate-200 shadow-sm">
+        {/* Village Wise Performance across ALL 10 Forms */}
+        <div className="lg:col-span-8 bg-white p-6 rounded-xl border border-slate-200">
           <div className="mb-4">
-            <h3 className="text-base font-bold text-slate-800">Village Wise Performance</h3>
-            <p className="text-xs text-slate-400">Distribution of registered beneficiaries and activity submissions across villages.</p>
+            <h3 className="text-base font-bold text-slate-900">
+              Village-Wise Distribution (All 10 Forms)
+            </h3>
+            <p className="text-xs text-slate-500">
+              Registered beneficiaries and combined submissions across Forms 1–10 per village.
+            </p>
           </div>
 
-          <div className="h-80 w-full text-xs">
+          <div className="h-72 w-full text-xs">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={villageData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                <XAxis dataKey="name" stroke="#64748b" />
-                <YAxis stroke="#64748b" />
+                <XAxis dataKey="name" stroke="#64748b" tick={{ fontSize: 11 }} />
+                <YAxis stroke="#64748b" tick={{ fontSize: 11 }} />
                 <Tooltip />
                 <Legend />
                 <Bar dataKey="Beneficiaries" fill="#2563eb" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Interventions" fill="#475569" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Form Entries" fill="#0f172a" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Right Grid: Gender Distribution */}
-        <div className="lg:col-span-4 bg-white p-6 rounded-lg border border-slate-200 shadow-sm flex flex-col justify-between">
+        {/* Gender Distribution Donut */}
+        <div className="lg:col-span-4 bg-white p-6 rounded-xl border border-slate-200 flex flex-col justify-between">
           <div>
-            <h3 className="text-base font-bold text-slate-800">Farmer Demographics</h3>
-            <p className="text-xs text-slate-400">Gender distribution from master registration logs.</p>
+            <h3 className="text-base font-bold text-slate-900">Farmer Demographics</h3>
+            <p className="text-xs text-slate-500">
+              Gender breakdown from filtered Master Catalog records.
+            </p>
           </div>
 
-          <div className="h-56 w-full flex items-center justify-center relative my-4">
-            {beneficiaries.length === 0 ? (
-              <div className="text-center text-slate-300">
-                <Users className="w-12 h-12 mx-auto mb-1 text-gray-200" />
-                <span className="text-xs">No catalog logs to chart</span>
+          <div className="h-52 w-full flex items-center justify-center relative my-3">
+            {filtered.beneficiaries.length === 0 ? (
+              <div className="text-center text-slate-400">
+                <Users className="w-10 h-10 mx-auto mb-1 text-slate-300" />
+                <span className="text-xs">No catalog entries in current filter</span>
               </div>
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={displayGenderData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={55}
-                    outerRadius={80}
-                    paddingAngle={4}
-                    dataKey="value"
-                  >
-                    {displayGenderData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
-            
-            {/* Absolute center text inside donut chart */}
-            {beneficiaries.length > 0 && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none mt-[-5px]">
-                <span className="text-2xl font-bold text-slate-800 font-mono">{totalBeneficiaries}</span>
-                <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Farmers</span>
-              </div>
+              <>
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={genderData}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={52}
+                      outerRadius={76}
+                      paddingAngle={3}
+                      dataKey="value"
+                    >
+                      {genderData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                  <span className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
+                    {filtered.beneficiaries.length}
+                  </span>
+                  <span className="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">
+                    Farmers
+                  </span>
+                </div>
+              </>
             )}
           </div>
 
-          {/* Gender Legend Cards */}
-          <div className="grid grid-cols-3 gap-2 text-center pt-2 border-t border-slate-100">
-            <div className="p-1.5 rounded bg-blue-50 border border-blue-100/50">
-              <span className="block text-[10px] text-blue-700 font-bold">Male</span>
-              <span className="text-base font-extrabold text-blue-950 font-mono">{maleCount}</span>
+          <div className="grid grid-cols-3 gap-2 text-center pt-3 border-t border-slate-100">
+            <div>
+              <span className="block text-[11px] text-slate-500 font-medium">Male</span>
+              <span className="text-base font-bold text-blue-700 font-mono tabular-nums">
+                {maleCount}
+              </span>
             </div>
-            <div className="p-1.5 rounded bg-pink-50 border border-pink-100/50">
-              <span className="block text-[10px] text-pink-700 font-bold">Female</span>
-              <span className="text-base font-extrabold text-pink-950 font-mono">{femaleCount}</span>
+            <div>
+              <span className="block text-[11px] text-slate-500 font-medium">Female</span>
+              <span className="text-base font-bold text-teal-700 font-mono tabular-nums">
+                {femaleCount}
+              </span>
             </div>
-            <div className="p-1.5 rounded bg-slate-50 border border-slate-200/50">
-              <span className="block text-[10px] text-slate-600 font-bold">Other</span>
-              <span className="text-base font-extrabold text-slate-800 font-mono">{otherCount}</span>
+            <div>
+              <span className="block text-[11px] text-slate-500 font-medium">Other</span>
+              <span className="text-base font-bold text-slate-700 font-mono tabular-nums">
+                {otherCount}
+              </span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Direct vs Indirect & Recent Activity Split Section */}
+      {/* Bottom Row: Beneficiary Split + Conservation Snapshot & Recent Log */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* Direct vs Indirect visual block */}
-        <div className="lg:col-span-4 bg-white p-6 rounded-lg border border-slate-200 shadow-sm flex flex-col justify-between">
+        <div className="lg:col-span-4 bg-white p-6 rounded-xl border border-slate-200 flex flex-col justify-between space-y-5">
           <div>
-            <h3 className="text-base font-bold text-slate-800">User Group Categorization</h3>
-            <p className="text-xs text-slate-400">Direct vs. Indirect beneficiary proportion across activity records.</p>
-          </div>
-
-          <div className="space-y-4 my-6">
-            <div className="space-y-2">
-              <div className="flex justify-between text-sm">
-                <span className="font-semibold text-slate-700 flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block" />
-                  Direct Beneficiary
-                </span>
-                <span className="font-bold text-slate-800">{directPercentage}%</span>
-              </div>
-              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                <div className="bg-blue-600 h-full transition-all" style={{ width: `${directPercentage}%` }} />
-              </div>
-              <span className="text-[10px] text-slate-400 block">Farmers directly enrolled, subsidized, or trained.</span>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex justify-between text-sm">
-                <span className="font-semibold text-slate-700 flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-slate-500 inline-block" />
-                  Indirect Beneficiary
-                </span>
-                <span className="font-bold text-slate-800">{indirectPercentage}%</span>
-              </div>
-              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                <div className="bg-slate-500 h-full transition-all" style={{ width: `${indirectPercentage}%` }} />
-              </div>
-              <span className="text-[10px] text-slate-400 block">Villagers benefiting from shared assets or overall VDC actions.</span>
-            </div>
-          </div>
-
-          <div className="p-4 bg-blue-50 rounded border border-blue-100 flex items-center gap-3">
-            <UserCheck className="w-8 h-8 text-blue-600 flex-shrink-0" />
-            <p className="text-xs text-blue-950 font-medium leading-relaxed">
-              <strong>Tip:</strong> Submitting Forms 1 to 6 automatically checks the Master Directory. Use search select for seamless, click-free entry.
+            <h3 className="text-base font-bold text-slate-900">
+              Beneficiary Reach & Conservation
+            </h3>
+            <p className="text-xs text-slate-500">
+              Direct vs. indirect reach and natural resource planning metrics.
             </p>
           </div>
-        </div>
 
-        {/* Recent Submissions Feed */}
-        <div className="lg:col-span-8 bg-white p-6 rounded-lg border border-slate-200 shadow-sm">
-          <div>
-            <h3 className="text-base font-bold text-slate-800">Recent Submissions Log</h3>
-            <p className="text-xs text-slate-400">The last five interventions submitted across all active forms.</p>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs">
+                <span className="font-semibold text-slate-700">Direct Beneficiaries</span>
+                <span className="font-bold font-mono tabular-nums text-slate-900">
+                  {totals.directBeneficiariesCount} ({directPercentage}%)
+                </span>
+              </div>
+              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                <div
+                  className="bg-blue-600 h-full transition-all"
+                  style={{ width: `${directPercentage}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs">
+                <span className="font-semibold text-slate-700">Indirect Beneficiaries</span>
+                <span className="font-bold font-mono tabular-nums text-slate-900">
+                  {totals.indirectBeneficiariesCount} ({indirectPercentage}%)
+                </span>
+              </div>
+              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                <div
+                  className="bg-slate-600 h-full transition-all"
+                  style={{ width: `${indirectPercentage}%` }}
+                />
+              </div>
+            </div>
           </div>
 
-          <div className="mt-6 space-y-4">
+          <dl className="pt-4 border-t border-slate-100 divide-y divide-slate-100 text-xs">
+            <div className="py-1.5 flex items-center justify-between">
+              <dt className="text-slate-600">Water Budget Status</dt>
+              <dd className="font-mono tabular-nums font-semibold text-slate-900">
+                {totals.waterBudgetSafeCount} Safe · {totals.waterBudgetUnsafeCount} Unsafe
+              </dd>
+            </div>
+            <div className="py-1.5 flex items-center justify-between">
+              <dt className="text-slate-600">Net Plan Earthwork</dt>
+              <dd className="font-mono tabular-nums font-semibold text-slate-900">
+                {fmtNum(totals.netPlanTotalEarthworkCum, 1)} m³
+              </dd>
+            </div>
+            <div className="py-1.5 flex items-center justify-between">
+              <dt className="text-slate-600">Proposed Plantation</dt>
+              <dd className="font-mono tabular-nums font-semibold text-slate-900">
+                {totals.netPlanProposedPlants.toLocaleString('en-IN')} plants
+              </dd>
+            </div>
+            <div className="py-1.5 flex items-center justify-between">
+              <dt className="text-slate-600">Crop Demo Production</dt>
+              <dd className="font-mono tabular-nums font-semibold text-slate-900">
+                {fmtNum(totals.cropDemoProductionKg, 0)} kg
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        {/* Recent Submissions Log across ALL 10 Forms */}
+        <div className="lg:col-span-8 bg-white p-6 rounded-xl border border-slate-200">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                Recent Submissions Across All Forms
+              </h3>
+              <p className="text-xs text-slate-500">
+                Latest entries recorded across Forms 1 through 10 within the current filter scope.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onViewFormTable('all')}
+              className="text-xs font-semibold text-blue-600 hover:text-blue-800 whitespace-nowrap transition"
+            >
+              View All →
+            </button>
+          </div>
+
+          <div className="mt-4 divide-y divide-slate-100">
             {recentActivities.length === 0 ? (
               <div className="text-center py-12 border border-dashed border-slate-200 rounded-lg">
                 <FileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                <p className="text-xs text-slate-400">No recent submissions logged. Submit a form to start tracking.</p>
+                <p className="text-xs text-slate-500">
+                  No submissions found in this filter scope. Log an entry in any form to track progress.
+                </p>
               </div>
             ) : (
               recentActivities.map((act, index) => (
-                <div 
-                  key={index} 
-                  className="p-3 border border-slate-100 hover:border-blue-100/50 rounded-lg hover:bg-blue-50/10 transition flex items-center justify-between gap-4"
+                <button
+                  key={index}
+                  type="button"
+                  onClick={() => onViewFormTable(act.formKey)}
+                  className="w-full py-3 px-2 -mx-2 rounded-lg hover:bg-slate-50 transition flex items-center justify-between gap-4 text-left"
                 >
-                  <div className="flex items-center gap-3">
-                    <span className={`inline-block px-2.5 py-1 text-[10px] font-bold rounded border uppercase tracking-wider ${act.color}`}>
-                      {act.type}
-                    </span>
-                    <div>
-                      <h4 className="text-sm font-bold text-slate-800">{act.name}</h4>
-                      <p className="text-xs text-slate-500 mt-0.5 font-medium">{act.detail}</p>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold text-blue-700">
+                      {act.code} · {act.type}
+                    </div>
+                    <div className="text-sm font-semibold text-slate-900 truncate mt-0.5">
+                      {act.name}
+                    </div>
+                    <div className="text-xs text-slate-500 truncate">{act.detail}</div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="inline-flex items-center gap-1 text-xs text-slate-600">
+                      <MapPin className="w-3 h-3 text-slate-400" />
+                      <span>{act.village}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
+                      {act.date ? new Date(act.date).toLocaleDateString() : '—'}
                     </div>
                   </div>
-
-                  <div className="text-right flex-shrink-0">
-                    <span className="inline-flex items-center gap-1 text-[10px] text-slate-400 font-mono">
-                      <MapPin className="w-3 h-3 text-blue-500" />
-                      {act.village}
-                    </span>
-                    <span className="block text-[9px] text-slate-400 mt-0.5">{new Date(act.date).toLocaleDateString()}</span>
-                  </div>
-                </div>
+                </button>
               ))
             )}
           </div>
         </div>
-
       </div>
-
     </div>
   );
 }

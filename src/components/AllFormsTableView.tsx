@@ -1,0 +1,1064 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  CustomFormSubmission,
+  type UserProfile,
+} from '../types';
+import { listCustomFormSubmissions } from '../db/customForms';
+import {
+  EMPTY_GEO_PROJECT_FILTERS,
+  type FilteredAnalyticsResult,
+  type FormSelectionKey,
+  type GeoProjectFilters,
+} from '../utils/analytics';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Download,
+  ExternalLink,
+  RotateCcw,
+  Search,
+  Table2,
+} from 'lucide-react';
+
+interface AllFormsTableViewProps {
+  selectedForm: FormSelectionKey;
+  onChangeSelectedForm: (key: FormSelectionKey) => void;
+  analytics: FilteredAnalyticsResult;
+  filters: GeoProjectFilters;
+  onResetFilters: () => void;
+  onOpenFormTab: (tabId: string) => void;
+  onExportCSV: (rows: Record<string, any>[], filename: string) => void;
+  profile: UserProfile;
+}
+
+interface TableColumn {
+  key: string;
+  label: string;
+  align?: 'left' | 'right';
+  numeric?: boolean;
+  sumSuffix?: string;
+  sumPrefix?: string;
+}
+
+const toNum = (v: unknown): number => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  const n = parseFloat(String(v ?? '').trim());
+  return Number.isFinite(n) ? n : 0;
+};
+
+const formatDateShort = (val?: string | null): string => {
+  if (!val) return '—';
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return String(val).slice(0, 12);
+  return d.toISOString().slice(0, 10);
+};
+
+export default function AllFormsTableView({
+  selectedForm,
+  onChangeSelectedForm,
+  analytics,
+  filters,
+  onResetFilters,
+  onOpenFormTab,
+  onExportCSV,
+  profile,
+}: AllFormsTableViewProps) {
+  const { filtered } = analytics;
+
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sortCol, setSortCol] = useState<string>('');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  // Dynamic loading for Temporary Form submissions when a custom form is chosen in dropdown
+  const [customSubs, setCustomSubs] = useState<CustomFormSubmission[]>([]);
+  const [loadingCustomSubs, setLoadingCustomSubs] = useState<boolean>(false);
+
+  const selectedCustomFormId = selectedForm.startsWith('custom:')
+    ? selectedForm.slice('custom:'.length)
+    : null;
+
+  const selectedCustomForm = useMemo(
+    () =>
+      selectedCustomFormId
+        ? filtered.customForms.find((f) => f.id === selectedCustomFormId) || null
+        : null,
+    [selectedCustomFormId, filtered.customForms]
+  );
+
+  useEffect(() => {
+    if (!selectedCustomFormId) {
+      setCustomSubs([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingCustomSubs(true);
+    const onlyUid = profile.role === 'field_worker' ? profile.uid : undefined;
+    listCustomFormSubmissions(selectedCustomFormId, onlyUid)
+      .then((rows) => {
+        if (!cancelled) setCustomSubs(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setCustomSubs([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCustomSubs(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCustomFormId, profile.role, profile.uid]);
+
+  // Reset sort column when switching forms
+  useEffect(() => {
+    setSortCol('');
+    setSortDir('desc');
+  }, [selectedForm]);
+
+  const hasActiveFilters =
+    filters.state !== 'ALL' ||
+    filters.district !== 'ALL' ||
+    filters.project !== 'ALL' ||
+    filters.village !== 'ALL';
+
+  const { columns, rows, exportFileName, openTabId, formTitle } = useMemo((): {
+    columns: TableColumn[];
+    rows: Record<string, any>[];
+    exportFileName: string;
+    openTabId: string;
+    formTitle: string;
+  } => {
+    switch (selectedForm) {
+      case 'beneficiaries':
+        return {
+          formTitle: 'Master Beneficiary Catalog',
+          openTabId: 'directory',
+          exportFileName: 'Table_Master_Beneficiary_Catalog',
+          columns: [
+            { key: 'uniqueId', label: 'Unique ID' },
+            { key: 'name', label: 'Farmer Name' },
+            { key: 'fatherHusbandName', label: 'Father / Husband' },
+            { key: 'gender', label: 'Gender' },
+            { key: 'village', label: 'Village' },
+            { key: 'cluster', label: 'Cluster' },
+            { key: 'gramPanchayat', label: 'Gram Panchayat' },
+            { key: 'samagraId', label: 'Samagra ID' },
+            { key: 'mobileNo', label: 'Mobile' },
+            { key: 'headOfHH', label: 'Head of HH' },
+            { key: 'districtName', label: 'District' },
+            { key: 'stateName', label: 'State' },
+          ],
+          rows: filtered.beneficiaries.map((b) => ({
+            uniqueId: b.uniqueId,
+            name: b.name,
+            fatherHusbandName: b.fatherHusbandName,
+            gender: b.gender,
+            village: b.village,
+            cluster: b.cluster,
+            gramPanchayat: b.gramPanchayat,
+            samagraId: b.samagraId || '—',
+            mobileNo: b.mobileNo || '—',
+            headOfHH: b.headOfHH || '—',
+            districtName: b.districtName || 'Mandla',
+            stateName: b.stateName || 'Madhya Pradesh',
+          })),
+        };
+
+      case 'activities':
+        return {
+          formTitle: 'Form 1: CRA Activities',
+          openTabId: 'cra',
+          exportFileName: 'Table_Form1_CRA_Activities',
+          columns: [
+            { key: 'village', label: 'Village' },
+            { key: 'cluster', label: 'Cluster' },
+            { key: 'uniqueId', label: 'Unique ID' },
+            { key: 'nameOfFarmer', label: 'Farmer Name' },
+            { key: 'gender', label: 'Gender' },
+            { key: 'beneficiaryType', label: 'Type' },
+            { key: 'year', label: 'Year' },
+            { key: 'season', label: 'Season' },
+            { key: 'theme', label: 'Theme' },
+            { key: 'activityName', label: 'Activity' },
+            { key: 'unit1Name', label: 'Unit 1' },
+            { key: 'unit1Value', label: 'Unit 1 Val', align: 'right', numeric: true },
+            { key: 'unit2Value', label: 'Unit 2 Val', align: 'right', numeric: true },
+            { key: 'remark', label: 'Remark' },
+          ],
+          rows: filtered.activities.map((a) => ({
+            village: a.village,
+            cluster: a.cluster,
+            uniqueId: a.uniqueId,
+            nameOfFarmer: a.nameOfFarmer,
+            gender: a.gender,
+            beneficiaryType: a.beneficiaryType,
+            year: a.year,
+            season: a.season,
+            theme: a.theme,
+            activityName: a.activityName,
+            unit1Name: a.unit1Name,
+            unit1Value: toNum(a.unit1Value),
+            unit2Value: toNum(a.unit2Value),
+            remark: a.remark || '—',
+          })),
+        };
+
+      case 'trainings':
+        return {
+          formTitle: 'Form 2: Trainings & Meetings',
+          openTabId: 'trainings',
+          exportFileName: 'Table_Form2_Trainings_Meetings',
+          columns: [
+            { key: 'dateOfTrainingMeeting', label: 'Date' },
+            { key: 'village', label: 'Village' },
+            { key: 'gramPanchayat', label: 'GP' },
+            { key: 'nameOfParticipant', label: 'Participant' },
+            { key: 'fatherHusbandName', label: 'Father / Husband' },
+            { key: 'gender', label: 'Gender' },
+            { key: 'mobileNo', label: 'Mobile' },
+            { key: 'beneficiaryType', label: 'Type' },
+            { key: 'theme', label: 'Theme' },
+            { key: 'activityName', label: 'Training / Meet' },
+            { key: 'agenda', label: 'Agenda' },
+          ],
+          rows: filtered.trainings.map((t) => ({
+            dateOfTrainingMeeting: t.dateOfTrainingMeeting || '—',
+            village: t.village,
+            gramPanchayat: t.gramPanchayat,
+            nameOfParticipant: t.nameOfParticipant,
+            fatherHusbandName: t.fatherHusbandName,
+            gender: t.gender,
+            mobileNo: t.mobileNo || '—',
+            beneficiaryType: t.beneficiaryType,
+            theme: t.theme,
+            activityName: t.activityName,
+            agenda: t.agenda,
+          })),
+        };
+
+      case 'nutritionLogs':
+        return {
+          formTitle: 'Form 3: Health & Nutrition',
+          openTabId: 'nutrition',
+          exportFileName: 'Table_Form3_Health_Nutrition',
+          columns: [
+            { key: 'village', label: 'Village' },
+            { key: 'cluster', label: 'Cluster' },
+            { key: 'uniqueId', label: 'Unique ID' },
+            { key: 'nameOfFarmer', label: 'Farmer Name' },
+            { key: 'gender', label: 'Gender' },
+            { key: 'beneficiaryType', label: 'Type' },
+            { key: 'year', label: 'Year' },
+            { key: 'season', label: 'Season' },
+            { key: 'theme', label: 'Theme' },
+            { key: 'activityName', label: 'Activity' },
+            { key: 'areaHa', label: 'Area (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'remark', label: 'Remark' },
+          ],
+          rows: filtered.nutritionLogs.map((n) => ({
+            village: n.village,
+            cluster: n.cluster,
+            uniqueId: n.uniqueId,
+            nameOfFarmer: n.nameOfFarmer,
+            gender: n.gender,
+            beneficiaryType: n.beneficiaryType,
+            year: n.year,
+            season: n.season,
+            theme: n.theme,
+            activityName: n.activityName,
+            areaHa: toNum(n.areaHa),
+            remark: n.remark || '—',
+          })),
+        };
+
+      case 'convergences':
+        return {
+          formTitle: 'Form 4: Convergence Projects',
+          openTabId: 'convergence',
+          exportFileName: 'Table_Form4_Convergence',
+          columns: [
+            { key: 'village', label: 'Village' },
+            { key: 'nameOfBeneficiary', label: 'Beneficiary' },
+            { key: 'khasraNo', label: 'Khasra No' },
+            { key: 'nameOfDepartment', label: 'Department' },
+            { key: 'scheme', label: 'Scheme' },
+            { key: 'activityName', label: 'Work / Activity' },
+            { key: 'areaPlannedHa', label: 'Planned (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'areaCoveredHa', label: 'Covered (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'estimatedAmount', label: 'Est. Amount', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'actualExpenses', label: 'Actual Spend', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'workStatus', label: 'Status' },
+          ],
+          rows: filtered.convergences.map((c) => ({
+            village: c.village,
+            nameOfBeneficiary: c.nameOfBeneficiary,
+            khasraNo: c.khasraNo || '—',
+            nameOfDepartment: c.nameOfDepartment,
+            scheme: c.scheme,
+            activityName: c.activityName,
+            areaPlannedHa: toNum(c.areaPlannedHa),
+            areaCoveredHa: toNum(c.areaCoveredHa),
+            estimatedAmount: toNum(c.estimatedAmount),
+            actualExpenses: toNum(c.actualExpenses),
+            workStatus: c.workStatus,
+          })),
+        };
+
+      case 'sprinklers':
+        return {
+          formTitle: 'Form 5: Sprinkler Interventions',
+          openTabId: 'sprinkler',
+          exportFileName: 'Table_Form5_Sprinklers',
+          columns: [
+            { key: 'village', label: 'Village' },
+            { key: 'year', label: 'Year' },
+            { key: 'nameOfFarmer', label: 'Farmer Name' },
+            { key: 'uniqueId', label: 'Unique ID' },
+            { key: 'khasraNo', label: 'Khasra No' },
+            { key: 'activity', label: 'Activity' },
+            { key: 'receiptNo', label: 'Receipt No' },
+            { key: 'areaCoveredHac', label: 'Area (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'contributionAmount', label: 'Contribution', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'mobileNo', label: 'Mobile' },
+          ],
+          rows: filtered.sprinklers.map((s) => ({
+            village: s.village,
+            year: s.year,
+            nameOfFarmer: s.nameOfFarmer,
+            uniqueId: s.uniqueId,
+            khasraNo: s.khasraNo || '—',
+            activity: s.activity,
+            receiptNo: s.receiptNo || '—',
+            areaCoveredHac: toNum(s.areaCoveredHac),
+            contributionAmount: toNum(s.contributionAmount),
+            mobileNo: s.mobileNo || '—',
+          })),
+        };
+
+      case 'ffsLogs':
+        return {
+          formTitle: 'Form 6: Farmer Field School (FFS)',
+          openTabId: 'ffs',
+          exportFileName: 'Table_Form6_FFS_Training',
+          columns: [
+            { key: 'dateOfFFS', label: 'FFS Date' },
+            { key: 'nameOfProject', label: 'Project' },
+            { key: 'dist', label: 'District' },
+            { key: 'village', label: 'Village' },
+            { key: 'nameOfFarmer', label: 'Farmer Name' },
+            { key: 'gender', label: 'Gender' },
+            { key: 'nameOfCrop', label: 'Crop' },
+            { key: 'topicOfFFS', label: 'FFS Topic' },
+            { key: 'totalPresenceIncludingPrevious', label: 'Total Presence', align: 'right', numeric: true },
+            { key: 'totalPresenceInExposureVisit', label: 'Exposure Visits', align: 'right', numeric: true },
+          ],
+          rows: filtered.ffsLogs.map((f) => ({
+            dateOfFFS: f.dateOfFFS || '—',
+            nameOfProject: f.nameOfProject || '—',
+            dist: f.dist || f.districtName || 'Mandla',
+            village: f.village,
+            nameOfFarmer: f.nameOfFarmer,
+            gender: f.gender,
+            nameOfCrop: f.nameOfCrop,
+            topicOfFFS: f.topicOfFFS,
+            totalPresenceIncludingPrevious: toNum(f.totalPresenceIncludingPrevious),
+            totalPresenceInExposureVisit: toNum(f.totalPresenceInExposureVisit),
+          })),
+        };
+
+      case 'vdcMeetings':
+        return {
+          formTitle: 'Form 7: VDC Meetings',
+          openTabId: 'vdc',
+          exportFileName: 'Table_Form7_VDC_Meetings',
+          columns: [
+            { key: 'date', label: 'Date' },
+            { key: 'village', label: 'Village' },
+            { key: 'placeOfMeeting', label: 'Place' },
+            { key: 'nameOfParticipant', label: 'Participant' },
+            { key: 'headOfHH', label: 'Head of HH' },
+            { key: 'hamletTola', label: 'Hamlet / Tola' },
+            { key: 'meetingsAttended', label: 'Meetings', align: 'right', numeric: true },
+            { key: 'agenda', label: 'Agenda' },
+            { key: 'decisionTaken', label: 'Decision Taken' },
+            { key: 'activityImplementation', label: 'Implementation' },
+          ],
+          rows: filtered.vdcMeetings.map((v) => ({
+            date: v.date || '—',
+            village: v.village,
+            placeOfMeeting: v.placeOfMeeting,
+            nameOfParticipant: v.nameOfParticipant,
+            headOfHH: v.headOfHH,
+            hamletTola: v.hamletTola || '—',
+            meetingsAttended: toNum(v.meetingsAttended),
+            agenda: v.agenda,
+            decisionTaken: v.decisionTaken,
+            activityImplementation: v.activityImplementation,
+          })),
+        };
+
+      case 'cropDemoRecords':
+        return {
+          formTitle: 'Form 8: Crop Demo & Progress Sheet',
+          openTabId: 'cropDemo',
+          exportFileName: 'Table_Form8_Crop_Demo_Sheet',
+          columns: [
+            { key: 'nameOfProject', label: 'Project' },
+            { key: 'village', label: 'Village' },
+            { key: 'year', label: 'Year / Season' },
+            { key: 'nameOfFarmer', label: 'Farmer Name' },
+            { key: 'mainCrop', label: 'Main Crop' },
+            { key: 'demoCrop', label: 'Demo Crop' },
+            { key: 'totalAreaHa', label: 'Total (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'demoAreaHa', label: 'Demo (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'totalExp', label: 'Total Exp', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'totalProductionKg', label: 'Yield (kg)', align: 'right', numeric: true, sumSuffix: ' kg' },
+            { key: 'sellValue', label: 'Sell Value', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'netProfit', label: 'Net Profit', align: 'right', numeric: true, sumPrefix: '₹' },
+          ],
+          rows: filtered.cropDemoRecords.map((c) => ({
+            nameOfProject: c.nameOfProject || '—',
+            village: c.village,
+            year: [c.year, c.season].filter(Boolean).join(' · ') || '—',
+            nameOfFarmer: c.nameOfFarmer,
+            mainCrop: c.mainCrop,
+            demoCrop: c.demoCrop,
+            totalAreaHa: toNum(c.totalAreaHa),
+            demoAreaHa: toNum(c.demoAreaHa),
+            totalExp: toNum(c.totalExp),
+            totalProductionKg: toNum(c.totalProductionKg),
+            sellValue: toNum(c.sellValue),
+            netProfit: toNum(c.netProfit),
+          })),
+        };
+
+      case 'waterBudgets':
+        return {
+          formTitle: 'Form 9: पानी का बजट (Water Budget)',
+          openTabId: 'waterBudget',
+          exportFileName: 'Table_Form9_Water_Budget',
+          columns: [
+            { key: 'village', label: 'Village' },
+            { key: 'monthYear', label: 'Month / Year' },
+            { key: 'villageAreaHa', label: 'Village Area (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'rainfallMm', label: 'Rainfall (mm)', align: 'right', numeric: true },
+            { key: 'totalAvailableWater', label: 'Available (Cr.L)', align: 'right', numeric: true },
+            { key: 'waterLeftForCrops', label: 'For Crops (Cr.L)', align: 'right', numeric: true },
+            { key: 'kharifTotalWater', label: 'Kharif Need', align: 'right', numeric: true },
+            { key: 'rabiSummerTotalWater', label: 'Rabi/Sum Need', align: 'right', numeric: true },
+            { key: 'finalWaterBalance', label: 'Final Balance', align: 'right', numeric: true, sumSuffix: ' Cr.L' },
+            { key: 'status', label: 'Status' },
+          ],
+          rows: filtered.waterBudgets.map((w) => ({
+            village: w.village,
+            monthYear: w.monthYear,
+            villageAreaHa: toNum(w.villageAreaHa),
+            rainfallMm: toNum(w.rainfallMm),
+            totalAvailableWater: toNum(w.totalAvailableWater),
+            waterLeftForCrops: toNum(w.waterLeftForCrops),
+            kharifTotalWater: toNum(w.kharifTotalWater),
+            rabiSummerTotalWater: toNum(w.rabiSummerTotalWater),
+            finalWaterBalance: toNum(w.finalWaterBalance),
+            status: w.status,
+          })),
+        };
+
+      case 'netPlans':
+        return {
+          formTitle: 'Form 10: भूमि नियोजन पत्रिका (Net Planning)',
+          openTabId: 'netPlan',
+          exportFileName: 'Table_Form10_Net_Plans',
+          columns: [
+            { key: 'planDate', label: 'Plan Date' },
+            { key: 'village', label: 'Village' },
+            { key: 'farmerName', label: 'Farmer Name' },
+            { key: 'khasraNo', label: 'Khasra No' },
+            { key: 'totalAreaHa', label: 'Total (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'irrigatedLandHa', label: 'Irrigated (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'unirrigatedLandHa', label: 'Unirrigated (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'wastelandHa', label: 'Wasteland (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'earthworkCum', label: 'Nala Earthwork (m³)', align: 'right', numeric: true, sumSuffix: ' m³' },
+            { key: 'proposedPlants', label: 'Plants', align: 'right', numeric: true },
+          ],
+          rows: filtered.netPlans.map((n) => {
+            const earthwork = (n.netPlanData?.nalaWorks || []).reduce(
+              (acc, r) => acc + toNum(r.totalEarthworkCum),
+              0
+            );
+            const plants = (n.netPlanData?.wastelandWorks || []).reduce(
+              (acc, r) => acc + Math.max(0, Math.round(toNum(r.plantCount))),
+              0
+            );
+            return {
+              planDate: n.planDate || '—',
+              village: n.village,
+              farmerName: n.farmerName,
+              khasraNo: n.khasraNo || '—',
+              totalAreaHa: toNum(n.totalAreaHa),
+              irrigatedLandHa: toNum(n.irrigatedLandHa),
+              unirrigatedLandHa: toNum(n.unirrigatedLandHa),
+              wastelandHa: toNum(n.wastelandHa),
+              earthworkCum: Number(earthwork.toFixed(2)),
+              proposedPlants: plants,
+            };
+          }),
+        };
+
+      default: {
+        // Temporary / Custom form selected
+        if (selectedCustomForm) {
+          const filteredCustomSubs = customSubs.filter((sub) => {
+            if (
+              filters.village !== 'ALL' &&
+              sub.village.trim().toLowerCase() !== filters.village.trim().toLowerCase()
+            ) {
+              return false;
+            }
+            return true;
+          });
+          const dynamicCols: TableColumn[] = [
+            { key: 'createdAt', label: 'Submitted' },
+            { key: 'village', label: 'Village' },
+            ...selectedCustomForm.fields.map((f) => ({
+              key: f.id,
+              label: f.label,
+              align: (f.type === 'number' ? 'right' : 'left') as 'left' | 'right',
+              numeric: f.type === 'number',
+            })),
+            { key: 'submittedByEmail', label: 'Submitted By' },
+          ];
+          const dynamicRows = filteredCustomSubs.map((sub) => {
+            const out: Record<string, any> = {
+              createdAt: formatDateShort(sub.createdAt),
+              village: sub.village || '—',
+              submittedByEmail: sub.submittedByEmail || '—',
+            };
+            selectedCustomForm.fields.forEach((f) => {
+              const val = sub.responses?.[f.id];
+              out[f.id] =
+                typeof val === 'boolean'
+                  ? val
+                    ? 'Yes'
+                    : 'No'
+                  : f.type === 'number'
+                    ? toNum(val)
+                    : val ?? '—';
+            });
+            return out;
+          });
+          return {
+            formTitle: `Temporary Form: ${selectedCustomForm.title}`,
+            openTabId: 'tempForms',
+            exportFileName: `Table_TempForm_${selectedCustomForm.title.replace(/\W+/g, '_')}`,
+            columns: dynamicCols,
+            rows: dynamicRows,
+          };
+        }
+
+        // Combined "All Forms" Unified Table
+        const unifiedRows: Record<string, any>[] = [
+          ...filtered.activities.map((a) => ({
+            formName: 'Form 1: CRA Activities',
+            village: a.village,
+            district: a.districtName || 'Mandla',
+            state: a.stateName || 'Madhya Pradesh',
+            entityName: a.nameOfFarmer,
+            detail: `${a.activityName} (${a.season})`,
+            keyMetric: `${toNum(a.unit1Value)} ${a.unit1Name || ''}`.trim(),
+            areaHa: 0,
+            amountRs: 0,
+            date: formatDateShort(a.createdAt),
+          })),
+          ...filtered.trainings.map((t) => ({
+            formName: 'Form 2: Trainings & Meetings',
+            village: t.village,
+            district: t.districtName || 'Mandla',
+            state: t.stateName || 'Madhya Pradesh',
+            entityName: t.nameOfParticipant,
+            detail: t.activityName || t.agenda,
+            keyMetric: t.beneficiaryType,
+            areaHa: 0,
+            amountRs: 0,
+            date: t.dateOfTrainingMeeting || formatDateShort(t.createdAt),
+          })),
+          ...filtered.nutritionLogs.map((n) => ({
+            formName: 'Form 3: Health & Nutrition',
+            village: n.village,
+            district: n.districtName || 'Mandla',
+            state: n.stateName || 'Madhya Pradesh',
+            entityName: n.nameOfFarmer,
+            detail: n.activityName,
+            keyMetric: `${toNum(n.areaHa).toFixed(2)} Ha`,
+            areaHa: toNum(n.areaHa),
+            amountRs: 0,
+            date: formatDateShort(n.createdAt),
+          })),
+          ...filtered.convergences.map((c) => ({
+            formName: 'Form 4: Convergence',
+            village: c.village,
+            district: c.districtName || 'Mandla',
+            state: c.stateName || 'Madhya Pradesh',
+            entityName: c.nameOfBeneficiary,
+            detail: `${c.activityName} (${c.workStatus})`,
+            keyMetric: `₹${Math.round(toNum(c.estimatedAmount)).toLocaleString('en-IN')}`,
+            areaHa: toNum(c.areaCoveredHa) || toNum(c.areaPlannedHa),
+            amountRs: toNum(c.estimatedAmount),
+            date: c.sanctionDate || formatDateShort(c.createdAt),
+          })),
+          ...filtered.sprinklers.map((s) => ({
+            formName: 'Form 5: Sprinklers',
+            village: s.village,
+            district: s.districtName || 'Mandla',
+            state: s.stateName || 'Madhya Pradesh',
+            entityName: s.nameOfFarmer,
+            detail: `${s.activity} (Khasra ${s.khasraNo || '—'})`,
+            keyMetric: `${toNum(s.areaCoveredHac).toFixed(2)} Ha · ₹${Math.round(
+              toNum(s.contributionAmount)
+            ).toLocaleString('en-IN')}`,
+            areaHa: toNum(s.areaCoveredHac),
+            amountRs: toNum(s.contributionAmount),
+            date: formatDateShort(s.createdAt),
+          })),
+          ...filtered.ffsLogs.map((f) => ({
+            formName: 'Form 6: FFS Training',
+            village: f.village,
+            district: f.dist || f.districtName || 'Mandla',
+            state: f.stateName || 'Madhya Pradesh',
+            entityName: f.nameOfFarmer,
+            detail: `${f.nameOfCrop} — ${f.topicOfFFS}`,
+            keyMetric: `${toNum(f.totalPresenceIncludingPrevious)} attendance`,
+            areaHa: 0,
+            amountRs: 0,
+            date: f.dateOfFFS || formatDateShort(f.createdAt),
+          })),
+          ...filtered.vdcMeetings.map((v) => ({
+            formName: 'Form 7: VDC Meetings',
+            village: v.village,
+            district: v.districtName || 'Mandla',
+            state: v.stateName || 'Madhya Pradesh',
+            entityName: v.nameOfParticipant,
+            detail: v.agenda,
+            keyMetric: `${toNum(v.meetingsAttended)} meetings`,
+            areaHa: 0,
+            amountRs: 0,
+            date: v.date || formatDateShort(v.createdAt),
+          })),
+          ...filtered.cropDemoRecords.map((c) => ({
+            formName: 'Form 8: Crop Demo Sheet',
+            village: c.village,
+            district: c.dist || c.districtName || 'Mandla',
+            state: c.stateName || 'Madhya Pradesh',
+            entityName: c.nameOfFarmer,
+            detail: `${c.mainCrop} → ${c.demoCrop}`,
+            keyMetric: `Net Profit ₹${Math.round(toNum(c.netProfit)).toLocaleString('en-IN')}`,
+            areaHa: toNum(c.totalAreaHa),
+            amountRs: toNum(c.netProfit),
+            date: c.sowingTransplantingDate || formatDateShort(c.createdAt),
+          })),
+          ...filtered.waterBudgets.map((w) => ({
+            formName: 'Form 9: Water Budget',
+            village: w.village,
+            district: w.districtName || 'Mandla',
+            state: w.stateName || 'Madhya Pradesh',
+            entityName: `${w.village} (${w.monthYear})`,
+            detail: `Status: ${w.status} · Rain ${toNum(w.rainfallMm)} mm`,
+            keyMetric: `Bal ${toNum(w.finalWaterBalance).toFixed(2)} Cr.L`,
+            areaHa: toNum(w.villageAreaHa),
+            amountRs: 0,
+            date: formatDateShort(w.createdAt),
+          })),
+          ...filtered.netPlans.map((n) => ({
+            formName: 'Form 10: भूमि नियोजन पत्रिका',
+            village: n.village,
+            district: n.districtName || 'Mandla',
+            state: n.stateName || 'Madhya Pradesh',
+            entityName: n.farmerName,
+            detail: `Khasra ${n.khasraNo || '—'} · Irrig ${toNum(n.irrigatedLandHa)} Ha`,
+            keyMetric: `${toNum(n.totalAreaHa).toFixed(2)} Ha`,
+            areaHa: toNum(n.totalAreaHa),
+            amountRs: 0,
+            date: n.planDate || formatDateShort(n.createdAt),
+          })),
+        ];
+
+        return {
+          formTitle: 'All Forms (Combined Master Table)',
+          openTabId: 'dashboard',
+          exportFileName: 'Table_All_Forms_Combined',
+          columns: [
+            { key: 'formName', label: 'Form Module' },
+            { key: 'date', label: 'Date' },
+            { key: 'village', label: 'Village' },
+            { key: 'district', label: 'District' },
+            { key: 'entityName', label: 'Farmer / Participant / Village' },
+            { key: 'detail', label: 'Activity / Plan Detail' },
+            { key: 'keyMetric', label: 'Primary Metric' },
+            { key: 'areaHa', label: 'Area (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'amountRs', label: 'Value / Fund', align: 'right', numeric: true, sumPrefix: '₹' },
+          ],
+          rows: unifiedRows,
+        };
+      }
+    }
+  }, [selectedForm, filtered, selectedCustomForm, customSubs, filters.village]);
+
+  // Search + Sort
+  const visibleRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    let list = q
+      ? rows.filter((row) =>
+          Object.values(row).some((val) => String(val ?? '').toLowerCase().includes(q))
+        )
+      : rows;
+
+    if (sortCol) {
+      const colDef = columns.find((c) => c.key === sortCol);
+      list = [...list].sort((a, b) => {
+        const av = a[sortCol];
+        const bv = b[sortCol];
+        if (colDef?.numeric) {
+          return sortDir === 'asc' ? toNum(av) - toNum(bv) : toNum(bv) - toNum(av);
+        }
+        const sa = String(av ?? '').toLowerCase();
+        const sb = String(bv ?? '').toLowerCase();
+        return sortDir === 'asc' ? sa.localeCompare(sb) : sb.localeCompare(sa);
+      });
+    }
+    return list;
+  }, [rows, searchQuery, sortCol, sortDir, columns]);
+
+  // Numeric column totals for footer
+  const columnTotals = useMemo(() => {
+    const sums: Record<string, number> = {};
+    columns.forEach((col) => {
+      if (col.numeric) {
+        sums[col.key] = visibleRows.reduce((acc, r) => acc + toNum(r[col.key]), 0);
+      }
+    });
+    return sums;
+  }, [columns, visibleRows]);
+
+  const toggleSort = (key: string) => {
+    if (sortCol === key) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortCol(key);
+      setSortDir('asc');
+    }
+  };
+
+  const hasNumericColumns = columns.some((c) => c.numeric);
+
+  return (
+    <div className="space-y-5">
+      {/* Control Bar */}
+      <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <Table2 className="w-5 h-5 text-blue-600 shrink-0" />
+              <h3 className="text-lg font-bold text-slate-900">
+                All Forms Tabular Records
+              </h3>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              Select any form from the dropdown to inspect all submitted records in spreadsheet view with live totals and CSV export.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {openTabId !== 'dashboard' && (
+              <button
+                type="button"
+                onClick={() => onOpenFormTab(openTabId)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Open Entry Form</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onExportCSV(visibleRows, exportFileName)}
+              disabled={visibleRows.length === 0}
+              className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export Table CSV</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Form Selector Dropdown + Live Search */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2 border-t border-slate-100">
+          <div className="md:col-span-6">
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              Select Form Dataset
+            </label>
+            <select
+              value={selectedForm}
+              onChange={(e) => onChangeSelectedForm(e.target.value as FormSelectionKey)}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+            >
+              <option value="all">
+                All Forms Combined ({analytics.totals.totalFormEntries} entries)
+              </option>
+              <optgroup label="Master Directory">
+                <option value="beneficiaries">
+                  Master Beneficiary Catalog ({filtered.beneficiaries.length})
+                </option>
+              </optgroup>
+              <optgroup label="Pre-defined Forms (1–10)">
+                <option value="activities">
+                  Form 1: CRA Activities ({filtered.activities.length})
+                </option>
+                <option value="trainings">
+                  Form 2: Trainings & Meetings ({filtered.trainings.length})
+                </option>
+                <option value="nutritionLogs">
+                  Form 3: Health & Nutrition ({filtered.nutritionLogs.length})
+                </option>
+                <option value="convergences">
+                  Form 4: Convergence Projects ({filtered.convergences.length})
+                </option>
+                <option value="sprinklers">
+                  Form 5: Sprinkler Interventions ({filtered.sprinklers.length})
+                </option>
+                <option value="ffsLogs">
+                  Form 6: FFS Training Logs ({filtered.ffsLogs.length})
+                </option>
+                <option value="vdcMeetings">
+                  Form 7: VDC Meetings ({filtered.vdcMeetings.length})
+                </option>
+                <option value="cropDemoRecords">
+                  Form 8: Crop Demo Sheet ({filtered.cropDemoRecords.length})
+                </option>
+                <option value="waterBudgets">
+                  Form 9: पानी का बजट / Water Budget ({filtered.waterBudgets.length})
+                </option>
+                <option value="netPlans">
+                  Form 10: भूमि नियोजन पत्रिका / Net Plan ({filtered.netPlans.length})
+                </option>
+              </optgroup>
+              {filtered.customForms.length > 0 && (
+                <optgroup label="Temporary Forms">
+                  {filtered.customForms.map((cf) => (
+                    <option key={cf.id} value={`custom:${cf.id}`}>
+                      Temp Form: {cf.title}
+                      {typeof cf.submissionCount === 'number' ? ` (${cf.submissionCount})` : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </div>
+
+          <div className="md:col-span-6">
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              Search Within Table
+            </label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter rows by farmer name, village, crop, khasra, scheme..."
+                className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Active Scope Summary */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-slate-900">{formTitle}</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums">
+              {visibleRows.length} {visibleRows.length === 1 ? 'record' : 'records'}
+            </span>
+            {hasActiveFilters && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-blue-700 font-medium">
+                  Filtered by:{' '}
+                  {[
+                    filters.state !== 'ALL' ? `State: ${filters.state}` : null,
+                    filters.district !== 'ALL' ? `District: ${filters.district}` : null,
+                    filters.project !== 'ALL' ? 'Project Selected' : null,
+                    filters.village !== 'ALL' ? `Village: ${filters.village}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' / ')}
+                </span>
+              </>
+            )}
+          </div>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={onResetFilters}
+              className="text-xs font-semibold text-blue-600 hover:text-blue-800 inline-flex items-center gap-1 transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Clear Scope Filters</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* High-Density Data Table */}
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        {loadingCustomSubs ? (
+          <div className="py-16 text-center text-xs text-slate-500">
+            Loading temporary form submissions from Cloud Firestore...
+          </div>
+        ) : visibleRows.length === 0 ? (
+          <div className="py-16 px-6 text-center space-y-3">
+            <Table2 className="w-10 h-10 text-slate-300 mx-auto" />
+            <div>
+              <p className="text-sm font-semibold text-slate-800">
+                No matching records found for {formTitle}
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                {hasActiveFilters || searchQuery.trim()
+                  ? 'Try clearing your State / District / Project / Village filters or search term.'
+                  : 'Submit an entry in this form module to see records and calculations here.'}
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              {(hasActiveFilters || searchQuery.trim()) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    onResetFilters();
+                  }}
+                  className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+                >
+                  Reset Filters
+                </button>
+              )}
+              {openTabId !== 'dashboard' && (
+                <button
+                  type="button"
+                  onClick={() => onOpenFormTab(openTabId)}
+                  className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition"
+                >
+                  Log First Entry
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="overflow-x-auto max-h-[62vh]">
+            <table className="w-full text-xs border-collapse">
+              <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="px-3 py-2.5 text-right font-semibold w-10 border-r border-slate-200/70">
+                    #
+                  </th>
+                  {columns.map((col) => {
+                    const activeSort = sortCol === col.key;
+                    return (
+                      <th
+                        key={col.key}
+                        className={`px-3 py-2.5 font-semibold whitespace-nowrap select-none ${
+                          col.align === 'right' ? 'text-right' : 'text-left'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleSort(col.key)}
+                          className={`inline-flex items-center gap-1 hover:text-slate-900 transition ${
+                            col.align === 'right' ? 'flex-row-reverse' : ''
+                          }`}
+                        >
+                          <span>{col.label}</span>
+                          {activeSort ? (
+                            sortDir === 'asc' ? (
+                              <ArrowUp className="w-3 h-3 text-blue-600" />
+                            ) : (
+                              <ArrowDown className="w-3 h-3 text-blue-600" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="w-3 h-3 text-slate-300" />
+                          )}
+                        </button>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {visibleRows.map((row, idx) => (
+                  <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-400 border-r border-slate-100">
+                      {idx + 1}
+                    </td>
+                    {columns.map((col) => {
+                      const rawVal = row[col.key];
+                      const displayVal = col.numeric
+                        ? `${col.sumPrefix || ''}${toNum(rawVal).toLocaleString('en-IN', {
+                            maximumFractionDigits: 2,
+                          })}`
+                        : String(rawVal ?? '—');
+                      return (
+                        <td
+                          key={col.key}
+                          className={`px-3 py-2 whitespace-nowrap max-w-[240px] truncate ${
+                            col.align === 'right'
+                              ? 'text-right font-mono tabular-nums text-slate-900 font-medium'
+                              : 'text-left text-slate-700'
+                          }`}
+                          title={displayVal}
+                        >
+                          {displayVal}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+              {hasNumericColumns && (
+                <tfoot className="sticky bottom-0 z-10 bg-slate-100 border-t border-slate-300 font-bold text-slate-900">
+                  <tr>
+                    <td className="px-3 py-2.5 text-right text-[11px] text-slate-600 border-r border-slate-200">
+                      Total
+                    </td>
+                    {columns.map((col, cIdx) => {
+                      if (col.numeric) {
+                        const sum = columnTotals[col.key] || 0;
+                        return (
+                          <td
+                            key={col.key}
+                            className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap"
+                          >
+                            {col.sumPrefix || ''}
+                            {sum.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                            {col.sumSuffix || ''}
+                          </td>
+                        );
+                      }
+                      return (
+                        <td key={col.key} className="px-3 py-2.5 text-left text-[11px] text-slate-500">
+                          {cIdx === 0 ? `${visibleRows.length} rows` : ''}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
