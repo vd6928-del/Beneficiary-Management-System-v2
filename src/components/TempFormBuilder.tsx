@@ -567,6 +567,9 @@ export default function TempFormBuilder({
             submittedByUid: profile.uid,
             submittedByEmail: profile.email,
             submittedByRole: profile.role,
+            stateName: profile.stateName,
+            districtName: profile.districtName,
+            assignedVillages: profile.assignedVillages,
           });
           void recordAuditLog({
             actorUid: profile.uid,
@@ -739,6 +742,9 @@ export default function TempFormBuilder({
         submittedByUid: profile.uid,
         submittedByEmail: profile.email,
         submittedByRole: profile.role,
+        stateName: profile.stateName,
+        districtName: profile.districtName,
+        assignedVillages: profile.assignedVillages,
       });
 
       void recordAuditLog({

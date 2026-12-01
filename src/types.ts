@@ -165,7 +165,19 @@ export interface CustomFormSubmission {
   createdAt: string;
 }
 
-export interface Beneficiary {
+export interface RecordAuditGeoMetadata {
+  createdByUid?: string;
+  createdByEmail?: string;
+  role?: SecurityRole;
+  stateName?: string;
+  districtName?: string;
+  blockName?: string;
+  villageName?: string;
+  assignedVillages?: string[];
+  createdAt: string;
+}
+
+export interface Beneficiary extends RecordAuditGeoMetadata {
   id: string;
   uniqueId: string;
   name: string;
@@ -178,12 +190,9 @@ export interface Beneficiary {
   mobileNo?: string;
   hamletTola?: string;
   headOfHH?: 'Yes' | 'No';
-  createdByUid?: string;
-  createdByEmail?: string;
-  createdAt: string;
 }
 
-export interface Form1CRAActivity {
+export interface Form1CRAActivity extends RecordAuditGeoMetadata {
   id: string;
   cluster: string;
   village: VillageType;
@@ -203,12 +212,9 @@ export interface Form1CRAActivity {
   unit3Name?: string;
   unit3Value?: number;
   remark?: string;
-  createdByUid?: string;
-  createdByEmail?: string;
-  createdAt: string;
 }
 
-export interface Form2TrainingMeeting {
+export interface Form2TrainingMeeting extends RecordAuditGeoMetadata {
   id: string;
   cluster: string;
   gramPanchayat: string;
@@ -225,12 +231,9 @@ export interface Form2TrainingMeeting {
   beneficiaryType: 'Direct' | 'Indirect';
   agenda: string;
   remarks?: string;
-  createdByUid?: string;
-  createdByEmail?: string;
-  createdAt: string;
 }
 
-export interface Form3HealthNutrition {
+export interface Form3HealthNutrition extends RecordAuditGeoMetadata {
   id: string;
   cluster: string;
   village: VillageType;
@@ -245,12 +248,9 @@ export interface Form3HealthNutrition {
   activityName: string;
   areaHa: number;
   remark?: string;
-  createdByUid?: string;
-  createdByEmail?: string;
-  createdAt: string;
 }
 
-export interface Form4Convergence {
+export interface Form4Convergence extends RecordAuditGeoMetadata {
   id: string;
   cluster: string;
   village: VillageType;
@@ -287,12 +287,9 @@ export interface Form4Convergence {
   evidencePhoto?: 'Yes' | 'No';
   evidenceProceedings?: 'Yes' | 'No';
   evidenceLetter?: 'Yes' | 'No';
-  createdByUid?: string;
-  createdByEmail?: string;
-  createdAt: string;
 }
 
-export interface Form5SprinklerActivity {
+export interface Form5SprinklerActivity extends RecordAuditGeoMetadata {
   id: string;
   cluster: string;
   gramPanchayat: string;
@@ -313,12 +310,9 @@ export interface Form5SprinklerActivity {
   photo1?: string;
   photo2?: string;
   relatedDocuments?: string;
-  createdByUid?: string;
-  createdByEmail?: string;
-  createdAt: string;
 }
 
-export interface Form6FarmerFieldSchool {
+export interface Form6FarmerFieldSchool extends RecordAuditGeoMetadata {
   id: string;
   nameOfProject: string;
   dist: string;
@@ -341,12 +335,9 @@ export interface Form6FarmerFieldSchool {
   totalPresenceInExposureVisit: number;
   nameOfCrop: string;
   topicOfFFS: string;
-  createdByUid?: string;
-  createdByEmail?: string;
-  createdAt: string;
 }
 
-export interface Form7VDCMeetingRecord {
+export interface Form7VDCMeetingRecord extends RecordAuditGeoMetadata {
   id: string;
   village: VillageType;
   placeOfMeeting: string;
@@ -361,12 +352,9 @@ export interface Form7VDCMeetingRecord {
   agenda: string;
   decisionTaken: string;
   activityImplementation: string;
-  createdByUid?: string;
-  createdByEmail?: string;
-  createdAt: string;
 }
 
-export interface Form8CropDemoRecord {
+export interface Form8CropDemoRecord extends RecordAuditGeoMetadata {
   id: string;
   // 1. Project details
   sn?: string;
@@ -481,10 +469,6 @@ export interface Form8CropDemoRecord {
   photo1?: string;
   photo2?: string;
   relatedDocuments?: string;
-
-  createdByUid?: string;
-  createdByEmail?: string;
-  createdAt: string;
 }
 
 export interface WaterStructureRow {
@@ -548,7 +532,7 @@ export interface WaterBudgetData {
   summerCrops: CropWaterRow[];
 }
 
-export interface Form9WaterBudgetRecord {
+export interface Form9WaterBudgetRecord extends RecordAuditGeoMetadata {
   id: string;
   village: VillageType;
   monthYear: string;
@@ -570,7 +554,4 @@ export interface Form9WaterBudgetRecord {
   rabiWaterIndex: number;
   status: 'Safe' | 'Unsafe';
   budgetData: WaterBudgetData;
-  createdByUid?: string;
-  createdByEmail?: string;
-  createdAt: string;
 }

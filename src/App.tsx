@@ -33,13 +33,14 @@ import { useAuth } from './contexts/AuthContext';
 import {
   createModuleRecord,
   deleteModuleRecord,
+  fetchModuleRecords,
   getAllModuleDataForUser,
   seedAllModuleData,
   updateModuleRecord,
 } from './db/records';
 import { listCustomFormsWithCounts } from './db/customForms';
 import { recordAuditLog } from './db/users';
-import { formatFirestoreUserMessage } from './services/firestoreService';
+import { formatFirestoreUserMessage } from './services/firestoreForms';
 
 // Components
 import DashboardOverview from './components/DashboardOverview';
@@ -86,6 +87,7 @@ import {
   FileSpreadsheet,
   Wheat,
   Waves,
+  RefreshCw,
 } from 'lucide-react';
 
 type ActiveTab =
@@ -237,6 +239,22 @@ export default function App() {
     }
   }, [activeTab, permissions]);
 
+  const refreshSingleModule = useCallback(
+    async <T,>(
+      module: ModuleKey,
+      setter: React.Dispatch<React.SetStateAction<T[]>>
+    ) => {
+      if (!profile) return;
+      try {
+        const freshList = await fetchModuleRecords(module, profile);
+        setter(freshList as T[]);
+      } catch (err) {
+        console.error(`Background Firestore refresh failed for ${module}:`, err);
+      }
+    },
+    [profile]
+  );
+
   // Generic RBAC-checked Firestore CRUD helpers
   const handleCreateRecord = async <T extends { id: string }>(
     module: ModuleKey,
@@ -252,6 +270,7 @@ export default function App() {
         profile
       );
       setter((prev) => [created as unknown as T, ...prev]);
+      void refreshSingleModule(module, setter);
       void recordAuditLog({
         actorUid: profile.uid,
         actorEmail: profile.email,
@@ -287,6 +306,7 @@ export default function App() {
       setter((prev) =>
         prev.map((row) => (row.id === updated.id ? (saved as unknown as T) : row))
       );
+      void refreshSingleModule(module, setter);
       void recordAuditLog({
         actorUid: profile.uid,
         actorEmail: profile.email,
@@ -332,6 +352,7 @@ export default function App() {
         return;
       }
       setter((prev) => prev.filter((row) => row.id !== id));
+      void refreshSingleModule(module, setter);
       void recordAuditLog({
         actorUid: profile.uid,
         actorEmail: profile.email,
@@ -772,6 +793,20 @@ export default function App() {
 
           {/* Header Controls & Role Indicator */}
           <div className="flex items-center space-x-3 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                void loadMasterData();
+                void loadSidebarTempForms();
+              }}
+              disabled={dataLoading}
+              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 font-semibold rounded transition flex items-center gap-1.5"
+              title="Refresh live data from Cloud Firestore"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${dataLoading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+
             <span
               className={`px-2.5 py-1 rounded border text-[11px] font-bold ${roleMeta.badgeColor}`}
               title={roleMeta.description}

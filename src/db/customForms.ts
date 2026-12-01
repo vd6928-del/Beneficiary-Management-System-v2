@@ -291,13 +291,26 @@ export async function createCustomFormSubmissionRecord(params: {
   submittedByUid: string;
   submittedByEmail: string;
   submittedByRole: SecurityRole;
+  stateName?: string;
+  districtName?: string;
+  blockName?: string;
+  assignedVillages?: string[];
 }): Promise<CustomFormSubmission> {
+  const cleanVillage = params.village.trim().slice(0, 120);
   const saved = await addFirestoreDocument(
     `custom_forms/${params.formId}/submissions`,
     {
       formId: params.formId,
       projectId: params.projectId ? String(params.projectId).slice(0, 128) : null,
-      village: params.village.trim().slice(0, 120),
+      village: cleanVillage,
+      villageName: cleanVillage,
+      stateName: (params.stateName?.trim() || 'Madhya Pradesh').slice(0, 120),
+      districtName: (params.districtName?.trim() || 'Mandla').slice(0, 120),
+      blockName: (params.blockName?.trim() || '').slice(0, 120),
+      role: params.submittedByRole,
+      assignedVillages: Array.isArray(params.assignedVillages)
+        ? params.assignedVillages.slice(0, 20)
+        : [],
       responses: params.responses,
       submittedByUid: sanitizeDocId(params.submittedByUid),
       submittedByEmail: params.submittedByEmail.trim().toLowerCase().slice(0, 200),
@@ -319,6 +332,10 @@ export async function bulkCreateCustomFormSubmissionRecords(params: {
   submittedByUid: string;
   submittedByEmail: string;
   submittedByRole: SecurityRole;
+  stateName?: string;
+  districtName?: string;
+  blockName?: string;
+  assignedVillages?: string[];
 }): Promise<number> {
   if (!params.rows.length) return 0;
   const limitedRows = params.rows.slice(0, 500);
@@ -391,6 +408,14 @@ export async function bulkCreateCustomFormSubmissionRecords(params: {
           formId: params.formId,
           projectId: params.projectId ? String(params.projectId).slice(0, 128) : null,
           village: row.village,
+          villageName: row.village,
+          stateName: (params.stateName?.trim() || 'Madhya Pradesh').slice(0, 120),
+          districtName: (params.districtName?.trim() || 'Mandla').slice(0, 120),
+          blockName: (params.blockName?.trim() || '').slice(0, 120),
+          role: params.submittedByRole,
+          assignedVillages: Array.isArray(params.assignedVillages)
+            ? params.assignedVillages.slice(0, 20)
+            : [],
           responses: row.responses,
           submittedByUid: sanitizeDocId(params.submittedByUid),
           submittedByEmail: params.submittedByEmail.trim().toLowerCase().slice(0, 200),

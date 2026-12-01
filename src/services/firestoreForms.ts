@@ -1,0 +1,455 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+  type DocumentData,
+  type QueryConstraint,
+  type Unsubscribe,
+  type WhereFilterOp,
+} from 'firebase/firestore';
+import {
+  db,
+  formatFirestoreUserMessage,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
+import { sanitizeDocId } from '../db/index';
+import type { ModuleKey, SecurityRole } from '../types';
+
+export const DEFAULT_STATE_NAME = 'Madhya Pradesh';
+export const DEFAULT_DISTRICT_NAME = 'Mandla';
+
+export const FORM_COLLECTIONS: Record<ModuleKey, string> = {
+  beneficiaries: 'beneficiaries',
+  activities: 'cra_activities',
+  trainings: 'trainings_meetings',
+  nutritionLogs: 'health_nutrition',
+  convergences: 'convergences',
+  sprinklers: 'sprinklers',
+  ffsLogs: 'ffs_logs',
+  vdcMeetings: 'vdc_meetings',
+  cropDemoRecords: 'crop_demo_records',
+  waterBudgets: 'water_budgets',
+};
+
+export interface AuditGeoActor {
+  uid: string;
+  email: string;
+  role: SecurityRole;
+  stateName?: string | null;
+  districtName?: string | null;
+  assignedVillages?: string[] | null;
+}
+
+export interface RecordAuditGeoPayload {
+  createdByUid: string;
+  createdByEmail: string;
+  role: SecurityRole;
+  stateName: string;
+  districtName: string;
+  blockName: string;
+  villageName: string;
+  assignedVillages: string[];
+}
+
+export interface FormQueryFilter {
+  field: string;
+  op: WhereFilterOp;
+  value: unknown;
+}
+
+export interface FetchFormOptions {
+  filters?: FormQueryFilter[];
+  orderByField?: string;
+  orderDirection?: 'asc' | 'desc';
+  maxResults?: number;
+}
+
+export interface FirestoreFormRecord<T extends DocumentData = DocumentData> {
+  id: string;
+  data: T;
+}
+
+function cleanString(value: unknown, fallback = '', maxLen = 120): string {
+  if (typeof value === 'string' && value.trim().length > 0) {
+    return value.trim().slice(0, maxLen);
+  }
+  return fallback.slice(0, maxLen);
+}
+
+function resolveSegments(collectionPath: string): [string, ...string[]] {
+  const segments = collectionPath
+    .split('/')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (segments.length === 0) {
+    throw new Error('Invalid Firestore collection path.');
+  }
+  return segments as [string, ...string[]];
+}
+
+function getCollectionRef(collectionPath: string) {
+  const [first, ...rest] = resolveSegments(collectionPath);
+  return collection(db, first, ...rest);
+}
+
+function getDocRef(collectionPath: string, docId: string) {
+  const [first, ...rest] = resolveSegments(collectionPath);
+  return doc(db, first, ...rest, docId);
+}
+
+function toSortableMillis(val: unknown): number {
+  if (!val) return 0;
+  if (val instanceof Date) return val.getTime();
+  if (
+    typeof val === 'object' &&
+    'toMillis' in val &&
+    typeof (val as { toMillis?: unknown }).toMillis === 'function'
+  ) {
+    try {
+      return Number((val as { toMillis: () => number }).toMillis()) || 0;
+    } catch {
+      return 0;
+    }
+  }
+  if (typeof val === 'string') {
+    const parsed = Date.parse(val);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  return 0;
+}
+
+/**
+ * Builds consistent audit and geographic metadata attached to every new record
+ * saved through Firestore forms.
+ */
+export function buildAuditGeoMetadata(
+  actor: AuditGeoActor,
+  body: Record<string, unknown> = {}
+): RecordAuditGeoPayload {
+  const stateName = cleanString(
+    body.stateName ?? actor.stateName,
+    DEFAULT_STATE_NAME,
+    120
+  );
+  const districtName = cleanString(
+    body.districtName ?? body.dist ?? actor.districtName,
+    DEFAULT_DISTRICT_NAME,
+    120
+  );
+  const blockName = cleanString(body.blockName ?? body.block, '', 120);
+  const villageName = cleanString(body.villageName ?? body.village, '', 120);
+  const assignedVillages = Array.isArray(actor.assignedVillages)
+    ? actor.assignedVillages
+        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        .map((v) => v.trim().slice(0, 120))
+        .slice(0, 20)
+    : [];
+
+  return {
+    createdByUid: sanitizeDocId(actor.uid),
+    createdByEmail: actor.email.trim().toLowerCase().slice(0, 200),
+    role: actor.role,
+    stateName,
+    districtName,
+    blockName,
+    villageName,
+    assignedVillages,
+  };
+}
+
+/**
+ * Builds updatable geographic metadata for record edits while preserving
+ * immutable creator/role audit fields.
+ */
+export function buildGeoUpdateMetadata(
+  actor: AuditGeoActor,
+  body: Record<string, unknown> = {}
+): {
+  stateName: string;
+  districtName: string;
+  blockName: string;
+  villageName: string;
+} {
+  return {
+    stateName: cleanString(
+      body.stateName ?? actor.stateName,
+      DEFAULT_STATE_NAME,
+      120
+    ),
+    districtName: cleanString(
+      body.districtName ?? body.dist ?? actor.districtName,
+      DEFAULT_DISTRICT_NAME,
+      120
+    ),
+    blockName: cleanString(body.blockName ?? body.block, '', 120),
+    villageName: cleanString(body.villageName ?? body.village, '', 120),
+  };
+}
+
+/**
+ * Creates a document in Firestore via addDoc() — collections and documents are
+ * created automatically on first submission without manual Firestore Console setup.
+ */
+export async function createFormDocument<T extends DocumentData = DocumentData>(
+  collectionPath: string,
+  data: Record<string, unknown>,
+  actor?: AuditGeoActor,
+  options: {
+    rawBody?: Record<string, unknown>;
+    includeAuditGeo?: boolean;
+    includeUpdatedAt?: boolean;
+  } = {}
+): Promise<FirestoreFormRecord<T>> {
+  const {
+    rawBody,
+    includeAuditGeo = true,
+    includeUpdatedAt = true,
+  } = options;
+
+  const colRef = getCollectionRef(collectionPath);
+  const auditGeo =
+    actor && includeAuditGeo
+      ? buildAuditGeoMetadata(actor, rawBody ?? data)
+      : {};
+
+  const payload: Record<string, unknown> = {
+    ...data,
+    ...auditGeo,
+    createdAt: serverTimestamp(),
+    ...(includeUpdatedAt ? { updatedAt: serverTimestamp() } : {}),
+  };
+
+  try {
+    const docRef = await addDoc(colRef, payload);
+    const savedSnap = await getDoc(docRef);
+    return {
+      id: docRef.id,
+      data: (savedSnap.exists() ? savedSnap.data() : payload) as T,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, collectionPath);
+  }
+}
+
+/**
+ * Fetches documents from a Firestore collection directly via getDocs + query.
+ * Uses server-side orderBy('createdAt', 'desc') when unfiltered, and applies
+ * safe client-side timestamp sorting when combined with where() filters to
+ * avoid composite-index runtime failures.
+ */
+export async function fetchFormDocuments<T extends DocumentData = DocumentData>(
+  collectionPath: string,
+  options: FetchFormOptions = {}
+): Promise<FirestoreFormRecord<T>[]> {
+  const {
+    filters = [],
+    orderByField = 'createdAt',
+    orderDirection = 'desc',
+    maxResults,
+  } = options;
+
+  const colRef = getCollectionRef(collectionPath);
+  const constraints: QueryConstraint[] = [];
+
+  for (const f of filters) {
+    constraints.push(where(f.field, f.op, f.value));
+  }
+
+  const useServerOrder = filters.length === 0 && Boolean(orderByField);
+  if (useServerOrder && orderByField) {
+    constraints.push(orderBy(orderByField, orderDirection));
+  }
+
+  if (typeof maxResults === 'number' && maxResults > 0) {
+    constraints.push(limit(maxResults));
+  }
+
+  try {
+    const q = constraints.length > 0 ? query(colRef, ...constraints) : colRef;
+    const snap = await getDocs(q);
+    const rows = snap.docs.map((d) => ({
+      id: d.id,
+      data: d.data() as T,
+    }));
+
+    if (!useServerOrder && orderByField) {
+      rows.sort((a, b) => {
+        const aTime = toSortableMillis(a.data[orderByField]);
+        const bTime = toSortableMillis(b.data[orderByField]);
+        return orderDirection === 'desc' ? bTime - aTime : aTime - bTime;
+      });
+    }
+
+    return rows;
+  } catch (error: any) {
+    if (
+      useServerOrder &&
+      (error?.code === 'failed-precondition' ||
+        String(error?.message || '').toLowerCase().includes('requires an index'))
+    ) {
+      try {
+        const fallbackSnap = await getDocs(
+          typeof maxResults === 'number' && maxResults > 0
+            ? query(colRef, limit(maxResults))
+            : colRef
+        );
+        const rows = fallbackSnap.docs.map((d) => ({
+          id: d.id,
+          data: d.data() as T,
+        }));
+        if (orderByField) {
+          rows.sort((a, b) => {
+            const aTime = toSortableMillis(a.data[orderByField]);
+            const bTime = toSortableMillis(b.data[orderByField]);
+            return orderDirection === 'desc' ? bTime - aTime : aTime - bTime;
+          });
+        }
+        return rows;
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, collectionPath);
+      }
+    }
+    handleFirestoreError(error, OperationType.LIST, collectionPath);
+  }
+}
+
+/**
+ * Fetches a single Firestore document by ID.
+ */
+export async function getFormDocumentById<T extends DocumentData = DocumentData>(
+  collectionPath: string,
+  docId: string
+): Promise<FirestoreFormRecord<T> | null> {
+  const ref = getDocRef(collectionPath, docId);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return null;
+    return { id: snap.id, data: snap.data() as T };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `${collectionPath}/${docId}`);
+  }
+}
+
+/**
+ * Updates a Firestore document by ID and refreshes updatedAt via serverTimestamp().
+ */
+export async function updateFormDocument<T extends DocumentData = DocumentData>(
+  collectionPath: string,
+  docId: string,
+  updates: Record<string, unknown>
+): Promise<FirestoreFormRecord<T>> {
+  const ref = getDocRef(collectionPath, docId);
+  const payload = {
+    ...updates,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await updateDoc(ref, payload);
+    const refreshed = await getDoc(ref);
+    return {
+      id: docId,
+      data: (refreshed.exists() ? refreshed.data() : payload) as T,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${collectionPath}/${docId}`);
+  }
+}
+
+/**
+ * Deletes a Firestore document by ID.
+ */
+export async function deleteFormDocument(
+  collectionPath: string,
+  docId: string
+): Promise<boolean> {
+  const ref = getDocRef(collectionPath, docId);
+  try {
+    await deleteDoc(ref);
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${collectionPath}/${docId}`);
+  }
+}
+
+/**
+ * Subscribes to live Firestore updates for a form collection via onSnapshot().
+ */
+export function subscribeFormDocuments<T extends DocumentData = DocumentData>(
+  collectionPath: string,
+  options: FetchFormOptions,
+  onData: (records: FirestoreFormRecord<T>[]) => void,
+  onError?: (error: unknown) => void
+): Unsubscribe {
+  const {
+    filters = [],
+    orderByField = 'createdAt',
+    orderDirection = 'desc',
+    maxResults,
+  } = options;
+
+  const colRef = getCollectionRef(collectionPath);
+  const constraints: QueryConstraint[] = [];
+
+  for (const f of filters) {
+    constraints.push(where(f.field, f.op, f.value));
+  }
+
+  const useServerOrder = filters.length === 0 && Boolean(orderByField);
+  if (useServerOrder && orderByField) {
+    constraints.push(orderBy(orderByField, orderDirection));
+  }
+
+  if (typeof maxResults === 'number' && maxResults > 0) {
+    constraints.push(limit(maxResults));
+  }
+
+  const q = constraints.length > 0 ? query(colRef, ...constraints) : colRef;
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const rows = snap.docs.map((d) => ({
+        id: d.id,
+        data: d.data() as T,
+      }));
+      if (!useServerOrder && orderByField) {
+        rows.sort((a, b) => {
+          const aTime = toSortableMillis(a.data[orderByField]);
+          const bTime = toSortableMillis(b.data[orderByField]);
+          return orderDirection === 'desc' ? bTime - aTime : aTime - bTime;
+        });
+      }
+      onData(rows);
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        try {
+          handleFirestoreError(error, OperationType.LIST, collectionPath);
+        } catch {
+          // Already logged by handleFirestoreError
+        }
+      }
+    }
+  );
+}
+
+export { db, serverTimestamp, formatFirestoreUserMessage };

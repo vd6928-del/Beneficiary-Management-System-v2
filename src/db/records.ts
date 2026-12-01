@@ -11,6 +11,7 @@ import {
   query,
   serverTimestamp,
   writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import {
   db,
@@ -21,38 +22,29 @@ import {
   toIsoString,
 } from './index';
 import {
-  addFirestoreDocument,
-  deleteFirestoreDocument,
-  fetchFirestoreDocuments,
-  getFirestoreDocumentById,
-  updateFirestoreDocument,
-} from '../services/firestoreService';
+  buildAuditGeoMetadata,
+  buildGeoUpdateMetadata,
+  createFormDocument,
+  deleteFormDocument,
+  fetchFormDocuments,
+  FORM_COLLECTIONS,
+  getFormDocumentById,
+  subscribeFormDocuments,
+  updateFormDocument,
+} from '../services/firestoreForms';
 import type { ModuleKey } from '../types';
 import { VILLAGES } from '../types';
 import type { DbUser } from './users';
 import { canAccessVillage, canModifyRecord, getRoleMetadata } from '../lib/roles';
 
-const MODULE_COLLECTION_MAP: Record<ModuleKey, string> = {
-  beneficiaries: 'beneficiaries',
-  activities: 'cra_activities',
-  trainings: 'trainings_meetings',
-  nutritionLogs: 'health_nutrition',
-  convergences: 'convergences',
-  sprinklers: 'sprinklers',
-  ffsLogs: 'ffs_logs',
-  vdcMeetings: 'vdc_meetings',
-  cropDemoRecords: 'crop_demo_records',
-  waterBudgets: 'water_budgets',
-};
-
-const VALID_MODULES = Object.keys(MODULE_COLLECTION_MAP) as ModuleKey[];
+const VALID_MODULES = Object.keys(FORM_COLLECTIONS) as ModuleKey[];
 
 export function isValidModuleKey(value: string): value is ModuleKey {
   return VALID_MODULES.includes(value as ModuleKey);
 }
 
 function getCollectionName(module: ModuleKey): string {
-  return MODULE_COLLECTION_MAP[module];
+  return FORM_COLLECTIONS[module];
 }
 
 function asString(v: unknown, fallback = '', maxLen = 2000): string {
@@ -463,7 +455,7 @@ function buildMutableFields(
 
 async function fetchModuleList(module: ModuleKey, villageFilter: string[] | null) {
   const colName = getCollectionName(module);
-  const docs = await fetchFirestoreDocuments(colName, {
+  const docs = await fetchFormDocuments(colName, {
     filters: villageFilter
       ? [{ field: 'village', op: 'in', value: villageFilter }]
       : [],
@@ -471,6 +463,33 @@ async function fetchModuleList(module: ModuleKey, villageFilter: string[] | null
     orderDirection: 'desc',
   });
   return docs.map((d) => serializeDoc(d.id, d.data));
+}
+
+export async function fetchModuleRecords(module: ModuleKey, user: DbUser) {
+  const villageFilter = getVillageFilter(user);
+  return fetchModuleList(module, villageFilter);
+}
+
+export function subscribeModuleRecords(
+  module: ModuleKey,
+  user: DbUser,
+  onData: (records: any[]) => void,
+  onError?: (error: unknown) => void
+): Unsubscribe {
+  const colName = getCollectionName(module);
+  const villageFilter = getVillageFilter(user);
+  return subscribeFormDocuments(
+    colName,
+    {
+      filters: villageFilter
+        ? [{ field: 'village', op: 'in', value: villageFilter }]
+        : [],
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
+    },
+    (docs) => onData(docs.map((d) => serializeDoc(d.id, d.data))),
+    onError
+  );
 }
 
 export async function getAllModuleDataForUser(user: DbUser) {
@@ -535,13 +554,13 @@ export async function createModuleRecord(
   }
 
   const colName = getCollectionName(module);
-  const payload = {
-    ...buildMutableFields(module, body),
-    createdByUid: sanitizeDocId(actor.uid),
-    createdByEmail: actor.email.trim().toLowerCase().slice(0, 200),
-  };
+  const mutableFields = buildMutableFields(module, body);
 
-  const saved = await addFirestoreDocument(colName, payload);
+  const saved = await createFormDocument(colName, mutableFields, actor, {
+    rawBody: { ...body, village },
+    includeAuditGeo: true,
+    includeUpdatedAt: true,
+  });
   return serializeDoc(saved.id, saved.data);
 }
 
@@ -554,7 +573,7 @@ export async function updateModuleRecord(
   const colName = getCollectionName(module);
   const docId = sanitizeDocId(id);
 
-  const existingDoc = await getFirestoreDocumentById(colName, docId);
+  const existingDoc = await getFormDocumentById(colName, docId);
   if (!existingDoc) {
     throw new Error('Record not found.');
   }
@@ -585,8 +604,11 @@ export async function updateModuleRecord(
     throw new Error(`You are not authorized to move this record to ${targetVillage}.`);
   }
 
-  const updatePayload = buildMutableFields(module, { ...body, village: targetVillage });
-  const refreshed = await updateFirestoreDocument(colName, docId, updatePayload);
+  const updatePayload = {
+    ...buildMutableFields(module, { ...body, village: targetVillage }),
+    ...buildGeoUpdateMetadata(actor, { ...body, village: targetVillage }),
+  };
+  const refreshed = await updateFormDocument(colName, docId, updatePayload);
   return serializeDoc(refreshed.id, refreshed.data);
 }
 
@@ -603,7 +625,7 @@ export async function deleteModuleRecord(
   const colName = getCollectionName(module);
   const docId = sanitizeDocId(id);
 
-  const existingDoc = await getFirestoreDocumentById(colName, docId);
+  const existingDoc = await getFormDocumentById(colName, docId);
   if (!existingDoc) return false;
 
   if (
@@ -616,7 +638,7 @@ export async function deleteModuleRecord(
     throw new Error('Access denied. You cannot delete records outside your assigned villages.');
   }
 
-  return deleteFirestoreDocument(colName, docId);
+  return deleteFormDocument(colName, docId);
 }
 
 export async function seedAllModuleData(
@@ -640,8 +662,6 @@ export async function seedAllModuleData(
   }
 
   const operations: Array<{ colName: string; docId: string; data: Record<string, unknown> }> = [];
-  const actorUid = sanitizeDocId(actor.uid);
-  const actorEmail = actor.email.trim().toLowerCase().slice(0, 200);
 
   for (const mod of VALID_MODULES) {
     const rows = seedData[mod];
@@ -649,14 +669,14 @@ export async function seedAllModuleData(
     const colName = getCollectionName(mod);
     for (const row of rows) {
       if (!row || typeof row !== 'object') continue;
-      const docId = sanitizeDocId((row as any).id);
+      const rawRow = row as Record<string, unknown>;
+      const docId = sanitizeDocId(rawRow.id);
       operations.push({
         colName,
         docId,
         data: {
-          ...buildMutableFields(mod, row as Record<string, unknown>),
-          createdByUid: actorUid,
-          createdByEmail: actorEmail,
+          ...buildMutableFields(mod, rawRow),
+          ...buildAuditGeoMetadata(actor, rawRow),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         },

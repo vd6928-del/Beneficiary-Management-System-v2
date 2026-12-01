@@ -122,6 +122,19 @@ service cloud.firestore {
         (arr.size() == 0 || isBoundedString(arr[0], 1, 120));
     }
 
+    function hasValidAuditGeoMetadata(data) {
+      return isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        (!('role' in data) || isValidRole(data.role)) &&
+        isOptionalBoundedString(data, 'stateName', 120) &&
+        isOptionalBoundedString(data, 'districtName', 120) &&
+        isOptionalBoundedString(data, 'blockName', 120) &&
+        isOptionalBoundedString(data, 'villageName', 120) &&
+        (!('assignedVillages' in data) || isValidVillagesList(data.assignedVillages)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function hasValidInvitationForSelf(data) {
       let invPath = /databases/$(database)/documents/role_invitations/$(emailToKey(request.auth.token.email));
       return exists(invPath) &&
@@ -209,7 +222,9 @@ service cloud.firestore {
         data.keys().hasOnly([
           'uniqueId', 'name', 'fatherHusbandName', 'gender', 'village',
           'cluster', 'gramPanchayat', 'samagraId', 'mobileNo', 'hamletTola',
-          'headOfHH', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'headOfHH', 'role', 'stateName', 'districtName', 'blockName',
+          'villageName', 'assignedVillages', 'createdByUid', 'createdByEmail',
+          'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.uniqueId, 1, 120) &&
         isBoundedString(data.name, 1, 160) &&
@@ -222,10 +237,7 @@ service cloud.firestore {
         isOptionalBoundedString(data, 'mobileNo', 30) &&
         isOptionalBoundedString(data, 'hamletTola', 120) &&
         isOptionalBoundedString(data, 'headOfHH', 20) &&
-        isValidId(data.createdByUid) &&
-        isBoundedString(data.createdByEmail, 3, 200) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        hasValidAuditGeoMetadata(data);
     }
 
     function isValidCRAActivity(data) {
@@ -239,7 +251,8 @@ service cloud.firestore {
           'cluster', 'village', 'uniqueId', 'nameOfFarmer', 'fatherHusbandName',
           'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
           'unit1Name', 'unit1Value', 'unit2Name', 'unit2Value', 'unit3Name',
-          'unit3Value', 'remark', 'createdByUid', 'createdByEmail',
+          'unit3Value', 'remark', 'role', 'stateName', 'districtName', 'blockName',
+          'villageName', 'assignedVillages', 'createdByUid', 'createdByEmail',
           'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
@@ -260,10 +273,7 @@ service cloud.firestore {
         isOptionalBoundedString(data, 'unit3Name', 100) &&
         isOptionalNumber(data, 'unit3Value') &&
         isOptionalBoundedString(data, 'remark', 1000) &&
-        isValidId(data.createdByUid) &&
-        isBoundedString(data.createdByEmail, 3, 200) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        hasValidAuditGeoMetadata(data);
     }
 
     function isValidTraining(data) {
@@ -277,7 +287,8 @@ service cloud.firestore {
           'cluster', 'gramPanchayat', 'village', 'uniqueId', 'nameOfParticipant',
           'fatherHusbandName', 'gender', 'mobileNo', 'theme', 'activityName',
           'dateOfTrainingMeeting', 'year', 'beneficiaryType', 'agenda', 'remarks',
-          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'role', 'stateName', 'districtName', 'blockName', 'villageName',
+          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.nameOfParticipant, 0, 160) &&
@@ -294,10 +305,7 @@ service cloud.firestore {
         data.beneficiaryType in ['Direct', 'Indirect'] &&
         isBoundedString(data.agenda, 0, 1000) &&
         isOptionalBoundedString(data, 'remarks', 1000) &&
-        isValidId(data.createdByUid) &&
-        isBoundedString(data.createdByEmail, 3, 200) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        hasValidAuditGeoMetadata(data);
     }
 
     function isValidNutritionLog(data) {
@@ -309,7 +317,9 @@ service cloud.firestore {
         data.keys().hasOnly([
           'cluster', 'village', 'uniqueId', 'nameOfFarmer', 'fatherHusbandName',
           'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
-          'areaHa', 'remark', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'areaHa', 'remark', 'role', 'stateName', 'districtName', 'blockName',
+          'villageName', 'assignedVillages', 'createdByUid', 'createdByEmail',
+          'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.cluster, 0, 120) &&
@@ -324,10 +334,7 @@ service cloud.firestore {
         isBoundedString(data.activityName, 0, 240) &&
         (data.areaHa is int || data.areaHa is float) &&
         isOptionalBoundedString(data, 'remark', 1000) &&
-        isValidId(data.createdByUid) &&
-        isBoundedString(data.createdByEmail, 3, 200) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        hasValidAuditGeoMetadata(data);
     }
 
     function isValidConvergence(data) {
@@ -346,7 +353,8 @@ service cloud.firestore {
           'implementationBy', 'scheme', 'estimatedAmount', 'planSubmittedDate',
           'sanctionDate', 'tsAs', 'areaCoveredHa', 'workStatus', 'workStartingDate',
           'workCompletionDate', 'completionYear', 'actualExpenses', 'evidencePhoto',
-          'evidenceProceedings', 'evidenceLetter',
+          'evidenceProceedings', 'evidenceLetter', 'role', 'stateName', 'districtName',
+          'blockName', 'villageName', 'assignedVillages',
           'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
@@ -354,10 +362,7 @@ service cloud.firestore {
         data.workStatus in ['Planned', 'In Progress', 'Completed', 'Delayed'] &&
         (data.areaPlannedHa is int || data.areaPlannedHa is float) &&
         (data.estimatedAmount is int || data.estimatedAmount is float) &&
-        isValidId(data.createdByUid) &&
-        isBoundedString(data.createdByEmail, 3, 200) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        hasValidAuditGeoMetadata(data);
     }
 
     function isValidSprinkler(data) {
@@ -372,16 +377,14 @@ service cloud.firestore {
           'fatherHusbandName', 'gender', 'theme', 'activity', 'beneficiaryType',
           'khasraNo', 'contributionAmount', 'receiptNo', 'uniqueId', 'mobileNo',
           'areaCoveredHac', 'photo1', 'photo2', 'relatedDocuments',
-          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'role', 'stateName', 'districtName', 'blockName', 'villageName',
+          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.nameOfFarmer, 0, 160) &&
         (data.contributionAmount is int || data.contributionAmount is float) &&
         (data.areaCoveredHac is int || data.areaCoveredHac is float) &&
-        isValidId(data.createdByUid) &&
-        isBoundedString(data.createdByEmail, 3, 200) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        hasValidAuditGeoMetadata(data);
     }
 
     function isValidFFSLog(data) {
@@ -398,17 +401,15 @@ service cloud.firestore {
           'theme', 'activityName', 'year', 'season', 'dateOfFFS', 'nameOfFarmer',
           'fatherHusbandName', 'gender', 'uniqueId', 'beneficiaryType', 'mobileNo',
           'totalPresenceIncludingPrevious', 'totalPresenceInExposureVisit',
-          'nameOfCrop', 'topicOfFFS', 'createdByUid', 'createdByEmail',
-          'createdAt', 'updatedAt'
+          'nameOfCrop', 'topicOfFFS', 'role', 'stateName', 'districtName',
+          'blockName', 'villageName', 'assignedVillages', 'createdByUid',
+          'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.nameOfFarmer, 0, 160) &&
         data.totalPresenceIncludingPrevious is int &&
         data.totalPresenceInExposureVisit is int &&
-        isValidId(data.createdByUid) &&
-        isBoundedString(data.createdByEmail, 3, 200) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        hasValidAuditGeoMetadata(data);
     }
 
     function isValidVDCMeeting(data) {
@@ -422,15 +423,13 @@ service cloud.firestore {
           'village', 'placeOfMeeting', 'year', 'date', 'nameOfParticipant',
           'headOfHH', 'hamletTola', 'samagraIdNo', 'mobileNo', 'meetingsAttended',
           'agenda', 'decisionTaken', 'activityImplementation',
-          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'role', 'stateName', 'districtName', 'blockName', 'villageName',
+          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.nameOfParticipant, 0, 160) &&
         data.meetingsAttended is int &&
-        isValidId(data.createdByUid) &&
-        isBoundedString(data.createdByEmail, 3, 200) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        hasValidAuditGeoMetadata(data);
     }
 
     function isValidCropDemoRecord(data) {
@@ -469,16 +468,14 @@ service cloud.firestore {
           'expOnFertilizer', 'expOnWeeding', 'expOnIrrigation', 'expOnTools',
           'expOnIpm', 'expOnNpm', 'otherExp', 'totalExp', 'totalProductionKg',
           'sellValue', 'netProfit', 'photo1', 'photo2', 'relatedDocuments',
-          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'role', 'stateName', 'districtName', 'blockName', 'villageName',
+          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.nameOfFarmer, 0, 160) &&
         isBoundedString(data.mainCrop, 0, 120) &&
         isBoundedString(data.demoCrop, 0, 120) &&
-        isValidId(data.createdByUid) &&
-        isBoundedString(data.createdByEmail, 3, 200) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        hasValidAuditGeoMetadata(data);
     }
 
     function isValidWaterBudget(data) {
@@ -498,7 +495,8 @@ service cloud.firestore {
           'nonAgriEtLoss', 'waterLeftForCrops', 'kharifTotalWater',
           'kharifWaterIndex', 'remainingAfterKharif', 'rabiSummerTotalWater',
           'finalWaterBalance', 'rabiWaterIndex', 'status', 'budgetData',
-          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'role', 'stateName', 'districtName', 'blockName', 'villageName',
+          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.monthYear, 0, 60) &&
@@ -509,10 +507,7 @@ service cloud.firestore {
         (data.rabiWaterIndex is int || data.rabiWaterIndex is float) &&
         data.status in ['Safe', 'Unsafe'] &&
         data.budgetData is map &&
-        isValidId(data.createdByUid) &&
-        isBoundedString(data.createdByEmail, 3, 200) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        hasValidAuditGeoMetadata(data);
     }
 
     function isValidProject(data) {
@@ -609,12 +604,19 @@ service cloud.firestore {
           'submittedByUid', 'submittedByEmail', 'submittedByRole', 'createdAt'
         ]) &&
         data.keys().hasOnly([
-          'formId', 'projectId', 'village', 'responses',
+          'formId', 'projectId', 'village', 'villageName', 'stateName',
+          'districtName', 'blockName', 'role', 'assignedVillages', 'responses',
           'submittedByUid', 'submittedByEmail', 'submittedByRole', 'createdAt'
         ]) &&
         data.formId == formId &&
         isOptionalBoundedString(data, 'projectId', 128) &&
         isBoundedString(data.village, 0, 120) &&
+        isOptionalBoundedString(data, 'villageName', 120) &&
+        isOptionalBoundedString(data, 'stateName', 120) &&
+        isOptionalBoundedString(data, 'districtName', 120) &&
+        isOptionalBoundedString(data, 'blockName', 120) &&
+        (!('role' in data) || isValidRole(data.role)) &&
+        (!('assignedVillages' in data) || isValidVillagesList(data.assignedVillages)) &&
         data.responses is map && data.responses.keys().size() <= 80 &&
         data.submittedByUid == request.auth.uid &&
         isBoundedString(data.submittedByEmail, 3, 200) &&
@@ -736,7 +738,8 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'uniqueId', 'name', 'fatherHusbandName', 'gender', 'village',
           'cluster', 'gramPanchayat', 'samagraId', 'mobileNo', 'hamletTola',
-          'headOfHH', 'updatedAt'
+          'headOfHH', 'stateName', 'districtName', 'blockName', 'villageName',
+          'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -771,7 +774,8 @@ service cloud.firestore {
           'cluster', 'village', 'uniqueId', 'nameOfFarmer', 'fatherHusbandName',
           'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
           'unit1Name', 'unit1Value', 'unit2Name', 'unit2Value', 'unit3Name',
-          'unit3Value', 'remark', 'updatedAt'
+          'unit3Value', 'remark', 'stateName', 'districtName', 'blockName',
+          'villageName', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -806,7 +810,7 @@ service cloud.firestore {
           'cluster', 'gramPanchayat', 'village', 'uniqueId', 'nameOfParticipant',
           'fatherHusbandName', 'gender', 'mobileNo', 'theme', 'activityName',
           'dateOfTrainingMeeting', 'year', 'beneficiaryType', 'agenda', 'remarks',
-          'updatedAt'
+          'stateName', 'districtName', 'blockName', 'villageName', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -840,7 +844,8 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'cluster', 'village', 'uniqueId', 'nameOfFarmer', 'fatherHusbandName',
           'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
-          'areaHa', 'remark', 'updatedAt'
+          'areaHa', 'remark', 'stateName', 'districtName', 'blockName',
+          'villageName', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -879,7 +884,8 @@ service cloud.firestore {
           'implementationBy', 'scheme', 'estimatedAmount', 'planSubmittedDate',
           'sanctionDate', 'tsAs', 'areaCoveredHa', 'workStatus', 'workStartingDate',
           'workCompletionDate', 'completionYear', 'actualExpenses', 'evidencePhoto',
-          'evidenceProceedings', 'evidenceLetter', 'updatedAt'
+          'evidenceProceedings', 'evidenceLetter', 'stateName', 'districtName',
+          'blockName', 'villageName', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -914,7 +920,8 @@ service cloud.firestore {
           'cluster', 'gramPanchayat', 'village', 'year', 'nameOfFarmer',
           'fatherHusbandName', 'gender', 'theme', 'activity', 'beneficiaryType',
           'khasraNo', 'contributionAmount', 'receiptNo', 'uniqueId', 'mobileNo',
-          'areaCoveredHac', 'photo1', 'photo2', 'relatedDocuments', 'updatedAt'
+          'areaCoveredHac', 'photo1', 'photo2', 'relatedDocuments',
+          'stateName', 'districtName', 'blockName', 'villageName', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -950,7 +957,8 @@ service cloud.firestore {
           'theme', 'activityName', 'year', 'season', 'dateOfFFS', 'nameOfFarmer',
           'fatherHusbandName', 'gender', 'uniqueId', 'beneficiaryType', 'mobileNo',
           'totalPresenceIncludingPrevious', 'totalPresenceInExposureVisit',
-          'nameOfCrop', 'topicOfFFS', 'updatedAt'
+          'nameOfCrop', 'topicOfFFS', 'stateName', 'districtName', 'blockName',
+          'villageName', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -984,7 +992,8 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'village', 'placeOfMeeting', 'year', 'date', 'nameOfParticipant',
           'headOfHH', 'hamletTola', 'samagraIdNo', 'mobileNo', 'meetingsAttended',
-          'agenda', 'decisionTaken', 'activityImplementation', 'updatedAt'
+          'agenda', 'decisionTaken', 'activityImplementation',
+          'stateName', 'districtName', 'blockName', 'villageName', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -1038,7 +1047,8 @@ service cloud.firestore {
           'beneficiaryAgroMetAdvisory', 'beneficiaryBrc', 'expOnSeed', 'expOnSowing',
           'expOnFertilizer', 'expOnWeeding', 'expOnIrrigation', 'expOnTools',
           'expOnIpm', 'expOnNpm', 'otherExp', 'totalExp', 'totalProductionKg',
-          'sellValue', 'netProfit', 'photo1', 'photo2', 'relatedDocuments', 'updatedAt'
+          'sellValue', 'netProfit', 'photo1', 'photo2', 'relatedDocuments',
+          'stateName', 'districtName', 'blockName', 'villageName', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
@@ -1075,7 +1085,8 @@ service cloud.firestore {
           'importedWater', 'totalAvailableWater', 'drinkingWaterNeed',
           'nonAgriEtLoss', 'waterLeftForCrops', 'kharifTotalWater',
           'kharifWaterIndex', 'remainingAfterKharif', 'rabiSummerTotalWater',
-          'finalWaterBalance', 'rabiWaterIndex', 'status', 'budgetData', 'updatedAt'
+          'finalWaterBalance', 'rabiWaterIndex', 'status', 'budgetData',
+          'stateName', 'districtName', 'blockName', 'villageName', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);
