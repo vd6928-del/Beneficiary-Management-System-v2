@@ -50,6 +50,10 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
   netPlans: 'netPlans',
   bhumi_niyojan: 'netPlans',
   form10_net_plan: 'netPlans',
+  rainfall_logs: 'rainfallLogs',
+  rainfallLogs: 'rainfallLogs',
+  daily_rainfall: 'rainfallLogs',
+  form11_rainfall: 'rainfallLogs',
 };
 
 export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
@@ -64,6 +68,7 @@ export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   cropDemoRecords: 'Form 8: Crop Demo Sheet',
   waterBudgets: 'Form 9: Water Budget',
   netPlans: 'Form 10: भूमि नियोजन पत्रिका (Net Plan)',
+  rainfallLogs: 'Form 11: Daily Rainfall Log Sheet',
 };
 
 export interface LocalStorageSyncCandidate {
@@ -81,6 +86,9 @@ export interface LocalStorageScanResult {
 function inferModuleFromRecord(row: Record<string, unknown>): ModuleKey | null {
   if ('topicOfFFS' in row || 'dateOfFFS' in row || 'totalPresenceIncludingPrevious' in row) {
     return 'ffsLogs';
+  }
+  if ('rainfallData' in row || 'totalMonthlyRainfallMm' in row || 'gaugeType' in row) {
+    return 'rainfallLogs';
   }
   if ('netPlanData' in row || ('khasraNo' in row && 'irrigatedLandHa' in row)) {
     return 'netPlans';
@@ -224,6 +232,8 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
       return `${village}|${String(row.monthYear || '').trim().toLowerCase()}`;
     case 'netPlans':
       return `${village}|${String(row.farmerName || '').trim().toLowerCase()}|${String(row.khasraNo || '').trim().toLowerCase()}`;
+    case 'rainfallLogs':
+      return `${village}|${String(row.year || '').trim()}|${String(row.month || '').trim().toLowerCase()}`;
   }
 }
 
@@ -318,6 +328,7 @@ export async function buildFullFirestoreBackup(
     cropDemoRecords: unknown[];
     waterBudgets: unknown[];
     netPlans: unknown[];
+    rainfallLogs: unknown[];
   },
   actor: UserProfile
 ): Promise<Record<string, unknown>> {
@@ -366,6 +377,7 @@ export async function buildFullFirestoreBackup(
     crop_demo_records: domainData.cropDemoRecords,
     water_budgets: domainData.waterBudgets,
     net_plans: domainData.netPlans,
+    rainfall_logs: domainData.rainfallLogs,
     projects: projectsBundle.projects,
     projects_locations: projectsBundle.locations,
     projects_team: projectsBundle.teamMembers,

@@ -16,6 +16,7 @@ import {
   Form8CropDemoRecord,
   Form9WaterBudgetRecord,
   Form10NetPlanRecord,
+  Form11RainfallRecord,
   type CustomForm,
   type ModuleKey,
   type ProjectLocation,
@@ -76,10 +77,12 @@ import VDCMeeting from './components/VDCMeeting';
 import CropDemoRegister from './components/CropDemoRegister';
 import WaterBudgetForm from './components/WaterBudgetForm';
 import NetPlanForm from './components/NetPlanForm';
+import RainfallLogForm from './components/RainfallLogForm';
 import LoginScreen from './components/LoginScreen';
 import SecurityAccessPanel from './components/SecurityAccessPanel';
 import ProjectManagement from './components/ProjectManagement';
 import TempFormBuilder from './components/TempFormBuilder';
+import PortalTopBanner from './components/PortalTopBanner';
 
 // Icons
 import {
@@ -117,6 +120,7 @@ import {
   PanelRightClose,
   Eye,
   EyeOff,
+  CloudRain,
 } from 'lucide-react';
 
 type ActiveTab =
@@ -135,6 +139,7 @@ type ActiveTab =
   | 'cropDemo'
   | 'waterBudget'
   | 'netPlan'
+  | 'rainfall'
   | 'security';
 
 export default function App() {
@@ -164,6 +169,7 @@ export default function App() {
   const [cropDemoRecords, setCropDemoRecords] = useState<Form8CropDemoRecord[]>([]);
   const [waterBudgets, setWaterBudgets] = useState<Form9WaterBudgetRecord[]>([]);
   const [netPlans, setNetPlans] = useState<Form10NetPlanRecord[]>([]);
+  const [rainfallLogs, setRainfallLogs] = useState<Form11RainfallRecord[]>([]);
 
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -277,6 +283,7 @@ export default function App() {
     setCropDemoRecords(Array.isArray(data?.cropDemoRecords) ? data.cropDemoRecords : []);
     setWaterBudgets(Array.isArray(data?.waterBudgets) ? data.waterBudgets : []);
     setNetPlans(Array.isArray(data?.netPlans) ? data.netPlans : []);
+    setRainfallLogs(Array.isArray(data?.rainfallLogs) ? data.rainfallLogs : []);
   }, []);
 
   const loadMasterData = useCallback(async () => {
@@ -399,6 +406,9 @@ export default function App() {
         case 'netPlans':
           setNetPlans(records);
           break;
+        case 'rainfallLogs':
+          setRainfallLogs(records);
+          break;
       }
     };
 
@@ -463,6 +473,7 @@ export default function App() {
       cropDemoRecords,
       waterBudgets,
       netPlans,
+      rainfallLogs,
       projects,
       projectLocations,
       customForms: sidebarTempForms,
@@ -479,6 +490,7 @@ export default function App() {
       cropDemoRecords,
       waterBudgets,
       netPlans,
+      rainfallLogs,
       projects,
       projectLocations,
       sidebarTempForms,
@@ -512,6 +524,7 @@ export default function App() {
       'cropDemo',
       'waterBudget',
       'netPlan',
+      'rainfall',
     ];
     if (predefinedIds.includes(tabId as ActiveTab)) {
       setPredefinedDropdownOpen(true);
@@ -756,6 +769,7 @@ export default function App() {
         cropDemoRecords,
         waterBudgets,
         netPlans,
+        rainfallLogs,
       });
       const remaining = detectUnsyncedLocalStorageEntries();
       setLocalScan(remaining.totalRecords > 0 ? remaining : null);
@@ -808,6 +822,7 @@ export default function App() {
           cropDemoRecords,
           waterBudgets,
           netPlans,
+          rainfallLogs,
         },
         profile
       );
@@ -868,6 +883,7 @@ export default function App() {
     { id: 'cropDemo', label: 'Crop Demo Sheet', icon: Wheat },
     { id: 'waterBudget', label: 'Water Budget', icon: Waves },
     { id: 'netPlan', label: 'भूमि नियोजन पत्रिका', icon: MapIcon },
+    { id: 'rainfall', label: 'Daily Rainfall Log', icon: CloudRain },
   ] as const;
 
   const villageScopeLabel =
@@ -876,7 +892,18 @@ export default function App() {
       : `${profile.assignedVillages.length} Village${profile.assignedVillages.length > 1 ? 's' : ''}`;
 
   return (
-    <div className="h-screen w-screen bg-slate-100 flex overflow-hidden font-sans text-slate-800">
+    <div className="h-screen w-screen bg-slate-100 flex flex-col overflow-hidden font-sans text-slate-800">
+      {/* Static & Interactive Top Portal Header */}
+      <PortalTopBanner
+        domainData={domainData}
+        geoFilters={geoFilters}
+        onChangeGeoFilters={setGeoFilters}
+        canManageProjects={Boolean(permissions.canManageProjects)}
+        onOpenProjectsManager={() => setActiveTab('projects')}
+      />
+
+      {/* Workspace Body: Sidebar + Main Content */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
       {/* Sidebar Navigation */}
       <aside className="w-64 bg-slate-900 text-white flex flex-col shrink-0 h-full border-r border-slate-800">
         <div className="p-5 border-b border-slate-800">
@@ -1219,6 +1246,7 @@ export default function App() {
               {activeTab === 'cropDemo' && 'Form 8: Comprehensive Crop Demo & Farmer Progress Sheet'}
               {activeTab === 'waterBudget' && 'Form 9: पानी का बजट (Village Water Budget)'}
               {activeTab === 'netPlan' && 'Form 10: भूमि नियोजन पत्रिका (Net Planning Form)'}
+              {activeTab === 'rainfall' && 'Form 11: Daily Rainfall Measurement & Rain Gauge Log Sheet'}
             </h2>
           </div>
 
@@ -1274,6 +1302,7 @@ export default function App() {
               'cropDemo',
               'waterBudget',
               'netPlan',
+              'rainfall',
               'tempForms',
             ] as ActiveTab[]).includes(activeTab) && (
               <>
@@ -1439,6 +1468,7 @@ export default function App() {
                 cropDemo: 'cropDemoRecords',
                 waterBudget: 'waterBudgets',
                 netPlan: 'netPlans',
+                rainfall: 'rainfallLogs',
               };
               const activeModule = tabToModule[activeTab];
               const scopedError =
@@ -1703,6 +1733,23 @@ export default function App() {
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}
+
+            {activeTab === 'rainfall' && (
+              <RainfallLogForm
+                rainfallLogs={rainfallLogs}
+                onAdd={(r) => handleCreateRecord('rainfallLogs', r, setRainfallLogs)}
+                onUpdate={(updated) =>
+                  handleUpdateRecord('rainfallLogs', updated, setRainfallLogs)
+                }
+                onDelete={(id) => handleDeleteRecord('rainfallLogs', id, setRainfallLogs)}
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'rainfall' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
+              />
+            )}
             </div>
           </div>
 
@@ -1718,6 +1765,7 @@ export default function App() {
           )}
         </div>
       </main>
+      </div>
     </div>
   );
 }

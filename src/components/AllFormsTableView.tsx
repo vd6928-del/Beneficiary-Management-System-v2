@@ -564,6 +564,52 @@ export default function AllFormsTableView({
           }),
         };
 
+      case 'rainfallLogs':
+        return {
+          formTitle: 'Form 11: Daily Rainfall Measurement & Rain Gauge Log Sheet',
+          openTabId: 'rainfall',
+          exportFileName: 'Table_Form11_Daily_Rainfall_Logs',
+          columns: [
+            { key: 'monthYear', label: 'Month & Year' },
+            { key: 'village', label: 'Village' },
+            { key: 'cluster', label: 'Cluster' },
+            { key: 'stationId', label: 'Station ID' },
+            { key: 'gaugeType', label: 'Gauge Type' },
+            { key: 'observerName', label: 'Observer' },
+            {
+              key: 'totalMonthlyRainfallMm',
+              label: 'Total Rain (mm)',
+              align: 'right',
+              numeric: true,
+              sumSuffix: ' mm',
+            },
+            { key: 'totalRainyDays', label: 'Rainy Days', align: 'right', numeric: true },
+            { key: 'totalDryDays', label: 'Dry/Tr Days', align: 'right', numeric: true },
+            {
+              key: 'highest24HrRainfallMm',
+              label: 'Peak 24-Hr (mm)',
+              align: 'right',
+              numeric: true,
+            },
+          ],
+          rows: filtered.rainfallLogs.map((r) => ({
+            _rawRecord: r,
+            _tabId: 'rainfall',
+            _title: `Form 11: Daily Rainfall — ${r.village} (${r.monthYear})`,
+            _subtitle: `Station ${r.stationId || '—'} · ${toNum(r.totalMonthlyRainfallMm).toFixed(1)} mm`,
+            monthYear: r.monthYear || `${r.month} ${r.year}`,
+            village: r.village,
+            cluster: r.cluster || r.clusterName || '—',
+            stationId: r.stationId || '—',
+            gaugeType: r.gaugeType || 'Manual / Ordinary',
+            observerName: r.observerName || '—',
+            totalMonthlyRainfallMm: Number(toNum(r.totalMonthlyRainfallMm).toFixed(2)),
+            totalRainyDays: toNum(r.totalRainyDays),
+            totalDryDays: toNum(r.totalDryDays),
+            highest24HrRainfallMm: Number(toNum(r.highest24HrRainfallMm).toFixed(2)),
+          })),
+        };
+
       default: {
         // Temporary / Custom form selected
         if (selectedCustomForm) {
@@ -788,6 +834,24 @@ export default function AllFormsTableView({
             amountRs: 0,
             date: n.planDate || formatDateShort(n.createdAt),
           })),
+          ...filtered.rainfallLogs.map((r) => ({
+            _rawRecord: r,
+            _tabId: 'rainfall',
+            _title: `Form 11: Daily Rainfall — ${r.village}`,
+            _subtitle: `${r.monthYear} · Station ${r.stationId || '—'}`,
+            formName: 'Form 11: Daily Rainfall Log',
+            village: r.village,
+            district: r.districtName || 'Mandla',
+            state: r.stateName || 'Madhya Pradesh',
+            entityName: `${r.village} (${r.monthYear})`,
+            detail: `Station ${r.stationId || '—'} · ${r.gaugeType}`,
+            keyMetric: `${toNum(r.totalMonthlyRainfallMm).toFixed(1)} mm (${toNum(
+              r.totalRainyDays
+            )} rainy d)`,
+            areaHa: 0,
+            amountRs: 0,
+            date: r.entryDate || formatDateShort(r.createdAt),
+          })),
         ];
 
         return {
@@ -924,7 +988,7 @@ export default function AllFormsTableView({
                   Master Beneficiary Catalog ({filtered.beneficiaries.length})
                 </option>
               </optgroup>
-              <optgroup label="Pre-defined Forms (1–10)">
+              <optgroup label="Pre-defined Forms (1–11)">
                 <option value="activities">
                   Form 1: CRA Activities ({filtered.activities.length})
                 </option>
@@ -954,6 +1018,9 @@ export default function AllFormsTableView({
                 </option>
                 <option value="netPlans">
                   Form 10: भूमि नियोजन पत्रिका / Net Plan ({filtered.netPlans.length})
+                </option>
+                <option value="rainfallLogs">
+                  Form 11: Daily Rainfall Measurement ({filtered.rainfallLogs.length})
                 </option>
               </optgroup>
               {filtered.customForms.length > 0 && (

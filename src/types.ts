@@ -31,7 +31,8 @@ export type ModuleKey =
   | 'vdcMeetings'
   | 'cropDemoRecords'
   | 'waterBudgets'
-  | 'netPlans';
+  | 'netPlans'
+  | 'rainfallLogs';
 
 export interface UserProfile {
   id: string;
@@ -698,3 +699,45 @@ export interface Form10NetPlanRecord extends RecordAuditGeoMetadata {
   wastelandHa: number;
   netPlanData: NetPlanData;
 }
+
+// Form 11: Daily Rainfall Measurement & Rain Gauge Log Sheet (IMD Format)
+export interface RainfallDayEntry {
+  day: number; // 1..31
+  observationTime: string; // default "08:30 AM"
+  rainfallMm: string; // numeric string e.g. "0.0", "14.5" or "Tr" (Trace < 0.1 mm)
+  duration: string; // Rain Start - End Time / Duration
+  remarks: string; // Weather Intensity & Field Remarks (Drizzle / Heavy / Hail / Overflow)
+}
+
+export interface RainfallLogData {
+  entries: Record<string, RainfallDayEntry>; // keyed by zero-padded day "01".."31"
+}
+
+export interface Form11RainfallRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village: VillageType;
+  villageCode: string;
+  gramPanchayat: string;
+  cluster: string;
+  stationId: string;
+  gaugeType: 'Manual / Ordinary' | 'Automatic (AWS)';
+  gpsCoordinates: string;
+  year: string; // 4-digit year e.g. "2026"
+  month: string; // "January" .. "December"
+  monthNumber: number; // 1..12
+  monthYear: string; // e.g. "July 2026"
+  observerName: string;
+  observerMobile: string;
+  standardObservationTime: string; // "08:30 AM IST"
+  totalMonthlyRainfallMm: number;
+  normalRainfallMm?: number | null;
+  totalRainyDays: number; // days with rainfall >= 2.5 mm
+  totalDryDays: number; // days with 0.0 mm or Trace ("Tr")
+  highest24HrRainfallMm: number;
+  highest24HrDate: string;
+  departureFromNormalPct?: number | null;
+  observerSignatureDate: string;
+  verifiedByDate: string;
+  rainfallData: RainfallLogData;
+}
+

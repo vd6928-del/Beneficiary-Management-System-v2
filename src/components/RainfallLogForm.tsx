@@ -1,0 +1,2589 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  VILLAGES,
+  type Form11RainfallRecord,
+  type RainfallDayEntry,
+  type VillageType,
+} from '../types';
+import { generateId } from '../utils';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
+import RecordDetailModal from './RecordDetailModal';
+import {
+  DropdownManagerButton,
+  EMPTY_PROJECT_GEO,
+  MONTH_OPTIONS,
+  ManagedDropdown,
+  ProjectGeoLinkSelector,
+  type ProjectGeoSelection,
+} from './FormFieldControls';
+import {
+  Calculator,
+  Calendar,
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  CloudRain,
+  Download,
+  Edit2,
+  Eye,
+  Info,
+  Layers,
+  MapPin,
+  RotateCcw,
+  Save,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+
+interface RainfallLogFormProps {
+  rainfallLogs: Form11RainfallRecord[];
+  onAdd: (r: Form11RainfallRecord) => void;
+  onUpdate: (r: Form11RainfallRecord) => void;
+  onDelete: (id: string) => void;
+  onExportCSV: (rows: Record<string, any>[], filename: string) => void;
+  hideSummaryTable?: boolean;
+  hideEntryForm?: boolean;
+  onShowEntryForm?: () => void;
+  externalEditRecord?: Form11RainfallRecord | null;
+  onClearExternalEdit?: () => void;
+}
+
+type EntryMode = 'daily' | 'monthly' | 'yearly';
+
+const DEFAULT_WEATHER_REMARKS = [
+  'Clear / No Rain',
+  'Trace / Light Drizzle',
+  'Light Rain',
+  'Moderate Rain',
+  'Heavy Rain',
+  'Very Heavy Rain',
+  'Thunderstorm & Rain',
+  'Hail / Strong Wind',
+  'Gauge Overflow',
+];
+
+const CALENDAR_YEARS = ['2022', '2023', '2024', '2025', '2026', '2027', '2028', '2029', '2030'];
+
+function pad2(num: number): string {
+  return String(num).padStart(2, '0');
+}
+
+function getDaysInMonth(year: number, monthNumber: number): number {
+  if (!Number.isFinite(year) || !Number.isFinite(monthNumber) || monthNumber < 1 || monthNumber > 12) {
+    return 31;
+  }
+  return new Date(year, monthNumber, 0).getDate();
+}
+
+function parseRainfallValue(raw: string | undefined | null): {
+  isEmpty: boolean;
+  isTrace: boolean;
+  numeric: number;
+  isRainyDay: boolean;
+  isDryOrTrace: boolean;
+} {
+  const cleaned = String(raw ?? '').trim();
+  if (!cleaned) {
+    return { isEmpty: true, isTrace: false, numeric: 0, isRainyDay: false, isDryOrTrace: false };
+  }
+  const lower = cleaned.toLowerCase();
+  if (lower === 'tr' || lower === 'trace') {
+    return { isEmpty: false, isTrace: true, numeric: 0, isRainyDay: false, isDryOrTrace: true };
+  }
+  const parsed = Number(cleaned);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return { isEmpty: true, isTrace: false, numeric: 0, isRainyDay: false, isDryOrTrace: false };
+  }
+  return {
+    isEmpty: false,
+    isTrace: false,
+    numeric: parsed,
+    isRainyDay: parsed >= 2.5,
+    isDryOrTrace: parsed < 0.1,
+  };
+}
+
+function createEmptyMonthEntries(daysCount: number): Record<string, RainfallDayEntry> {
+  const map: Record<string, RainfallDayEntry> = {};
+  for (let d = 1; d <= daysCount; d++) {
+    const key = pad2(d);
+    map[key] = {
+      day: d,
+      observationTime: '08:30 AM',
+      rainfallMm: '',
+      duration: '',
+      remarks: '',
+    };
+  }
+  return map;
+}
+
+function normalizeEntriesForMonth(
+  existing: Record<string, RainfallDayEntry> | undefined,
+  daysCount: number
+): Record<string, RainfallDayEntry> {
+  const base = createEmptyMonthEntries(daysCount);
+  if (!existing || typeof existing !== 'object') return base;
+  for (let d = 1; d <= daysCount; d++) {
+    const key = pad2(d);
+    const found = existing[key] || existing[String(d)];
+    if (found) {
+      base[key] = {
+        day: d,
+        observationTime: found.observationTime || '08:30 AM',
+        rainfallMm: found.rainfallMm ?? '',
+        duration: found.duration ?? '',
+        remarks: found.remarks ?? '',
+      };
+    }
+  }
+  return base;
+}
+
+interface ComputedMonthStats {
+  totalRainfallMm: number;
+  totalRainyDays: number;
+  totalDryDays: number;
+  recordedDaysCount: number;
+  highest24HrRainfallMm: number;
+  highest24HrDate: string;
+  departureFromNormalPct: number | null;
+  cumulativeByDay: Record<string, number>;
+}
+
+function computeMonthStats(
+  entries: Record<string, RainfallDayEntry>,
+  daysCount: number,
+  year: string,
+  monthName: string,
+  normalRainfallInput: string | number | null | undefined
+): ComputedMonthStats {
+  let runningTotal = 0;
+  let totalRainyDays = 0;
+  let totalDryDays = 0;
+  let recordedDaysCount = 0;
+  let highest24HrRainfallMm = 0;
+  let highest24HrDate = '';
+  const cumulativeByDay: Record<string, number> = {};
+  const shortMonth = monthName.slice(0, 3);
+
+  for (let d = 1; d <= daysCount; d++) {
+    const key = pad2(d);
+    const entry = entries[key];
+    const parsed = parseRainfallValue(entry?.rainfallMm);
+    if (!parsed.isEmpty) {
+      recordedDaysCount += 1;
+      if (parsed.isRainyDay) totalRainyDays += 1;
+      if (parsed.isDryOrTrace) totalDryDays += 1;
+      runningTotal = Number((runningTotal + parsed.numeric).toFixed(2));
+      if (parsed.numeric > highest24HrRainfallMm) {
+        highest24HrRainfallMm = Number(parsed.numeric.toFixed(2));
+        highest24HrDate = `${key} ${shortMonth} ${year}`;
+      }
+    }
+    cumulativeByDay[key] = runningTotal;
+  }
+
+  const normalStr = String(normalRainfallInput ?? '').trim();
+  const normalVal = normalStr !== '' ? Number(normalStr) : NaN;
+  const departureFromNormalPct =
+    Number.isFinite(normalVal) && normalVal > 0
+      ? Number((((runningTotal - normalVal) / normalVal) * 100).toFixed(1))
+      : null;
+
+  return {
+    totalRainfallMm: runningTotal,
+    totalRainyDays,
+    totalDryDays,
+    recordedDaysCount,
+    highest24HrRainfallMm,
+    highest24HrDate,
+    departureFromNormalPct,
+    cumulativeByDay,
+  };
+}
+
+function formatMonthDateShort(year: string, monthNumber: number, day: number): string {
+  const mName = MONTH_OPTIONS[monthNumber - 1] || '';
+  return `${pad2(day)} ${mName.slice(0, 3)} ${year}`;
+}
+
+export default function RainfallLogForm({
+  rainfallLogs,
+  onAdd,
+  onUpdate,
+  onDelete,
+  onExportCSV,
+  hideSummaryTable = false,
+  hideEntryForm = false,
+  onShowEntryForm,
+  externalEditRecord,
+  onClearExternalEdit,
+}: RainfallLogFormProps) {
+  const { allVillages, allClusters, allGramPanchayats, projectLocations } = usePortalConfig();
+
+  const villageList = useMemo(() => {
+    const set = new Set<string>([...VILLAGES, ...allVillages]);
+    rainfallLogs.forEach((r) => {
+      if (r.village?.trim()) set.add(r.village.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [allVillages, rainfallLogs]);
+
+  const today = useMemo(() => new Date(), []);
+  const defaultYear = String(today.getFullYear());
+  const defaultMonthNum = today.getMonth() + 1;
+  const defaultDay = today.getDate();
+
+  // Primary selectors (Village + Year + Month + Entry Mode)
+  const [village, setVillage] = useState<VillageType>(villageList[0] || VILLAGES[0] || 'Sukhram');
+  const [year, setYear] = useState<string>(defaultYear);
+  const [monthNumber, setMonthNumber] = useState<number>(defaultMonthNum);
+  const [selectedDay, setSelectedDay] = useState<number>(defaultDay);
+  const [entryMode, setEntryMode] = useState<EntryMode>('daily');
+
+  // Station & Observer metadata (Section 1)
+  const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
+  const [villageCode, setVillageCode] = useState<string>('');
+  const [gramPanchayat, setGramPanchayat] = useState<string>('');
+  const [cluster, setCluster] = useState<string>('');
+  const [stationId, setStationId] = useState<string>('');
+  const [gaugeType, setGaugeType] = useState<'Manual / Ordinary' | 'Automatic (AWS)'>(
+    'Manual / Ordinary'
+  );
+  const [gpsCoordinates, setGpsCoordinates] = useState<string>('');
+  const [observerName, setObserverName] = useState<string>('');
+  const [observerMobile, setObserverMobile] = useState<string>('');
+
+  // Section 2 daily entries
+  const [entries, setEntries] = useState<Record<string, RainfallDayEntry>>(() =>
+    createEmptyMonthEntries(getDaysInMonth(Number(defaultYear), defaultMonthNum))
+  );
+
+  // Section 3 monthly summary & verification
+  const [normalRainfallMm, setNormalRainfallMm] = useState<string>('');
+  const [observerSignatureDate, setObserverSignatureDate] = useState<string>('');
+  const [verifiedByDate, setVerifiedByDate] = useState<string>('');
+
+  // UI states
+  const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
+  const [showStationDetails, setShowStationDetails] = useState<boolean>(true);
+  const [showRulesHint, setShowRulesHint] = useState<boolean>(false);
+  const [showAnnualCalculator, setShowAnnualCalculator] = useState<boolean>(false);
+  const [annualNormalOverride, setAnnualNormalOverride] = useState<string>('');
+  const [yearlyShowOnlyWithData, setYearlyShowOnlyWithData] = useState<boolean>(false);
+  const [collapsedYearMonths, setCollapsedYearMonths] = useState<Record<number, boolean>>({});
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  // Summary table controls
+  const [tableSearch, setTableSearch] = useState<string>('');
+  const [tableYearFilter, setTableYearFilter] = useState<string>('ALL');
+  const [tableVillageFilter, setTableVillageFilter] = useState<string>('ALL');
+  const [viewingRecord, setViewingRecord] = useState<Form11RainfallRecord | null>(null);
+
+  const monthName = MONTH_OPTIONS[monthNumber - 1] || 'January';
+  const daysInMonth = useMemo(() => getDaysInMonth(Number(year), monthNumber), [year, monthNumber]);
+  const selectedDayKey = pad2(Math.min(selectedDay, daysInMonth));
+  const selectedDateInputValue = `${year}-${pad2(monthNumber)}-${selectedDayKey}`;
+
+  // Look up existing Firestore record for (village, year, monthNumber)
+  const matchedMonthlyRecord = useMemo(() => {
+    const vNorm = village.trim().toLowerCase();
+    return (
+      rainfallLogs.find(
+        (r) =>
+          r.village.trim().toLowerCase() === vNorm &&
+          String(r.year).trim() === String(year).trim() &&
+          (r.monthNumber === monthNumber ||
+            r.month.trim().toLowerCase() === monthName.toLowerCase())
+      ) || null
+    );
+  }, [rainfallLogs, village, year, monthNumber, monthName]);
+
+  // Helper: load a record (or blank sheet for the selected Village+Year+Month) into the editor
+  const hydrateSheetForSelection = (
+    targetVillage: string,
+    targetYear: string,
+    targetMonthNum: number,
+    explicitRecord?: Form11RainfallRecord | null
+  ) => {
+    const targetMonthName = MONTH_OPTIONS[targetMonthNum - 1] || 'January';
+    const dCount = getDaysInMonth(Number(targetYear), targetMonthNum);
+    const vNorm = targetVillage.trim().toLowerCase();
+
+    const record =
+      explicitRecord !== undefined
+        ? explicitRecord
+        : rainfallLogs.find(
+            (r) =>
+              r.village.trim().toLowerCase() === vNorm &&
+              String(r.year).trim() === String(targetYear).trim() &&
+              (r.monthNumber === targetMonthNum ||
+                r.month.trim().toLowerCase() === targetMonthName.toLowerCase())
+          ) || null;
+
+    if (record) {
+      setEditingRecordId(record.id);
+      setVillageCode(record.villageCode || '');
+      setGramPanchayat(record.gramPanchayat || '');
+      setCluster(record.cluster || record.clusterName || '');
+      setStationId(record.stationId || '');
+      setGaugeType(record.gaugeType || 'Manual / Ordinary');
+      setGpsCoordinates(record.gpsCoordinates || '');
+      setObserverName(record.observerName || '');
+      setObserverMobile(record.observerMobile || '');
+      setNormalRainfallMm(
+        record.normalRainfallMm !== undefined && record.normalRainfallMm !== null
+          ? String(record.normalRainfallMm)
+          : ''
+      );
+      setObserverSignatureDate(record.observerSignatureDate || '');
+      setVerifiedByDate(record.verifiedByDate || '');
+      setEntries(normalizeEntriesForMonth(record.rainfallData?.entries, dCount));
+      setProjectGeo({
+        organizationId: record.organizationId || '',
+        organizationName: record.organizationName || '',
+        projectId: record.projectId || '',
+        projectName: record.projectName || '',
+        stateName: record.stateName || 'Madhya Pradesh',
+        districtName: record.districtName || 'Mandla',
+        tehsilName: record.tehsilName || '',
+        blockName: record.blockName || '',
+        clusterName: record.clusterName || record.cluster || '',
+        villageName: record.villageName || record.village || '',
+      });
+    } else {
+      // Fresh sheet for this village + month; try to pre-fill station metadata from another month of the same village or projectLocations
+      setEditingRecordId(null);
+      const anyVillageRecord = rainfallLogs.find(
+        (r) => r.village.trim().toLowerCase() === vNorm
+      );
+      const mappedLoc = projectLocations.find(
+        (l) => l.village.trim().toLowerCase() === vNorm
+      );
+
+      setVillageCode(anyVillageRecord?.villageCode || '');
+      setGramPanchayat(anyVillageRecord?.gramPanchayat || mappedLoc?.gramPanchayat || '');
+      setCluster(anyVillageRecord?.cluster || mappedLoc?.cluster || '');
+      setStationId(anyVillageRecord?.stationId || '');
+      setGaugeType(anyVillageRecord?.gaugeType || 'Manual / Ordinary');
+      setGpsCoordinates(anyVillageRecord?.gpsCoordinates || '');
+      setObserverName(anyVillageRecord?.observerName || '');
+      setObserverMobile(anyVillageRecord?.observerMobile || '');
+      setNormalRainfallMm('');
+      setObserverSignatureDate('');
+      setVerifiedByDate('');
+      setEntries(createEmptyMonthEntries(dCount));
+      setProjectGeo((prev) => ({
+        ...prev,
+        tehsilName: mappedLoc?.tehsil || anyVillageRecord?.tehsilName || prev.tehsilName,
+        blockName: mappedLoc?.block || anyVillageRecord?.blockName || prev.blockName,
+        clusterName: mappedLoc?.cluster || anyVillageRecord?.cluster || prev.clusterName,
+        villageName: targetVillage,
+      }));
+    }
+  };
+
+  // Automatically open the selected village's sheet whenever Village, Year, Month, or matched Firestore record changes
+  useEffect(() => {
+    hydrateSheetForSelection(village, year, monthNumber, matchedMonthlyRecord);
+    // Clamp selectedDay to valid daysInMonth
+    setSelectedDay((prev) => Math.min(prev, getDaysInMonth(Number(year), monthNumber)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [village, year, monthNumber, matchedMonthlyRecord?.id, matchedMonthlyRecord?.updatedAt]);
+
+  // Handle external edit trigger from All Forms Table Explorer
+  useEffect(() => {
+    if (!externalEditRecord) return;
+    setVillage(externalEditRecord.village);
+    setYear(String(externalEditRecord.year || defaultYear));
+    setMonthNumber(externalEditRecord.monthNumber || 1);
+    setEntryMode('monthly');
+    hydrateSheetForSelection(
+      externalEditRecord.village,
+      String(externalEditRecord.year || defaultYear),
+      externalEditRecord.monthNumber || 1,
+      externalEditRecord
+    );
+    onShowEntryForm?.();
+    onClearExternalEdit?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalEditRecord]);
+
+  // Auto-dismiss transient local confirmation banner
+  useEffect(() => {
+    if (!statusMessage) return;
+    const t = window.setTimeout(() => setStatusMessage(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [statusMessage]);
+
+  // Live computed monthly statistics
+  const monthStats = useMemo(
+    () => computeMonthStats(entries, daysInMonth, year, monthName, normalRainfallMm),
+    [entries, daysInMonth, year, monthName, normalRainfallMm]
+  );
+
+  // Selected single day's entry
+  const currentDayEntry: RainfallDayEntry = entries[selectedDayKey] || {
+    day: Math.min(selectedDay, daysInMonth),
+    observationTime: '08:30 AM',
+    rainfallMm: '',
+    duration: '',
+    remarks: '',
+  };
+
+  const currentDayParsed = useMemo(
+    () => parseRainfallValue(currentDayEntry.rainfallMm),
+    [currentDayEntry.rainfallMm]
+  );
+
+  // All 12 months for the selected Village & Year (used by Full Year View & Annual Calculator)
+  const yearlyMonthsData = useMemo(() => {
+    const vNorm = village.trim().toLowerCase();
+    const recordsForVillageYear = rainfallLogs.filter(
+      (r) =>
+        r.village.trim().toLowerCase() === vNorm &&
+        String(r.year).trim() === String(year).trim()
+    );
+
+    return MONTH_OPTIONS.map((mName, idx) => {
+      const mNum = idx + 1;
+      const dCount = getDaysInMonth(Number(year), mNum);
+      const savedRec =
+        recordsForVillageYear.find(
+          (r) => r.monthNumber === mNum || r.month.trim().toLowerCase() === mName.toLowerCase()
+        ) || null;
+
+      // For the currently active month, reflect live form entries if user is editing
+      const isCurrentMonth = mNum === monthNumber;
+      const effectiveEntries = isCurrentMonth
+        ? entries
+        : normalizeEntriesForMonth(savedRec?.rainfallData?.entries, dCount);
+      const effectiveNormal = isCurrentMonth ? normalRainfallMm : savedRec?.normalRainfallMm;
+      const stats = computeMonthStats(effectiveEntries, dCount, year, mName, effectiveNormal);
+
+      return {
+        monthNumber: mNum,
+        monthName: mName,
+        daysCount: dCount,
+        record: savedRec,
+        entries: effectiveEntries,
+        normalRainfallMm:
+          effectiveNormal !== undefined && effectiveNormal !== null && String(effectiveNormal) !== ''
+            ? Number(effectiveNormal)
+            : null,
+        stats,
+        hasData: Boolean(savedRec) || stats.recordedDaysCount > 0,
+      };
+    });
+  }, [rainfallLogs, village, year, monthNumber, entries, normalRainfallMm]);
+
+  // Annual Total Rainfall calculations across all 12 months
+  const annualSummary = useMemo(() => {
+    let totalRainfallMm = 0;
+    let totalRainyDays = 0;
+    let totalDryDays = 0;
+    let totalRecordedDays = 0;
+    let monthsWithData = 0;
+    let highest24HrMm = 0;
+    let highest24HrDate = '—';
+    let wettestMonthName = '—';
+    let wettestMonthMm = 0;
+    let monsoonMm = 0; // June (6) – September (9)
+    let nonMonsoonMm = 0;
+    let sumMonthlyNormal = 0;
+    let monthsWithNormal = 0;
+
+    yearlyMonthsData.forEach((m) => {
+      totalRainfallMm = Number((totalRainfallMm + m.stats.totalRainfallMm).toFixed(2));
+      totalRainyDays += m.stats.totalRainyDays;
+      totalDryDays += m.stats.totalDryDays;
+      totalRecordedDays += m.stats.recordedDaysCount;
+      if (m.hasData) monthsWithData += 1;
+
+      if (m.stats.highest24HrRainfallMm > highest24HrMm) {
+        highest24HrMm = m.stats.highest24HrRainfallMm;
+        highest24HrDate = m.stats.highest24HrDate || '—';
+      }
+      if (m.stats.totalRainfallMm > wettestMonthMm) {
+        wettestMonthMm = m.stats.totalRainfallMm;
+        wettestMonthName = m.monthName;
+      }
+      if (m.monthNumber >= 6 && m.monthNumber <= 9) {
+        monsoonMm = Number((monsoonMm + m.stats.totalRainfallMm).toFixed(2));
+      } else {
+        nonMonsoonMm = Number((nonMonsoonMm + m.stats.totalRainfallMm).toFixed(2));
+      }
+      if (m.normalRainfallMm !== null && Number.isFinite(m.normalRainfallMm)) {
+        sumMonthlyNormal = Number((sumMonthlyNormal + m.normalRainfallMm).toFixed(2));
+        monthsWithNormal += 1;
+      }
+    });
+
+    const overrideNum =
+      annualNormalOverride.trim() !== '' && Number.isFinite(Number(annualNormalOverride))
+        ? Number(annualNormalOverride)
+        : null;
+    const effectiveAnnualNormal =
+      overrideNum !== null && overrideNum > 0
+        ? overrideNum
+        : monthsWithNormal > 0 && sumMonthlyNormal > 0
+          ? sumMonthlyNormal
+          : null;
+
+    const departurePct =
+      effectiveAnnualNormal !== null && effectiveAnnualNormal > 0
+        ? Number((((totalRainfallMm - effectiveAnnualNormal) / effectiveAnnualNormal) * 100).toFixed(1))
+        : null;
+
+    const monsoonSharePct =
+      totalRainfallMm > 0 ? Number(((monsoonMm / totalRainfallMm) * 100).toFixed(1)) : 0;
+
+    return {
+      totalRainfallMm,
+      totalRainyDays,
+      totalDryDays,
+      totalRecordedDays,
+      monthsWithData,
+      highest24HrMm,
+      highest24HrDate,
+      wettestMonthName,
+      wettestMonthMm,
+      monsoonMm,
+      nonMonsoonMm,
+      monsoonSharePct,
+      effectiveAnnualNormal,
+      departurePct,
+    };
+  }, [yearlyMonthsData, annualNormalOverride]);
+
+  const handleDatePickerChange = (isoDate: string) => {
+    if (!isoDate || isoDate.length < 10) return;
+    const [yStr, mStr, dStr] = isoDate.split('-');
+    const yNum = Number(yStr);
+    const mNum = Number(mStr);
+    const dNum = Number(dStr);
+    if (!Number.isFinite(yNum) || !Number.isFinite(mNum) || !Number.isFinite(dNum)) return;
+    setYear(String(yNum));
+    setMonthNumber(Math.min(12, Math.max(1, mNum)));
+    setSelectedDay(Math.min(getDaysInMonth(yNum, mNum), Math.max(1, dNum)));
+  };
+
+  const updateDayField = (
+    dayKey: string,
+    field: keyof Omit<RainfallDayEntry, 'day'>,
+    value: string
+  ) => {
+    setEntries((prev) => {
+      const existing = prev[dayKey] || {
+        day: Number(dayKey),
+        observationTime: '08:30 AM',
+        rainfallMm: '',
+        duration: '',
+        remarks: '',
+      };
+      return {
+        ...prev,
+        [dayKey]: {
+          ...existing,
+          [field]: value,
+        },
+      };
+    });
+  };
+
+  const buildPayloadFromEntries = (
+    targetEntries: Record<string, RainfallDayEntry>,
+    entryDateValue: string
+  ): Form11RainfallRecord => {
+    const stats = computeMonthStats(
+      targetEntries,
+      daysInMonth,
+      year,
+      monthName,
+      normalRainfallMm
+    );
+    const parsedNormal =
+      normalRainfallMm.trim() !== '' && Number.isFinite(Number(normalRainfallMm))
+        ? Number(normalRainfallMm)
+        : null;
+
+    // Only persist days that have any data entered (keeps Firestore docs compact and clean)
+    const compactEntries: Record<string, RainfallDayEntry> = {};
+    for (let d = 1; d <= daysInMonth; d++) {
+      const k = pad2(d);
+      const item = targetEntries[k];
+      if (
+        item &&
+        (item.rainfallMm.trim() !== '' ||
+          item.duration.trim() !== '' ||
+          item.remarks.trim() !== '')
+      ) {
+        compactEntries[k] = {
+          day: d,
+          observationTime: item.observationTime.trim() || '08:30 AM',
+          rainfallMm: item.rainfallMm.trim(),
+          duration: item.duration.trim(),
+          remarks: item.remarks.trim(),
+        };
+      }
+    }
+
+    return {
+      id: editingRecordId || matchedMonthlyRecord?.id || generateId(),
+      village,
+      villageCode: villageCode.trim(),
+      gramPanchayat: gramPanchayat.trim(),
+      cluster: cluster.trim() || projectGeo.clusterName.trim(),
+      stationId: stationId.trim(),
+      gaugeType,
+      gpsCoordinates: gpsCoordinates.trim(),
+      year,
+      month: monthName,
+      monthNumber,
+      monthYear: `${monthName} ${year}`,
+      observerName: observerName.trim(),
+      observerMobile: observerMobile.trim(),
+      standardObservationTime: '08:30 AM IST',
+      totalMonthlyRainfallMm: stats.totalRainfallMm,
+      normalRainfallMm: parsedNormal,
+      totalRainyDays: stats.totalRainyDays,
+      totalDryDays: stats.totalDryDays,
+      highest24HrRainfallMm: stats.highest24HrRainfallMm,
+      highest24HrDate: stats.highest24HrDate,
+      departureFromNormalPct: stats.departureFromNormalPct,
+      observerSignatureDate: observerSignatureDate.trim(),
+      verifiedByDate: verifiedByDate.trim(),
+      rainfallData: { entries: compactEntries },
+      organizationId: projectGeo.organizationId || undefined,
+      organizationName: projectGeo.organizationName || undefined,
+      projectId: projectGeo.projectId || undefined,
+      projectName: projectGeo.projectName || undefined,
+      stateName: projectGeo.stateName || 'Madhya Pradesh',
+      districtName: projectGeo.districtName || 'Mandla',
+      tehsilName: projectGeo.tehsilName || undefined,
+      blockName: projectGeo.blockName || '',
+      clusterName: cluster.trim() || projectGeo.clusterName.trim() || undefined,
+      villageName: village,
+      entryDate: entryDateValue,
+    };
+  };
+
+  // Save ONLY the selected date's entry (merges cleanly into existing monthly document if present)
+  const handleSaveSingleDay = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!village.trim()) return;
+
+    const baseEntries = matchedMonthlyRecord
+      ? normalizeEntriesForMonth(matchedMonthlyRecord.rainfallData?.entries, daysInMonth)
+      : createEmptyMonthEntries(daysInMonth);
+
+    const mergedEntries: Record<string, RainfallDayEntry> = {
+      ...baseEntries,
+      [selectedDayKey]: {
+        day: Number(selectedDayKey),
+        observationTime: currentDayEntry.observationTime.trim() || '08:30 AM',
+        rainfallMm: currentDayEntry.rainfallMm.trim(),
+        duration: currentDayEntry.duration.trim(),
+        remarks: currentDayEntry.remarks.trim(),
+      },
+    };
+
+    const payload = buildPayloadFromEntries(mergedEntries, selectedDateInputValue);
+    if (matchedMonthlyRecord || editingRecordId) {
+      onUpdate({ ...payload, id: matchedMonthlyRecord?.id || editingRecordId || payload.id });
+      setStatusMessage(
+        `Saved rainfall entry for ${formatMonthDateShort(year, monthNumber, Number(selectedDayKey))} (${village}).`
+      );
+    } else {
+      onAdd(payload);
+      setStatusMessage(
+        `Created ${monthName} ${year} log for ${village} with data for ${formatMonthDateShort(
+          year,
+          monthNumber,
+          Number(selectedDayKey)
+        )}.`
+      );
+    }
+  };
+
+  // Save the entire month's register
+  const handleSaveFullMonth = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!village.trim()) return;
+
+    const payload = buildPayloadFromEntries(entries, `${year}-${pad2(monthNumber)}-01`);
+    if (matchedMonthlyRecord || editingRecordId) {
+      onUpdate({ ...payload, id: matchedMonthlyRecord?.id || editingRecordId || payload.id });
+      setStatusMessage(`Updated full month rainfall sheet for ${village} — ${monthName} ${year}.`);
+    } else {
+      onAdd(payload);
+      setStatusMessage(`Saved full month rainfall sheet for ${village} — ${monthName} ${year}.`);
+    }
+  };
+
+  const handleFillDryDaysZero = () => {
+    setEntries((prev) => {
+      const next = { ...prev };
+      for (let d = 1; d <= daysInMonth; d++) {
+        const k = pad2(d);
+        if (!next[k] || next[k].rainfallMm.trim() === '') {
+          next[k] = {
+            day: d,
+            observationTime: next[k]?.observationTime || '08:30 AM',
+            rainfallMm: '0.0',
+            duration: next[k]?.duration || '',
+            remarks: next[k]?.remarks || '',
+          };
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleClearMonthEntries = () => {
+    setEntries(createEmptyMonthEntries(daysInMonth));
+  };
+
+  // CSV Exports
+  const handleExportCurrentMonthCSV = () => {
+    const rows: Record<string, any>[] = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const k = pad2(d);
+      const item = entries[k];
+      const parsed = parseRainfallValue(item?.rainfallMm);
+      rows.push({
+        Village: village,
+        VillageCode: villageCode,
+        GramPanchayat: gramPanchayat,
+        Cluster: cluster || projectGeo.clusterName,
+        StationID: stationId,
+        GaugeType: gaugeType,
+        Year: year,
+        Month: monthName,
+        Date: formatMonthDateShort(year, monthNumber, d),
+        ObservationTime: item?.observationTime || '08:30 AM',
+        RainfallMm: item?.rainfallMm || '',
+        RainyDay: parsed.isEmpty ? '' : parsed.isRainyDay ? 'Y' : 'N',
+        CumulativeMonthlyMm: monthStats.cumulativeByDay[k]?.toFixed(2) || '0.00',
+        Duration: item?.duration || '',
+        Remarks: item?.remarks || '',
+        Observer: observerName,
+      });
+    }
+    onExportCSV(rows, `Form11_Rainfall_${village}_${monthName}_${year}`);
+  };
+
+  const handleExportAnnualCSV = () => {
+    const rows = yearlyMonthsData.map((m) => ({
+      Village: village,
+      Year: year,
+      Month: m.monthName,
+      RecordedDays: m.stats.recordedDaysCount,
+      TotalMonthlyRainfallMm: m.stats.totalRainfallMm.toFixed(2),
+      NormalRainfallMm: m.normalRainfallMm !== null ? m.normalRainfallMm.toFixed(2) : '',
+      DeparturePct:
+        m.stats.departureFromNormalPct !== null ? `${m.stats.departureFromNormalPct}%` : '',
+      RainyDays: m.stats.totalRainyDays,
+      DryOrTraceDays: m.stats.totalDryDays,
+      Highest24HrRainfallMm: m.stats.highest24HrRainfallMm.toFixed(2),
+      Highest24HrDate: m.stats.highest24HrDate || '—',
+      StationID: m.record?.stationId || stationId || '',
+      Observer: m.record?.observerName || observerName || '',
+    }));
+    rows.push({
+      Village: village,
+      Year: year,
+      Month: 'ANNUAL TOTAL',
+      RecordedDays: annualSummary.totalRecordedDays,
+      TotalMonthlyRainfallMm: annualSummary.totalRainfallMm.toFixed(2),
+      NormalRainfallMm:
+        annualSummary.effectiveAnnualNormal !== null
+          ? annualSummary.effectiveAnnualNormal.toFixed(2)
+          : '',
+      DeparturePct:
+        annualSummary.departurePct !== null ? `${annualSummary.departurePct}%` : '',
+      RainyDays: annualSummary.totalRainyDays,
+      DryOrTraceDays: annualSummary.totalDryDays,
+      Highest24HrRainfallMm: annualSummary.highest24HrMm.toFixed(2),
+      Highest24HrDate: annualSummary.highest24HrDate,
+      StationID: stationId || '',
+      Observer: observerName || '',
+    });
+    onExportCSV(rows, `Form11_Annual_Rainfall_${village}_${year}`);
+  };
+
+  // Saved records summary table filtering
+  const availableTableYears = useMemo(() => {
+    const set = new Set<string>(CALENDAR_YEARS);
+    rainfallLogs.forEach((r) => {
+      if (r.year) set.add(String(r.year));
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [rainfallLogs]);
+
+  const filteredSavedRecords = useMemo(() => {
+    const q = tableSearch.trim().toLowerCase();
+    return rainfallLogs
+      .filter((r) => {
+        if (tableYearFilter !== 'ALL' && String(r.year) !== tableYearFilter) return false;
+        if (
+          tableVillageFilter !== 'ALL' &&
+          r.village.trim().toLowerCase() !== tableVillageFilter.trim().toLowerCase()
+        ) {
+          return false;
+        }
+        if (!q) return true;
+        return (
+          r.village.toLowerCase().includes(q) ||
+          r.monthYear.toLowerCase().includes(q) ||
+          (r.stationId || '').toLowerCase().includes(q) ||
+          (r.observerName || '').toLowerCase().includes(q) ||
+          (r.cluster || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const yDiff = Number(b.year || 0) - Number(a.year || 0);
+        if (yDiff !== 0) return yDiff;
+        const mDiff = (b.monthNumber || 0) - (a.monthNumber || 0);
+        if (mDiff !== 0) return mDiff;
+        return a.village.localeCompare(b.village);
+      });
+  }, [rainfallLogs, tableSearch, tableYearFilter, tableVillageFilter]);
+
+  const openMonthForEdit = (targetMonthNumber: number, mode: EntryMode = 'monthly') => {
+    setMonthNumber(targetMonthNumber);
+    setEntryMode(mode);
+    onShowEntryForm?.();
+  };
+
+  const toggleYearMonthCollapse = (mNum: number) => {
+    setCollapsedYearMonths((prev) => ({ ...prev, [mNum]: !prev[mNum] }));
+  };
+
+  const setAllYearMonthsCollapsed = (collapsed: boolean) => {
+    const next: Record<number, boolean> = {};
+    for (let m = 1; m <= 12; m++) {
+      next[m] = collapsed;
+    }
+    setCollapsedYearMonths(next);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Main Form Workspace */}
+      {hideEntryForm ? (
+        <div className="bg-white rounded-xl border border-slate-200 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-sky-50 border border-sky-200 flex items-center justify-center text-sky-700">
+              <CloudRain className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Form 11: Daily Rainfall Measurement &amp; Rain Gauge Log Sheet
+              </h3>
+              <p className="text-xs text-slate-500">
+                Entry form is hidden. Showing saved monthly rainfall registers below.
+              </p>
+            </div>
+          </div>
+          {onShowEntryForm && (
+            <button
+              type="button"
+              onClick={onShowEntryForm}
+              className="px-3.5 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg transition"
+            >
+              Show Rainfall Entry Form
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          {/* IMD Sheet Title Header */}
+          <div className="px-6 py-4 bg-slate-900 text-white border-b border-slate-800 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-lg bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-300 shrink-0 mt-0.5">
+                <CloudRain className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-bold tracking-tight text-white">
+                  DAILY RAINFALL MEASUREMENT &amp; RAIN GAUGE LOG SHEET
+                </h2>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  Standard IMD / Watershed &amp; Agriculture Monitoring Format · Observation Time:
+                  08:30 AM IST Daily
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <DropdownManagerButton
+                formTitle="Form 11: Daily Rainfall Log Sheet"
+                fields={[
+                  { fieldKey: 'village', label: 'Village Name' },
+                  { fieldKey: 'cluster', label: 'Watershed / Cluster Name' },
+                  { fieldKey: 'gramPanchayat', label: 'Gram Panchayat (GP)' },
+                  { fieldKey: 'rainfall_weather_remarks', label: 'Weather Intensity & Field Remarks' },
+                ]}
+              />
+              <button
+                type="button"
+                onClick={() => setShowAnnualCalculator((prev) => !prev)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition border ${
+                  showAnnualCalculator
+                    ? 'bg-sky-500 text-white border-sky-400'
+                    : 'bg-slate-800 hover:bg-slate-700 text-sky-200 border-slate-700'
+                }`}
+              >
+                <Calculator className="w-3.5 h-3.5" />
+                <span>Annual Rain Total ({year})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowRulesHint((prev) => !prev)}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition"
+              >
+                <Info className="w-3.5 h-3.5 text-sky-300" />
+                <span>IMD Rules</span>
+              </button>
+            </div>
+          </div>
+
+          {/* IMD Measurement Guidelines Drawer */}
+          {showRulesHint && (
+            <div className="px-6 py-3 bg-sky-50 border-b border-sky-200 text-xs text-sky-950 flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-1">
+                <p className="font-bold text-sky-900">IMD Standard Measurement Rules:</p>
+                <p>
+                  1. Record rainfall at <span className="font-semibold">08:30 AM IST</span> for the
+                  preceding 24 hours. &nbsp;|&nbsp; 2. Enter{' '}
+                  <span className="font-mono font-bold">0.0</span> if no rain. &nbsp;|&nbsp; 3.
+                  Enter <span className="font-mono font-bold">Tr</span> (Trace) if{' '}
+                  <span className="font-mono">&lt; 0.1 mm</span>. &nbsp;|&nbsp; 4. Rainy Day is{' '}
+                  <span className="font-mono font-bold">&gt;= 2.5 mm</span> (auto-marked Y/N).
+                  &nbsp;|&nbsp; 5. Empty measuring cylinder/collector after recording.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRulesHint(false)}
+                className="p-1 text-sky-700 hover:text-sky-950 rounded"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Primary Controls Bar: Village Selector (opens selected village directly), Year, Month, Mode Switcher */}
+          <div className="p-5 bg-slate-50 border-b border-slate-200 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+              {/* Village Dropdown — Selecting a village immediately opens that village's rainfall sheet */}
+              <div className="md:col-span-4">
+                <ManagedDropdown
+                  fieldKey="village"
+                  label="Select Village (Opens Village Sheet)"
+                  value={village}
+                  onChange={(val) => {
+                    if (val) setVillage(val);
+                  }}
+                  defaultOptions={villageList}
+                  required
+                  placeholder="-- Select Village --"
+                  accentRingClass="focus:ring-sky-500"
+                />
+              </div>
+
+              {/* Year Selector */}
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Year <span className="text-red-500">*</span>
+                </label>
+                <select
+                  value={year}
+                  onChange={(e) => setYear(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                >
+                  {availableTableYears.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Month Selector (active for Daily & Full Month modes) */}
+              <div className="md:col-span-3">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Month {entryMode === 'yearly' && <span className="text-slate-400">(All 12 Shown)</span>}
+                </label>
+                <select
+                  value={monthNumber}
+                  onChange={(e) => setMonthNumber(Number(e.target.value))}
+                  disabled={entryMode === 'yearly'}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:bg-slate-100 disabled:text-slate-400"
+                >
+                  {MONTH_OPTIONS.map((m, idx) => (
+                    <option key={m} value={idx + 1}>
+                      {pad2(idx + 1)} — {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Active Record Context Indicator */}
+              <div className="md:col-span-3 flex flex-col justify-end">
+                <div className="px-3 py-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                      Active Village Sheet
+                    </div>
+                    <div className="text-xs font-bold text-slate-900 truncate flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                      <span>
+                        {village} · {entryMode === 'yearly' ? `Full Year ${year}` : `${monthName} ${year}`}
+                      </span>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${
+                      matchedMonthlyRecord
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-slate-100 text-slate-600 border border-slate-200'
+                    }`}
+                  >
+                    {entryMode === 'yearly'
+                      ? `${annualSummary.monthsWithData}/12 Mo`
+                      : matchedMonthlyRecord
+                        ? 'Saved'
+                        : 'New Sheet'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* 3-Way Mode Switcher + Quick Annual Total Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/80">
+              <div
+                className="inline-flex flex-wrap items-center p-1 bg-slate-200/80 rounded-lg gap-1"
+                role="tablist"
+                aria-label="Rainfall entry and view mode"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={entryMode === 'daily'}
+                  onClick={() => setEntryMode('daily')}
+                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                    entryMode === 'daily'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Calendar className="w-3.5 h-3.5 text-sky-600" />
+                  <span>Daily Entry (Selected Date)</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={entryMode === 'monthly'}
+                  onClick={() => setEntryMode('monthly')}
+                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                    entryMode === 'monthly'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <CalendarDays className="w-3.5 h-3.5 text-sky-600" />
+                  <span>Full Month Sheet (Day 01–{daysInMonth})</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={entryMode === 'yearly'}
+                  onClick={() => setEntryMode('yearly')}
+                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                    entryMode === 'yearly'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5 text-sky-600" />
+                  <span>Full Year View (All 12 Months)</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <div className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 flex items-center gap-2">
+                  <span className="text-slate-500">
+                    {monthName.slice(0, 3)} {year} Total:
+                  </span>
+                  <span className="font-mono tabular-nums font-bold text-slate-900">
+                    {monthStats.totalRainfallMm.toFixed(1)} mm
+                  </span>
+                </div>
+                <div className="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200 flex items-center gap-2">
+                  <span className="text-sky-800 font-medium">Year {year} Total:</span>
+                  <span className="font-mono tabular-nums font-bold text-sky-900">
+                    {annualSummary.totalRainfallMm.toFixed(1)} mm
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Local Save Confirmation Banner */}
+          {statusMessage && (
+            <div className="px-6 py-2.5 bg-emerald-50 border-b border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{statusMessage}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStatusMessage(null)}
+                className="text-emerald-700 hover:text-emerald-950"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Annual Rainfall Calculator & Summary Panel (Toggleable from top bar or always shown when clicked) */}
+          {showAnnualCalculator && (
+            <div className="p-6 bg-slate-50/70 border-b border-slate-200 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Calculator className="w-4 h-4 text-sky-600" />
+                    <span>
+                      Annual Total Rainfall Calculator — {village} ({year})
+                    </span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Auto-calculated sum of all 12 monthly rainfall sheets (January–December {year})
+                    for {village}.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportAnnualCSV}
+                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Export Full Year CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAnnualCalculator(false)}
+                    className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-200/70"
+                    title="Close Annual Calculator"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Annual KPI Grid */}
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div className="bg-white rounded-lg border border-slate-200 p-3.5">
+                  <div className="text-[11px] font-medium text-slate-500">Total Annual Rain</div>
+                  <div className="text-xl font-bold text-sky-700 font-mono tabular-nums mt-1">
+                    {annualSummary.totalRainfallMm.toFixed(1)}
+                    <span className="text-xs font-semibold text-slate-500 ml-1">mm</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+                    {annualSummary.monthsWithData}/12 months logged
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-lg border border-slate-200 p-3.5">
+                  <div className="text-[11px] font-medium text-slate-500">Annual Rainy Days</div>
+                  <div className="text-xl font-bold text-slate-900 font-mono tabular-nums mt-1">
+                    {annualSummary.totalRainyDays}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Days &gt;= 2.5 mm</div>
+                </div>
+
+                <div className="bg-white rounded-lg border border-slate-200 p-3.5">
+                  <div className="text-[11px] font-medium text-slate-500">Dry / Trace Days</div>
+                  <div className="text-xl font-bold text-slate-900 font-mono tabular-nums mt-1">
+                    {annualSummary.totalDryDays}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+                    Out of {annualSummary.totalRecordedDays} logged
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-lg border border-slate-200 p-3.5">
+                  <div className="text-[11px] font-medium text-slate-500">Highest 24-Hr Rain</div>
+                  <div className="text-xl font-bold text-slate-900 font-mono tabular-nums mt-1">
+                    {annualSummary.highest24HrMm.toFixed(1)}
+                    <span className="text-xs font-semibold text-slate-500 ml-1">mm</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                    {annualSummary.highest24HrDate}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-lg border border-slate-200 p-3.5">
+                  <div className="text-[11px] font-medium text-slate-500">Monsoon (Jun–Sep)</div>
+                  <div className="text-xl font-bold text-emerald-700 font-mono tabular-nums mt-1">
+                    {annualSummary.monsoonMm.toFixed(1)}
+                    <span className="text-xs font-semibold text-slate-500 ml-1">mm</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+                    {annualSummary.monsoonSharePct}% of year · Wettest: {annualSummary.wettestMonthName}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-lg border border-slate-200 p-3.5">
+                  <div className="text-[11px] font-medium text-slate-500">Departure vs Normal</div>
+                  <div
+                    className={`text-xl font-bold font-mono tabular-nums mt-1 ${
+                      annualSummary.departurePct === null
+                        ? 'text-slate-400'
+                        : annualSummary.departurePct >= 0
+                          ? 'text-emerald-700'
+                          : 'text-rose-700'
+                    }`}
+                  >
+                    {annualSummary.departurePct !== null
+                      ? `${annualSummary.departurePct > 0 ? '+' : ''}${annualSummary.departurePct}%`
+                      : '—'}
+                  </div>
+                  <div className="mt-1">
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      value={annualNormalOverride}
+                      onChange={(e) => setAnnualNormalOverride(e.target.value)}
+                      placeholder={
+                        annualSummary.effectiveAnnualNormal !== null
+                          ? `Normal: ${annualSummary.effectiveAnnualNormal} mm`
+                          : 'Set Annual Normal (mm)'
+                      }
+                      className="w-full px-2 py-0.5 text-[11px] font-mono border border-slate-200 rounded bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-sky-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 12-Month Breakdown Table */}
+              <div className="bg-white rounded-lg border border-slate-200 overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                      <th className="px-3 py-2 text-left font-semibold">Month</th>
+                      <th className="px-3 py-2 text-right font-semibold">Days Logged</th>
+                      <th className="px-3 py-2 text-right font-semibold">Total Rain (mm)</th>
+                      <th className="px-3 py-2 text-right font-semibold">Rainy Days</th>
+                      <th className="px-3 py-2 text-right font-semibold">Dry / Tr Days</th>
+                      <th className="px-3 py-2 text-right font-semibold">Highest 24-Hr (mm)</th>
+                      <th className="px-3 py-2 text-left font-semibold">Peak Date</th>
+                      <th className="px-3 py-2 text-right font-semibold">Normal (mm)</th>
+                      <th className="px-3 py-2 text-right font-semibold">Departure (%)</th>
+                      <th className="px-3 py-2 text-right font-semibold">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {yearlyMonthsData.map((m) => (
+                      <tr
+                        key={m.monthNumber}
+                        className={m.hasData ? 'hover:bg-slate-50' : 'text-slate-400 bg-slate-50/40'}
+                      >
+                        <td className="px-3 py-2 font-semibold text-slate-800">
+                          {pad2(m.monthNumber)} · {m.monthName}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums">
+                          {m.stats.recordedDaysCount}/{m.daysCount}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums font-bold text-slate-900">
+                          {m.stats.totalRainfallMm.toFixed(2)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums">
+                          {m.stats.totalRainyDays}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums">
+                          {m.stats.totalDryDays}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums">
+                          {m.stats.highest24HrRainfallMm.toFixed(2)}
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">
+                          {m.stats.highest24HrDate || '—'}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums">
+                          {m.normalRainfallMm !== null ? m.normalRainfallMm.toFixed(1) : '—'}
+                        </td>
+                        <td
+                          className={`px-3 py-2 text-right font-mono tabular-nums font-semibold ${
+                            m.stats.departureFromNormalPct === null
+                              ? 'text-slate-400'
+                              : m.stats.departureFromNormalPct >= 0
+                                ? 'text-emerald-700'
+                                : 'text-rose-700'
+                          }`}
+                        >
+                          {m.stats.departureFromNormalPct !== null
+                            ? `${m.stats.departureFromNormalPct > 0 ? '+' : ''}${m.stats.departureFromNormalPct}%`
+                            : '—'}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => openMonthForEdit(m.monthNumber, 'monthly')}
+                            className="text-sky-700 hover:text-sky-900 font-semibold hover:underline"
+                          >
+                            {m.hasData ? 'Open' : 'Fill'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-slate-900 text-white font-bold">
+                      <td className="px-3 py-2.5">ANNUAL TOTAL ({year})</td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                        {annualSummary.totalRecordedDays}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-sky-300">
+                        {annualSummary.totalRainfallMm.toFixed(2)} mm
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                        {annualSummary.totalRainyDays}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                        {annualSummary.totalDryDays}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                        {annualSummary.highest24HrMm.toFixed(2)}
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-300">{annualSummary.highest24HrDate}</td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                        {annualSummary.effectiveAnnualNormal !== null
+                          ? annualSummary.effectiveAnnualNormal.toFixed(1)
+                          : '—'}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                        {annualSummary.departurePct !== null
+                          ? `${annualSummary.departurePct > 0 ? '+' : ''}${annualSummary.departurePct}%`
+                          : '—'}
+                      </td>
+                      <td className="px-3 py-2.5" />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* MODE 1 & MODE 2: Section 1 (Station & Observer Details) + Entry Area */}
+          {entryMode !== 'yearly' && (
+            <div className="p-6 space-y-6">
+              {/* Collapsible Section 1: Rain Gauge Station & Observer Details */}
+              <div className="rounded-xl border border-slate-200 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowStationDetails((prev) => !prev)}
+                  className="w-full px-4 py-3 bg-slate-50 hover:bg-slate-100/80 flex items-center justify-between text-left transition"
+                >
+                  <div>
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                      Section 1: Rain Gauge Station &amp; Observer Details
+                    </span>
+                    <span className="ml-3 text-xs text-slate-500">
+                      {village}
+                      {stationId ? ` · Station ${stationId}` : ''}
+                      {observerName ? ` · Observer: ${observerName}` : ''}
+                    </span>
+                  </div>
+                  {showStationDetails ? (
+                    <ChevronUp className="w-4 h-4 text-slate-500" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-500" />
+                  )}
+                </button>
+
+                {showStationDetails && (
+                  <div className="p-4 bg-white space-y-4 border-t border-slate-200">
+                    <ProjectGeoLinkSelector
+                      value={projectGeo}
+                      onChange={(next) => {
+                        setProjectGeo(next);
+                        if (next.clusterName && !cluster) {
+                          setCluster(next.clusterName);
+                        }
+                      }}
+                      compact
+                    />
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                      <div>
+                        <ManagedDropdown
+                          fieldKey="gramPanchayat"
+                          label="Gram Panchayat (GP)"
+                          value={gramPanchayat}
+                          onChange={setGramPanchayat}
+                          defaultOptions={allGramPanchayats}
+                          placeholder="-- Select GP --"
+                          accentRingClass="focus:ring-sky-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Village Code
+                        </label>
+                        <input
+                          type="text"
+                          value={villageCode}
+                          onChange={(e) => setVillageCode(e.target.value)}
+                          placeholder="e.g. VLG-01"
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        />
+                      </div>
+
+                      <div>
+                        <ManagedDropdown
+                          fieldKey="cluster"
+                          label="Watershed / Cluster Name"
+                          value={cluster}
+                          onChange={setCluster}
+                          defaultOptions={allClusters}
+                          placeholder="-- Select Cluster --"
+                          accentRingClass="focus:ring-sky-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Rain Gauge Station ID
+                        </label>
+                        <input
+                          type="text"
+                          value={stationId}
+                          onChange={(e) => setStationId(e.target.value)}
+                          placeholder="e.g. RG-MND-04"
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Gauge Type
+                        </label>
+                        <select
+                          value={gaugeType}
+                          onChange={(e) =>
+                            setGaugeType(
+                              e.target.value === 'Automatic (AWS)'
+                                ? 'Automatic (AWS)'
+                                : 'Manual / Ordinary'
+                            )
+                          }
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        >
+                          <option value="Manual / Ordinary">Manual / Ordinary</option>
+                          <option value="Automatic (AWS)">Automatic (AWS)</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          GPS Coordinates (Lat / Long)
+                        </label>
+                        <input
+                          type="text"
+                          value={gpsCoordinates}
+                          onChange={(e) => setGpsCoordinates(e.target.value)}
+                          placeholder="e.g. 22.5986, 80.3714"
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Observer / Facilitator Name
+                        </label>
+                        <input
+                          type="text"
+                          value={observerName}
+                          onChange={(e) => setObserverName(e.target.value)}
+                          placeholder="Full name"
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Observer Mobile No.
+                        </label>
+                        <input
+                          type="tel"
+                          value={observerMobile}
+                          onChange={(e) => setObserverMobile(e.target.value)}
+                          placeholder="10-digit mobile"
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* MODE 1: DAILY SINGLE-DATE ENTRY */}
+              {entryMode === 'daily' && (
+                <form onSubmit={handleSaveSingleDay} className="space-y-5">
+                  <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                    <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">
+                          Daily Observation Entry — Selected Date Only
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Select a date to fill or update rainfall data only for that date in{' '}
+                          <span className="font-semibold text-slate-700">{village}</span> without
+                          changing other days of {monthName} {year}.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <label className="text-xs font-semibold text-slate-700">Select Date:</label>
+                        <input
+                          type="date"
+                          value={selectedDateInputValue}
+                          onChange={(e) => handleDatePickerChange(e.target.value)}
+                          className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-mono font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="p-5 space-y-5">
+                      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                        <div>
+                          <div className="text-xs font-semibold text-slate-500">
+                            Recording Observation For
+                          </div>
+                          <div className="text-lg font-bold text-slate-900 mt-0.5">
+                            Day {selectedDayKey} ·{' '}
+                            {formatMonthDateShort(year, monthNumber, Number(selectedDayKey))}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3">
+                          <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-right">
+                            <div className="text-[10px] font-semibold text-slate-500 uppercase">
+                              Rainy Day (&gt;= 2.5 mm)
+                            </div>
+                            <div
+                              className={`text-sm font-bold mt-0.5 ${
+                                currentDayParsed.isEmpty
+                                  ? 'text-slate-400'
+                                  : currentDayParsed.isRainyDay
+                                    ? 'text-sky-700'
+                                    : 'text-slate-700'
+                              }`}
+                            >
+                              {currentDayParsed.isEmpty
+                                ? 'Not Entered'
+                                : currentDayParsed.isRainyDay
+                                  ? 'YES (Y)'
+                                  : 'NO (N)'}
+                            </div>
+                          </div>
+
+                          <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-right">
+                            <div className="text-[10px] font-semibold text-slate-500 uppercase">
+                              Cumulative Through Day {selectedDayKey}
+                            </div>
+                            <div className="text-sm font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                              {(monthStats.cumulativeByDay[selectedDayKey] ?? 0).toFixed(2)} mm
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                        <div className="md:col-span-3">
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Observation Time
+                          </label>
+                          <input
+                            type="text"
+                            value={currentDayEntry.observationTime}
+                            onChange={(e) =>
+                              updateDayField(selectedDayKey, 'observationTime', e.target.value)
+                            }
+                            placeholder="08:30 AM"
+                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+                          />
+                        </div>
+
+                        <div className="md:col-span-4">
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Rainfall (in mm) <span className="text-red-500">*</span>
+                            </label>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => updateDayField(selectedDayKey, 'rainfallMm', '0.0')}
+                                className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded border border-slate-200"
+                              >
+                                0.0 (No Rain)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateDayField(selectedDayKey, 'rainfallMm', 'Tr')}
+                                className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-sky-50 hover:bg-sky-100 text-sky-700 rounded border border-sky-200"
+                              >
+                                Tr (&lt;0.1mm)
+                              </button>
+                            </div>
+                          </div>
+                          <input
+                            type="text"
+                            value={currentDayEntry.rainfallMm}
+                            onChange={(e) =>
+                              updateDayField(selectedDayKey, 'rainfallMm', e.target.value)
+                            }
+                            placeholder="e.g. 0.0, 14.5 or Tr"
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                            required
+                          />
+                        </div>
+
+                        <div className="md:col-span-5">
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Rain Start – End Time / Duration
+                          </label>
+                          <input
+                            type="text"
+                            value={currentDayEntry.duration}
+                            onChange={(e) =>
+                              updateDayField(selectedDayKey, 'duration', e.target.value)
+                            }
+                            placeholder="e.g. 02:15 PM – 04:00 PM (1h 45m)"
+                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+                          />
+                        </div>
+
+                        <div className="md:col-span-5">
+                          <ManagedDropdown
+                            fieldKey="rainfall_weather_remarks"
+                            label="Quick Weather Intensity Preset"
+                            value={
+                              DEFAULT_WEATHER_REMARKS.includes(currentDayEntry.remarks)
+                                ? currentDayEntry.remarks
+                                : ''
+                            }
+                            onChange={(val) => {
+                              if (val) updateDayField(selectedDayKey, 'remarks', val);
+                            }}
+                            defaultOptions={DEFAULT_WEATHER_REMARKS}
+                            placeholder="-- Select Weather Intensity --"
+                            accentRingClass="focus:ring-sky-500"
+                          />
+                        </div>
+
+                        <div className="md:col-span-7">
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Weather Intensity &amp; Field Remarks (Drizzle / Heavy / Hail / Overflow)
+                          </label>
+                          <input
+                            type="text"
+                            value={currentDayEntry.remarks}
+                            onChange={(e) =>
+                              updateDayField(selectedDayKey, 'remarks', e.target.value)
+                            }
+                            placeholder="Enter field weather observations or remarks..."
+                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => setEntryMode('monthly')}
+                          className="text-xs font-semibold text-sky-700 hover:text-sky-900 hover:underline"
+                        >
+                          Switch to Full Month Sheet ({monthName} {year}) &rarr;
+                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updateDayField(selectedDayKey, 'rainfallMm', '');
+                              updateDayField(selectedDayKey, 'duration', '');
+                              updateDayField(selectedDayKey, 'remarks', '');
+                            }}
+                            className="px-3.5 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg transition"
+                          >
+                            Clear Date
+                          </button>
+                          <button
+                            type="submit"
+                            className="px-5 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            <span>
+                              Save Day {selectedDayKey} ({monthName.slice(0, 3)} {year})
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Quick Calendar Strip of All Days in This Month */}
+                  <div className="rounded-xl border border-slate-200 bg-white p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                      <span className="text-xs font-bold text-slate-800">
+                        {village} — {monthName} {year} Daily Status (Click any date to fill or edit)
+                      </span>
+                      <span className="text-xs font-mono tabular-nums text-slate-500">
+                        {monthStats.recordedDaysCount}/{daysInMonth} days recorded ·{' '}
+                        {monthStats.totalRainfallMm.toFixed(1)} mm total
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-7 sm:grid-cols-11 gap-1.5">
+                      {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((d) => {
+                        const k = pad2(d);
+                        const ent = entries[k];
+                        const p = parseRainfallValue(ent?.rainfallMm);
+                        const isSelected = d === Number(selectedDayKey);
+                        return (
+                          <button
+                            key={k}
+                            type="button"
+                            onClick={() => setSelectedDay(d)}
+                            className={`p-1.5 rounded-lg border text-center transition ${
+                              isSelected
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : p.isRainyDay
+                                  ? 'bg-sky-50 text-sky-900 border-sky-200 hover:bg-sky-100'
+                                  : !p.isEmpty
+                                    ? 'bg-emerald-50/70 text-emerald-900 border-emerald-200 hover:bg-emerald-100/70'
+                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="text-[10px] font-bold font-mono">{k}</div>
+                            <div
+                              className={`text-[10px] font-mono tabular-nums truncate ${
+                                isSelected ? 'text-sky-300' : 'text-slate-500'
+                              }`}
+                            >
+                              {p.isEmpty ? '—' : p.isTrace ? 'Tr' : `${p.numeric}`}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </form>
+              )}
+
+              {/* MODE 2: FULL MONTH SHEET (DAY 01 – 28/29/30/31) */}
+              {entryMode === 'monthly' && (
+                <form onSubmit={handleSaveFullMonth} className="space-y-6">
+                  {/* Section 2: Daily Rainfall Observation Register */}
+                  <div className="rounded-xl border border-slate-200 overflow-hidden">
+                    <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                          Section 2: Daily Rainfall Observation Register — {village} ({monthName}{' '}
+                          {year})
+                        </h3>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Enter numeric mm (e.g. 0.0, 12.4) or Tr for Trace (&lt;0.1 mm). Rainy Day
+                          (Y/N) and Cumulative Monthly (mm) calculate automatically.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleFillDryDaysZero}
+                          className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition"
+                        >
+                          Fill Empty Days as 0.0
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClearMonthEntries}
+                          className="px-2.5 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Reset Month</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleExportCurrentMonthCSV}
+                          className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Month CSV</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs border-collapse">
+                        <thead>
+                          <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                            <th className="px-3 py-2.5 text-left font-bold w-24">Date (Day)</th>
+                            <th className="px-2.5 py-2.5 text-left font-bold w-28">
+                              Observation Time
+                            </th>
+                            <th className="px-2.5 py-2.5 text-left font-bold w-32">
+                              Rainfall (in mm)
+                            </th>
+                            <th className="px-2.5 py-2.5 text-center font-bold w-28">
+                              Rainy Day? (&gt;= 2.5 mm)
+                            </th>
+                            <th className="px-3 py-2.5 text-right font-bold w-32">
+                              Cumulative Monthly (mm)
+                            </th>
+                            <th className="px-2.5 py-2.5 text-left font-bold w-44">
+                              Rain Start – End Time / Duration
+                            </th>
+                            <th className="px-2.5 py-2.5 text-left font-bold">
+                              Weather Intensity &amp; Field Remarks
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((d) => {
+                            const key = pad2(d);
+                            const row = entries[key] || {
+                              day: d,
+                              observationTime: '08:30 AM',
+                              rainfallMm: '',
+                              duration: '',
+                              remarks: '',
+                            };
+                            const parsed = parseRainfallValue(row.rainfallMm);
+                            const cumulative = monthStats.cumulativeByDay[key] ?? 0;
+
+                            return (
+                              <tr
+                                key={key}
+                                className={
+                                  parsed.isRainyDay
+                                    ? 'bg-sky-50/40 hover:bg-sky-50/80'
+                                    : 'hover:bg-slate-50/70'
+                                }
+                              >
+                                <td className="px-3 py-1.5 font-mono font-bold text-slate-800 whitespace-nowrap">
+                                  {key}{' '}
+                                  <span className="font-sans font-normal text-slate-400">
+                                    {monthName.slice(0, 3)}
+                                  </span>
+                                </td>
+                                <td className="px-2 py-1">
+                                  <input
+                                    type="text"
+                                    value={row.observationTime}
+                                    onChange={(e) =>
+                                      updateDayField(key, 'observationTime', e.target.value)
+                                    }
+                                    className="w-full px-2 py-1 border border-slate-200 rounded bg-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                  />
+                                </td>
+                                <td className="px-2 py-1">
+                                  <input
+                                    type="text"
+                                    value={row.rainfallMm}
+                                    onChange={(e) =>
+                                      updateDayField(key, 'rainfallMm', e.target.value)
+                                    }
+                                    placeholder="0.0 / Tr"
+                                    className="w-full px-2 py-1 border border-slate-300 rounded bg-white font-mono font-semibold text-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                  />
+                                </td>
+                                <td className="px-2 py-1 text-center font-mono font-bold">
+                                  {parsed.isEmpty ? (
+                                    <span className="text-slate-300">—</span>
+                                  ) : parsed.isRainyDay ? (
+                                    <span className="text-sky-700">Y</span>
+                                  ) : (
+                                    <span className="text-slate-500">N</span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-1.5 text-right font-mono tabular-nums font-semibold text-slate-800">
+                                  {cumulative.toFixed(2)}
+                                </td>
+                                <td className="px-2 py-1">
+                                  <input
+                                    type="text"
+                                    value={row.duration}
+                                    onChange={(e) =>
+                                      updateDayField(key, 'duration', e.target.value)
+                                    }
+                                    placeholder="Start - End"
+                                    className="w-full px-2 py-1 border border-slate-200 rounded bg-white text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                  />
+                                </td>
+                                <td className="px-2 py-1">
+                                  <input
+                                    type="text"
+                                    value={row.remarks}
+                                    onChange={(e) =>
+                                      updateDayField(key, 'remarks', e.target.value)
+                                    }
+                                    placeholder="Drizzle / Heavy / Hail / Overflow"
+                                    className="w-full px-2 py-1 border border-slate-200 rounded bg-white text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                  />
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                        <tfoot>
+                          <tr className="bg-slate-900 text-white font-bold">
+                            <td colSpan={2} className="px-3 py-2.5">
+                              TOTAL ({monthName} {year})
+                            </td>
+                            <td className="px-2.5 py-2.5 font-mono tabular-nums text-sky-300">
+                              {monthStats.totalRainfallMm.toFixed(2)} mm
+                            </td>
+                            <td className="px-2.5 py-2.5 text-center font-mono tabular-nums">
+                              {monthStats.totalRainyDays} Y
+                            </td>
+                            <td className="px-3 py-2.5 text-right font-mono tabular-nums text-sky-300">
+                              {monthStats.totalRainfallMm.toFixed(2)} mm
+                            </td>
+                            <td colSpan={2} className="px-3 py-2.5 text-slate-300 font-medium">
+                              Monthly Summary Verified ({monthStats.recordedDaysCount}/{daysInMonth}{' '}
+                              days recorded)
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Section 3: Monthly Summary & Verification */}
+                  <div className="rounded-xl border border-slate-200 overflow-hidden">
+                    <div className="px-4 py-3 bg-slate-50 border-b border-slate-200">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                        Section 3: Monthly Summary &amp; Verification
+                      </h3>
+                    </div>
+
+                    <div className="p-4 bg-white space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                          <div className="text-[11px] font-semibold text-slate-500">
+                            Total Monthly Rainfall (mm)
+                          </div>
+                          <div className="text-lg font-bold font-mono tabular-nums text-sky-700 mt-0.5">
+                            {monthStats.totalRainfallMm.toFixed(2)} mm
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-lg bg-white border border-slate-200">
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Normal / Long-Period Avg. Rainfall (mm)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            value={normalRainfallMm}
+                            onChange={(e) => setNormalRainfallMm(e.target.value)}
+                            placeholder="Enter normal mm (optional)"
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+                          />
+                        </div>
+
+                        <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                          <div className="text-[11px] font-semibold text-slate-500">
+                            Departure from Normal (%)
+                          </div>
+                          <div
+                            className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${
+                              monthStats.departureFromNormalPct === null
+                                ? 'text-slate-400'
+                                : monthStats.departureFromNormalPct >= 0
+                                  ? 'text-emerald-700'
+                                  : 'text-rose-700'
+                            }`}
+                          >
+                            {monthStats.departureFromNormalPct !== null
+                              ? `${monthStats.departureFromNormalPct > 0 ? '+' : ''}${monthStats.departureFromNormalPct}%`
+                              : '—'}
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                          <div className="text-[11px] font-semibold text-slate-500">
+                            Total Rainy Days (&gt;= 2.5 mm)
+                          </div>
+                          <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                            {monthStats.totalRainyDays}
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                          <div className="text-[11px] font-semibold text-slate-500">
+                            Total Dry Days (0.0 mm or Trace)
+                          </div>
+                          <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                            {monthStats.totalDryDays}
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                          <div className="text-[11px] font-semibold text-slate-500">
+                            Highest 24-Hr Rainfall (mm) &amp; Date
+                          </div>
+                          <div className="text-sm font-bold font-mono tabular-nums text-slate-900 mt-1">
+                            {monthStats.highest24HrRainfallMm.toFixed(2)} mm{' '}
+                            <span className="font-sans font-normal text-slate-500">
+                              ({monthStats.highest24HrDate || 'No rain logged'})
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Observer Signature &amp; Date
+                          </label>
+                          <input
+                            type="text"
+                            value={observerSignatureDate}
+                            onChange={(e) => setObserverSignatureDate(e.target.value)}
+                            placeholder="Observer name & verification date"
+                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Verified By (Block / MIS Officer) &amp; Date
+                          </label>
+                          <input
+                            type="text"
+                            value={verifiedByDate}
+                            onChange={(e) => setVerifiedByDate(e.target.value)}
+                            placeholder="Block / MIS Officer name & date"
+                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Save Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                    <div className="text-xs text-slate-500">
+                      Saving writes directly to Cloud Firestore under{' '}
+                      <span className="font-semibold text-slate-700">
+                        {village} · {monthName} {year}
+                      </span>
+                      .
+                    </div>
+                    <button
+                      type="submit"
+                      className="px-6 py-2.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg inline-flex items-center gap-2 transition"
+                    >
+                      <Save className="w-4 h-4" />
+                      <span>
+                        {matchedMonthlyRecord
+                          ? `Update ${monthName} ${year} Register`
+                          : `Save ${monthName} ${year} Register`}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+
+          {/* MODE 3: FULL YEAR STACKED MONTHLY VIEW (ALL 12 MONTHS ONE BELOW ANOTHER) */}
+          {entryMode === 'yearly' && (
+            <div className="p-6 space-y-5">
+              {/* Full-Year View Header & Annual Total Strip */}
+              <div className="rounded-xl bg-slate-900 text-white p-5 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+                    Full-Year Stacked Monthly Registers (Jan – Dec {year})
+                  </div>
+                  <h3 className="text-lg font-bold mt-0.5">
+                    {village} — All 12 Months Rainfall Forms ({year})
+                  </h3>
+                  <p className="text-xs text-slate-300 mt-1">
+                    Annual Total:{' '}
+                    <span className="font-mono tabular-nums font-bold text-white">
+                      {annualSummary.totalRainfallMm.toFixed(2)} mm
+                    </span>{' '}
+                    · Rainy Days:{' '}
+                    <span className="font-mono tabular-nums font-bold text-white">
+                      {annualSummary.totalRainyDays}
+                    </span>{' '}
+                    · Dry/Tr Days:{' '}
+                    <span className="font-mono tabular-nums font-bold text-white">
+                      {annualSummary.totalDryDays}
+                    </span>{' '}
+                    · Peak 24-Hr:{' '}
+                    <span className="font-mono tabular-nums font-bold text-white">
+                      {annualSummary.highest24HrMm.toFixed(1)} mm ({annualSummary.highest24HrDate})
+                    </span>
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAnnualCalculator(true)}
+                    className="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs rounded-lg inline-flex items-center gap-1.5 transition"
+                  >
+                    <Calculator className="w-3.5 h-3.5" />
+                    <span>Annual Total Breakdown</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setYearlyShowOnlyWithData((prev) => !prev)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                      yearlyShowOnlyWithData
+                        ? 'bg-white text-slate-900 border-white'
+                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                    }`}
+                  >
+                    {yearlyShowOnlyWithData ? 'Showing Filled Months' : 'All 12 Months'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAllYearMonthsCollapsed(false)}
+                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-xs font-semibold transition"
+                  >
+                    Expand All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAllYearMonthsCollapsed(true)}
+                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-xs font-semibold transition"
+                  >
+                    Collapse All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportAnnualCSV}
+                    className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Year CSV</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 12 Monthly Forms Stacked Vertically One Below Another */}
+              <div className="space-y-4">
+                {yearlyMonthsData
+                  .filter((m) => (!yearlyShowOnlyWithData ? true : m.hasData))
+                  .map((m) => {
+                    const isCollapsed = Boolean(collapsedYearMonths[m.monthNumber]);
+                    return (
+                      <div
+                        key={m.monthNumber}
+                        className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+                      >
+                        {/* Month Form Header */}
+                        <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => toggleYearMonthCollapse(m.monthNumber)}
+                              className="p-1 rounded hover:bg-slate-200 text-slate-600"
+                              title={isCollapsed ? 'Expand month form' : 'Collapse month form'}
+                            >
+                              {isCollapsed ? (
+                                <ChevronDown className="w-4 h-4" />
+                              ) : (
+                                <ChevronUp className="w-4 h-4" />
+                              )}
+                            </button>
+                            <div className="min-w-0">
+                              <h4 className="text-sm font-bold text-slate-900">
+                                {pad2(m.monthNumber)}. {m.monthName} {year} — {village}
+                              </h4>
+                              <p className="text-[11px] text-slate-500">
+                                {m.record?.stationId
+                                  ? `Station: ${m.record.stationId} · `
+                                  : ''}
+                                {m.record?.observerName
+                                  ? `Observer: ${m.record.observerName} · `
+                                  : ''}
+                                {m.stats.recordedDaysCount}/{m.daysCount} days recorded
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-3">
+                            <div className="flex items-center gap-3 text-xs font-mono tabular-nums">
+                              <span className="font-bold text-sky-700">
+                                {m.stats.totalRainfallMm.toFixed(2)} mm
+                              </span>
+                              <span className="text-slate-500">
+                                {m.stats.totalRainyDays} Rainy
+                              </span>
+                              <span className="text-slate-500">{m.stats.totalDryDays} Dry</span>
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openMonthForEdit(m.monthNumber, 'daily')}
+                                className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded text-[11px] font-semibold transition"
+                              >
+                                Daily Entry
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openMonthForEdit(m.monthNumber, 'monthly')}
+                                className="px-2.5 py-1 bg-sky-600 hover:bg-sky-700 text-white rounded text-[11px] font-semibold transition"
+                              >
+                                {m.hasData ? 'Edit Month' : 'Fill Month'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Stacked Full Daily Register Table for This Month */}
+                        {!isCollapsed && (
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-xs border-collapse">
+                              <thead>
+                                <tr className="bg-slate-100/80 text-slate-600 border-b border-slate-200">
+                                  <th className="px-3 py-2 text-left font-semibold w-24">Date</th>
+                                  <th className="px-2.5 py-2 text-left font-semibold w-24">Time</th>
+                                  <th className="px-2.5 py-2 text-right font-semibold w-28">
+                                    Rainfall (mm)
+                                  </th>
+                                  <th className="px-2.5 py-2 text-center font-semibold w-24">
+                                    Rainy Day
+                                  </th>
+                                  <th className="px-3 py-2 text-right font-semibold w-28">
+                                    Cumulative (mm)
+                                  </th>
+                                  <th className="px-2.5 py-2 text-left font-semibold w-40">
+                                    Start – End / Duration
+                                  </th>
+                                  <th className="px-2.5 py-2 text-left font-semibold">
+                                    Weather Intensity &amp; Field Remarks
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {Array.from({ length: m.daysCount }, (_, i) => i + 1).map((d) => {
+                                  const k = pad2(d);
+                                  const ent = m.entries[k];
+                                  const p = parseRainfallValue(ent?.rainfallMm);
+                                  const cum = m.stats.cumulativeByDay[k] ?? 0;
+                                  return (
+                                    <tr
+                                      key={k}
+                                      className={p.isRainyDay ? 'bg-sky-50/40' : undefined}
+                                    >
+                                      <td className="px-3 py-1 font-mono text-slate-700 whitespace-nowrap">
+                                        {k} {m.monthName.slice(0, 3)}
+                                      </td>
+                                      <td className="px-2.5 py-1 font-mono text-slate-500">
+                                        {ent?.observationTime || '08:30 AM'}
+                                      </td>
+                                      <td className="px-2.5 py-1 text-right font-mono tabular-nums font-semibold text-slate-900">
+                                        {p.isEmpty ? '—' : ent.rainfallMm}
+                                      </td>
+                                      <td className="px-2.5 py-1 text-center font-mono font-bold">
+                                        {p.isEmpty ? (
+                                          <span className="text-slate-300">—</span>
+                                        ) : p.isRainyDay ? (
+                                          <span className="text-sky-700">Y</span>
+                                        ) : (
+                                          <span className="text-slate-400">N</span>
+                                        )}
+                                      </td>
+                                      <td className="px-3 py-1 text-right font-mono tabular-nums text-slate-700">
+                                        {cum.toFixed(2)}
+                                      </td>
+                                      <td className="px-2.5 py-1 text-slate-600">
+                                        {ent?.duration || '—'}
+                                      </td>
+                                      <td className="px-2.5 py-1 text-slate-600">
+                                        {ent?.remarks || '—'}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                              <tfoot>
+                                <tr className="bg-slate-100 font-bold text-slate-800 border-t border-slate-200">
+                                  <td colSpan={2} className="px-3 py-2">
+                                    MONTH TOTAL ({m.monthName} {year})
+                                  </td>
+                                  <td className="px-2.5 py-2 text-right font-mono tabular-nums text-sky-800">
+                                    {m.stats.totalRainfallMm.toFixed(2)} mm
+                                  </td>
+                                  <td className="px-2.5 py-2 text-center font-mono tabular-nums">
+                                    {m.stats.totalRainyDays} Y
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono tabular-nums">
+                                    {m.stats.totalRainfallMm.toFixed(2)} mm
+                                  </td>
+                                  <td colSpan={2} className="px-2.5 py-2 font-normal text-slate-600">
+                                    Highest 24-Hr:{' '}
+                                    <span className="font-mono font-semibold text-slate-900">
+                                      {m.stats.highest24HrRainfallMm.toFixed(2)} mm
+                                    </span>{' '}
+                                    {m.stats.highest24HrDate ? `(${m.stats.highest24HrDate})` : ''}
+                                    {m.stats.departureFromNormalPct !== null
+                                      ? ` · Departure: ${
+                                          m.stats.departureFromNormalPct > 0 ? '+' : ''
+                                        }${m.stats.departureFromNormalPct}%`
+                                      : ''}
+                                  </td>
+                                </tr>
+                              </tfoot>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                {yearlyShowOnlyWithData &&
+                  yearlyMonthsData.every((m) => !m.hasData) && (
+                    <div className="p-8 text-center rounded-xl border border-dashed border-slate-300 text-xs text-slate-500">
+                      No monthly rainfall data saved yet for{' '}
+                      <span className="font-semibold text-slate-700">
+                        {village} ({year})
+                      </span>
+                      . Switch to &ldquo;All 12 Months&rdquo; or use Daily / Full Month Entry to
+                      record observations.
+                    </div>
+                  )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Saved Monthly Rainfall Registers Summary Table */}
+      {!hideSummaryTable && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Saved Monthly Rainfall Registers ({filteredSavedRecords.length})
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Click any village register to view full daily readings, edit, or export CSV.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                <input
+                  type="text"
+                  value={tableSearch}
+                  onChange={(e) => setTableSearch(e.target.value)}
+                  placeholder="Search village, station, observer..."
+                  className="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-sky-500"
+                />
+              </div>
+
+              <select
+                value={tableVillageFilter}
+                onChange={(e) => setTableVillageFilter(e.target.value)}
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white font-medium text-slate-700"
+              >
+                <option value="ALL">All Villages</option>
+                {villageList.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={tableYearFilter}
+                onChange={(e) => setTableYearFilter(e.target.value)}
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white font-medium text-slate-700"
+              >
+                <option value="ALL">All Years</option>
+                {availableTableYears.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onExportCSV(
+                    filteredSavedRecords.map((r) => ({
+                      Village: r.village,
+                      VillageCode: r.villageCode,
+                      GramPanchayat: r.gramPanchayat,
+                      Cluster: r.cluster,
+                      StationID: r.stationId,
+                      GaugeType: r.gaugeType,
+                      Year: r.year,
+                      Month: r.month,
+                      TotalMonthlyRainfallMm: r.totalMonthlyRainfallMm,
+                      NormalRainfallMm: r.normalRainfallMm ?? '',
+                      DeparturePct: r.departureFromNormalPct ?? '',
+                      TotalRainyDays: r.totalRainyDays,
+                      TotalDryDays: r.totalDryDays,
+                      Highest24HrRainfallMm: r.highest24HrRainfallMm,
+                      Highest24HrDate: r.highest24HrDate,
+                      Observer: r.observerName,
+                      Mobile: r.observerMobile,
+                    })),
+                    'Form11_Daily_Rainfall_Registers'
+                  )
+                }
+                disabled={filteredSavedRecords.length === 0}
+                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export CSV</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <th className="px-4 py-2.5 text-left font-semibold">Month &amp; Year</th>
+                  <th className="px-4 py-2.5 text-left font-semibold">Village</th>
+                  <th className="px-4 py-2.5 text-left font-semibold">Station / Gauge</th>
+                  <th className="px-4 py-2.5 text-left font-semibold">Observer</th>
+                  <th className="px-4 py-2.5 text-right font-semibold">Total Rain (mm)</th>
+                  <th className="px-4 py-2.5 text-right font-semibold">Rainy Days</th>
+                  <th className="px-4 py-2.5 text-right font-semibold">Dry / Tr Days</th>
+                  <th className="px-4 py-2.5 text-right font-semibold">Peak 24-Hr (mm)</th>
+                  <th className="px-4 py-2.5 text-right font-semibold">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredSavedRecords.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
+                      No monthly rainfall registers saved yet for the selected filter.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredSavedRecords.map((rec) => (
+                    <tr key={rec.id} className="hover:bg-slate-50/80">
+                      <td className="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
+                        {rec.monthYear || `${rec.month} ${rec.year}`}
+                      </td>
+                      <td className="px-4 py-2.5 font-medium text-slate-800">{rec.village}</td>
+                      <td className="px-4 py-2.5 text-slate-600">
+                        <span className="font-mono">{rec.stationId || '—'}</span>
+                        <span className="text-slate-400 ml-1.5">({rec.gaugeType})</span>
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-600">{rec.observerName || '—'}</td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums font-bold text-sky-700">
+                        {Number(rec.totalMonthlyRainfallMm || 0).toFixed(2)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                        {rec.totalRainyDays}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                        {rec.totalDryDays}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                        {Number(rec.highest24HrRainfallMm || 0).toFixed(2)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setViewingRecord(rec)}
+                            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded"
+                            title="View full record"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVillage(rec.village);
+                              setYear(String(rec.year));
+                              setMonthNumber(rec.monthNumber || 1);
+                              setEntryMode('monthly');
+                              onShowEntryForm?.();
+                            }}
+                            className="p-1.5 text-sky-600 hover:text-sky-800 hover:bg-sky-50 rounded"
+                            title="Open & Edit monthly register"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDelete(rec.id)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded"
+                            title="Delete register"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* View Detail Modal */}
+      <RecordDetailModal
+        isOpen={Boolean(viewingRecord)}
+        onClose={() => setViewingRecord(null)}
+        title={
+          viewingRecord
+            ? `Form 11: Daily Rainfall Log — ${viewingRecord.village} (${viewingRecord.monthYear})`
+            : ''
+        }
+        subtitle={
+          viewingRecord
+            ? `Station ${viewingRecord.stationId || '—'} · Total ${Number(
+                viewingRecord.totalMonthlyRainfallMm || 0
+              ).toFixed(2)} mm · ${viewingRecord.totalRainyDays} Rainy Days`
+            : ''
+        }
+        record={viewingRecord}
+        onEdit={
+          viewingRecord
+            ? () => {
+                const rec = viewingRecord;
+                setViewingRecord(null);
+                setVillage(rec.village);
+                setYear(String(rec.year));
+                setMonthNumber(rec.monthNumber || 1);
+                setEntryMode('monthly');
+                onShowEntryForm?.();
+              }
+            : undefined
+        }
+      />
+    </div>
+  );
+}

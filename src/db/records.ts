@@ -103,6 +103,12 @@ function asWaterStatus(v: unknown): 'Safe' | 'Unsafe' {
   return asString(v, 'Safe', 20) === 'Unsafe' ? 'Unsafe' : 'Safe';
 }
 
+function asGaugeType(v: unknown): 'Manual / Ordinary' | 'Automatic (AWS)' {
+  return asString(v, 'Manual / Ordinary', 40) === 'Automatic (AWS)'
+    ? 'Automatic (AWS)'
+    : 'Manual / Ordinary';
+}
+
 function serializeDoc(id: string, raw: Record<string, any>) {
   const { updatedAt: _u, createdAt, ...rest } = raw;
   return stripNulls({
@@ -478,6 +484,44 @@ function buildMutableFields(
         netPlanData,
       };
     }
+
+    case 'rainfallLogs': {
+      const rainfallData =
+        body.rainfallData && typeof body.rainfallData === 'object'
+          ? (sanitizeFirestoreValue(body.rainfallData) as Record<string, unknown>)
+          : { entries: {} };
+      const monthNumber = Math.min(12, Math.max(1, asInt(body.monthNumber, 1)));
+      return {
+        village: asString(body.village, '', 120),
+        villageCode: asString(body.villageCode, '', 60),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        cluster: asString(body.cluster, '', 120),
+        stationId: asString(body.stationId, '', 80),
+        gaugeType: asGaugeType(body.gaugeType),
+        gpsCoordinates: asString(body.gpsCoordinates, '', 100),
+        year: asString(body.year, String(new Date().getFullYear()), 10),
+        month: asString(body.month, '', 40),
+        monthNumber,
+        monthYear: asString(body.monthYear, '', 60),
+        observerName: asString(body.observerName, '', 160),
+        observerMobile: asString(body.observerMobile, '', 30),
+        standardObservationTime: asString(
+          body.standardObservationTime,
+          '08:30 AM IST',
+          40
+        ),
+        totalMonthlyRainfallMm: Number(asNumber(body.totalMonthlyRainfallMm).toFixed(2)),
+        normalRainfallMm: asOptionalNumber(body.normalRainfallMm),
+        totalRainyDays: Math.max(0, asInt(body.totalRainyDays)),
+        totalDryDays: Math.max(0, asInt(body.totalDryDays)),
+        highest24HrRainfallMm: Number(asNumber(body.highest24HrRainfallMm).toFixed(2)),
+        highest24HrDate: asString(body.highest24HrDate, '', 40),
+        departureFromNormalPct: asOptionalNumber(body.departureFromNormalPct),
+        observerSignatureDate: asString(body.observerSignatureDate, '', 120),
+        verifiedByDate: asString(body.verifiedByDate, '', 120),
+        rainfallData,
+      };
+    }
   }
 }
 
@@ -580,6 +624,7 @@ export async function getAllModuleDataForUser(user: DbUser) {
     'cropDemoRecords',
     'waterBudgets',
     'netPlans',
+    'rainfallLogs',
   ];
 
   const settled = await Promise.allSettled(
@@ -598,6 +643,7 @@ export async function getAllModuleDataForUser(user: DbUser) {
     cropDemoRecords: [],
     waterBudgets: [],
     netPlans: [],
+    rainfallLogs: [],
   };
   const errors: Partial<Record<ModuleKey, unknown>> = {};
 

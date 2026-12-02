@@ -16,6 +16,7 @@ import {
   Form7VDCMeetingRecord,
   Form8CropDemoRecord,
   Form9WaterBudgetRecord,
+  Form11RainfallRecord,
   ProjectLocation,
   ProjectRecord,
   VILLAGES,
@@ -47,6 +48,7 @@ export interface AllDomainData {
   cropDemoRecords: Form8CropDemoRecord[];
   waterBudgets: Form9WaterBudgetRecord[];
   netPlans: Form10NetPlanRecord[];
+  rainfallLogs: Form11RainfallRecord[];
   projects: ProjectRecord[];
   projectLocations: ProjectLocation[];
   customForms: CustomForm[];
@@ -65,6 +67,7 @@ export type FormSelectionKey =
   | 'cropDemoRecords'
   | 'waterBudgets'
   | 'netPlans'
+  | 'rainfallLogs'
   | `custom:${string}`;
 
 export interface FormSummaryItem {
@@ -81,6 +84,7 @@ export interface FormSummaryItem {
     | 'cropDemo'
     | 'waterBudget'
     | 'netPlan'
+    | 'rainfall'
     | 'tempForms';
   code: string;
   name: string;
@@ -153,6 +157,7 @@ export function buildFilterOptions(
     ...data.cropDemoRecords,
     ...data.waterBudgets,
     ...data.netPlans,
+    ...data.rainfallLogs,
   ];
   for (const r of allRecs) {
     addGeo(r.stateName, r.districtName || r.dist);
@@ -341,6 +346,7 @@ export interface FilteredAnalyticsResult {
     cropDemoRecords: Form8CropDemoRecord[];
     waterBudgets: Form9WaterBudgetRecord[];
     netPlans: Form10NetPlanRecord[];
+    rainfallLogs: Form11RainfallRecord[];
     customForms: CustomForm[];
   };
   totals: {
@@ -456,6 +462,7 @@ export function computeFilteredAnalytics(
   const cropDemoRecords = filterList(data.cropDemoRecords);
   const waterBudgets = filterList(data.waterBudgets);
   const netPlans = filterList(data.netPlans);
+  const rainfallLogs = filterList(data.rainfallLogs);
 
   const customForms = data.customForms.filter((cf) => {
     if (!selectedProjectOpt) return true;
@@ -511,6 +518,7 @@ export function computeFilteredAnalytics(
   const cropVillages = countVillages(cropDemoRecords);
   const wbVillages = countVillages(waterBudgets);
   const npVillages = countVillages(netPlans);
+  const rfVillages = countVillages(rainfallLogs);
 
   // Land & Farm Area Calculations
   const cropDemoTotalAreaHa = cropDemoRecords.reduce((s, r) => s + toNum(r.totalAreaHa), 0);
@@ -615,7 +623,8 @@ export function computeFilteredAnalytics(
     vdcMeetings.length +
     cropDemoRecords.length +
     waterBudgets.length +
-    netPlans.length;
+    netPlans.length +
+    rainfallLogs.length;
 
   const formCounts = [
     activities.length,
@@ -628,6 +637,7 @@ export function computeFilteredAnalytics(
     cropDemoRecords.length,
     waterBudgets.length,
     netPlans.length,
+    rainfallLogs.length,
   ];
   const formsWithEntriesCount = formCounts.filter((c) => c > 0).length;
 
@@ -771,6 +781,23 @@ export function computeFilteredAnalytics(
       primaryMetricValue: fmtHa(netPlanTotalAreaHa),
       secondaryMetricText: `${netPlanTotalEarthworkCum.toFixed(1)} m³ earthwork · ${netPlanProposedPlants} plants`,
     },
+    {
+      key: 'rainfallLogs',
+      tabId: 'rainfall',
+      code: 'Form 11',
+      name: 'Daily Rainfall Measurement Log',
+      shortName: 'Daily Rainfall',
+      count: rainfallLogs.length,
+      villagesCount: rfVillages,
+      primaryMetricLabel: 'Total Rain Logged',
+      primaryMetricValue: `${rainfallLogs
+        .reduce((s, r) => s + toNum(r.totalMonthlyRainfallMm), 0)
+        .toFixed(1)} mm`,
+      secondaryMetricText: `${rainfallLogs.reduce(
+        (s, r) => s + toNum(r.totalRainyDays),
+        0
+      )} Rainy days (>=2.5mm)`,
+    },
   ];
 
   return {
@@ -786,12 +813,13 @@ export function computeFilteredAnalytics(
       cropDemoRecords,
       waterBudgets,
       netPlans,
+      rainfallLogs,
       customForms,
     },
     totals: {
-      predefinedFormCount: 10,
+      predefinedFormCount: 11,
       temporaryFormCount: customForms.length,
-      totalFormsConfigured: 10 + customForms.length,
+      totalFormsConfigured: 11 + customForms.length,
       formsWithEntriesCount,
       totalBeneficiaries: beneficiaries.length,
       totalFormEntries,

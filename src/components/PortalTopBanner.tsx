@@ -1,0 +1,878 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Building2,
+  CalendarClock,
+  Check,
+  ChevronDown,
+  FolderKanban,
+  Layers,
+  MapPin,
+  RotateCcw,
+  Settings,
+} from 'lucide-react';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
+import type { AllDomainData, GeoProjectFilters } from '../utils/analytics';
+
+interface PortalTopBannerProps {
+  domainData: AllDomainData;
+  geoFilters: GeoProjectFilters;
+  onChangeGeoFilters: (next: GeoProjectFilters) => void;
+  canManageProjects: boolean;
+  onOpenProjectsManager: () => void;
+}
+
+type OpenMenu = 'org' | 'project' | 'clusters' | 'villages' | 'clock' | null;
+
+const norm = (val: unknown): string => String(val ?? '').trim().toLowerCase();
+
+function getFinancialYearLabel(d: Date): string {
+  const year = d.getFullYear();
+  const month = d.getMonth() + 1; // 1-12
+  const start = month >= 4 ? year : year - 1;
+  return `FY ${start}-${String(start + 1).slice(-2)}`;
+}
+
+export default function PortalTopBanner({
+  domainData,
+  geoFilters,
+  onChangeGeoFilters,
+  canManageProjects,
+  onOpenProjectsManager,
+}: PortalTopBannerProps) {
+  const { organizations, projects, projectLocations } = usePortalConfig();
+
+  const [selectedOrgId, setSelectedOrgId] = useState<string>('ALL');
+  const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const [now, setNow] = useState<Date>(() => new Date());
+  const [use24Hour, setUse24Hour] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('cra_header_clock_24h') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const bannerRef = useRef<HTMLDivElement | null>(null);
+
+  // Live 1-second clock tick
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Close popovers on outside click or Escape key
+  useEffect(() => {
+    if (!openMenu) return;
+    const handleMouseDown = (e: MouseEvent) => {
+      if (bannerRef.current && !bannerRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu(null);
+    };
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openMenu]);
+
+  // Keep selectedOrgId synchronized if user selects a specific project elsewhere (e.g. Right Sidebar)
+  const activeProject = useMemo(() => {
+    if (!geoFilters.project || geoFilters.project === 'ALL') return null;
+    if (geoFilters.project.startsWith('name:')) {
+      const targetName = norm(geoFilters.project.slice(5));
+      return projects.find((p) => norm(p.name) === targetName) || null;
+    }
+    return projects.find((p) => p.id === geoFilters.project) || null;
+  }, [geoFilters.project, projects]);
+
+  const effectiveOrg = useMemo(() => {
+    if (selectedOrgId !== 'ALL') {
+      return organizations.find((o) => o.id === selectedOrgId) || null;
+    }
+    if (activeProject?.organizationId) {
+      return organizations.find((o) => o.id === activeProject.organizationId) || null;
+    }
+    if (organizations.length === 1) {
+      return organizations[0];
+    }
+    return null;
+  }, [selectedOrgId, activeProject, organizations]);
+
+  const scopedProjects = useMemo(() => {
+    if (selectedOrgId === 'ALL') return projects;
+    return projects.filter((p) => p.organizationId === selectedOrgId);
+  }, [projects, selectedOrgId]);
+
+  // Display names for Organization and Project
+  const organizationDisplayName = useMemo(() => {
+    if (effectiveOrg) return effectiveOrg.name;
+    if (activeProject?.organizationName) return activeProject.organizationName;
+    if (organizations.length > 1) return `All Organizations (${organizations.length})`;
+    const activeOrg = organizations.find((o) => o.status === 'Active') || organizations[0];
+    if (activeOrg) return activeOrg.name;
+    return 'Not Configured';
+  }, [effectiveOrg, activeProject, organizations]);
+
+  const projectDisplayName = useMemo(() => {
+    if (activeProject) return activeProject.name;
+    if (geoFilters.project && geoFilters.project.startsWith('name:')) {
+      return geoFilters.project.slice(5);
+    }
+    if (scopedProjects.length === 1) return scopedProjects[0].name;
+    if (scopedProjects.length > 1) return `All Projects (${scopedProjects.length})`;
+    return 'All Projects';
+  }, [activeProject, geoFilters.project, scopedProjects]);
+
+  // Compute working clusters and working villages scoped to the selected org / project
+  const { workingClusters, workingVillages } = useMemo(() => {
+    const allowedProjectIds = new Set<string>();
+    const allowedProjectNames = new Set<string>();
+
+    if (activeProject) {
+      allowedProjectIds.add(activeProject.id);
+      allowedProjectNames.add(norm(activeProject.name));
+    } else if (selectedOrgId !== 'ALL') {
+      scopedProjects.forEach((p) => {
+        allowedProjectIds.add(p.id);
+        allowedProjectNames.add(norm(p.name));
+      });
+    }
+
+    const isScoped = allowedProjectIds.size > 0 || selectedOrgId !== 'ALL';
+
+    const matchesScope = (rec: Record<string, any>): boolean => {
+      if (!isScoped) return true;
+      const recOrgId = String(rec.organizationId || '').trim();
+      const recProjId = String(rec.projectId || '').trim();
+      const recProjName = norm(rec.projectName || rec.nameOfProject);
+      if (activeProject) {
+        if (recProjId && recProjId === activeProject.id) return true;
+        if (recProjName && allowedProjectNames.has(recProjName)) return true;
+        // Also match via project's mapped locations
+        const projVillages = new Set(
+          projectLocations
+            .filter((l) => l.projectId === activeProject.id)
+            .map((l) => norm(l.village))
+        );
+        if (rec.village && projVillages.has(norm(rec.village))) return true;
+        return false;
+      }
+      if (selectedOrgId !== 'ALL') {
+        if (recOrgId && recOrgId === selectedOrgId) return true;
+        if (recProjId && allowedProjectIds.has(recProjId)) return true;
+        if (recProjName && allowedProjectNames.has(recProjName)) return true;
+        const orgVillages = new Set(
+          projectLocations
+            .filter((l) => allowedProjectIds.has(l.projectId))
+            .map((l) => norm(l.village))
+        );
+        if (rec.village && orgVillages.has(norm(rec.village))) return true;
+        return false;
+      }
+      return true;
+    };
+
+    const clusterMap = new Map<
+      string,
+      { name: string; villages: Set<string>; records: number }
+    >();
+    const villageMap = new Map<
+      string,
+      { name: string; clusters: Set<string>; records: number }
+    >();
+
+    const registerCluster = (rawName: unknown, villageName?: unknown, isRecord = false) => {
+      const clean = String(rawName || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!clusterMap.has(key)) {
+        clusterMap.set(key, { name: clean, villages: new Set(), records: 0 });
+      }
+      const entry = clusterMap.get(key)!;
+      const cleanVillage = String(villageName || '').trim();
+      if (cleanVillage) entry.villages.add(cleanVillage);
+      if (isRecord) entry.records += 1;
+    };
+
+    const registerVillage = (rawName: unknown, clusterName?: unknown, isRecord = false) => {
+      const clean = String(rawName || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!villageMap.has(key)) {
+        villageMap.set(key, { name: clean, clusters: new Set(), records: 0 });
+      }
+      const entry = villageMap.get(key)!;
+      const cleanCluster = String(clusterName || '').trim();
+      if (cleanCluster) entry.clusters.add(cleanCluster);
+      if (isRecord) entry.records += 1;
+    };
+
+    // 1. Registered projects & project locations
+    const relevantProjects = activeProject
+      ? [activeProject]
+      : selectedOrgId !== 'ALL'
+        ? scopedProjects
+        : projects;
+
+    relevantProjects.forEach((p) => {
+      if (p.clusterName) registerCluster(p.clusterName);
+    });
+
+    const relevantProjectIdSet = new Set(relevantProjects.map((p) => p.id));
+    projectLocations.forEach((loc) => {
+      if (isScoped && !relevantProjectIdSet.has(loc.projectId)) return;
+      if (loc.cluster) registerCluster(loc.cluster, loc.village, false);
+      if (loc.village) registerVillage(loc.village, loc.cluster, false);
+    });
+
+    // 2. Live records across all forms
+    const allRecordArrays: Array<Record<string, any>[]> = [
+      domainData.beneficiaries,
+      domainData.activities,
+      domainData.trainings,
+      domainData.nutritionLogs,
+      domainData.convergences,
+      domainData.sprinklers,
+      domainData.ffsLogs,
+      domainData.vdcMeetings,
+      domainData.cropDemoRecords,
+      domainData.waterBudgets,
+      domainData.netPlans,
+      domainData.rainfallLogs,
+    ];
+
+    allRecordArrays.forEach((arr) => {
+      arr.forEach((rec) => {
+        if (!matchesScope(rec)) return;
+        const clusterVal = rec.clusterName || rec.cluster;
+        const villageVal = rec.village || rec.villageName;
+        if (clusterVal) registerCluster(clusterVal, villageVal, true);
+        if (villageVal) registerVillage(villageVal, clusterVal, true);
+      });
+    });
+
+    const sortedClusters = Array.from(clusterMap.values()).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
+    const sortedVillages = Array.from(villageMap.values()).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
+
+    return {
+      workingClusters: sortedClusters,
+      workingVillages: sortedVillages,
+    };
+  }, [activeProject, selectedOrgId, scopedProjects, projects, projectLocations, domainData]);
+
+  const handleSelectOrg = (orgId: string) => {
+    setSelectedOrgId(orgId);
+    setOpenMenu(null);
+    if (orgId === 'ALL') {
+      onChangeGeoFilters({
+        ...geoFilters,
+        project: 'ALL',
+        village: 'ALL',
+      });
+      return;
+    }
+    const org = organizations.find((o) => o.id === orgId);
+    const orgProjects = projects.filter((p) => p.organizationId === orgId);
+    onChangeGeoFilters({
+      state: org?.stateName || 'ALL',
+      district: org?.districtName || 'ALL',
+      project: orgProjects.length === 1 ? orgProjects[0].id : 'ALL',
+      village: 'ALL',
+    });
+  };
+
+  const handleSelectProject = (projectId: string) => {
+    setOpenMenu(null);
+    if (projectId === 'ALL') {
+      onChangeGeoFilters({
+        ...geoFilters,
+        project: 'ALL',
+        village: 'ALL',
+      });
+      return;
+    }
+    const proj = projects.find((p) => p.id === projectId);
+    if (proj?.organizationId) {
+      setSelectedOrgId(proj.organizationId);
+    }
+    onChangeGeoFilters({
+      state: proj?.stateName || geoFilters.state,
+      district: proj?.districtName || geoFilters.district,
+      project: projectId,
+      village: 'ALL',
+    });
+  };
+
+  const handleSelectVillage = (villageName: string) => {
+    setOpenMenu(null);
+    onChangeGeoFilters({
+      ...geoFilters,
+      village: villageName,
+    });
+  };
+
+  const toggleClockFormat = () => {
+    setUse24Hour((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('cra_header_clock_24h', String(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  };
+
+  const formattedDate = useMemo(
+    () =>
+      now.toLocaleDateString('en-IN', {
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      }),
+    [now]
+  );
+
+  const formattedTime = useMemo(
+    () =>
+      now.toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: !use24Hour,
+      }),
+    [now, use24Hour]
+  );
+
+  const hasActiveScopeFilter =
+    selectedOrgId !== 'ALL' ||
+    geoFilters.project !== 'ALL' ||
+    geoFilters.village !== 'ALL';
+
+  const handleResetScope = () => {
+    setSelectedOrgId('ALL');
+    onChangeGeoFilters({
+      state: 'ALL',
+      district: 'ALL',
+      project: 'ALL',
+      village: 'ALL',
+    });
+    setOpenMenu(null);
+  };
+
+  return (
+    <div
+      ref={bannerRef}
+      role="region"
+      aria-label="Organization, Project, Working Coverage and Live Clock"
+      className="w-full bg-slate-950 text-slate-100 border-b border-slate-800 shrink-0 z-40 relative select-none"
+    >
+      <div className="px-4 lg:px-6 min-h-[52px] py-1.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-4 gap-y-1.5">
+        {/* Left & Center: Organization, Project, Working Clusters, Working Villages */}
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-2 min-w-0">
+          {/* 1. Organization Selector */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenMenu((m) => (m === 'org' ? null : 'org'))}
+              className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                openMenu === 'org'
+                  ? 'bg-slate-800 text-white'
+                  : 'hover:bg-slate-900 text-slate-100'
+              }`}
+              title="Switch Organization"
+            >
+              <Building2 className="w-4 h-4 text-blue-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-[10px] font-medium text-slate-400 leading-none">
+                  Organization
+                </div>
+                <div className="text-xs font-semibold text-white truncate max-w-[160px] xl:max-w-[220px] mt-0.5 flex items-center gap-1">
+                  <span className="truncate">{organizationDisplayName}</span>
+                  <ChevronDown
+                    className={`w-3 h-3 text-slate-400 shrink-0 transition-transform duration-150 ${
+                      openMenu === 'org' ? 'rotate-180 text-blue-400' : ''
+                    }`}
+                  />
+                </div>
+              </div>
+            </button>
+
+            {openMenu === 'org' && (
+              <div className="absolute left-0 top-full mt-1.5 w-72 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl py-1.5 z-50">
+                <div className="px-3 py-1.5 border-b border-slate-100 flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Select Organization
+                  </span>
+                  <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                    {organizations.length} total
+                  </span>
+                </div>
+                <div className="max-h-60 overflow-y-auto py-1">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectOrg('ALL')}
+                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+                      selectedOrgId === 'ALL'
+                        ? 'bg-blue-50 text-blue-700 font-semibold'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className="truncate">All Organizations</span>
+                    {selectedOrgId === 'ALL' && <Check className="w-3.5 h-3.5 shrink-0" />}
+                  </button>
+                  {organizations.length === 0 ? (
+                    <div className="px-3 py-3 text-xs text-slate-500">
+                      No organizations created yet.
+                    </div>
+                  ) : (
+                    organizations.map((org) => {
+                      const active = selectedOrgId === org.id;
+                      return (
+                        <button
+                          key={org.id}
+                          type="button"
+                          onClick={() => handleSelectOrg(org.id)}
+                          className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+                            active
+                              ? 'bg-blue-50 text-blue-700 font-semibold'
+                              : 'text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-medium">{org.name}</div>
+                            <div className="text-[11px] text-slate-500 truncate">
+                              {org.code} · {org.districtName}, {org.stateName}
+                            </div>
+                          </div>
+                          {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+                {canManageProjects && (
+                  <div className="border-t border-slate-100 pt-1 px-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onOpenProjectsManager();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 flex items-center gap-1.5 transition-colors"
+                    >
+                      <Settings className="w-3.5 h-3.5" />
+                      <span>Manage Organizations &amp; Projects</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <span className="h-7 w-px bg-slate-800 shrink-0" aria-hidden="true" />
+
+          {/* 2. Project Selector */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenMenu((m) => (m === 'project' ? null : 'project'))}
+              className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                openMenu === 'project'
+                  ? 'bg-slate-800 text-white'
+                  : 'hover:bg-slate-900 text-slate-100'
+              }`}
+              title="Switch Active Project"
+            >
+              <FolderKanban className="w-4 h-4 text-emerald-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-[10px] font-medium text-slate-400 leading-none">
+                  Project
+                </div>
+                <div className="text-xs font-semibold text-white truncate max-w-[160px] xl:max-w-[230px] mt-0.5 flex items-center gap-1">
+                  <span className="truncate">{projectDisplayName}</span>
+                  <ChevronDown
+                    className={`w-3 h-3 text-slate-400 shrink-0 transition-transform duration-150 ${
+                      openMenu === 'project' ? 'rotate-180 text-emerald-400' : ''
+                    }`}
+                  />
+                </div>
+              </div>
+            </button>
+
+            {openMenu === 'project' && (
+              <div className="absolute left-0 top-full mt-1.5 w-80 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl py-1.5 z-50">
+                <div className="px-3 py-1.5 border-b border-slate-100 flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Select Project
+                  </span>
+                  <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                    {scopedProjects.length} active
+                  </span>
+                </div>
+                <div className="max-h-64 overflow-y-auto py-1">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectProject('ALL')}
+                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+                      geoFilters.project === 'ALL'
+                        ? 'bg-blue-50 text-blue-700 font-semibold'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span>All Projects</span>
+                    {geoFilters.project === 'ALL' && <Check className="w-3.5 h-3.5 shrink-0" />}
+                  </button>
+                  {scopedProjects.length === 0 ? (
+                    <div className="px-3 py-3 text-xs text-slate-500">
+                      No projects found for the selected organization.
+                    </div>
+                  ) : (
+                    scopedProjects.map((proj) => {
+                      const isSelected = geoFilters.project === proj.id;
+                      const locSummary = [
+                        proj.districtName,
+                        proj.tehsil,
+                        proj.blockName,
+                        proj.clusterName,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+                      return (
+                        <button
+                          key={proj.id}
+                          type="button"
+                          onClick={() => handleSelectProject(proj.id)}
+                          className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+                            isSelected
+                              ? 'bg-blue-50 text-blue-700 font-semibold'
+                              : 'text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-medium">
+                              {proj.name}{' '}
+                              {proj.code && (
+                                <span className="text-slate-400 font-normal">
+                                  ({proj.code})
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 truncate">
+                              {locSummary || proj.stateName}
+                            </div>
+                          </div>
+                          {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+                {canManageProjects && (
+                  <div className="border-t border-slate-100 pt-1 px-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onOpenProjectsManager();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 flex items-center gap-1.5 transition-colors"
+                    >
+                      <Settings className="w-3.5 h-3.5" />
+                      <span>Create or Update Project Details</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <span className="h-7 w-px bg-slate-800 shrink-0" aria-hidden="true" />
+
+          {/* 3. Total Working Clusters */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenMenu((m) => (m === 'clusters' ? null : 'clusters'))}
+              className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                openMenu === 'clusters'
+                  ? 'bg-slate-800 text-white'
+                  : 'hover:bg-slate-900 text-slate-100'
+              }`}
+              title="View Working Clusters Breakdown"
+            >
+              <Layers className="w-4 h-4 text-amber-400 shrink-0" />
+              <div className="whitespace-nowrap">
+                <div className="text-[10px] font-medium text-slate-400 leading-none">
+                  Working Clusters
+                </div>
+                <div className="text-xs font-bold text-white font-mono tabular-nums mt-0.5 flex items-center gap-1">
+                  <span>{workingClusters.length}</span>
+                  <ChevronDown
+                    className={`w-3 h-3 text-slate-400 transition-transform duration-150 ${
+                      openMenu === 'clusters' ? 'rotate-180 text-amber-400' : ''
+                    }`}
+                  />
+                </div>
+              </div>
+            </button>
+
+            {openMenu === 'clusters' && (
+              <div className="absolute left-0 top-full mt-1.5 w-72 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl py-1.5 z-50">
+                <div className="px-3 py-1.5 border-b border-slate-100 flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Working Clusters
+                  </span>
+                  <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-700">
+                    {workingClusters.length} total
+                  </span>
+                </div>
+                <div className="max-h-60 overflow-y-auto divide-y divide-slate-100">
+                  {workingClusters.length === 0 ? (
+                    <div className="px-3 py-3 text-xs text-slate-500">
+                      No clusters recorded under the current scope.
+                    </div>
+                  ) : (
+                    workingClusters.map((c) => (
+                      <div
+                        key={c.name}
+                        className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800 truncate">
+                            {c.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {c.villages.size} village{c.villages.size === 1 ? '' : 's'}
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-mono tabular-nums text-slate-500 shrink-0">
+                          {c.records} entries
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <span className="h-7 w-px bg-slate-800 shrink-0" aria-hidden="true" />
+
+          {/* 4. Total Working Villages (Interactive Village Filter) */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenMenu((m) => (m === 'villages' ? null : 'villages'))}
+              className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                openMenu === 'villages' || geoFilters.village !== 'ALL'
+                  ? 'bg-slate-800 text-white'
+                  : 'hover:bg-slate-900 text-slate-100'
+              }`}
+              title="View or Filter by Working Village"
+            >
+              <MapPin className="w-4 h-4 text-sky-400 shrink-0" />
+              <div className="whitespace-nowrap">
+                <div className="text-[10px] font-medium text-slate-400 leading-none">
+                  Working Villages
+                </div>
+                <div className="text-xs font-bold text-white mt-0.5 flex items-center gap-1.5">
+                  <span className="font-mono tabular-nums">{workingVillages.length}</span>
+                  {geoFilters.village !== 'ALL' && (
+                    <>
+                      <span className="text-slate-500 font-normal" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="text-sky-300 font-semibold truncate max-w-[110px]">
+                        {geoFilters.village}
+                      </span>
+                    </>
+                  )}
+                  <ChevronDown
+                    className={`w-3 h-3 text-slate-400 transition-transform duration-150 ${
+                      openMenu === 'villages' ? 'rotate-180 text-sky-400' : ''
+                    }`}
+                  />
+                </div>
+              </div>
+            </button>
+
+            {openMenu === 'villages' && (
+              <div className="absolute left-0 top-full mt-1.5 w-72 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl py-1.5 z-50">
+                <div className="px-3 py-1.5 border-b border-slate-100 flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Working Villages (Click to Filter)
+                  </span>
+                  <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-700">
+                    {workingVillages.length} total
+                  </span>
+                </div>
+                <div className="max-h-64 overflow-y-auto py-1">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectVillage('ALL')}
+                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+                      geoFilters.village === 'ALL'
+                        ? 'bg-blue-50 text-blue-700 font-semibold'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span>All Working Villages ({workingVillages.length})</span>
+                    {geoFilters.village === 'ALL' && <Check className="w-3.5 h-3.5 shrink-0" />}
+                  </button>
+                  {workingVillages.length === 0 ? (
+                    <div className="px-3 py-3 text-xs text-slate-500">
+                      No villages recorded under the current scope.
+                    </div>
+                  ) : (
+                    workingVillages.map((v) => {
+                      const active = geoFilters.village === v.name;
+                      const clusterText = Array.from(v.clusters).join(', ');
+                      return (
+                        <button
+                          key={v.name}
+                          type="button"
+                          onClick={() => handleSelectVillage(v.name)}
+                          className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+                            active
+                              ? 'bg-blue-50 text-blue-700 font-semibold'
+                              : 'text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-medium">{v.name}</div>
+                            {clusterText && (
+                              <div className="text-[11px] text-slate-500 truncate">
+                                {clusterText}
+                              </div>
+                            )}
+                          </div>
+                          <span className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                              {v.records}
+                            </span>
+                            {active && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {hasActiveScopeFilter && (
+            <button
+              type="button"
+              onClick={handleResetScope}
+              className="ml-1 px-2 py-1 rounded-md text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+              title="Reset Organization, Project & Village filter"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Reset</span>
+            </button>
+          )}
+        </div>
+
+        {/* Right: Live Date & Time (Interactive 12h/24h toggle & period summary) */}
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setOpenMenu((m) => (m === 'clock' ? null : 'clock'))}
+            className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-right transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              openMenu === 'clock'
+                ? 'bg-slate-800 text-white'
+                : 'hover:bg-slate-900 text-slate-100'
+            }`}
+            title="Live Date & Time — Click to switch 12h / 24h format"
+          >
+            <CalendarClock className="w-4 h-4 text-slate-400 shrink-0" />
+            <div className="whitespace-nowrap leading-tight">
+              <div className="text-xs font-semibold text-white font-mono tabular-nums">
+                {formattedTime}
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                {formattedDate}
+              </div>
+            </div>
+          </button>
+
+          {openMenu === 'clock' && (
+            <div className="absolute right-0 top-full mt-1.5 w-64 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl p-3.5 z-50 space-y-3">
+              <div>
+                <div className="text-[11px] font-semibold text-slate-500">
+                  Current Date &amp; Time
+                </div>
+                <div className="text-lg font-bold text-slate-900 font-mono tabular-nums mt-0.5">
+                  {formattedTime}
+                </div>
+                <div className="text-xs text-slate-600 mt-0.5">
+                  {now.toLocaleDateString('en-IN', {
+                    weekday: 'long',
+                    day: '2-digit',
+                    month: 'long',
+                    year: 'numeric',
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+                <span>Reporting Year</span>
+                <span className="font-mono font-semibold text-slate-900">
+                  {getFinancialYearLabel(now)}
+                </span>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                <span className="text-xs text-slate-600">Clock Format</span>
+                <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (use24Hour) toggleClockFormat();
+                    }}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+                      !use24Hour
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    12-Hour
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!use24Hour) toggleClockFormat();
+                    }}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+                      use24Hour
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    24-Hour
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
