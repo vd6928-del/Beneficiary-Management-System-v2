@@ -673,6 +673,7 @@ export default function RainfallLogForm({
       clusterName: cluster.trim() || projectGeo.clusterName.trim() || undefined,
       villageName: village,
       entryDate: entryDateValue,
+      createdAt: matchedMonthlyRecord?.createdAt || new Date().toISOString(),
     };
   };
 
