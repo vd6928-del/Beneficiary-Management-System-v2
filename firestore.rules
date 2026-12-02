@@ -560,6 +560,55 @@ service cloud.firestore {
         hasValidAuditGeoMetadata(data);
     }
 
+    function isValidRainfallLog(data) {
+      return data.keys().hasAll([
+          'village', 'year', 'month', 'monthNumber', 'monthYear', 'gaugeType',
+          'totalMonthlyRainfallMm', 'totalRainyDays', 'totalDryDays',
+          'highest24HrRainfallMm', 'rainfallData',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'village', 'villageCode', 'gramPanchayat', 'cluster', 'stationId',
+          'gaugeType', 'gpsCoordinates', 'year', 'month', 'monthNumber',
+          'monthYear', 'observerName', 'observerMobile', 'standardObservationTime',
+          'totalMonthlyRainfallMm', 'normalRainfallMm', 'totalRainyDays',
+          'totalDryDays', 'highest24HrRainfallMm', 'highest24HrDate',
+          'departureFromNormalPct', 'observerSignatureDate', 'verifiedByDate',
+          'rainfallData', 'role', 'organizationId', 'organizationName',
+          'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
+          'blockName', 'clusterName', 'villageName', 'entryDate',
+          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt',
+          'updatedAt'
+        ]) &&
+        isBoundedString(data.village, 1, 120) &&
+        isOptionalBoundedString(data, 'villageCode', 60) &&
+        isOptionalBoundedString(data, 'gramPanchayat', 120) &&
+        isOptionalBoundedString(data, 'cluster', 120) &&
+        isOptionalBoundedString(data, 'stationId', 80) &&
+        data.gaugeType in ['Manual / Ordinary', 'Automatic (AWS)'] &&
+        isOptionalBoundedString(data, 'gpsCoordinates', 100) &&
+        isBoundedString(data.year, 1, 10) &&
+        isBoundedString(data.month, 1, 40) &&
+        data.monthNumber is int && data.monthNumber >= 1 && data.monthNumber <= 12 &&
+        isBoundedString(data.monthYear, 0, 60) &&
+        isOptionalBoundedString(data, 'observerName', 160) &&
+        isOptionalBoundedString(data, 'observerMobile', 30) &&
+        isOptionalBoundedString(data, 'standardObservationTime', 40) &&
+        (data.totalMonthlyRainfallMm is int || data.totalMonthlyRainfallMm is float) &&
+        (!('normalRainfallMm' in data) || data.normalRainfallMm == null ||
+          data.normalRainfallMm is int || data.normalRainfallMm is float) &&
+        data.totalRainyDays is int && data.totalRainyDays >= 0 && data.totalRainyDays <= 31 &&
+        data.totalDryDays is int && data.totalDryDays >= 0 && data.totalDryDays <= 31 &&
+        (data.highest24HrRainfallMm is int || data.highest24HrRainfallMm is float) &&
+        isOptionalBoundedString(data, 'highest24HrDate', 40) &&
+        (!('departureFromNormalPct' in data) || data.departureFromNormalPct == null ||
+          data.departureFromNormalPct is int || data.departureFromNormalPct is float) &&
+        isOptionalBoundedString(data, 'observerSignatureDate', 120) &&
+        isOptionalBoundedString(data, 'verifiedByDate', 120) &&
+        data.rainfallData is map &&
+        hasValidAuditGeoMetadata(data);
+    }
+
     function isValidOrganization(data) {
       return data.keys().hasAll([
           'name', 'code', 'stateName', 'districtName', 'description', 'status',
@@ -1263,6 +1312,46 @@ service cloud.firestore {
           'netPlanData', 'organizationId', 'organizationName', 'projectId',
           'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
           'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
+        ]) &&
+        canModifyDomainRecord(existing()) &&
+        hasVillageScope(incoming().village);
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isManagerOrAbove() &&
+        hasVillageScope(existing().village);
+    }
+
+    // 13b2. Form 11: Daily Rainfall Measurement & Rain Gauge Log Sheet
+    match /rainfall_logs/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
+      allow list: if isVerifiedUser() && (
+        isAdminOrStateIncharge() ||
+        hasVillageScope(resource.data.village) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidRainfallLog(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasVillageScope(incoming().village);
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidRainfallLog(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'village', 'villageCode', 'gramPanchayat', 'cluster', 'stationId',
+          'gaugeType', 'gpsCoordinates', 'year', 'month', 'monthNumber',
+          'monthYear', 'observerName', 'observerMobile', 'standardObservationTime',
+          'totalMonthlyRainfallMm', 'normalRainfallMm', 'totalRainyDays',
+          'totalDryDays', 'highest24HrRainfallMm', 'highest24HrDate',
+          'departureFromNormalPct', 'observerSignatureDate', 'verifiedByDate',
+          'rainfallData', 'organizationId', 'organizationName', 'projectId',
+          'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
+          'clusterName', 'villageName', 'entryDate', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
         hasVillageScope(incoming().village);

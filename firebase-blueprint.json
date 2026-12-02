@@ -573,6 +573,71 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["formId", "village", "responses", "submittedByUid", "submittedByEmail", "submittedByRole", "createdAt"]
+    },
+    "RainfallLog": {
+      "title": "RainfallLog",
+      "description": "Form 11 Daily Rainfall Measurement & Rain Gauge Log Sheet (monthly village register with day-level observations).",
+      "type": "object",
+      "properties": {
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "villageCode": { "type": "string", "maxLength": 60 },
+        "gramPanchayat": { "type": "string", "maxLength": 120 },
+        "cluster": { "type": "string", "maxLength": 120 },
+        "stationId": { "type": "string", "maxLength": 80 },
+        "gaugeType": { "type": "string", "enum": ["Manual / Ordinary", "Automatic (AWS)"] },
+        "gpsCoordinates": { "type": "string", "maxLength": 100 },
+        "year": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "month": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "monthNumber": { "type": "integer", "minimum": 1, "maximum": 12 },
+        "monthYear": { "type": "string", "maxLength": 60 },
+        "observerName": { "type": "string", "maxLength": 160 },
+        "observerMobile": { "type": "string", "maxLength": 30 },
+        "standardObservationTime": { "type": "string", "maxLength": 40 },
+        "totalMonthlyRainfallMm": { "type": "number" },
+        "normalRainfallMm": { "type": ["number", "null"] },
+        "totalRainyDays": { "type": "integer", "minimum": 0, "maximum": 31 },
+        "totalDryDays": { "type": "integer", "minimum": 0, "maximum": 31 },
+        "highest24HrRainfallMm": { "type": "number" },
+        "highest24HrDate": { "type": "string", "maxLength": 40 },
+        "departureFromNormalPct": { "type": ["number", "null"] },
+        "observerSignatureDate": { "type": "string", "maxLength": 120 },
+        "verifiedByDate": { "type": "string", "maxLength": 120 },
+        "rainfallData": { "type": "object" },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "organizationName": { "type": "string", "maxLength": 200 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "projectName": { "type": "string", "maxLength": 200 },
+        "stateName": { "type": "string", "maxLength": 120 },
+        "districtName": { "type": "string", "maxLength": 120 },
+        "tehsilName": { "type": "string", "maxLength": 120 },
+        "blockName": { "type": "string", "maxLength": 120 },
+        "clusterName": { "type": "string", "maxLength": 120 },
+        "villageName": { "type": "string", "maxLength": 120 },
+        "entryDate": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["admin", "state_incharge", "project_manager", "field_worker"] },
+        "assignedVillages": { "type": "array" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "village",
+        "year",
+        "month",
+        "monthNumber",
+        "monthYear",
+        "gaugeType",
+        "totalMonthlyRainfallMm",
+        "totalRainyDays",
+        "totalDryDays",
+        "highest24HrRainfallMm",
+        "rainfallData",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -631,6 +696,10 @@
     "/net_plans/{recordId}": {
       "schema": { "$ref": "#/entities/NetPlan" },
       "description": "Form 10 भूमि नियोजन पत्रिका (Net Planning Form) records."
+    },
+    "/rainfall_logs/{recordId}": {
+      "schema": { "$ref": "#/entities/RainfallLog" },
+      "description": "Form 11 Daily Rainfall Measurement & Rain Gauge Log Sheet records."
     },
     "/organizations/{orgId}": {
       "schema": { "$ref": "#/entities/Organization" },
