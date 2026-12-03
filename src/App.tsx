@@ -86,6 +86,9 @@ import ProjectManagement from './components/ProjectManagement';
 import TempFormBuilder from './components/TempFormBuilder';
 import PortalTopBanner from './components/PortalTopBanner';
 import LocationDirectory from './components/LocationDirectory';
+import SidebarCategoryDropdown, {
+  type CategorizableFormItem,
+} from './components/SidebarCategoryDropdown';
 
 // Icons
 import {
@@ -191,6 +194,7 @@ export default function App() {
   // Sidebar Navigation Dropdown States
   const [coreSystemsDropdownOpen, setCoreSystemsDropdownOpen] = useState<boolean>(false);
   const [predefinedDropdownOpen, setPredefinedDropdownOpen] = useState<boolean>(false);
+  const [categoryDropdownOpen, setCategoryDropdownOpen] = useState<boolean>(false);
   const [tempFormsDropdownOpen, setTempFormsDropdownOpen] = useState<boolean>(false);
   const [sidebarTempForms, setSidebarTempForms] = useState<CustomForm[]>([]);
   const [selectedTempFormId, setSelectedTempFormId] = useState<string | null>(null);
@@ -905,6 +909,30 @@ export default function App() {
     { id: 'dugwell', label: 'Dugwell Water Level', icon: Gauge },
   ] as const;
 
+  const categorizablePredefinedItems: CategorizableFormItem[] = [
+    {
+      key: 'directory',
+      label: 'Farmer Catalog',
+      icon: Users,
+      kind: 'master',
+      tabId: 'directory',
+    },
+    {
+      key: 'locationDirectory',
+      label: 'Location Directory',
+      icon: MapPinned,
+      kind: 'master',
+      tabId: 'locationDirectory',
+    },
+    ...tabs.slice(2).map((tab, idx) => ({
+      key: tab.id,
+      label: `Form ${idx + 1}: ${tab.label}`,
+      icon: tab.icon,
+      kind: 'predefined' as const,
+      tabId: tab.id,
+    })),
+  ];
+
   const villageScopeLabel =
     permissions.canViewAllVillages || profile.assignedVillages.length === 0
       ? 'All Villages'
@@ -1143,6 +1171,24 @@ export default function App() {
               )}
             </div>
           </div>
+
+          {/* DROPDOWN 1B: Category (16 Collapsible Thematic Category Groups) */}
+          <SidebarCategoryDropdown
+            isOpen={categoryDropdownOpen}
+            onToggleOpen={() => setCategoryDropdownOpen((prev) => !prev)}
+            activeTab={activeTab}
+            activeTempFormId={selectedTempFormId}
+            tempFormInitialMode={tempFormInitialMode}
+            predefinedItems={categorizablePredefinedItems}
+            tempForms={sidebarTempForms}
+            canDesignTempForms={Boolean(permissions.canDesignTempForms)}
+            onSelectTab={(tabId) => setActiveTab(tabId as ActiveTab)}
+            onOpenTempForm={(formId) => openTempFormsSection('fill', formId)}
+            onDesignNewTempForm={() => {
+              setTempFormsDropdownOpen(true);
+              openTempFormsSection('design', null);
+            }}
+          />
 
           {/* DROPDOWN 2: Temporary Data Collection Forms */}
           <div className="px-3">
