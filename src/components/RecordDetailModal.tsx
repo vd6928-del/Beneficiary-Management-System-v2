@@ -25,6 +25,8 @@ const HIDDEN_KEYS = new Set([
   'role',
   'budgetData',
   'netPlanData',
+  'rainfallData',
+  'dugwellData',
 ]);
 
 function formatLabel(key: string): string {
@@ -69,6 +71,19 @@ function formatLabel(key: string): string {
     actualExpenses: 'Actual Expenses (₹)',
     contributionAmount: 'Contribution Amount (₹)',
     khasraNo: 'Khasra No.',
+    villageCode: 'Village Code',
+    watershedName: 'Watershed / Micro-Watershed',
+    hydrologicalYear: 'Hydrological Year',
+    monitoringFrequency: 'Monitoring Frequency',
+    observerName: 'Facilitator / Observer Name',
+    totalObservationWells: 'Observation Wells Logged',
+    totalMeasurementsLogged: 'Water Level Readings Logged',
+    preMonsoonAvgBglM: 'Pre-Monsoon Avg (May, m bgl)',
+    postMonsoonAvgBglM: 'Post-Monsoon Avg (Nov, m bgl)',
+    netSeasonalRiseM: 'Net Seasonal Rise / Recharge (m)',
+    totalDrySiltedWells: 'Dry / Silted Wells Observed',
+    observerSignature: 'Observer Signature',
+    verifiedBy: 'Verified By (Coordinator / Engineer)',
     createdByEmail: 'Recorded By',
     createdAt: 'Created At',
   };

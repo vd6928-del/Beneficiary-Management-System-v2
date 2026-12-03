@@ -610,6 +610,54 @@ export default function AllFormsTableView({
           })),
         };
 
+      case 'dugwellLogs':
+        return {
+          formTitle: 'Form 12: Dugwell Groundwater Level Monitoring & Measurement',
+          openTabId: 'dugwell',
+          exportFileName: 'Table_Form12_Dugwell_Groundwater_Logs',
+          columns: [
+            { key: 'hydrologicalYear', label: 'Hydro Year' },
+            { key: 'projectName', label: 'Project' },
+            { key: 'districtName', label: 'District' },
+            { key: 'tehsilName', label: 'Tehsil' },
+            { key: 'cluster', label: 'Cluster' },
+            { key: 'gramPanchayat', label: 'Gram Panchayat' },
+            { key: 'village', label: 'Village' },
+            { key: 'monitoringFrequency', label: 'Frequency' },
+            { key: 'totalObservationWells', label: 'Wells', align: 'right', numeric: true },
+            { key: 'totalMeasurementsLogged', label: 'Readings', align: 'right', numeric: true },
+            { key: 'preMonsoonAvgBglM', label: 'Pre-Mon (m bgl)', align: 'right' },
+            { key: 'postMonsoonAvgBglM', label: 'Post-Mon (m bgl)', align: 'right' },
+            { key: 'netSeasonalRiseM', label: 'Net Rise (m)', align: 'right' },
+            { key: 'totalDrySiltedWells', label: 'Dry/Silted', align: 'right', numeric: true },
+          ],
+          rows: filtered.dugwellLogs.map((d) => ({
+            _rawRecord: d,
+            _tabId: 'dugwell',
+            _title: `Form 12: Dugwell Monitoring — ${d.village} (${d.hydrologicalYear})`,
+            _subtitle: `${d.cluster || d.clusterName || '—'} · ${d.totalObservationWells} wells · ${d.totalMeasurementsLogged} readings`,
+            hydrologicalYear: d.hydrologicalYear || '—',
+            projectName: d.projectName || '—',
+            districtName: d.districtName || '—',
+            tehsilName: d.tehsilName || '—',
+            cluster: d.cluster || d.clusterName || '—',
+            gramPanchayat: d.gramPanchayat || '—',
+            village: d.village,
+            monitoringFrequency: d.monitoringFrequency || 'Monthly',
+            totalObservationWells: toNum(d.totalObservationWells),
+            totalMeasurementsLogged: toNum(d.totalMeasurementsLogged),
+            preMonsoonAvgBglM:
+              typeof d.preMonsoonAvgBglM === 'number' ? d.preMonsoonAvgBglM.toFixed(2) : '—',
+            postMonsoonAvgBglM:
+              typeof d.postMonsoonAvgBglM === 'number' ? d.postMonsoonAvgBglM.toFixed(2) : '—',
+            netSeasonalRiseM:
+              typeof d.netSeasonalRiseM === 'number'
+                ? `${d.netSeasonalRiseM >= 0 ? '+' : ''}${d.netSeasonalRiseM.toFixed(2)}`
+                : '—',
+            totalDrySiltedWells: toNum(d.totalDrySiltedWells),
+          })),
+        };
+
       default: {
         // Temporary / Custom form selected
         if (selectedCustomForm) {
@@ -852,6 +900,25 @@ export default function AllFormsTableView({
             amountRs: 0,
             date: r.entryDate || formatDateShort(r.createdAt),
           })),
+          ...filtered.dugwellLogs.map((d) => ({
+            _rawRecord: d,
+            _tabId: 'dugwell',
+            _title: `Form 12: Dugwell Monitoring — ${d.village}`,
+            _subtitle: `${d.hydrologicalYear} · ${d.monitoringFrequency}`,
+            formName: 'Form 12: Dugwell Groundwater',
+            village: d.village,
+            district: d.districtName || 'Mandla',
+            state: d.stateName || 'Madhya Pradesh',
+            entityName: `${d.village} (${d.hydrologicalYear})`,
+            detail: `${d.totalObservationWells} wells · ${d.monitoringFrequency}${d.watershedName ? ` · ${d.watershedName}` : ''}`,
+            keyMetric:
+              typeof d.netSeasonalRiseM === 'number'
+                ? `${d.netSeasonalRiseM >= 0 ? '+' : ''}${d.netSeasonalRiseM.toFixed(2)} m rise (${d.totalMeasurementsLogged} logs)`
+                : `${toNum(d.totalMeasurementsLogged)} readings`,
+            areaHa: 0,
+            amountRs: 0,
+            date: d.entryDate || formatDateShort(d.createdAt),
+          })),
         ];
 
         return {
@@ -988,7 +1055,7 @@ export default function AllFormsTableView({
                   Master Beneficiary Catalog ({filtered.beneficiaries.length})
                 </option>
               </optgroup>
-              <optgroup label="Pre-defined Forms (1–11)">
+              <optgroup label="Pre-defined Forms (1–12)">
                 <option value="activities">
                   Form 1: CRA Activities ({filtered.activities.length})
                 </option>
@@ -1021,6 +1088,9 @@ export default function AllFormsTableView({
                 </option>
                 <option value="rainfallLogs">
                   Form 11: Daily Rainfall Measurement ({filtered.rainfallLogs.length})
+                </option>
+                <option value="dugwellLogs">
+                  Form 12: Dugwell Groundwater Monitoring ({filtered.dugwellLogs.length})
                 </option>
               </optgroup>
               {filtered.customForms.length > 0 && (

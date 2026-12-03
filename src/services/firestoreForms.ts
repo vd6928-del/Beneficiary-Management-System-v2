@@ -47,6 +47,7 @@ export const FORM_COLLECTIONS: Record<ModuleKey, string> = {
   waterBudgets: 'water_budgets',
   netPlans: 'net_plans',
   rainfallLogs: 'rainfall_logs',
+  dugwellLogs: 'dugwell_logs',
 };
 
 export interface AuditGeoActor {

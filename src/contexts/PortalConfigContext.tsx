@@ -15,6 +15,7 @@ import { useAuth } from './AuthContext';
 import {
   VILLAGES,
   type DropdownOptionRecord,
+  type LocationDirectoryEntry,
   type OrganizationRecord,
   type ProjectLocation,
   type ProjectRecord,
@@ -29,13 +30,40 @@ import {
   deleteDropdownOptionRecord,
   subscribeDropdownOptions,
 } from '../db/dropdownOptions';
+import { subscribeLocationDirectory } from '../db/locationDirectory';
 
 const LOCAL_DROPDOWN_FALLBACK_KEY = 'cra_portal_custom_dropdown_options_v1';
+const STALE_CLUSTER_CLEANUP_KEY = 'cra_cleanup_cluster_indore_ratlam_v1';
+const STALE_CLUSTER_VALUES = new Set(['indore', 'ratlam']);
+
+function isStaleClusterOption(opt: DropdownOptionRecord): boolean {
+  return (
+    opt.fieldKey === 'cluster_name' &&
+    STALE_CLUSTER_VALUES.has(String(opt.value || '').trim().toLowerCase())
+  );
+}
+
+function isStaleClusterCleanupDone(): boolean {
+  try {
+    return localStorage.getItem(STALE_CLUSTER_CLEANUP_KEY) === 'done';
+  } catch {
+    return false;
+  }
+}
+
+function markStaleClusterCleanupDone(): void {
+  try {
+    localStorage.setItem(STALE_CLUSTER_CLEANUP_KEY, 'done');
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 interface PortalConfigContextValue {
   organizations: OrganizationRecord[];
   projects: ProjectRecord[];
   projectLocations: ProjectLocation[];
+  locationDirectory: LocationDirectoryEntry[];
   dropdownOptions: DropdownOptionRecord[];
   canManageDropdowns: boolean;
   refreshConfig: () => Promise<void>;
@@ -59,7 +87,11 @@ function loadLocalDropdownFallback(): DropdownOptionRecord[] {
     const raw = localStorage.getItem(LOCAL_DROPDOWN_FALLBACK_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    if (!isStaleClusterCleanupDone()) {
+      return parsed.filter((item) => !isStaleClusterOption(item));
+    }
+    return parsed;
   } catch {
     return [];
   }
@@ -92,6 +124,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
   const [organizations, setOrganizations] = useState<OrganizationRecord[]>([]);
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [projectLocations, setProjectLocations] = useState<ProjectLocation[]>([]);
+  const [locationDirectory, setLocationDirectory] = useState<LocationDirectoryEntry[]>([]);
   const [dropdownOptions, setDropdownOptions] = useState<DropdownOptionRecord[]>(() =>
     loadLocalDropdownFallback()
   );
@@ -108,6 +141,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       setOrganizations([]);
       setProjects([]);
       setProjectLocations([]);
+      setLocationDirectory([]);
       return;
     }
     try {
@@ -124,6 +158,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       setOrganizations([]);
       setProjects([]);
       setProjectLocations([]);
+      setLocationDirectory([]);
       return;
     }
 
@@ -149,6 +184,27 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
 
     const unsubDropdowns = subscribeDropdownOptions(
       (opts) => {
+        if (!isStaleClusterCleanupDone()) {
+          const stale = opts.filter(isStaleClusterOption);
+          const cleaned = opts.filter((o) => !isStaleClusterOption(o));
+          setDropdownOptions(cleaned);
+          saveLocalDropdownFallback(cleaned);
+
+          if (stale.length === 0) {
+            markStaleClusterCleanupDone();
+          } else if (canManageDropdowns) {
+            void Promise.allSettled(
+              stale.map((item) =>
+                item.id.startsWith('local_')
+                  ? Promise.resolve(true)
+                  : deleteDropdownOptionRecord(item.id)
+              )
+            ).then(() => {
+              markStaleClusterCleanupDone();
+            });
+          }
+          return;
+        }
         setDropdownOptions(opts);
         saveLocalDropdownFallback(opts);
       },
@@ -157,12 +213,20 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       }
     );
 
+    const unsubLocationDirectory = subscribeLocationDirectory(
+      (entries) => setLocationDirectory(entries),
+      () => {
+        // Non-blocking if location_directory rules are pending deployment
+      }
+    );
+
     return () => {
       unsubOrgs();
       unsubProjects();
       unsubDropdowns();
+      unsubLocationDirectory();
     };
-  }, [profile, refreshConfig]);
+  }, [profile, canManageDropdowns, refreshConfig]);
 
   const getCustomOptionsForField = useCallback(
     (fieldKey: string) =>
@@ -257,11 +321,12 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
         'Madhya Pradesh',
         ...organizations.map((o) => o.stateName),
         ...projects.map((p) => p.stateName),
+        ...locationDirectory.map((l) => l.stateName),
         ...dropdownOptions
           .filter((d) => d.fieldKey === 'state_name')
           .map((d) => d.value),
       ]),
-    [organizations, projects, dropdownOptions]
+    [organizations, projects, locationDirectory, dropdownOptions]
   );
 
   const allDistricts = useMemo(
@@ -270,11 +335,12 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
         'Mandla',
         ...organizations.map((o) => o.districtName),
         ...projects.map((p) => p.districtName),
+        ...locationDirectory.map((l) => l.districtName),
         ...dropdownOptions
           .filter((d) => d.fieldKey === 'district_name')
           .map((d) => d.value),
       ]),
-    [organizations, projects, dropdownOptions]
+    [organizations, projects, locationDirectory, dropdownOptions]
   );
 
   const allTehsils = useMemo(
@@ -287,11 +353,12 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
         'Nainpur',
         ...projects.map((p) => p.tehsil),
         ...projectLocations.map((l) => l.tehsil),
+        ...locationDirectory.map((l) => l.tehsilName),
         ...dropdownOptions
           .filter((d) => d.fieldKey === 'tehsil_name')
           .map((d) => d.value),
       ]),
-    [projects, projectLocations, dropdownOptions]
+    [projects, projectLocations, locationDirectory, dropdownOptions]
   );
 
   const allBlocks = useMemo(
@@ -304,11 +371,12 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
         'Narayanganj',
         ...projects.map((p) => p.blockName),
         ...projectLocations.map((l) => l.block),
+        ...locationDirectory.map((l) => l.blockName),
         ...dropdownOptions
           .filter((d) => d.fieldKey === 'block_name')
           .map((d) => d.value),
       ]),
-    [projects, projectLocations, dropdownOptions]
+    [projects, projectLocations, locationDirectory, dropdownOptions]
   );
 
   const allClusters = useMemo(
@@ -319,11 +387,12 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
         'Cluster-C',
         ...projects.map((p) => p.clusterName),
         ...projectLocations.map((l) => l.cluster),
+        ...locationDirectory.map((l) => l.clusterName),
         ...dropdownOptions
           .filter((d) => d.fieldKey === 'cluster_name')
           .map((d) => d.value),
       ]),
-    [projects, projectLocations, dropdownOptions]
+    [projects, projectLocations, locationDirectory, dropdownOptions]
   );
 
   const allVillages = useMemo(
@@ -331,28 +400,31 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       dedupeStrings([
         ...VILLAGES,
         ...projectLocations.map((l) => l.village),
+        ...locationDirectory.map((l) => l.villageName),
         ...dropdownOptions
           .filter((d) => d.fieldKey === 'village_name')
           .map((d) => d.value),
       ]),
-    [projectLocations, dropdownOptions]
+    [projectLocations, locationDirectory, dropdownOptions]
   );
 
   const allGramPanchayats = useMemo(
     () =>
       dedupeStrings([
         ...projectLocations.map((l) => l.gramPanchayat),
+        ...locationDirectory.map((l) => l.gramPanchayat),
         ...dropdownOptions
           .filter((d) => d.fieldKey === 'gram_panchayat')
           .map((d) => d.value),
       ]),
-    [projectLocations, dropdownOptions]
+    [projectLocations, locationDirectory, dropdownOptions]
   );
 
   const value: PortalConfigContextValue = {
     organizations,
     projects,
     projectLocations,
+    locationDirectory,
     dropdownOptions,
     canManageDropdowns,
     refreshConfig,

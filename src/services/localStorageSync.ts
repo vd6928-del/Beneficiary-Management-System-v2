@@ -54,6 +54,10 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
   rainfallLogs: 'rainfallLogs',
   daily_rainfall: 'rainfallLogs',
   form11_rainfall: 'rainfallLogs',
+  dugwell_logs: 'dugwellLogs',
+  dugwellLogs: 'dugwellLogs',
+  dugwell_monitoring: 'dugwellLogs',
+  form12_dugwell: 'dugwellLogs',
 };
 
 export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
@@ -69,6 +73,7 @@ export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   waterBudgets: 'Form 9: Water Budget',
   netPlans: 'Form 10: भूमि नियोजन पत्रिका (Net Plan)',
   rainfallLogs: 'Form 11: Daily Rainfall Log Sheet',
+  dugwellLogs: 'Form 12: Dugwell Groundwater Monitoring',
 };
 
 export interface LocalStorageSyncCandidate {
@@ -86,6 +91,9 @@ export interface LocalStorageScanResult {
 function inferModuleFromRecord(row: Record<string, unknown>): ModuleKey | null {
   if ('topicOfFFS' in row || 'dateOfFFS' in row || 'totalPresenceIncludingPrevious' in row) {
     return 'ffsLogs';
+  }
+  if ('dugwellData' in row || 'hydrologicalYear' in row || 'monitoringFrequency' in row) {
+    return 'dugwellLogs';
   }
   if ('rainfallData' in row || 'totalMonthlyRainfallMm' in row || 'gaugeType' in row) {
     return 'rainfallLogs';
@@ -234,6 +242,8 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
       return `${village}|${String(row.farmerName || '').trim().toLowerCase()}|${String(row.khasraNo || '').trim().toLowerCase()}`;
     case 'rainfallLogs':
       return `${village}|${String(row.year || '').trim()}|${String(row.month || '').trim().toLowerCase()}`;
+    case 'dugwellLogs':
+      return `${village}|${String(row.hydrologicalYear || '').trim()}|${String(row.watershedName || '').trim().toLowerCase()}`;
   }
 }
 
@@ -329,6 +339,7 @@ export async function buildFullFirestoreBackup(
     waterBudgets: unknown[];
     netPlans: unknown[];
     rainfallLogs: unknown[];
+    dugwellLogs: unknown[];
   },
   actor: UserProfile
 ): Promise<Record<string, unknown>> {
@@ -378,6 +389,7 @@ export async function buildFullFirestoreBackup(
     water_budgets: domainData.waterBudgets,
     net_plans: domainData.netPlans,
     rainfall_logs: domainData.rainfallLogs,
+    dugwell_logs: domainData.dugwellLogs,
     projects: projectsBundle.projects,
     projects_locations: projectsBundle.locations,
     projects_team: projectsBundle.teamMembers,

@@ -32,7 +32,8 @@ export type ModuleKey =
   | 'cropDemoRecords'
   | 'waterBudgets'
   | 'netPlans'
-  | 'rainfallLogs';
+  | 'rainfallLogs'
+  | 'dugwellLogs';
 
 export interface UserProfile {
   id: string;
@@ -118,6 +119,21 @@ export interface DropdownOptionRecord {
   createdByEmail: string;
   createdByRole: SecurityRole;
   createdAt: string;
+}
+
+export interface LocationDirectoryEntry {
+  id: string;
+  stateName: string;
+  districtName: string;
+  tehsilName: string;
+  blockName: string;
+  clusterName: string;
+  gramPanchayat: string;
+  villageName: string;
+  createdByUid: string;
+  createdByEmail: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ProjectLocation {
@@ -740,4 +756,56 @@ export interface Form11RainfallRecord extends RecordAuditGeoMetadata {
   verifiedByDate: string;
   rainfallData: RainfallLogData;
 }
+
+// Form 12: Dugwell Groundwater Level Monitoring & Measurement Form
+export interface DugwellBaselineRow {
+  wellCode: string; // W-01..W-06+
+  ownerName: string; // Owner Name & Father/Husband
+  gpsCoordinates: string; // Lat / Long
+  yearOfConst: string; // Year of Construction
+  wellDiameterM: string; // Well Dia. (m)
+  parapetHeightM: string; // Parapet Height (agl, m)
+  totalDepthFromMpM: string; // Total Depth from MP (m)
+  liningType: '' | 'P' | 'K' | 'R'; // P = Pucca/Lined, K = Kuchha/Unlined, R = Ring Well
+  pumpingMode: '' | 'E' | 'D' | 'S' | 'M'; // E = Electric, D = Diesel, S = Solar, M = Manual/None
+}
+
+export interface DugwellMeasurementRow {
+  srNo: number;
+  wellCode: string;
+  observationDateTime: string;
+  depthToWaterMpM: string; // Depth to Water from MP (A) [m]
+  parapetHeightM: string; // Parapet Height (B) [m]
+  waterLevelBglM: string; // Water Level bgl (A - B) [m]
+  waterColumnM: string; // Water Column [m] = Total Depth - A
+  wellStatus: '' | 'Static' | 'Pumping' | 'Dry' | 'Silted';
+  waterQualityRemarks: string;
+}
+
+export interface DugwellMonitoringData {
+  baselineWells: DugwellBaselineRow[];
+  measurementLogs: DugwellMeasurementRow[];
+}
+
+export interface Form12DugwellRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village: VillageType;
+  villageCode: string;
+  gramPanchayat: string;
+  cluster: string;
+  watershedName: string;
+  hydrologicalYear: string; // e.g. "2025-26"
+  monitoringFrequency: 'Monthly' | 'Pre & Post Monsoon';
+  observerName: string;
+  totalObservationWells: number;
+  totalMeasurementsLogged: number;
+  preMonsoonAvgBglM?: number | null;
+  postMonsoonAvgBglM?: number | null;
+  netSeasonalRiseM?: number | null;
+  totalDrySiltedWells: number;
+  observerSignature: string;
+  verifiedBy: string;
+  dugwellData: DugwellMonitoringData;
+}
+
 

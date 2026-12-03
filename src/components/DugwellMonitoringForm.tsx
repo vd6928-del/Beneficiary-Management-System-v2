@@ -1,0 +1,2278 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  Droplet,
+  Edit2,
+  Eye,
+  FolderKanban,
+  Info,
+  MapPin,
+  MapPinned,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type {
+  DugwellBaselineRow,
+  DugwellMeasurementRow,
+  Form12DugwellRecord,
+  LocationDirectoryEntry,
+} from '../types';
+import { useAuth } from '../contexts/AuthContext';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
+import { canAccessVillage, canModifyRecord } from '../lib/roles';
+import { DropdownManagerButton, ManagedDropdown } from './FormFieldControls';
+import RecordDetailModal from './RecordDetailModal';
+
+interface DugwellMonitoringFormProps {
+  dugwellLogs: Form12DugwellRecord[];
+  onAdd: (record: Form12DugwellRecord) => Promise<void> | void;
+  onUpdate: (record: Form12DugwellRecord) => Promise<void> | void;
+  onDelete: (id: string) => Promise<void> | void;
+  onExportCSV: (rows: Record<string, any>[], filename: string) => void;
+  hideSummaryTable?: boolean;
+  hideEntryForm?: boolean;
+  onShowEntryForm?: () => void;
+  externalEditRecord?: Form12DugwellRecord | null;
+  onClearExternalEdit?: () => void;
+  onOpenLocationDirectory?: () => void;
+}
+
+const HYDROLOGICAL_YEARS = [
+  '2023-24',
+  '2024-25',
+  '2025-26',
+  '2026-27',
+  '2027-28',
+  '2028-29',
+  '2029-30',
+];
+
+function getDefaultHydrologicalYear(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  const start = m >= 6 ? y : y - 1;
+  return `${start}-${String(start + 1).slice(-2)}`;
+}
+
+function createInitialBaselineWells(count = 6): DugwellBaselineRow[] {
+  return Array.from({ length: count }, (_, idx) => ({
+    wellCode: `W-${String(idx + 1).padStart(2, '0')}`,
+    ownerName: '',
+    gpsCoordinates: '',
+    yearOfConst: '',
+    wellDiameterM: '',
+    parapetHeightM: '',
+    totalDepthFromMpM: '',
+    liningType: '',
+    pumpingMode: '',
+  }));
+}
+
+function createInitialMeasurementRows(count = 18): DugwellMeasurementRow[] {
+  return Array.from({ length: count }, (_, idx) => ({
+    srNo: idx + 1,
+    wellCode: '',
+    observationDateTime: '',
+    depthToWaterMpM: '',
+    parapetHeightM: '',
+    waterLevelBglM: '',
+    waterColumnM: '',
+    wellStatus: '',
+    waterQualityRemarks: '',
+  }));
+}
+
+function parseNumeric(val: string | number | undefined | null): number | null {
+  if (val === undefined || val === null) return null;
+  const s = String(val).trim();
+  if (!s) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function dedupeStrings(items: Array<string | undefined | null>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of items) {
+    const clean = String(raw || '').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+}
+
+function computeRowDerivedValues(
+  row: DugwellMeasurementRow,
+  wellMap: Map<string, DugwellBaselineRow>
+): { waterLevelBgl: number | null; waterColumn: number | null } {
+  const depthA = parseNumeric(row.depthToWaterMpM);
+  const linkedWell = row.wellCode ? wellMap.get(row.wellCode.trim().toUpperCase()) : undefined;
+  const parapetB =
+    parseNumeric(row.parapetHeightM) ??
+    (linkedWell ? parseNumeric(linkedWell.parapetHeightM) : null);
+  const totalDepth = linkedWell ? parseNumeric(linkedWell.totalDepthFromMpM) : null;
+
+  const waterLevelBgl =
+    depthA !== null && parapetB !== null ? Number((depthA - parapetB).toFixed(2)) : null;
+  const waterColumn =
+    depthA !== null && totalDepth !== null
+      ? Number(Math.max(0, totalDepth - depthA).toFixed(2))
+      : null;
+
+  return { waterLevelBgl, waterColumn };
+}
+
+function getObservationMonth(dateTimeStr: string): number | null {
+  if (!dateTimeStr || dateTimeStr.length < 7) return null;
+  const parts = dateTimeStr.slice(0, 10).split('-');
+  if (parts.length < 2) return null;
+  const m = Number(parts[1]);
+  return Number.isFinite(m) && m >= 1 && m <= 12 ? m : null;
+}
+
+export default function DugwellMonitoringForm({
+  dugwellLogs,
+  onAdd,
+  onUpdate,
+  onDelete,
+  onExportCSV,
+  hideSummaryTable = false,
+  hideEntryForm = false,
+  onShowEntryForm,
+  externalEditRecord = null,
+  onClearExternalEdit,
+  onOpenLocationDirectory,
+}: DugwellMonitoringFormProps) {
+  const { profile, permissions } = useAuth();
+  const {
+    projects,
+    projectLocations,
+    locationDirectory,
+    allDistricts,
+    allTehsils,
+    allClusters,
+    allGramPanchayats,
+    allVillages,
+  } = usePortalConfig();
+
+  // Pre-Form Selection State (mapped to saved records in Location Directory)
+  const [selectedProjectId, setSelectedProjectId] = useState('');
+  const [selectedProjectName, setSelectedProjectName] = useState('');
+  const [selectedOrgId, setSelectedOrgId] = useState('');
+  const [selectedOrgName, setSelectedOrgName] = useState('');
+  const [selectedState, setSelectedState] = useState('');
+  const [selectedDistrict, setSelectedDistrict] = useState('');
+  const [selectedTehsil, setSelectedTehsil] = useState('');
+  const [selectedBlock, setSelectedBlock] = useState('');
+  const [selectedCluster, setSelectedCluster] = useState('');
+  const [selectedGramPanchayat, setSelectedGramPanchayat] = useState('');
+  const [selectedVillage, setSelectedVillage] = useState('');
+  const [selectedLocationEntryId, setSelectedLocationEntryId] = useState('');
+
+  // Section 1: Administrative & Monitoring Cluster Details
+  const [villageCode, setVillageCode] = useState('');
+  const [watershedName, setWatershedName] = useState('');
+  const [hydrologicalYear, setHydrologicalYear] = useState(getDefaultHydrologicalYear);
+  const [monitoringFrequency, setMonitoringFrequency] = useState<
+    'Monthly' | 'Pre & Post Monsoon'
+  >('Monthly');
+  const [observerName, setObserverName] = useState(profile?.displayName || '');
+
+  // Section 2: Observation Dugwell Baseline Inventory
+  const [baselineWells, setBaselineWells] = useState<DugwellBaselineRow[]>(() =>
+    createInitialBaselineWells(6)
+  );
+
+  // Section 3: Water Level Measurement Log
+  const [measurementLogs, setMeasurementLogs] = useState<DugwellMeasurementRow[]>(() =>
+    createInitialMeasurementRows(18)
+  );
+
+  // Section 4: Seasonal Summary Overrides & Signatures
+  const [preMonsoonOverride, setPreMonsoonOverride] = useState('');
+  const [postMonsoonOverride, setPostMonsoonOverride] = useState('');
+  const [drySiltedOverride, setDrySiltedOverride] = useState('');
+  const [observerSignature, setObserverSignature] = useState('');
+  const [verifiedBy, setVerifiedBy] = useState('');
+
+  // Edit / UI State
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [formNotice, setFormNotice] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [viewingRecord, setViewingRecord] = useState<Form12DugwellRecord | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Table Filters
+  const [tableSearch, setTableSearch] = useState('');
+  const [tableVillageFilter, setTableVillageFilter] = useState('');
+  const [tableYearFilter, setTableYearFilter] = useState('');
+
+  // Scope-authorized Location Directory records
+  const authorizedLocationDirectory = useMemo(() => {
+    if (!profile) return locationDirectory;
+    return locationDirectory.filter(
+      (entry) =>
+        !entry.villageName ||
+        canAccessVillage(profile.role, profile.assignedVillages, entry.villageName)
+    );
+  }, [locationDirectory, profile]);
+
+  const hasSavedDirectory = authorizedLocationDirectory.length > 0;
+
+  // Cascading Location Directory Option Lists (District -> Tehsil -> Cluster -> GP -> Village)
+  const districtChoices = useMemo(() => {
+    if (hasSavedDirectory) {
+      return dedupeStrings(authorizedLocationDirectory.map((e) => e.districtName)).sort(
+        (a, b) => a.localeCompare(b)
+      );
+    }
+    return dedupeStrings([
+      ...projects.map((p) => p.districtName),
+      ...allDistricts,
+    ]);
+  }, [hasSavedDirectory, authorizedLocationDirectory, projects, allDistricts]);
+
+  const tehsilChoices = useMemo(() => {
+    if (hasSavedDirectory) {
+      const matched = authorizedLocationDirectory.filter(
+        (e) =>
+          !selectedDistrict ||
+          e.districtName.toLowerCase() === selectedDistrict.toLowerCase()
+      );
+      return dedupeStrings(matched.map((e) => e.tehsilName)).sort((a, b) =>
+        a.localeCompare(b)
+      );
+    }
+    return dedupeStrings([
+      ...projectLocations.map((l) => l.tehsil),
+      ...allTehsils,
+    ]);
+  }, [hasSavedDirectory, authorizedLocationDirectory, selectedDistrict, projectLocations, allTehsils]);
+
+  const clusterChoices = useMemo(() => {
+    if (hasSavedDirectory) {
+      const matched = authorizedLocationDirectory.filter(
+        (e) =>
+          (!selectedDistrict ||
+            e.districtName.toLowerCase() === selectedDistrict.toLowerCase()) &&
+          (!selectedTehsil ||
+            e.tehsilName.toLowerCase() === selectedTehsil.toLowerCase())
+      );
+      return dedupeStrings(matched.map((e) => e.clusterName)).sort((a, b) =>
+        a.localeCompare(b)
+      );
+    }
+    return dedupeStrings([
+      ...projectLocations.map((l) => l.cluster),
+      ...allClusters,
+    ]);
+  }, [
+    hasSavedDirectory,
+    authorizedLocationDirectory,
+    selectedDistrict,
+    selectedTehsil,
+    projectLocations,
+    allClusters,
+  ]);
+
+  const gramPanchayatChoices = useMemo(() => {
+    if (hasSavedDirectory) {
+      const matched = authorizedLocationDirectory.filter(
+        (e) =>
+          (!selectedDistrict ||
+            e.districtName.toLowerCase() === selectedDistrict.toLowerCase()) &&
+          (!selectedTehsil ||
+            e.tehsilName.toLowerCase() === selectedTehsil.toLowerCase()) &&
+          (!selectedCluster ||
+            e.clusterName.toLowerCase() === selectedCluster.toLowerCase())
+      );
+      return dedupeStrings(matched.map((e) => e.gramPanchayat)).sort((a, b) =>
+        a.localeCompare(b)
+      );
+    }
+    return dedupeStrings([
+      ...projectLocations.map((l) => l.gramPanchayat),
+      ...allGramPanchayats,
+    ]);
+  }, [
+    hasSavedDirectory,
+    authorizedLocationDirectory,
+    selectedDistrict,
+    selectedTehsil,
+    selectedCluster,
+    projectLocations,
+    allGramPanchayats,
+  ]);
+
+  const villageChoices = useMemo(() => {
+    if (hasSavedDirectory) {
+      const matched = authorizedLocationDirectory.filter(
+        (e) =>
+          (!selectedDistrict ||
+            e.districtName.toLowerCase() === selectedDistrict.toLowerCase()) &&
+          (!selectedTehsil ||
+            e.tehsilName.toLowerCase() === selectedTehsil.toLowerCase()) &&
+          (!selectedCluster ||
+            e.clusterName.toLowerCase() === selectedCluster.toLowerCase()) &&
+          (!selectedGramPanchayat ||
+            e.gramPanchayat.toLowerCase() === selectedGramPanchayat.toLowerCase())
+      );
+      return dedupeStrings(matched.map((e) => e.villageName)).sort((a, b) =>
+        a.localeCompare(b)
+      );
+    }
+    const fallback = dedupeStrings([
+      ...projectLocations.map((l) => l.village),
+      ...allVillages,
+    ]);
+    if (!profile) return fallback;
+    return fallback.filter((v) =>
+      canAccessVillage(profile.role, profile.assignedVillages, v)
+    );
+  }, [
+    hasSavedDirectory,
+    authorizedLocationDirectory,
+    selectedDistrict,
+    selectedTehsil,
+    selectedCluster,
+    selectedGramPanchayat,
+    projectLocations,
+    allVillages,
+    profile,
+  ]);
+
+  // Matched Location Directory record for current selection
+  const matchedDirectoryEntry = useMemo<LocationDirectoryEntry | null>(() => {
+    if (!hasSavedDirectory) return null;
+    if (selectedLocationEntryId) {
+      const exact = authorizedLocationDirectory.find(
+        (e) => e.id === selectedLocationEntryId
+      );
+      if (exact) return exact;
+    }
+    if (!selectedVillage) return null;
+    return (
+      authorizedLocationDirectory.find(
+        (e) =>
+          e.villageName.toLowerCase() === selectedVillage.toLowerCase() &&
+          (!selectedDistrict ||
+            e.districtName.toLowerCase() === selectedDistrict.toLowerCase()) &&
+          (!selectedTehsil ||
+            e.tehsilName.toLowerCase() === selectedTehsil.toLowerCase()) &&
+          (!selectedCluster ||
+            e.clusterName.toLowerCase() === selectedCluster.toLowerCase()) &&
+          (!selectedGramPanchayat ||
+            e.gramPanchayat.toLowerCase() === selectedGramPanchayat.toLowerCase())
+      ) ||
+      authorizedLocationDirectory.find(
+        (e) => e.villageName.toLowerCase() === selectedVillage.toLowerCase()
+      ) ||
+      null
+    );
+  }, [
+    hasSavedDirectory,
+    selectedLocationEntryId,
+    authorizedLocationDirectory,
+    selectedVillage,
+    selectedDistrict,
+    selectedTehsil,
+    selectedCluster,
+    selectedGramPanchayat,
+  ]);
+
+  // Pre-Form Selection Handlers
+  const applyLocationDirectoryEntry = (entry: LocationDirectoryEntry | null) => {
+    if (!entry) {
+      setSelectedLocationEntryId('');
+      return;
+    }
+    setSelectedLocationEntryId(entry.id);
+    setSelectedState(entry.stateName);
+    setSelectedDistrict(entry.districtName);
+    setSelectedTehsil(entry.tehsilName);
+    setSelectedBlock(entry.blockName);
+    setSelectedCluster(entry.clusterName);
+    setSelectedGramPanchayat(entry.gramPanchayat);
+    setSelectedVillage(entry.villageName);
+  };
+
+  const handleProjectSelect = (projId: string) => {
+    setSelectedProjectId(projId);
+    const proj = projects.find((p) => p.id === projId);
+    if (!proj) {
+      setSelectedProjectName('');
+      setSelectedOrgId('');
+      setSelectedOrgName('');
+      return;
+    }
+    setSelectedProjectName(proj.name);
+    setSelectedOrgId(proj.organizationId || '');
+    setSelectedOrgName(proj.organizationName || '');
+
+    // Gently align District from Project if none selected yet and exists in choices
+    if (!selectedDistrict && proj.districtName) {
+      const matchDist = districtChoices.find(
+        (d) => d.toLowerCase() === proj.districtName.toLowerCase()
+      );
+      if (matchDist) {
+        setSelectedDistrict(matchDist);
+        if (proj.stateName) setSelectedState(proj.stateName);
+      }
+    }
+  };
+
+  const handleDistrictSelect = (nextDistrict: string) => {
+    setSelectedLocationEntryId('');
+    setSelectedDistrict(nextDistrict);
+    setSelectedTehsil('');
+    setSelectedBlock('');
+    setSelectedCluster('');
+    setSelectedGramPanchayat('');
+    setSelectedVillage('');
+    if (nextDistrict && hasSavedDirectory) {
+      const firstMatch = authorizedLocationDirectory.find(
+        (e) => e.districtName.toLowerCase() === nextDistrict.toLowerCase()
+      );
+      if (firstMatch?.stateName) {
+        setSelectedState(firstMatch.stateName);
+      }
+    }
+  };
+
+  const handleTehsilSelect = (nextTehsil: string) => {
+    setSelectedLocationEntryId('');
+    setSelectedTehsil(nextTehsil);
+    setSelectedCluster('');
+    setSelectedGramPanchayat('');
+    setSelectedVillage('');
+    if (nextTehsil && hasSavedDirectory) {
+      const firstMatch = authorizedLocationDirectory.find(
+        (e) =>
+          (!selectedDistrict ||
+            e.districtName.toLowerCase() === selectedDistrict.toLowerCase()) &&
+          e.tehsilName.toLowerCase() === nextTehsil.toLowerCase()
+      );
+      if (firstMatch?.blockName) {
+        setSelectedBlock(firstMatch.blockName);
+      }
+    }
+  };
+
+  const handleClusterSelect = (nextCluster: string) => {
+    setSelectedLocationEntryId('');
+    setSelectedCluster(nextCluster);
+    setSelectedGramPanchayat('');
+    setSelectedVillage('');
+  };
+
+  const handleGramPanchayatSelect = (nextGP: string) => {
+    setSelectedLocationEntryId('');
+    setSelectedGramPanchayat(nextGP);
+    setSelectedVillage('');
+  };
+
+  const handleVillageSelect = (nextVillage: string) => {
+    setSelectedVillage(nextVillage);
+    if (!nextVillage) {
+      setSelectedLocationEntryId('');
+      return;
+    }
+    if (hasSavedDirectory) {
+      const matched =
+        authorizedLocationDirectory.find(
+          (e) =>
+            e.villageName.toLowerCase() === nextVillage.toLowerCase() &&
+            (!selectedDistrict ||
+              e.districtName.toLowerCase() === selectedDistrict.toLowerCase()) &&
+            (!selectedTehsil ||
+              e.tehsilName.toLowerCase() === selectedTehsil.toLowerCase()) &&
+            (!selectedCluster ||
+              e.clusterName.toLowerCase() === selectedCluster.toLowerCase()) &&
+            (!selectedGramPanchayat ||
+              e.gramPanchayat.toLowerCase() === selectedGramPanchayat.toLowerCase())
+        ) ||
+        authorizedLocationDirectory.find(
+          (e) => e.villageName.toLowerCase() === nextVillage.toLowerCase()
+        );
+      if (matched) {
+        applyLocationDirectoryEntry(matched);
+      }
+    }
+  };
+
+  // Populate form when editing an existing record
+  const loadRecordForEdit = (rec: Form12DugwellRecord) => {
+    setEditingId(rec.id);
+    setSelectedProjectId(rec.projectId || '');
+    setSelectedProjectName(rec.projectName || '');
+    setSelectedOrgId(rec.organizationId || '');
+    setSelectedOrgName(rec.organizationName || '');
+    setSelectedState(rec.stateName || 'Madhya Pradesh');
+    setSelectedDistrict(rec.districtName || '');
+    setSelectedTehsil(rec.tehsilName || '');
+    setSelectedBlock(rec.blockName || '');
+    setSelectedCluster(rec.cluster || rec.clusterName || '');
+    setSelectedGramPanchayat(rec.gramPanchayat || '');
+    setSelectedVillage(rec.village || '');
+    setSelectedLocationEntryId('');
+
+    setVillageCode(rec.villageCode || '');
+    setWatershedName(rec.watershedName || '');
+    setHydrologicalYear(rec.hydrologicalYear || getDefaultHydrologicalYear());
+    setMonitoringFrequency(rec.monitoringFrequency || 'Monthly');
+    setObserverName(rec.observerName || '');
+
+    const loadedWells =
+      Array.isArray(rec.dugwellData?.baselineWells) &&
+      rec.dugwellData.baselineWells.length > 0
+        ? rec.dugwellData.baselineWells
+        : createInitialBaselineWells(6);
+    const loadedLogs =
+      Array.isArray(rec.dugwellData?.measurementLogs) &&
+      rec.dugwellData.measurementLogs.length > 0
+        ? rec.dugwellData.measurementLogs
+        : createInitialMeasurementRows(18);
+
+    setBaselineWells(loadedWells);
+    setMeasurementLogs(loadedLogs);
+    setPreMonsoonOverride(
+      rec.preMonsoonAvgBglM !== null && rec.preMonsoonAvgBglM !== undefined
+        ? String(rec.preMonsoonAvgBglM)
+        : ''
+    );
+    setPostMonsoonOverride(
+      rec.postMonsoonAvgBglM !== null && rec.postMonsoonAvgBglM !== undefined
+        ? String(rec.postMonsoonAvgBglM)
+        : ''
+    );
+    setDrySiltedOverride(
+      typeof rec.totalDrySiltedWells === 'number' && rec.totalDrySiltedWells > 0
+        ? String(rec.totalDrySiltedWells)
+        : ''
+    );
+    setObserverSignature(rec.observerSignature || '');
+    setVerifiedBy(rec.verifiedBy || '');
+    setFormNotice(null);
+
+    if (hideEntryForm && onShowEntryForm) {
+      onShowEntryForm();
+    }
+  };
+
+  useEffect(() => {
+    if (externalEditRecord) {
+      loadRecordForEdit(externalEditRecord);
+      onClearExternalEdit?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalEditRecord]);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setVillageCode('');
+    setWatershedName('');
+    setHydrologicalYear(getDefaultHydrologicalYear());
+    setMonitoringFrequency('Monthly');
+    setObserverName(profile?.displayName || '');
+    setBaselineWells(createInitialBaselineWells(6));
+    setMeasurementLogs(createInitialMeasurementRows(18));
+    setPreMonsoonOverride('');
+    setPostMonsoonOverride('');
+    setDrySiltedOverride('');
+    setObserverSignature('');
+    setVerifiedBy('');
+    setFormNotice(null);
+  };
+
+  // Lookup map for well static parameters
+  const wellLookup = useMemo(() => {
+    const map = new Map<string, DugwellBaselineRow>();
+    for (const w of baselineWells) {
+      const code = w.wellCode.trim().toUpperCase();
+      if (code) map.set(code, w);
+    }
+    return map;
+  }, [baselineWells]);
+
+  const wellCodeOptions = useMemo(
+    () => dedupeStrings(baselineWells.map((w) => w.wellCode)),
+    [baselineWells]
+  );
+
+  // Baseline Well row updaters
+  const updateBaselineWell = (
+    idx: number,
+    field: keyof DugwellBaselineRow,
+    value: string
+  ) => {
+    setBaselineWells((prev) => {
+      const next = prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row));
+      // If parapetHeightM updated, sync to measurement rows for this well that have blank parapetHeightM
+      if (field === 'parapetHeightM') {
+        const targetCode = prev[idx]?.wellCode?.trim().toUpperCase();
+        if (targetCode) {
+          setMeasurementLogs((logs) =>
+            logs.map((m) =>
+              m.wellCode.trim().toUpperCase() === targetCode &&
+              (!m.parapetHeightM || m.parapetHeightM === prev[idx].parapetHeightM)
+                ? { ...m, parapetHeightM: value }
+                : m
+            )
+          );
+        }
+      }
+      return next;
+    });
+  };
+
+  const addBaselineWellRow = () => {
+    if (baselineWells.length >= 20) return;
+    setBaselineWells((prev) => [
+      ...prev,
+      {
+        wellCode: `W-${String(prev.length + 1).padStart(2, '0')}`,
+        ownerName: '',
+        gpsCoordinates: '',
+        yearOfConst: '',
+        wellDiameterM: '',
+        parapetHeightM: '',
+        totalDepthFromMpM: '',
+        liningType: '',
+        pumpingMode: '',
+      },
+    ]);
+  };
+
+  const removeBaselineWellRow = (idx: number) => {
+    if (baselineWells.length <= 1) return;
+    setBaselineWells((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  // Measurement Log row updaters
+  const updateMeasurementRow = (
+    idx: number,
+    field: keyof DugwellMeasurementRow,
+    value: string
+  ) => {
+    setMeasurementLogs((prev) =>
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        const updated = { ...row, [field]: value };
+        if (field === 'wellCode') {
+          const matchedWell = wellLookup.get(value.trim().toUpperCase());
+          if (matchedWell && matchedWell.parapetHeightM) {
+            updated.parapetHeightM = matchedWell.parapetHeightM;
+          }
+        }
+        return updated;
+      })
+    );
+  };
+
+  const addMeasurementLogRow = () => {
+    if (measurementLogs.length >= 60) return;
+    setMeasurementLogs((prev) => [
+      ...prev,
+      {
+        srNo: prev.length + 1,
+        wellCode: '',
+        observationDateTime: '',
+        depthToWaterMpM: '',
+        parapetHeightM: '',
+        waterLevelBglM: '',
+        waterColumnM: '',
+        wellStatus: '',
+        waterQualityRemarks: '',
+      },
+    ]);
+  };
+
+  const removeMeasurementLogRow = (idx: number) => {
+    if (measurementLogs.length <= 1) return;
+    setMeasurementLogs((prev) =>
+      prev
+        .filter((_, i) => i !== idx)
+        .map((row, newIdx) => ({ ...row, srNo: newIdx + 1 }))
+    );
+  };
+
+  // Live Hydrogeological Computations for Section 3 & Section 4
+  const liveStats = useMemo(() => {
+    const populatedWells = baselineWells.filter(
+      (w) =>
+        w.ownerName.trim() ||
+        w.gpsCoordinates.trim() ||
+        w.totalDepthFromMpM.trim() ||
+        w.parapetHeightM.trim() ||
+        w.wellDiameterM.trim() ||
+        w.liningType ||
+        w.pumpingMode
+    );
+
+    const mayBgls: number[] = [];
+    const novBgls: number[] = [];
+    const dryWellCodes = new Set<string>();
+    let loggedMeasurements = 0;
+
+    measurementLogs.forEach((row) => {
+      const hasData =
+        Boolean(row.wellCode.trim()) &&
+        (Boolean(row.depthToWaterMpM.trim()) ||
+          Boolean(row.observationDateTime.trim()) ||
+          Boolean(row.wellStatus));
+      if (!hasData) return;
+      loggedMeasurements += 1;
+
+      const { waterLevelBgl, waterColumn } = computeRowDerivedValues(row, wellLookup);
+      const month = getObservationMonth(row.observationDateTime);
+      if (waterLevelBgl !== null) {
+        if (month === 5) mayBgls.push(waterLevelBgl);
+        if (month === 11) novBgls.push(waterLevelBgl);
+      }
+
+      if (
+        row.wellStatus === 'Dry' ||
+        row.wellStatus === 'Silted' ||
+        (waterColumn !== null && waterColumn <= 0)
+      ) {
+        dryWellCodes.add(row.wellCode.trim().toUpperCase() || `ROW-${row.srNo}`);
+      }
+    });
+
+    const autoPreAvg =
+      mayBgls.length > 0
+        ? Number((mayBgls.reduce((s, n) => s + n, 0) / mayBgls.length).toFixed(2))
+        : null;
+    const autoPostAvg =
+      novBgls.length > 0
+        ? Number((novBgls.reduce((s, n) => s + n, 0) / novBgls.length).toFixed(2))
+        : null;
+    const autoDryCount = dryWellCodes.size;
+
+    const effectivePreAvg = parseNumeric(preMonsoonOverride) ?? autoPreAvg;
+    const effectivePostAvg = parseNumeric(postMonsoonOverride) ?? autoPostAvg;
+    const effectiveNetRise =
+      effectivePreAvg !== null && effectivePostAvg !== null
+        ? Number((effectivePreAvg - effectivePostAvg).toFixed(2))
+        : null;
+    const effectiveDryCount =
+      parseNumeric(drySiltedOverride) !== null
+        ? Math.max(0, Math.round(Number(drySiltedOverride)))
+        : autoDryCount;
+
+    return {
+      populatedWellsCount: populatedWells.length,
+      loggedMeasurements,
+      autoPreAvg,
+      autoPostAvg,
+      autoDryCount,
+      effectivePreAvg,
+      effectivePostAvg,
+      effectiveNetRise,
+      effectiveDryCount,
+    };
+  }, [
+    baselineWells,
+    measurementLogs,
+    wellLookup,
+    preMonsoonOverride,
+    postMonsoonOverride,
+    drySiltedOverride,
+  ]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile || submitting) return;
+
+    const cleanVillage = selectedVillage.trim();
+    if (!cleanVillage) {
+      setFormNotice({
+        type: 'error',
+        message: 'Please select a Village in the Pre-Form Location Selection before saving.',
+      });
+      return;
+    }
+
+    if (!hydrologicalYear.trim()) {
+      setFormNotice({
+        type: 'error',
+        message: 'Please select a Hydrological Year.',
+      });
+      return;
+    }
+
+    // Materialize computed values into measurement rows before persisting
+    const computedLogs: DugwellMeasurementRow[] = measurementLogs.map((row, i) => {
+      const { waterLevelBgl, waterColumn } = computeRowDerivedValues(row, wellLookup);
+      return {
+        ...row,
+        srNo: i + 1,
+        waterLevelBglM: waterLevelBgl !== null ? waterLevelBgl.toFixed(2) : '',
+        waterColumnM: waterColumn !== null ? waterColumn.toFixed(2) : '',
+      };
+    });
+
+    const recordPayload: Form12DugwellRecord = {
+      id: editingId || `dugwell_${Date.now()}`,
+      organizationId: selectedOrgId || undefined,
+      organizationName: selectedOrgName || undefined,
+      projectId: selectedProjectId || undefined,
+      projectName: selectedProjectName || undefined,
+      stateName: selectedState.trim() || 'Madhya Pradesh',
+      districtName: selectedDistrict.trim() || 'Mandla',
+      tehsilName: selectedTehsil.trim(),
+      blockName: selectedBlock.trim(),
+      clusterName: selectedCluster.trim(),
+      villageName: cleanVillage,
+      entryDate: new Date().toISOString().slice(0, 10),
+      village: cleanVillage,
+      villageCode: villageCode.trim(),
+      gramPanchayat: selectedGramPanchayat.trim(),
+      cluster: selectedCluster.trim(),
+      watershedName: watershedName.trim(),
+      hydrologicalYear: hydrologicalYear.trim(),
+      monitoringFrequency,
+      observerName: observerName.trim(),
+      totalObservationWells: liveStats.populatedWellsCount,
+      totalMeasurementsLogged: liveStats.loggedMeasurements,
+      preMonsoonAvgBglM: liveStats.effectivePreAvg,
+      postMonsoonAvgBglM: liveStats.effectivePostAvg,
+      netSeasonalRiseM: liveStats.effectiveNetRise,
+      totalDrySiltedWells: liveStats.effectiveDryCount,
+      observerSignature: observerSignature.trim(),
+      verifiedBy: verifiedBy.trim(),
+      dugwellData: {
+        baselineWells,
+        measurementLogs: computedLogs,
+      },
+      createdAt: new Date().toISOString(),
+    };
+
+    setSubmitting(true);
+    setFormNotice(null);
+    try {
+      if (editingId) {
+        await onUpdate(recordPayload);
+        setFormNotice({
+          type: 'success',
+          message: `Updated Form 12 Dugwell Groundwater Sheet for ${cleanVillage} (${hydrologicalYear}).`,
+        });
+        setEditingId(null);
+      } else {
+        await onAdd(recordPayload);
+        setFormNotice({
+          type: 'success',
+          message: `Saved Form 12 Dugwell Groundwater Sheet for ${cleanVillage} (${hydrologicalYear}).`,
+        });
+        resetForm();
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Summary Table Filtering & KPIs
+  const tableVillages = useMemo(
+    () => dedupeStrings(dugwellLogs.map((r) => r.village)).sort(),
+    [dugwellLogs]
+  );
+
+  const tableYears = useMemo(
+    () => dedupeStrings(dugwellLogs.map((r) => r.hydrologicalYear)).sort().reverse(),
+    [dugwellLogs]
+  );
+
+  const filteredLogs = useMemo(() => {
+    const q = tableSearch.trim().toLowerCase();
+    return dugwellLogs.filter((rec) => {
+      if (tableVillageFilter && rec.village !== tableVillageFilter) return false;
+      if (tableYearFilter && rec.hydrologicalYear !== tableYearFilter) return false;
+      if (!q) return true;
+      return (
+        rec.village.toLowerCase().includes(q) ||
+        (rec.gramPanchayat || '').toLowerCase().includes(q) ||
+        (rec.cluster || '').toLowerCase().includes(q) ||
+        (rec.watershedName || '').toLowerCase().includes(q) ||
+        (rec.observerName || '').toLowerCase().includes(q) ||
+        (rec.projectName || '').toLowerCase().includes(q) ||
+        (rec.hydrologicalYear || '').toLowerCase().includes(q)
+      );
+    });
+  }, [dugwellLogs, tableSearch, tableVillageFilter, tableYearFilter]);
+
+  const tableMetrics = useMemo(() => {
+    const totalSheets = filteredLogs.length;
+    const totalWells = filteredLogs.reduce(
+      (s, r) => s + (Number(r.totalObservationWells) || 0),
+      0
+    );
+    const totalReadings = filteredLogs.reduce(
+      (s, r) => s + (Number(r.totalMeasurementsLogged) || 0),
+      0
+    );
+    const totalDry = filteredLogs.reduce(
+      (s, r) => s + (Number(r.totalDrySiltedWells) || 0),
+      0
+    );
+    const rises = filteredLogs
+      .map((r) => r.netSeasonalRiseM)
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+    const avgRecharge =
+      rises.length > 0
+        ? Number((rises.reduce((s, n) => s + n, 0) / rises.length).toFixed(2))
+        : null;
+
+    return { totalSheets, totalWells, totalReadings, totalDry, avgRecharge };
+  }, [filteredLogs]);
+
+  const handleExportSheetCSV = () => {
+    const rows = filteredLogs.map((rec, idx) => ({
+      'S.No': idx + 1,
+      Project: rec.projectName || '',
+      State: rec.stateName || '',
+      District: rec.districtName || '',
+      Tehsil: rec.tehsilName || '',
+      Block: rec.blockName || '',
+      Cluster: rec.cluster || rec.clusterName || '',
+      'Gram Panchayat': rec.gramPanchayat || '',
+      Village: rec.village,
+      'Village Code': rec.villageCode || '',
+      'Watershed / Micro-Watershed': rec.watershedName || '',
+      'Hydrological Year': rec.hydrologicalYear,
+      'Monitoring Frequency': rec.monitoringFrequency,
+      'Observer Name': rec.observerName || '',
+      'Observation Wells': rec.totalObservationWells,
+      'Measurements Logged': rec.totalMeasurementsLogged,
+      'Pre-Monsoon Avg (May, m bgl)':
+        rec.preMonsoonAvgBglM !== null && rec.preMonsoonAvgBglM !== undefined
+          ? rec.preMonsoonAvgBglM
+          : '',
+      'Post-Monsoon Avg (Nov, m bgl)':
+        rec.postMonsoonAvgBglM !== null && rec.postMonsoonAvgBglM !== undefined
+          ? rec.postMonsoonAvgBglM
+          : '',
+      'Net Seasonal Rise / Recharge (m)':
+        rec.netSeasonalRiseM !== null && rec.netSeasonalRiseM !== undefined
+          ? rec.netSeasonalRiseM
+          : '',
+      'Total Dry / Silted Wells': rec.totalDrySiltedWells,
+      'Observer Signature': rec.observerSignature || '',
+      'Verified By': rec.verifiedBy || '',
+    }));
+    onExportCSV(rows, 'Form12_Dugwell_Groundwater_Monitoring');
+  };
+
+  const canEditRow = (rec: Form12DugwellRecord) =>
+    Boolean(
+      profile &&
+        canModifyRecord(
+          profile.role,
+          profile.uid,
+          profile.assignedVillages,
+          rec.village,
+          rec.createdByUid || null
+        )
+    );
+
+  const isLocationReady = Boolean(selectedVillage.trim());
+
+  return (
+    <div className="space-y-6">
+      {/* Inline Feedback Notice */}
+      {formNotice && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+            formNotice.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {formNotice.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            )}
+            <span>{formNotice.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFormNotice(null)}
+            className="text-slate-500 hover:text-slate-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Main Entry Section */}
+      {!hideEntryForm && (
+        <form onSubmit={handleSubmit} className="space-y-6">
+          {/* STEP 1: Pre-Form Selection Mapped to Saved Records in Location Directory */}
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-emerald-900 text-white flex items-center justify-center shrink-0">
+                  <MapPinned className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 truncate">
+                    Pre-Form Selection · Project &amp; Location Directory Mapping
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Select Project, District, Tehsil, Cluster, Gram Panchayat &amp; Village from saved Location Directory records before filling Form 12.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {onOpenLocationDirectory && (
+                  <button
+                    type="button"
+                    onClick={onOpenLocationDirectory}
+                    className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>
+                      Location Directory ({authorizedLocationDirectory.length})
+                    </span>
+                  </button>
+                )}
+                <DropdownManagerButton
+                  formTitle="Form 12: Dugwell Groundwater Monitoring"
+                  fields={[
+                    { fieldKey: 'dugwell_hydrological_year', label: 'Hydrological Year' },
+                  ]}
+                />
+              </div>
+            </div>
+
+            <div className="p-6 space-y-4">
+              {/* Saved Directory Info / Quick Pick */}
+              {hasSavedDirectory ? (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end pb-4 border-b border-slate-100">
+                  <div className="lg:col-span-7">
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Quick Select Saved Location Directory Record ({authorizedLocationDirectory.length} available)
+                    </label>
+                    <select
+                      value={selectedLocationEntryId}
+                      onChange={(e) => {
+                        const chosen = authorizedLocationDirectory.find(
+                          (item) => item.id === e.target.value
+                        );
+                        applyLocationDirectoryEntry(chosen || null);
+                      }}
+                      className="w-full px-3 py-2 border border-emerald-200 rounded-lg text-xs font-medium bg-emerald-50/40 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    >
+                      <option value="">
+                        -- Quick pick a complete saved location (or cascade step-by-step below) --
+                      </option>
+                      {authorizedLocationDirectory.map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                          {entry.villageName} — {entry.gramPanchayat || 'No GP'} /{' '}
+                          {entry.clusterName || 'No Cluster'} /{' '}
+                          {entry.tehsilName || 'No Tehsil'} / {entry.districtName} (
+                          {entry.stateName})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="lg:col-span-5 text-xs text-slate-600 flex items-center gap-2 lg:pb-2">
+                    {matchedDirectoryEntry ? (
+                      <span className="inline-flex items-center gap-1.5 text-emerald-800 font-medium">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>
+                          Mapped to Location Directory · State:{' '}
+                          <strong className="text-slate-900">
+                            {matchedDirectoryEntry.stateName}
+                          </strong>
+                          {matchedDirectoryEntry.blockName
+                            ? ` · Block: ${matchedDirectoryEntry.blockName}`
+                            : ''}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="text-slate-500">
+                        Dropdowns below cascade strictly from your saved Location Directory entries.
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Info className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>
+                      No records saved in <strong>Location Directory</strong> yet. Add locations in Core Systems &rarr; Location Directory for exact mapping, or pick from existing portal options below.
+                    </span>
+                  </div>
+                  {onOpenLocationDirectory && (
+                    <button
+                      type="button"
+                      onClick={onOpenLocationDirectory}
+                      className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md text-xs font-semibold transition"
+                    >
+                      Add in Location Directory
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* 6 Requested Pre-Form Dropdowns: Project, District, Tehsil, Cluster, Gram Panchayat, Village */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
+                    <FolderKanban className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Project</span>
+                  </label>
+                  <select
+                    value={selectedProjectId}
+                    onChange={(e) => handleProjectSelect(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <option value="">-- Select Project --</option>
+                    {projects.map((proj) => (
+                      <option key={proj.id} value={proj.id}>
+                        {proj.name} {proj.code ? `(${proj.code})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    District <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={selectedDistrict}
+                    onChange={(e) => handleDistrictSelect(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <option value="">-- Select District --</option>
+                    {districtChoices.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Tehsil
+                  </label>
+                  <select
+                    value={selectedTehsil}
+                    onChange={(e) => handleTehsilSelect(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <option value="">-- Select Tehsil --</option>
+                    {tehsilChoices.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Cluster
+                  </label>
+                  <select
+                    value={selectedCluster}
+                    onChange={(e) => handleClusterSelect(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <option value="">-- Select Cluster --</option>
+                    {clusterChoices.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Gram Panchayat
+                  </label>
+                  <select
+                    value={selectedGramPanchayat}
+                    onChange={(e) => handleGramPanchayatSelect(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <option value="">-- Select Gram Panchayat --</option>
+                    {gramPanchayatChoices.map((gp) => (
+                      <option key={gp} value={gp}>
+                        {gp}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Village <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={selectedVillage}
+                    onChange={(e) => handleVillageSelect(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <option value="">-- Select Village --</option>
+                    {villageChoices.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Pre-Form Gate Prompt until Village is chosen */}
+          {!isLocationReady && !editingId ? (
+            <div className="bg-white rounded-xl border border-slate-200 px-6 py-10 text-center">
+              <div className="w-11 h-11 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center justify-center mx-auto mb-3">
+                <Droplet className="w-5 h-5" />
+              </div>
+              <h4 className="text-sm font-bold text-slate-900">
+                Select Project &amp; Location Above to Open Form 12
+              </h4>
+              <p className="text-xs text-slate-500 mt-1 max-w-lg mx-auto">
+                Choose your Project, District, Tehsil, Cluster, Gram Panchayat, and Village from the saved Location Directory records above. Form 12 (Dugwell Groundwater Level Monitoring &amp; Measurement Form) will automatically pre-fill administrative details and open immediately.
+              </p>
+            </div>
+          ) : (
+            /* FORM 12 SHEET (Exact PDF Structure: Banner + Sections 1, 2, 3, 4) */
+            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+              {/* Official Form Header Banner */}
+              <div className="bg-emerald-950 text-white px-6 py-5 text-center border-b border-emerald-900">
+                <p className="text-[11px] font-mono uppercase tracking-widest text-emerald-300">
+                  Form 12 {editingId ? '· Editing Saved Sheet' : ''}
+                </p>
+                <h2 className="text-lg sm:text-xl font-bold tracking-tight mt-0.5">
+                  DUGWELL GROUNDWATER LEVEL MONITORING &amp; MEASUREMENT FORM
+                </h2>
+                <p className="text-xs text-emerald-200/90 mt-1">
+                  Standard Hydrogeological / Watershed Observation Sheet (Pre-Monsoon, Monsoon &amp; Post-Monsoon Water Level Log)
+                </p>
+              </div>
+
+              <div className="p-6 space-y-8">
+                {/* SECTION 1: ADMINISTRATIVE & MONITORING CLUSTER DETAILS */}
+                <section className="space-y-4">
+                  <div className="bg-emerald-900 text-white px-4 py-2 rounded-lg flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider">
+                      1. Administrative &amp; Monitoring Cluster Details
+                    </h3>
+                    <span className="text-[11px] text-emerald-200">
+                      {selectedProjectName || 'No Project Selected'} · {selectedVillage}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          State
+                        </label>
+                        <input
+                          type="text"
+                          value={selectedState || 'Madhya Pradesh'}
+                          onChange={(e) => setSelectedState(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          District
+                        </label>
+                        <input
+                          type="text"
+                          value={selectedDistrict}
+                          readOnly
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-700"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Block
+                        </label>
+                        <input
+                          type="text"
+                          value={selectedBlock}
+                          onChange={(e) => setSelectedBlock(e.target.value)}
+                          placeholder="Auto from directory or enter"
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Tehsil
+                        </label>
+                        <input
+                          type="text"
+                          value={selectedTehsil}
+                          readOnly
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-700"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Gram Panchayat (GP)
+                        </label>
+                        <input
+                          type="text"
+                          value={selectedGramPanchayat}
+                          readOnly
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-700"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Cluster
+                        </label>
+                        <input
+                          type="text"
+                          value={selectedCluster}
+                          readOnly
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-700"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Village Name
+                        </label>
+                        <input
+                          type="text"
+                          value={selectedVillage}
+                          readOnly
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 font-semibold text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Village Code
+                        </label>
+                        <input
+                          type="text"
+                          value={villageCode}
+                          onChange={(e) => setVillageCode(e.target.value)}
+                          placeholder="e.g. V-104"
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Watershed / Micro-Watershed
+                      </label>
+                      <input
+                        type="text"
+                        value={watershedName}
+                        onChange={(e) => setWatershedName(e.target.value)}
+                        placeholder="Enter Watershed / Micro-Watershed name"
+                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                    </div>
+
+                    <ManagedDropdown
+                      fieldKey="dugwell_hydrological_year"
+                      label="Hydrological Year (20__ - 20__)"
+                      value={hydrologicalYear}
+                      onChange={setHydrologicalYear}
+                      defaultOptions={HYDROLOGICAL_YEARS}
+                      required
+                      placeholder="-- Select Hydrological Year --"
+                      accentRingClass="focus:ring-emerald-600"
+                    />
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Monitoring Frequency
+                      </label>
+                      <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg">
+                        {(['Monthly', 'Pre & Post Monsoon'] as const).map((freq) => (
+                          <button
+                            key={freq}
+                            type="button"
+                            onClick={() => setMonitoringFrequency(freq)}
+                            className={`py-1.5 px-3 rounded-md text-xs font-semibold transition-colors ${
+                              monitoringFrequency === freq
+                                ? 'bg-white text-emerald-900 shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {freq}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Facilitator / Observer Name
+                      </label>
+                      <input
+                        type="text"
+                        value={observerName}
+                        onChange={(e) => setObserverName(e.target.value)}
+                        placeholder="Enter observer full name"
+                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Standard Measurement Formula & Field Rules */}
+                  <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
+                    <span className="font-bold text-slate-900">
+                      Standard Measurement Formula &amp; Field Rules (All readings in Meters):
+                    </span>{' '}
+                    1) Measure from a fixed, painted Measuring Point (MP) on the parapet wall.{' '}
+                    2) Water Level below Ground Level (bgl) ={' '}
+                    <span className="font-mono text-slate-900">
+                      [Depth to Water from MP] &minus; [Parapet Height above Ground]
+                    </span>
+                    .{' '}
+                    3) Water Column Height ={' '}
+                    <span className="font-mono text-slate-900">
+                      [Total Well Depth from MP] &minus; [Depth to Water from MP]
+                    </span>
+                    .{' '}
+                    4) Record static water level early morning before pumping; note &apos;Pumping&apos; if motor is running.
+                  </div>
+                </section>
+
+                {/* SECTION 2: OBSERVATION DUGWELL BASELINE INVENTORY (STATIC PARAMETERS) */}
+                <section className="space-y-3">
+                  <div className="bg-emerald-900 text-white px-4 py-2 rounded-lg flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider">
+                      2. Observation Dugwell Baseline Inventory (Static Parameters)
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={addBaselineWellRow}
+                      disabled={baselineWells.length >= 20}
+                      className="px-2.5 py-1 bg-emerald-800 hover:bg-emerald-700 disabled:opacity-50 text-white rounded text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Add Well Row</span>
+                    </button>
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                    <table className="w-full text-left border-collapse min-w-[920px]">
+                      <thead>
+                        <tr className="bg-emerald-50/80 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-emerald-950">
+                          <th className="py-2.5 px-2.5 w-20">Well Code</th>
+                          <th className="py-2.5 px-2.5 min-w-[180px]">
+                            Owner Name &amp; Father/Husband
+                          </th>
+                          <th className="py-2.5 px-2.5 w-36">GPS Coordinates (Lat / Long)</th>
+                          <th className="py-2.5 px-2.5 w-24">Year of Const.</th>
+                          <th className="py-2.5 px-2.5 w-24">Well Dia. (m)</th>
+                          <th className="py-2.5 px-2.5 w-28">Parapet Height (agl, m)</th>
+                          <th className="py-2.5 px-2.5 w-28">Total Depth from MP (m)</th>
+                          <th className="py-2.5 px-2.5 w-44">Lining (L) &amp; Pumping (P)*</th>
+                          <th className="py-2.5 px-2 w-10" />
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-xs">
+                        {baselineWells.map((well, idx) => (
+                          <tr key={idx} className="hover:bg-slate-50/70">
+                            <td className="p-1.5">
+                              <input
+                                type="text"
+                                value={well.wellCode}
+                                onChange={(e) =>
+                                  updateBaselineWell(idx, 'wellCode', e.target.value)
+                                }
+                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono font-bold text-slate-900 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                              />
+                            </td>
+                            <td className="p-1.5">
+                              <input
+                                type="text"
+                                value={well.ownerName}
+                                onChange={(e) =>
+                                  updateBaselineWell(idx, 'ownerName', e.target.value)
+                                }
+                                placeholder="Owner / Father-Husband"
+                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                              />
+                            </td>
+                            <td className="p-1.5">
+                              <input
+                                type="text"
+                                value={well.gpsCoordinates}
+                                onChange={(e) =>
+                                  updateBaselineWell(idx, 'gpsCoordinates', e.target.value)
+                                }
+                                placeholder="22.612, 80.521"
+                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                              />
+                            </td>
+                            <td className="p-1.5">
+                              <input
+                                type="text"
+                                value={well.yearOfConst}
+                                onChange={(e) =>
+                                  updateBaselineWell(idx, 'yearOfConst', e.target.value)
+                                }
+                                placeholder="2018"
+                                maxLength={10}
+                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                              />
+                            </td>
+                            <td className="p-1.5">
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={well.wellDiameterM}
+                                onChange={(e) =>
+                                  updateBaselineWell(idx, 'wellDiameterM', e.target.value)
+                                }
+                                placeholder="0.00"
+                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                              />
+                            </td>
+                            <td className="p-1.5">
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={well.parapetHeightM}
+                                onChange={(e) =>
+                                  updateBaselineWell(idx, 'parapetHeightM', e.target.value)
+                                }
+                                placeholder="0.00"
+                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                              />
+                            </td>
+                            <td className="p-1.5">
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={well.totalDepthFromMpM}
+                                onChange={(e) =>
+                                  updateBaselineWell(idx, 'totalDepthFromMpM', e.target.value)
+                                }
+                                placeholder="0.00"
+                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                              />
+                            </td>
+                            <td className="p-1.5">
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <select
+                                  value={well.liningType}
+                                  onChange={(e) =>
+                                    updateBaselineWell(idx, 'liningType', e.target.value)
+                                  }
+                                  aria-label={`Lining status for ${well.wellCode}`}
+                                  className="px-1.5 py-1.5 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                >
+                                  <option value="">L: —</option>
+                                  <option value="P">L: P (Pucca)</option>
+                                  <option value="K">L: K (Kuchha)</option>
+                                  <option value="R">L: R (Ring)</option>
+                                </select>
+                                <select
+                                  value={well.pumpingMode}
+                                  onChange={(e) =>
+                                    updateBaselineWell(idx, 'pumpingMode', e.target.value)
+                                  }
+                                  aria-label={`Pumping mode for ${well.wellCode}`}
+                                  className="px-1.5 py-1.5 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                >
+                                  <option value="">P: —</option>
+                                  <option value="E">P: E (Electric)</option>
+                                  <option value="D">P: D (Diesel)</option>
+                                  <option value="S">P: S (Solar)</option>
+                                  <option value="M">P: M (Manual)</option>
+                                </select>
+                              </div>
+                            </td>
+                            <td className="p-1.5 text-center">
+                              {baselineWells.length > 6 && (
+                                <button
+                                  type="button"
+                                  onClick={() => removeBaselineWellRow(idx)}
+                                  className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                                  title="Remove well row"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    *Lining (L): P = Pucca/Lined, K = Kuchha/Unlined, R = Ring Well | Pumping Mode (P): E = Electric, D = Diesel, S = Solar, M = Manual/None
+                  </p>
+                </section>
+
+                {/* SECTION 3: WATER LEVEL MEASUREMENT LOG */}
+                <section className="space-y-3">
+                  <div className="bg-emerald-900 text-white px-4 py-2 rounded-lg flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider">
+                      3. Water Level Measurement Log (Depth to Water &amp; Water Column in Meters)
+                    </h3>
+                    <div className="flex items-center gap-3">
+                      <span className="text-[11px] font-mono text-emerald-200 tabular-nums">
+                        {liveStats.loggedMeasurements} / {measurementLogs.length} filled
+                      </span>
+                      <button
+                        type="button"
+                        onClick={addMeasurementLogRow}
+                        disabled={measurementLogs.length >= 60}
+                        className="px-2.5 py-1 bg-emerald-800 hover:bg-emerald-700 disabled:opacity-50 text-white rounded text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add Log Row</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                    <table className="w-full text-left border-collapse min-w-[960px]">
+                      <thead>
+                        <tr className="bg-sky-50/80 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                          <th className="py-2.5 px-2.5 w-12 text-center">Sr.</th>
+                          <th className="py-2.5 px-2.5 w-28">Well Code</th>
+                          <th className="py-2.5 px-2.5 w-48">Observation Date &amp; Time</th>
+                          <th className="py-2.5 px-2.5 w-32 text-right">
+                            Depth to Water from MP (A) [m]
+                          </th>
+                          <th className="py-2.5 px-2.5 w-28 text-right">
+                            Parapet Height (B) [m]
+                          </th>
+                          <th className="py-2.5 px-2.5 w-32 text-right">
+                            Water Level bgl (A &minus; B) [m]
+                          </th>
+                          <th className="py-2.5 px-2.5 w-28 text-right">
+                            Water Column [m]
+                          </th>
+                          <th className="py-2.5 px-2.5 min-w-[230px]">
+                            Well Status &amp; Water Quality* (Static/Pump/Dry)
+                          </th>
+                          <th className="py-2.5 px-2 w-10" />
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-xs">
+                        {measurementLogs.map((row, idx) => {
+                          const { waterLevelBgl, waterColumn } = computeRowDerivedValues(
+                            row,
+                            wellLookup
+                          );
+                          return (
+                            <tr key={idx} className="hover:bg-slate-50/70">
+                              <td className="p-1.5 text-center font-mono tabular-nums font-semibold text-slate-500">
+                                {String(idx + 1).padStart(2, '0')}
+                              </td>
+                              <td className="p-1.5">
+                                <select
+                                  value={row.wellCode}
+                                  onChange={(e) =>
+                                    updateMeasurementRow(idx, 'wellCode', e.target.value)
+                                  }
+                                  className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                >
+                                  <option value="">-- Well --</option>
+                                  {wellCodeOptions.map((code) => (
+                                    <option key={code} value={code}>
+                                      {code}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="p-1.5">
+                                <input
+                                  type="datetime-local"
+                                  value={row.observationDateTime}
+                                  onChange={(e) =>
+                                    updateMeasurementRow(
+                                      idx,
+                                      'observationDateTime',
+                                      e.target.value
+                                    )
+                                  }
+                                  className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                />
+                              </td>
+                              <td className="p-1.5">
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={row.depthToWaterMpM}
+                                  onChange={(e) =>
+                                    updateMeasurementRow(
+                                      idx,
+                                      'depthToWaterMpM',
+                                      e.target.value
+                                    )
+                                  }
+                                  placeholder="0.00"
+                                  className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                />
+                              </td>
+                              <td className="p-1.5">
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={row.parapetHeightM}
+                                  onChange={(e) =>
+                                    updateMeasurementRow(
+                                      idx,
+                                      'parapetHeightM',
+                                      e.target.value
+                                    )
+                                  }
+                                  placeholder="Auto"
+                                  className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                />
+                              </td>
+                              <td className="p-1.5 text-right font-mono tabular-nums font-semibold text-slate-900 bg-slate-50/70">
+                                {waterLevelBgl !== null ? waterLevelBgl.toFixed(2) : '—'}
+                              </td>
+                              <td
+                                className={`p-1.5 text-right font-mono tabular-nums font-semibold bg-slate-50/70 ${
+                                  waterColumn !== null && waterColumn <= 0
+                                    ? 'text-rose-700'
+                                    : 'text-emerald-800'
+                                }`}
+                              >
+                                {waterColumn !== null ? waterColumn.toFixed(2) : '—'}
+                              </td>
+                              <td className="p-1.5">
+                                <div className="flex items-center gap-1.5">
+                                  <select
+                                    value={row.wellStatus}
+                                    onChange={(e) =>
+                                      updateMeasurementRow(idx, 'wellStatus', e.target.value)
+                                    }
+                                    className="w-28 px-2 py-1.5 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600 shrink-0"
+                                  >
+                                    <option value="">Status</option>
+                                    <option value="Static">Static</option>
+                                    <option value="Pumping">Pumping</option>
+                                    <option value="Dry">Dry</option>
+                                    <option value="Silted">Silted</option>
+                                  </select>
+                                  <input
+                                    type="text"
+                                    value={row.waterQualityRemarks}
+                                    onChange={(e) =>
+                                      updateMeasurementRow(
+                                        idx,
+                                        'waterQualityRemarks',
+                                        e.target.value
+                                      )
+                                    }
+                                    placeholder="Quality / remarks (Clear, Turbid...)"
+                                    className="flex-1 min-w-0 px-2 py-1.5 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                  />
+                                </div>
+                              </td>
+                              <td className="p-1.5 text-center">
+                                {measurementLogs.length > 18 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => removeMeasurementLogRow(idx)}
+                                    className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                                    title="Remove log row"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                {/* SECTION 4: SEASONAL GROUNDWATER FLUCTUATION SUMMARY & VERIFICATION */}
+                <section className="space-y-4">
+                  <div className="bg-emerald-900 text-white px-4 py-2 rounded-lg">
+                    <h3 className="text-xs font-bold uppercase tracking-wider">
+                      4. Seasonal Groundwater Fluctuation Summary &amp; Verification
+                    </h3>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="text-xs font-semibold text-slate-700">
+                          Pre-Monsoon Avg. Water Level (May, m bgl)
+                        </label>
+                        {liveStats.autoPreAvg !== null && (
+                          <span className="text-[11px] font-mono text-emerald-700">
+                            Auto (May): {liveStats.autoPreAvg.toFixed(2)} m
+                          </span>
+                        )}
+                      </div>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={preMonsoonOverride}
+                        onChange={(e) => setPreMonsoonOverride(e.target.value)}
+                        placeholder={
+                          liveStats.autoPreAvg !== null
+                            ? `${liveStats.autoPreAvg.toFixed(2)} (auto from May logs)`
+                            : 'Auto from May logs or enter manually (m)'
+                        }
+                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono tabular-nums bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="text-xs font-semibold text-slate-700">
+                          Post-Monsoon Avg. Water Level (Nov, m bgl)
+                        </label>
+                        {liveStats.autoPostAvg !== null && (
+                          <span className="text-[11px] font-mono text-emerald-700">
+                            Auto (Nov): {liveStats.autoPostAvg.toFixed(2)} m
+                          </span>
+                        )}
+                      </div>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={postMonsoonOverride}
+                        onChange={(e) => setPostMonsoonOverride(e.target.value)}
+                        placeholder={
+                          liveStats.autoPostAvg !== null
+                            ? `${liveStats.autoPostAvg.toFixed(2)} (auto from Nov logs)`
+                            : 'Auto from Nov logs or enter manually (m)'
+                        }
+                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono tabular-nums bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Net Seasonal Water Table Rise / Recharge (m)
+                      </label>
+                      <div className="px-3 py-2 border border-slate-200 rounded-lg bg-slate-50 flex items-center justify-between">
+                        <span className="text-xs text-slate-500">
+                          Pre-Monsoon Avg &minus; Post-Monsoon Avg
+                        </span>
+                        <span
+                          className={`text-sm font-bold font-mono tabular-nums ${
+                            liveStats.effectiveNetRise === null
+                              ? 'text-slate-400'
+                              : liveStats.effectiveNetRise >= 0
+                                ? 'text-emerald-700'
+                                : 'text-rose-700'
+                          }`}
+                        >
+                          {liveStats.effectiveNetRise !== null
+                            ? `${liveStats.effectiveNetRise >= 0 ? '+' : ''}${liveStats.effectiveNetRise.toFixed(2)} m`
+                            : '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="text-xs font-semibold text-slate-700">
+                          Total Dry / Silted Wells Observed (Nos.)
+                        </label>
+                        <span className="text-[11px] font-mono text-slate-500">
+                          Auto detected: {liveStats.autoDryCount}
+                        </span>
+                      </div>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={drySiltedOverride}
+                        onChange={(e) => setDrySiltedOverride(e.target.value)}
+                        placeholder={`${liveStats.autoDryCount} (auto-counted from Section 3)`}
+                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono tabular-nums bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Observer / Field Facilitator Signature
+                      </label>
+                      <input
+                        type="text"
+                        value={observerSignature}
+                        onChange={(e) => setObserverSignature(e.target.value)}
+                        placeholder="Name & date of facilitator"
+                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Verified By (Hydrogeologist / MIS Officer)
+                      </label>
+                      <input
+                        type="text"
+                        value={verifiedBy}
+                        onChange={(e) => setVerifiedBy(e.target.value)}
+                        placeholder="Verifier name & designation"
+                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                {/* Form Action Bar */}
+                <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs text-slate-500 font-mono tabular-nums">
+                    Baseline Wells: <strong className="text-slate-800">{liveStats.populatedWellsCount}</strong>{' '}
+                    · Measurements Logged:{' '}
+                    <strong className="text-slate-800">{liveStats.loggedMeasurements}</strong>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={resetForm}
+                      className="px-4 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{editingId ? 'Cancel Edit' : 'Reset Sheet'}</span>
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="px-5 py-2 bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>
+                        {submitting
+                          ? 'Saving...'
+                          : editingId
+                            ? 'Update Form 12 Record'
+                            : 'Save Form 12 Record'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </form>
+      )}
+
+      {/* SAVED FORM 12 SUMMARY TABLE */}
+      {!hideSummaryTable && (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+          <div className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-b border-slate-200">
+            {[
+              { label: 'Monitoring Sheets', value: String(tableMetrics.totalSheets), accent: 'text-slate-900' },
+              { label: 'Observation Wells', value: String(tableMetrics.totalWells), accent: 'text-emerald-800' },
+              { label: 'Readings Logged', value: String(tableMetrics.totalReadings), accent: 'text-blue-700' },
+              {
+                label: 'Avg Seasonal Recharge',
+                value:
+                  tableMetrics.avgRecharge !== null
+                    ? `${tableMetrics.avgRecharge >= 0 ? '+' : ''}${tableMetrics.avgRecharge.toFixed(2)} m`
+                    : '—',
+                accent: 'text-emerald-700',
+              },
+              { label: 'Dry / Silted Wells', value: String(tableMetrics.totalDry), accent: 'text-rose-700' },
+            ].map((m) => (
+              <div key={m.label} className="px-4 py-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  {m.label}
+                </p>
+                <p className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${m.accent}`}>
+                  {m.value}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+              <div className="relative flex-1 min-w-[200px] max-w-xs">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={tableSearch}
+                  onChange={(e) => setTableSearch(e.target.value)}
+                  placeholder="Search village, watershed, observer..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+
+              <select
+                value={tableVillageFilter}
+                onChange={(e) => setTableVillageFilter(e.target.value)}
+                className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                <option value="">All Villages ({tableVillages.length})</option>
+                {tableVillages.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={tableYearFilter}
+                onChange={(e) => setTableYearFilter(e.target.value)}
+                className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                <option value="">All Years ({tableYears.length})</option>
+                {tableYears.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {hideEntryForm && onShowEntryForm && (
+                <button
+                  type="button"
+                  onClick={onShowEntryForm}
+                  className="px-3 py-1.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New Monitoring Sheet</span>
+                </button>
+              )}
+
+              {permissions?.canExportData && (
+                <button
+                  type="button"
+                  onClick={handleExportSheetCSV}
+                  disabled={filteredLogs.length === 0}
+                  className="px-3 py-1.5 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export CSV</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            {filteredLogs.length === 0 ? (
+              <div className="px-6 py-10 text-center">
+                <Droplet className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                <p className="text-sm font-semibold text-slate-700">
+                  No Dugwell Groundwater Monitoring records saved yet
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Select a location above and submit Form 12 to start tracking village groundwater levels.
+                </p>
+              </div>
+            ) : (
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="py-2.5 px-4">Hydro. Year</th>
+                    <th className="py-2.5 px-4">Project / Village</th>
+                    <th className="py-2.5 px-4">GP / Cluster / Tehsil</th>
+                    <th className="py-2.5 px-4">Watershed</th>
+                    <th className="py-2.5 px-4 text-right">Wells</th>
+                    <th className="py-2.5 px-4 text-right">Readings</th>
+                    <th className="py-2.5 px-4 text-right">Pre / Post (m bgl)</th>
+                    <th className="py-2.5 px-4 text-right">Net Rise (m)</th>
+                    <th className="py-2.5 px-4 text-right">Dry</th>
+                    <th className="py-2.5 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {filteredLogs.map((rec) => (
+                    <tr key={rec.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-2.5 px-4 font-mono tabular-nums font-semibold text-slate-800 whitespace-nowrap">
+                        {rec.hydrologicalYear}
+                        <div className="text-[10px] font-sans font-normal text-slate-500">
+                          {rec.monitoringFrequency}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <div className="font-semibold text-slate-900">
+                          {rec.village}
+                          {rec.villageCode ? (
+                            <span className="ml-1.5 text-[10px] font-mono text-slate-500">
+                              ({rec.villageCode})
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate max-w-[200px]">
+                          {rec.projectName || rec.districtName || '—'}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-600">
+                        <div>{rec.gramPanchayat || '—'}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {[rec.cluster || rec.clusterName, rec.tehsilName]
+                            .filter(Boolean)
+                            .join(' · ') || '—'}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-700">
+                        {rec.watershedName || '—'}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-800">
+                        {rec.totalObservationWells}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-800">
+                        {rec.totalMeasurementsLogged}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                        {rec.preMonsoonAvgBglM !== null && rec.preMonsoonAvgBglM !== undefined
+                          ? rec.preMonsoonAvgBglM.toFixed(2)
+                          : '—'}{' '}
+                        /{' '}
+                        {rec.postMonsoonAvgBglM !== null && rec.postMonsoonAvgBglM !== undefined
+                          ? rec.postMonsoonAvgBglM.toFixed(2)
+                          : '—'}
+                      </td>
+                      <td
+                        className={`py-2.5 px-4 text-right font-mono tabular-nums font-semibold ${
+                          rec.netSeasonalRiseM === null || rec.netSeasonalRiseM === undefined
+                            ? 'text-slate-400'
+                            : rec.netSeasonalRiseM >= 0
+                              ? 'text-emerald-700'
+                              : 'text-rose-700'
+                        }`}
+                      >
+                        {rec.netSeasonalRiseM !== null && rec.netSeasonalRiseM !== undefined
+                          ? `${rec.netSeasonalRiseM >= 0 ? '+' : ''}${rec.netSeasonalRiseM.toFixed(2)}`
+                          : '—'}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-rose-700">
+                        {rec.totalDrySiltedWells}
+                      </td>
+                      <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                        {confirmDeleteId === rec.id ? (
+                          <span className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void onDelete(rec.id);
+                                setConfirmDeleteId(null);
+                              }}
+                              className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-semibold"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="px-2 py-1 border border-slate-200 bg-white text-slate-600 rounded text-[11px]"
+                            >
+                              Cancel
+                            </button>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setViewingRecord(rec)}
+                              className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded transition"
+                              title="View details"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            {canEditRow(rec) && (
+                              <button
+                                type="button"
+                                onClick={() => loadRecordForEdit(rec)}
+                                className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded transition"
+                                title="Edit monitoring sheet"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {permissions?.canDeleteRecords && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(rec.id)}
+                                className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                                title="Delete monitoring sheet"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
+
+      <RecordDetailModal
+        isOpen={Boolean(viewingRecord)}
+        title="Form 12: Dugwell Groundwater Monitoring Sheet"
+        subtitle={
+          viewingRecord
+            ? `${viewingRecord.village} · ${viewingRecord.hydrologicalYear} (${viewingRecord.monitoringFrequency})`
+            : undefined
+        }
+        record={viewingRecord}
+        onClose={() => setViewingRecord(null)}
+        canEdit={Boolean(viewingRecord && canEditRow(viewingRecord))}
+        onEdit={
+          viewingRecord
+            ? () => {
+                const target = viewingRecord;
+                setViewingRecord(null);
+                loadRecordForEdit(target);
+              }
+            : undefined
+        }
+      />
+    </div>
+  );
+}

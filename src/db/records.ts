@@ -109,6 +109,12 @@ function asGaugeType(v: unknown): 'Manual / Ordinary' | 'Automatic (AWS)' {
     : 'Manual / Ordinary';
 }
 
+function asMonitoringFrequency(v: unknown): 'Monthly' | 'Pre & Post Monsoon' {
+  return asString(v, 'Monthly', 40) === 'Pre & Post Monsoon'
+    ? 'Pre & Post Monsoon'
+    : 'Monthly';
+}
+
 function serializeDoc(id: string, raw: Record<string, any>) {
   const { updatedAt: _u, createdAt, ...rest } = raw;
   return stripNulls({
@@ -522,6 +528,41 @@ function buildMutableFields(
         rainfallData,
       };
     }
+
+    case 'dugwellLogs': {
+      const dugwellData =
+        body.dugwellData && typeof body.dugwellData === 'object'
+          ? (sanitizeFirestoreValue(body.dugwellData) as Record<string, unknown>)
+          : { baselineWells: [], measurementLogs: [] };
+      const preAvg = asOptionalNumber(body.preMonsoonAvgBglM);
+      const postAvg = asOptionalNumber(body.postMonsoonAvgBglM);
+      const netRiseRaw = asOptionalNumber(body.netSeasonalRiseM);
+      const netSeasonalRiseM =
+        netRiseRaw !== null
+          ? Number(netRiseRaw.toFixed(2))
+          : preAvg !== null && postAvg !== null
+            ? Number((preAvg - postAvg).toFixed(2))
+            : null;
+      return {
+        village: asString(body.village, '', 120),
+        villageCode: asString(body.villageCode, '', 60),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        cluster: asString(body.cluster, '', 120),
+        watershedName: asString(body.watershedName, '', 160),
+        hydrologicalYear: asString(body.hydrologicalYear, '', 40),
+        monitoringFrequency: asMonitoringFrequency(body.monitoringFrequency),
+        observerName: asString(body.observerName, '', 160),
+        totalObservationWells: Math.max(0, asInt(body.totalObservationWells)),
+        totalMeasurementsLogged: Math.max(0, asInt(body.totalMeasurementsLogged)),
+        preMonsoonAvgBglM: preAvg !== null ? Number(preAvg.toFixed(2)) : null,
+        postMonsoonAvgBglM: postAvg !== null ? Number(postAvg.toFixed(2)) : null,
+        netSeasonalRiseM,
+        totalDrySiltedWells: Math.max(0, asInt(body.totalDrySiltedWells)),
+        observerSignature: asString(body.observerSignature, '', 160),
+        verifiedBy: asString(body.verifiedBy, '', 160),
+        dugwellData,
+      };
+    }
   }
 }
 
@@ -625,6 +666,7 @@ export async function getAllModuleDataForUser(user: DbUser) {
     'waterBudgets',
     'netPlans',
     'rainfallLogs',
+    'dugwellLogs',
   ];
 
   const settled = await Promise.allSettled(
@@ -644,6 +686,7 @@ export async function getAllModuleDataForUser(user: DbUser) {
     waterBudgets: [],
     netPlans: [],
     rainfallLogs: [],
+    dugwellLogs: [],
   };
   const errors: Partial<Record<ModuleKey, unknown>> = {};
 

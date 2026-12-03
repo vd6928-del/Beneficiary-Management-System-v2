@@ -638,6 +638,92 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "DugwellLog": {
+      "title": "DugwellLog",
+      "description": "Form 12 Dugwell Groundwater Level Monitoring & Measurement Form (observation well baseline inventory, water level measurement log, and seasonal fluctuation summary).",
+      "type": "object",
+      "properties": {
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "villageCode": { "type": "string", "maxLength": 60 },
+        "gramPanchayat": { "type": "string", "maxLength": 120 },
+        "cluster": { "type": "string", "maxLength": 120 },
+        "watershedName": { "type": "string", "maxLength": 160 },
+        "hydrologicalYear": { "type": "string", "maxLength": 40 },
+        "monitoringFrequency": { "type": "string", "enum": ["Monthly", "Pre & Post Monsoon"] },
+        "observerName": { "type": "string", "maxLength": 160 },
+        "totalObservationWells": { "type": "integer", "minimum": 0 },
+        "totalMeasurementsLogged": { "type": "integer", "minimum": 0 },
+        "preMonsoonAvgBglM": { "type": ["number", "null"] },
+        "postMonsoonAvgBglM": { "type": ["number", "null"] },
+        "netSeasonalRiseM": { "type": ["number", "null"] },
+        "totalDrySiltedWells": { "type": "integer", "minimum": 0 },
+        "observerSignature": { "type": "string", "maxLength": 160 },
+        "verifiedBy": { "type": "string", "maxLength": 160 },
+        "dugwellData": { "type": "object" },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "organizationName": { "type": "string", "maxLength": 200 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "projectName": { "type": "string", "maxLength": 200 },
+        "stateName": { "type": "string", "maxLength": 120 },
+        "districtName": { "type": "string", "maxLength": 120 },
+        "tehsilName": { "type": "string", "maxLength": 120 },
+        "blockName": { "type": "string", "maxLength": 120 },
+        "clusterName": { "type": "string", "maxLength": 120 },
+        "villageName": { "type": "string", "maxLength": 120 },
+        "month": { "type": "string", "maxLength": 40 },
+        "entryDate": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["admin", "state_incharge", "project_manager", "field_worker"] },
+        "assignedVillages": { "type": "array" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "village",
+        "hydrologicalYear",
+        "monitoringFrequency",
+        "totalObservationWells",
+        "totalMeasurementsLogged",
+        "totalDrySiltedWells",
+        "dugwellData",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LocationDirectoryEntry": {
+      "title": "LocationDirectoryEntry",
+      "description": "Master geographic hierarchy directory entry (State, District, Tehsil, Block, Cluster, Gram Panchayat, Village) shared across portal forms.",
+      "type": "object",
+      "properties": {
+        "stateName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "districtName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tehsilName": { "type": "string", "maxLength": 120 },
+        "blockName": { "type": "string", "maxLength": 120 },
+        "clusterName": { "type": "string", "maxLength": 120 },
+        "gramPanchayat": { "type": "string", "maxLength": 120 },
+        "villageName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "stateName",
+        "districtName",
+        "tehsilName",
+        "blockName",
+        "clusterName",
+        "gramPanchayat",
+        "villageName",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -701,6 +787,10 @@
       "schema": { "$ref": "#/entities/RainfallLog" },
       "description": "Form 11 Daily Rainfall Measurement & Rain Gauge Log Sheet records."
     },
+    "/dugwell_logs/{recordId}": {
+      "schema": { "$ref": "#/entities/DugwellLog" },
+      "description": "Form 12 Dugwell Groundwater Level Monitoring & Measurement Form records."
+    },
     "/organizations/{orgId}": {
       "schema": { "$ref": "#/entities/Organization" },
       "description": "Implementing organizations that group projects, managed by Admin, State Incharge, and Project Manager."
@@ -708,6 +798,10 @@
     "/dropdown_options/{optionId}": {
       "schema": { "$ref": "#/entities/DropdownOption" },
       "description": "Dynamic dropdown options added by Admin, State Incharge, and Project Manager across all forms."
+    },
+    "/location_directory/{entryId}": {
+      "schema": { "$ref": "#/entities/LocationDirectoryEntry" },
+      "description": "Master Location Directory records mapping State, District, Tehsil, Block, Cluster, Gram Panchayat, and Village."
     },
     "/projects/{projectId}": {
       "schema": { "$ref": "#/entities/Project" },

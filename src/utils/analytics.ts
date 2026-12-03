@@ -17,6 +17,7 @@ import {
   Form8CropDemoRecord,
   Form9WaterBudgetRecord,
   Form11RainfallRecord,
+  Form12DugwellRecord,
   ProjectLocation,
   ProjectRecord,
   VILLAGES,
@@ -49,6 +50,7 @@ export interface AllDomainData {
   waterBudgets: Form9WaterBudgetRecord[];
   netPlans: Form10NetPlanRecord[];
   rainfallLogs: Form11RainfallRecord[];
+  dugwellLogs: Form12DugwellRecord[];
   projects: ProjectRecord[];
   projectLocations: ProjectLocation[];
   customForms: CustomForm[];
@@ -68,6 +70,7 @@ export type FormSelectionKey =
   | 'waterBudgets'
   | 'netPlans'
   | 'rainfallLogs'
+  | 'dugwellLogs'
   | `custom:${string}`;
 
 export interface FormSummaryItem {
@@ -85,6 +88,7 @@ export interface FormSummaryItem {
     | 'waterBudget'
     | 'netPlan'
     | 'rainfall'
+    | 'dugwell'
     | 'tempForms';
   code: string;
   name: string;
@@ -158,6 +162,7 @@ export function buildFilterOptions(
     ...data.waterBudgets,
     ...data.netPlans,
     ...data.rainfallLogs,
+    ...data.dugwellLogs,
   ];
   for (const r of allRecs) {
     addGeo(r.stateName, r.districtName || r.dist);
@@ -347,6 +352,7 @@ export interface FilteredAnalyticsResult {
     waterBudgets: Form9WaterBudgetRecord[];
     netPlans: Form10NetPlanRecord[];
     rainfallLogs: Form11RainfallRecord[];
+    dugwellLogs: Form12DugwellRecord[];
     customForms: CustomForm[];
   };
   totals: {
@@ -463,6 +469,7 @@ export function computeFilteredAnalytics(
   const waterBudgets = filterList(data.waterBudgets);
   const netPlans = filterList(data.netPlans);
   const rainfallLogs = filterList(data.rainfallLogs);
+  const dugwellLogs = filterList(data.dugwellLogs);
 
   const customForms = data.customForms.filter((cf) => {
     if (!selectedProjectOpt) return true;
@@ -519,6 +526,7 @@ export function computeFilteredAnalytics(
   const wbVillages = countVillages(waterBudgets);
   const npVillages = countVillages(netPlans);
   const rfVillages = countVillages(rainfallLogs);
+  const dwVillages = countVillages(dugwellLogs);
 
   // Land & Farm Area Calculations
   const cropDemoTotalAreaHa = cropDemoRecords.reduce((s, r) => s + toNum(r.totalAreaHa), 0);
@@ -624,7 +632,8 @@ export function computeFilteredAnalytics(
     cropDemoRecords.length +
     waterBudgets.length +
     netPlans.length +
-    rainfallLogs.length;
+    rainfallLogs.length +
+    dugwellLogs.length;
 
   const formCounts = [
     activities.length,
@@ -638,6 +647,7 @@ export function computeFilteredAnalytics(
     waterBudgets.length,
     netPlans.length,
     rainfallLogs.length,
+    dugwellLogs.length,
   ];
   const formsWithEntriesCount = formCounts.filter((c) => c > 0).length;
 
@@ -798,6 +808,26 @@ export function computeFilteredAnalytics(
         0
       )} Rainy days (>=2.5mm)`,
     },
+    {
+      key: 'dugwellLogs',
+      tabId: 'dugwell',
+      code: 'Form 12',
+      name: 'Dugwell Groundwater Monitoring',
+      shortName: 'Dugwell Water Level',
+      count: dugwellLogs.length,
+      villagesCount: dwVillages,
+      primaryMetricLabel: 'Readings Logged',
+      primaryMetricValue: String(
+        dugwellLogs.reduce((s, r) => s + toNum(r.totalMeasurementsLogged), 0)
+      ),
+      secondaryMetricText: `${dugwellLogs.reduce(
+        (s, r) => s + toNum(r.totalObservationWells),
+        0
+      )} wells · ${dugwellLogs.reduce(
+        (s, r) => s + toNum(r.totalDrySiltedWells),
+        0
+      )} dry/silted`,
+    },
   ];
 
   return {
@@ -814,12 +844,13 @@ export function computeFilteredAnalytics(
       waterBudgets,
       netPlans,
       rainfallLogs,
+      dugwellLogs,
       customForms,
     },
     totals: {
-      predefinedFormCount: 11,
+      predefinedFormCount: 12,
       temporaryFormCount: customForms.length,
-      totalFormsConfigured: 11 + customForms.length,
+      totalFormsConfigured: 12 + customForms.length,
       formsWithEntriesCount,
       totalBeneficiaries: beneficiaries.length,
       totalFormEntries,

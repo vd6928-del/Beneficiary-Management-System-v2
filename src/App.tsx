@@ -17,6 +17,7 @@ import {
   Form9WaterBudgetRecord,
   Form10NetPlanRecord,
   Form11RainfallRecord,
+  Form12DugwellRecord,
   type CustomForm,
   type ModuleKey,
   type ProjectLocation,
@@ -78,11 +79,13 @@ import CropDemoRegister from './components/CropDemoRegister';
 import WaterBudgetForm from './components/WaterBudgetForm';
 import NetPlanForm from './components/NetPlanForm';
 import RainfallLogForm from './components/RainfallLogForm';
+import DugwellMonitoringForm from './components/DugwellMonitoringForm';
 import LoginScreen from './components/LoginScreen';
 import SecurityAccessPanel from './components/SecurityAccessPanel';
 import ProjectManagement from './components/ProjectManagement';
 import TempFormBuilder from './components/TempFormBuilder';
 import PortalTopBanner from './components/PortalTopBanner';
+import LocationDirectory from './components/LocationDirectory';
 
 // Icons
 import {
@@ -102,6 +105,7 @@ import {
   CheckCircle2,
   X,
   MapPin,
+  MapPinned,
   FolderKanban,
   FilePlus2,
   ChevronDown,
@@ -121,11 +125,13 @@ import {
   Eye,
   EyeOff,
   CloudRain,
+  Gauge,
 } from 'lucide-react';
 
 type ActiveTab =
   | 'dashboard'
   | 'directory'
+  | 'locationDirectory'
   | 'allRecords'
   | 'projects'
   | 'tempForms'
@@ -140,6 +146,7 @@ type ActiveTab =
   | 'waterBudget'
   | 'netPlan'
   | 'rainfall'
+  | 'dugwell'
   | 'security';
 
 export default function App() {
@@ -170,6 +177,7 @@ export default function App() {
   const [waterBudgets, setWaterBudgets] = useState<Form9WaterBudgetRecord[]>([]);
   const [netPlans, setNetPlans] = useState<Form10NetPlanRecord[]>([]);
   const [rainfallLogs, setRainfallLogs] = useState<Form11RainfallRecord[]>([]);
+  const [dugwellLogs, setDugwellLogs] = useState<Form12DugwellRecord[]>([]);
 
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -180,7 +188,8 @@ export default function App() {
   const [syncingLocal, setSyncingLocal] = useState<boolean>(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  // Two Separate Form Dropdown States
+  // Sidebar Navigation Dropdown States
+  const [coreSystemsDropdownOpen, setCoreSystemsDropdownOpen] = useState<boolean>(false);
   const [predefinedDropdownOpen, setPredefinedDropdownOpen] = useState<boolean>(false);
   const [tempFormsDropdownOpen, setTempFormsDropdownOpen] = useState<boolean>(false);
   const [sidebarTempForms, setSidebarTempForms] = useState<CustomForm[]>([]);
@@ -284,6 +293,7 @@ export default function App() {
     setWaterBudgets(Array.isArray(data?.waterBudgets) ? data.waterBudgets : []);
     setNetPlans(Array.isArray(data?.netPlans) ? data.netPlans : []);
     setRainfallLogs(Array.isArray(data?.rainfallLogs) ? data.rainfallLogs : []);
+    setDugwellLogs(Array.isArray(data?.dugwellLogs) ? data.dugwellLogs : []);
   }, []);
 
   const loadMasterData = useCallback(async () => {
@@ -409,6 +419,9 @@ export default function App() {
         case 'rainfallLogs':
           setRainfallLogs(records);
           break;
+        case 'dugwellLogs':
+          setDugwellLogs(records);
+          break;
       }
     };
 
@@ -474,6 +487,7 @@ export default function App() {
       waterBudgets,
       netPlans,
       rainfallLogs,
+      dugwellLogs,
       projects,
       projectLocations,
       customForms: sidebarTempForms,
@@ -491,6 +505,7 @@ export default function App() {
       waterBudgets,
       netPlans,
       rainfallLogs,
+      dugwellLogs,
       projects,
       projectLocations,
       sidebarTempForms,
@@ -525,6 +540,7 @@ export default function App() {
       'waterBudget',
       'netPlan',
       'rainfall',
+      'dugwell',
     ];
     if (predefinedIds.includes(tabId as ActiveTab)) {
       setPredefinedDropdownOpen(true);
@@ -770,6 +786,7 @@ export default function App() {
         waterBudgets,
         netPlans,
         rainfallLogs,
+        dugwellLogs,
       });
       const remaining = detectUnsyncedLocalStorageEntries();
       setLocalScan(remaining.totalRecords > 0 ? remaining : null);
@@ -823,6 +840,7 @@ export default function App() {
           waterBudgets,
           netPlans,
           rainfallLogs,
+          dugwellLogs,
         },
         profile
       );
@@ -884,6 +902,7 @@ export default function App() {
     { id: 'waterBudget', label: 'Water Budget', icon: Waves },
     { id: 'netPlan', label: 'भूमि नियोजन पत्रिका', icon: MapIcon },
     { id: 'rainfall', label: 'Daily Rainfall Log', icon: CloudRain },
+    { id: 'dugwell', label: 'Dugwell Water Level', icon: Gauge },
   ] as const;
 
   const villageScopeLabel =
@@ -944,81 +963,128 @@ export default function App() {
         </div>
 
         {/* Navigation list */}
-        <nav className="flex-1 py-4 overflow-y-auto space-y-4">
-          {/* Core Views Section */}
-          <div>
-            <div className="px-6 py-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-              Core Systems
-            </div>
-            <div className="mt-1.5 space-y-0.5">
-              {tabs.slice(0, 2).map((tab) => {
-                const Icon = tab.icon;
-                const isActive = activeTab === tab.id;
-                return (
+        <nav className="flex-1 py-4 overflow-y-auto space-y-3">
+          {/* DROPDOWN 0: Core Systems */}
+          <div className="px-3">
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setCoreSystemsDropdownOpen((prev) => !prev)}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                  ([
+                    'dashboard',
+                    'directory',
+                    'locationDirectory',
+                    'allRecords',
+                    'projects',
+                    'security',
+                  ] as ActiveTab[]).includes(activeTab)
+                    ? 'bg-blue-600/20 text-blue-300'
+                    : 'text-slate-200 hover:bg-slate-800/70'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <LayoutDashboard className="w-4 h-4 text-sky-400 shrink-0" />
+                  <span className="text-xs font-bold truncate">Core Systems</span>
+                </span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                    {4 + (permissions.canManageProjects ? 1 : 0) + (permissions.canViewUsers ? 1 : 0)}
+                  </span>
+                  {coreSystemsDropdownOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                </span>
+              </button>
+
+              {coreSystemsDropdownOpen && (
+                <div className="border-t border-slate-800 py-1.5 space-y-0.5 bg-slate-900/50">
+                  {tabs.slice(0, 2).map((tab) => {
+                    const Icon = tab.icon;
+                    const isActive = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
+                          isActive
+                            ? 'bg-blue-600 text-white'
+                            : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span className="text-[11px] font-medium truncate">{tab.label}</span>
+                      </button>
+                    );
+                  })}
+
                   <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`w-full flex items-center gap-3 px-6 py-2.5 text-left transition-colors ${
-                      isActive
+                    onClick={() => setActiveTab('locationDirectory')}
+                    className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
+                      activeTab === 'locationDirectory'
                         ? 'bg-blue-600 text-white'
                         : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                     }`}
                   >
-                    <Icon className="w-4.5 h-4.5 shrink-0" />
-                    <span className="text-xs font-medium">{tab.label}</span>
+                    <MapPinned className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-[11px] font-medium truncate">Location Directory</span>
                   </button>
-                );
-              })}
 
-              <button
-                onClick={() => setActiveTab('allRecords')}
-                className={`w-full flex items-center justify-between gap-2 px-6 py-2.5 text-left transition-colors ${
-                  activeTab === 'allRecords'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                }`}
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <Table2 className="w-4.5 h-4.5 shrink-0" />
-                  <span className="text-xs font-medium truncate">All Form Records</span>
-                </span>
-                <span
-                  className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${
-                    activeTab === 'allRecords'
-                      ? 'bg-blue-700 text-blue-100'
-                      : 'bg-slate-800 text-slate-300'
-                  }`}
-                >
-                  {analytics.totals.totalFormEntries}
-                </span>
-              </button>
+                  <button
+                    onClick={() => setActiveTab('allRecords')}
+                    className={`w-full flex items-center justify-between gap-2 px-4 py-2 text-left transition-colors ${
+                      activeTab === 'allRecords'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Table2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-[11px] font-medium truncate">All Form Records</span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${
+                        activeTab === 'allRecords'
+                          ? 'bg-blue-700 text-blue-100'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {analytics.totals.totalFormEntries}
+                    </span>
+                  </button>
 
-              {permissions.canManageProjects && (
-                <button
-                  onClick={() => setActiveTab('projects')}
-                  className={`w-full flex items-center gap-3 px-6 py-2.5 text-left transition-colors ${
-                    activeTab === 'projects'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                  }`}
-                >
-                  <FolderKanban className="w-4.5 h-4.5 shrink-0" />
-                  <span className="text-xs font-medium">Organizations & Projects</span>
-                </button>
-              )}
+                  {permissions.canManageProjects && (
+                    <button
+                      onClick={() => setActiveTab('projects')}
+                      className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
+                        activeTab === 'projects'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                      }`}
+                    >
+                      <FolderKanban className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-[11px] font-medium truncate">
+                        Organizations &amp; Projects
+                      </span>
+                    </button>
+                  )}
 
-              {permissions.canViewUsers && (
-                <button
-                  onClick={() => setActiveTab('security')}
-                  className={`w-full flex items-center gap-3 px-6 py-2.5 text-left transition-colors ${
-                    activeTab === 'security'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                  }`}
-                >
-                  <Shield className="w-4.5 h-4.5 shrink-0" />
-                  <span className="text-xs font-medium">Security & Access</span>
-                </button>
+                  {permissions.canViewUsers && (
+                    <button
+                      onClick={() => setActiveTab('security')}
+                      className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
+                        activeTab === 'security'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                      }`}
+                    >
+                      <Shield className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-[11px] font-medium truncate">Security &amp; Access</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>
@@ -1219,19 +1285,23 @@ export default function App() {
                 ? 'SYS-DB'
                 : activeTab === 'directory'
                   ? 'CAT-01'
-                  : activeTab === 'allRecords'
-                    ? 'TBL-ALL'
-                    : activeTab === 'projects'
-                      ? 'PRJ-MGR'
-                      : activeTab === 'tempForms'
-                        ? 'TMP-FRM'
-                        : activeTab === 'security'
-                          ? 'SEC-RBAC'
-                          : `CRA-${String(tabs.findIndex((t) => t.id === activeTab) - 1).padStart(2, '0')}`}
+                  : activeTab === 'locationDirectory'
+                    ? 'LOC-DIR'
+                    : activeTab === 'allRecords'
+                      ? 'TBL-ALL'
+                      : activeTab === 'projects'
+                        ? 'PRJ-MGR'
+                        : activeTab === 'tempForms'
+                          ? 'TMP-FRM'
+                          : activeTab === 'security'
+                            ? 'SEC-RBAC'
+                            : `CRA-${String(tabs.findIndex((t) => t.id === activeTab) - 1).padStart(2, '0')}`}
             </span>
             <h2 className="text-base font-bold text-slate-800 truncate">
               {activeTab === 'dashboard' && 'System Dashboard & All Forms Summary'}
               {activeTab === 'directory' && 'Master Beneficiary Catalog Directory'}
+              {activeTab === 'locationDirectory' &&
+                'Location Directory (State, District, Tehsil, Block, Cluster, GP & Village)'}
               {activeTab === 'allRecords' && 'All Forms Tabular Records & Data Explorer'}
               {activeTab === 'projects' && 'Organizations, Projects & Tehsil/Block/Cluster/Village Setup'}
               {activeTab === 'tempForms' && 'Temporary Data Collection Forms'}
@@ -1247,6 +1317,8 @@ export default function App() {
               {activeTab === 'waterBudget' && 'Form 9: पानी का बजट (Village Water Budget)'}
               {activeTab === 'netPlan' && 'Form 10: भूमि नियोजन पत्रिका (Net Planning Form)'}
               {activeTab === 'rainfall' && 'Form 11: Daily Rainfall Measurement & Rain Gauge Log Sheet'}
+              {activeTab === 'dugwell' &&
+                'Form 12: Dugwell Groundwater Level Monitoring & Measurement Form'}
             </h2>
           </div>
 
@@ -1292,6 +1364,7 @@ export default function App() {
 
             {([
               'directory',
+              'locationDirectory',
               'cra',
               'trainings',
               'nutrition',
@@ -1303,6 +1376,7 @@ export default function App() {
               'waterBudget',
               'netPlan',
               'rainfall',
+              'dugwell',
               'tempForms',
             ] as ActiveTab[]).includes(activeTab) && (
               <>
@@ -1469,6 +1543,7 @@ export default function App() {
                 waterBudget: 'waterBudgets',
                 netPlan: 'netPlans',
                 rainfall: 'rainfallLogs',
+                dugwell: 'dugwellLogs',
               };
               const activeModule = tabToModule[activeTab];
               const scopedError =
@@ -1479,7 +1554,8 @@ export default function App() {
                 dataLoading ||
                 activeTab === 'security' ||
                 activeTab === 'projects' ||
-                activeTab === 'tempForms'
+                activeTab === 'tempForms' ||
+                activeTab === 'locationDirectory'
               ) {
                 return null;
               }
@@ -1503,7 +1579,8 @@ export default function App() {
             {dataLoading &&
               activeTab !== 'security' &&
               activeTab !== 'projects' &&
-              activeTab !== 'tempForms' && (
+              activeTab !== 'tempForms' &&
+              activeTab !== 'locationDirectory' && (
                 <div className="mb-4 text-xs text-slate-500 flex items-center gap-2">
                   <div className="w-3.5 h-3.5 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
                   <span>Loading authorized records from Cloud Firestore...</span>
@@ -1551,6 +1628,15 @@ export default function App() {
             )}
 
             {activeTab === 'security' && permissions.canViewUsers && <SecurityAccessPanel />}
+
+            {activeTab === 'locationDirectory' && (
+              <LocationDirectory
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
+              />
+            )}
 
             {activeTab === 'directory' && (
               <BeneficiaryMaster
@@ -1748,6 +1834,27 @@ export default function App() {
                 onShowEntryForm={showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'rainfall' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
+              />
+            )}
+
+            {activeTab === 'dugwell' && (
+              <DugwellMonitoringForm
+                dugwellLogs={dugwellLogs}
+                onAdd={(d) => handleCreateRecord('dugwellLogs', d, setDugwellLogs)}
+                onUpdate={(updated) =>
+                  handleUpdateRecord('dugwellLogs', updated, setDugwellLogs)
+                }
+                onDelete={(id) => handleDeleteRecord('dugwellLogs', id, setDugwellLogs)}
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'dugwell' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
+                onOpenLocationDirectory={() => {
+                  setCoreSystemsDropdownOpen(true);
+                  setActiveTab('locationDirectory');
+                }}
               />
             )}
             </div>

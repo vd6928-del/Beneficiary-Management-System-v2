@@ -248,6 +248,7 @@ export default function PortalTopBanner({
       domainData.waterBudgets,
       domainData.netPlans,
       domainData.rainfallLogs,
+      domainData.dugwellLogs,
     ];
 
     allRecordArrays.forEach((arr) => {

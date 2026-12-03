@@ -609,6 +609,45 @@ service cloud.firestore {
         hasValidAuditGeoMetadata(data);
     }
 
+    function isValidDugwellLog(data) {
+      return data.keys().hasAll([
+          'village', 'hydrologicalYear', 'monitoringFrequency',
+          'totalObservationWells', 'totalMeasurementsLogged',
+          'totalDrySiltedWells', 'dugwellData',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'village', 'villageCode', 'gramPanchayat', 'cluster', 'watershedName',
+          'hydrologicalYear', 'monitoringFrequency', 'observerName',
+          'totalObservationWells', 'totalMeasurementsLogged',
+          'preMonsoonAvgBglM', 'postMonsoonAvgBglM', 'netSeasonalRiseM',
+          'totalDrySiltedWells', 'observerSignature', 'verifiedBy',
+          'dugwellData', 'role', 'organizationId', 'organizationName',
+          'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
+          'blockName', 'clusterName', 'villageName', 'month', 'entryDate',
+          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt',
+          'updatedAt'
+        ]) &&
+        isBoundedString(data.village, 1, 120) &&
+        isOptionalBoundedString(data, 'villageCode', 60) &&
+        isOptionalBoundedString(data, 'gramPanchayat', 120) &&
+        isOptionalBoundedString(data, 'cluster', 120) &&
+        isOptionalBoundedString(data, 'watershedName', 160) &&
+        isBoundedString(data.hydrologicalYear, 0, 40) &&
+        data.monitoringFrequency in ['Monthly', 'Pre & Post Monsoon'] &&
+        isOptionalBoundedString(data, 'observerName', 160) &&
+        data.totalObservationWells is int && data.totalObservationWells >= 0 &&
+        data.totalMeasurementsLogged is int && data.totalMeasurementsLogged >= 0 &&
+        isOptionalNumber(data, 'preMonsoonAvgBglM') &&
+        isOptionalNumber(data, 'postMonsoonAvgBglM') &&
+        isOptionalNumber(data, 'netSeasonalRiseM') &&
+        data.totalDrySiltedWells is int && data.totalDrySiltedWells >= 0 &&
+        isOptionalBoundedString(data, 'observerSignature', 160) &&
+        isOptionalBoundedString(data, 'verifiedBy', 160) &&
+        data.dugwellData is map &&
+        hasValidAuditGeoMetadata(data);
+    }
+
     function isValidOrganization(data) {
       return data.keys().hasAll([
           'name', 'code', 'stateName', 'districtName', 'description', 'status',
@@ -650,6 +689,30 @@ service cloud.firestore {
         isValidRole(data.createdByRole) &&
         data.createdAt is timestamp &&
         (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidLocationDirectoryEntry(data) {
+      return data.keys().hasAll([
+          'stateName', 'districtName', 'tehsilName', 'blockName',
+          'clusterName', 'gramPanchayat', 'villageName',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'stateName', 'districtName', 'tehsilName', 'blockName',
+          'clusterName', 'gramPanchayat', 'villageName',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.stateName, 1, 120) &&
+        isBoundedString(data.districtName, 1, 120) &&
+        isBoundedString(data.tehsilName, 0, 120) &&
+        isBoundedString(data.blockName, 0, 120) &&
+        isBoundedString(data.clusterName, 0, 120) &&
+        isBoundedString(data.gramPanchayat, 0, 120) &&
+        isBoundedString(data.villageName, 1, 120) &&
+        isValidId(data.createdByUid) &&
+        isBoundedString(data.createdByEmail, 3, 200) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
     }
 
     function isValidProject(data) {
@@ -1361,6 +1424,45 @@ service cloud.firestore {
         hasVillageScope(existing().village);
     }
 
+    // 13b3. Form 12: Dugwell Groundwater Level Monitoring & Measurement Form
+    match /dugwell_logs/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
+      allow list: if isVerifiedUser() && (
+        isAdminOrStateIncharge() ||
+        hasVillageScope(resource.data.village) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidDugwellLog(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasVillageScope(incoming().village);
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidDugwellLog(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'village', 'villageCode', 'gramPanchayat', 'cluster', 'watershedName',
+          'hydrologicalYear', 'monitoringFrequency', 'observerName',
+          'totalObservationWells', 'totalMeasurementsLogged',
+          'preMonsoonAvgBglM', 'postMonsoonAvgBglM', 'netSeasonalRiseM',
+          'totalDrySiltedWells', 'observerSignature', 'verifiedBy',
+          'dugwellData', 'organizationId', 'organizationName', 'projectId',
+          'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
+          'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
+        ]) &&
+        canModifyDomainRecord(existing()) &&
+        hasVillageScope(incoming().village);
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isManagerOrAbove() &&
+        hasVillageScope(existing().village);
+    }
+
     // 13c. Implementing Organizations (Read by active users, managed by Manager+)
     match /organizations/{orgId} {
       allow get: if isVerifiedUser() && isValidId(orgId) && isActiveUser();
@@ -1401,6 +1503,32 @@ service cloud.firestore {
         isManagerOrAbove();
       allow update: if false;
       allow delete: if isVerifiedUser() && isValidId(optionId) && isManagerOrAbove();
+    }
+
+    // 13e. Location Directory Master (State, District, Tehsil, Block, Cluster, GP & Village)
+    match /location_directory/{entryId} {
+      allow get: if isVerifiedUser() && isValidId(entryId) && isActiveUser();
+      allow list: if isVerifiedUser() && isActiveUser();
+      allow create: if isVerifiedUser() &&
+        isValidId(entryId) &&
+        isValidLocationDirectoryEntry(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isActiveUser();
+      allow update: if isVerifiedUser() &&
+        isValidId(entryId) &&
+        isValidLocationDirectoryEntry(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdByEmail == existing().createdByEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'stateName', 'districtName', 'tehsilName', 'blockName',
+          'clusterName', 'gramPanchayat', 'villageName', 'updatedAt'
+        ]) &&
+        (isManagerOrAbove() || existing().createdByUid == request.auth.uid);
+      allow delete: if isVerifiedUser() && isValidId(entryId) && isManagerOrAbove();
     }
 
     // 14. Projects & Master-Gated Subcollections (Locations & Team)

@@ -100,10 +100,21 @@ export function ManagedDropdown({
   className = '',
   accentRingClass = 'focus:ring-blue-500',
 }: ManagedDropdownProps) {
-  const { getOptions, canManageDropdowns, addDropdownOption } = usePortalConfig();
+  const {
+    getOptions,
+    getCustomOptionsForField,
+    canManageDropdowns,
+    addDropdownOption,
+    removeDropdownOption,
+  } = usePortalConfig();
   const [adding, setAdding] = useState(false);
   const [newOptionText, setNewOptionText] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const customFieldOptions = useMemo(
+    () => getCustomOptionsForField(fieldKey),
+    [getCustomOptionsForField, fieldKey]
+  );
 
   const mergedOptions = useMemo(() => {
     const base = getOptions(fieldKey, defaultOptions);
@@ -129,6 +140,13 @@ export function ManagedDropdown({
     }
   };
 
+  const handleRemoveCustomOption = async (id: string, optValue: string) => {
+    await removeDropdownOption(id);
+    if (value.trim().toLowerCase() === optValue.trim().toLowerCase()) {
+      onChange('');
+    }
+  };
+
   return (
     <div className={className}>
       <div className="flex items-center justify-between gap-2 mb-1">
@@ -140,7 +158,7 @@ export function ManagedDropdown({
             type="button"
             onClick={() => setAdding((prev) => !prev)}
             className="text-[10px] font-semibold text-blue-600 hover:text-blue-800 inline-flex items-center gap-0.5 shrink-0"
-            title={`Add new dropdown value for ${label} (Admin / PM / State Incharge)`}
+            title={`Add or remove dropdown values for ${label} (Admin / PM / State Incharge)`}
           >
             <Plus className="w-3 h-3" />
             <span>{adding ? 'Close' : 'Add Option'}</span>
@@ -164,41 +182,64 @@ export function ManagedDropdown({
       </select>
 
       {adding && canManageDropdowns && (
-        <div className="mt-1.5 flex items-center gap-1.5 p-1.5 bg-blue-50/80 border border-blue-200 rounded-lg">
-          <input
-            type="text"
-            value={newOptionText}
-            onChange={(e) => setNewOptionText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                void handleSaveNewOption();
-              }
-            }}
-            placeholder={`New ${label} value...`}
-            className="flex-1 min-w-0 px-2 py-1 text-xs bg-white border border-blue-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
-            autoFocus
-          />
-          <button
-            type="button"
-            disabled={saving || !newOptionText.trim()}
-            onClick={() => void handleSaveNewOption()}
-            className="px-2 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
-          >
-            <Check className="w-3 h-3" />
-            <span>Add</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAdding(false);
-              setNewOptionText('');
-            }}
-            className="p-1 text-slate-500 hover:text-slate-800 rounded"
-            title="Cancel"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+        <div className="mt-1.5 space-y-1.5 p-2 bg-blue-50/80 border border-blue-200 rounded-lg">
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={newOptionText}
+              onChange={(e) => setNewOptionText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleSaveNewOption();
+                }
+              }}
+              placeholder={`New ${label} value...`}
+              className="flex-1 min-w-0 px-2 py-1 text-xs bg-white border border-blue-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+              autoFocus
+            />
+            <button
+              type="button"
+              disabled={saving || !newOptionText.trim()}
+              onClick={() => void handleSaveNewOption()}
+              className="px-2 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
+            >
+              <Check className="w-3 h-3" />
+              <span>Add</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAdding(false);
+                setNewOptionText('');
+              }}
+              className="p-1 text-slate-500 hover:text-slate-800 rounded"
+              title="Cancel"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {customFieldOptions.length > 0 && (
+            <div className="pt-1 border-t border-blue-200/70 max-h-28 overflow-y-auto space-y-1">
+              {customFieldOptions.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 px-2 py-1 bg-white/90 rounded border border-blue-100 text-[11px]"
+                >
+                  <span className="truncate text-slate-700 font-medium">{item.value}</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleRemoveCustomOption(item.id, item.value)}
+                    className="p-0.5 text-slate-400 hover:text-rose-600 rounded shrink-0"
+                    title={`Remove "${item.value}"`}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
