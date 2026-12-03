@@ -64,6 +64,7 @@ export const DEFAULT_FORM_CATEGORY_MAP: Record<string, FormCategoryId> = {
   cra: 'sustainable_agriculture',
   sprinkler: 'sustainable_agriculture',
   cropDemo: 'sustainable_agriculture',
+  cropCutting: 'sustainable_agriculture',
   convergence: 'convergence_govt_schemes',
   nutrition: 'healthcare_nutrition',
   trainings: 'trainings_capacity_building',

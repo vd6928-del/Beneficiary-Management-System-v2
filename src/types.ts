@@ -33,7 +33,8 @@ export type ModuleKey =
   | 'waterBudgets'
   | 'netPlans'
   | 'rainfallLogs'
-  | 'dugwellLogs';
+  | 'dugwellLogs'
+  | 'cropCuttingLogs';
 
 export interface UserProfile {
   id: string;
@@ -807,5 +808,62 @@ export interface Form12DugwellRecord extends RecordAuditGeoMetadata {
   verifiedBy: string;
   dugwellData: DugwellMonitoringData;
 }
+
+// Form 13: Crop Cutting Data (Demonstration Plot vs Control Plot, 2m x 2m CCE)
+export interface CropCuttingRow {
+  srNo: number;
+  farmerName: string;
+  year: string;
+  season: string;
+  crop: string;
+  gpsCoordinates: string;
+  // Demonstration plot
+  demoAreaGunthaR: string;
+  demoAreaSqM: string;
+  demoAreaAcre: string;
+  demoCutCount: number;
+  demoCut1G: string;
+  demoCut2G: string;
+  demoCut3G: string;
+  demoCut4G: string;
+  demoCut5G: string;
+  demoTotalGrainKg: string;
+  demoYieldKgPerPlot: string;
+  demoProductivityKgHa: string;
+  // Control plot
+  controlAreaGunthaR: string;
+  controlAreaSqM: string;
+  controlAreaAcre: string;
+  controlCutCount: number;
+  controlCut1G: string;
+  controlCut2G: string;
+  controlCut3G: string;
+  controlCut4G: string;
+  controlCut5G: string;
+  controlTotalGrainKg: string;
+  controlYieldKgPerPlot: string;
+  controlProductivityKgHa: string;
+}
+
+export interface CropCuttingSheetData {
+  rows: CropCuttingRow[];
+}
+
+export interface Form13CropCuttingRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village: VillageType;
+  gramPanchayat: string;
+  cluster: string;
+  year: string;
+  season: string;
+  crop: string;
+  totalFarmerRows: number;
+  avgDemoProductivityKgHa?: number | null;
+  avgControlProductivityKgHa?: number | null;
+  productivityGainPct?: number | null;
+  observerName: string;
+  cropCuttingData: CropCuttingSheetData;
+}
+
 
 

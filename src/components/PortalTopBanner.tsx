@@ -380,7 +380,7 @@ export default function PortalTopBanner({
       ref={bannerRef}
       role="region"
       aria-label="Organization, Project, Working Coverage and Live Clock"
-      className="w-full bg-slate-950 text-slate-100 border-b border-slate-800 shrink-0 z-40 relative select-none"
+      className="w-full bg-[#808080] text-white border-b border-[#666666] shrink-0 z-40 relative select-none"
     >
       <div className="px-4 lg:px-6 min-h-[52px] py-1.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-4 gap-y-1.5">
         {/* Left & Center: Organization, Project, Working Clusters, Working Villages */}
@@ -390,23 +390,23 @@ export default function PortalTopBanner({
             <button
               type="button"
               onClick={() => setOpenMenu((m) => (m === 'org' ? null : 'org'))}
-              className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
                 openMenu === 'org'
-                  ? 'bg-slate-800 text-white'
-                  : 'hover:bg-slate-900 text-slate-100'
+                  ? 'bg-black/25 text-white'
+                  : 'hover:bg-black/15 text-white'
               }`}
               title="Switch Organization"
             >
-              <Building2 className="w-4 h-4 text-blue-400 shrink-0" />
+              <Building2 className="w-4 h-4 text-white shrink-0" />
               <div className="min-w-0">
-                <div className="text-[10px] font-medium text-slate-400 leading-none">
+                <div className="text-[10px] font-medium text-white/85 leading-none">
                   Organization
                 </div>
                 <div className="text-xs font-semibold text-white truncate max-w-[160px] xl:max-w-[220px] mt-0.5 flex items-center gap-1">
                   <span className="truncate">{organizationDisplayName}</span>
                   <ChevronDown
-                    className={`w-3 h-3 text-slate-400 shrink-0 transition-transform duration-150 ${
-                      openMenu === 'org' ? 'rotate-180 text-blue-400' : ''
+                    className={`w-3 h-3 text-white/85 shrink-0 transition-transform duration-150 ${
+                      openMenu === 'org' ? 'rotate-180 text-white' : ''
                     }`}
                   />
                 </div>
@@ -485,30 +485,30 @@ export default function PortalTopBanner({
             )}
           </div>
 
-          <span className="h-7 w-px bg-slate-800 shrink-0" aria-hidden="true" />
+          <span className="h-7 w-px bg-white/25 shrink-0" aria-hidden="true" />
 
           {/* 2. Project Selector */}
           <div className="relative">
             <button
               type="button"
               onClick={() => setOpenMenu((m) => (m === 'project' ? null : 'project'))}
-              className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
                 openMenu === 'project'
-                  ? 'bg-slate-800 text-white'
-                  : 'hover:bg-slate-900 text-slate-100'
+                  ? 'bg-black/25 text-white'
+                  : 'hover:bg-black/15 text-white'
               }`}
               title="Switch Active Project"
             >
-              <FolderKanban className="w-4 h-4 text-emerald-400 shrink-0" />
+              <FolderKanban className="w-4 h-4 text-white shrink-0" />
               <div className="min-w-0">
-                <div className="text-[10px] font-medium text-slate-400 leading-none">
+                <div className="text-[10px] font-medium text-white/85 leading-none">
                   Project
                 </div>
                 <div className="text-xs font-semibold text-white truncate max-w-[160px] xl:max-w-[230px] mt-0.5 flex items-center gap-1">
                   <span className="truncate">{projectDisplayName}</span>
                   <ChevronDown
-                    className={`w-3 h-3 text-slate-400 shrink-0 transition-transform duration-150 ${
-                      openMenu === 'project' ? 'rotate-180 text-emerald-400' : ''
+                    className={`w-3 h-3 text-white/85 shrink-0 transition-transform duration-150 ${
+                      openMenu === 'project' ? 'rotate-180 text-white' : ''
                     }`}
                   />
                 </div>
@@ -602,30 +602,30 @@ export default function PortalTopBanner({
             )}
           </div>
 
-          <span className="h-7 w-px bg-slate-800 shrink-0" aria-hidden="true" />
+          <span className="h-7 w-px bg-white/25 shrink-0" aria-hidden="true" />
 
           {/* 3. Total Working Clusters */}
           <div className="relative">
             <button
               type="button"
               onClick={() => setOpenMenu((m) => (m === 'clusters' ? null : 'clusters'))}
-              className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
                 openMenu === 'clusters'
-                  ? 'bg-slate-800 text-white'
-                  : 'hover:bg-slate-900 text-slate-100'
+                  ? 'bg-black/25 text-white'
+                  : 'hover:bg-black/15 text-white'
               }`}
               title="View Working Clusters Breakdown"
             >
-              <Layers className="w-4 h-4 text-amber-400 shrink-0" />
+              <Layers className="w-4 h-4 text-white shrink-0" />
               <div className="whitespace-nowrap">
-                <div className="text-[10px] font-medium text-slate-400 leading-none">
+                <div className="text-[10px] font-medium text-white/85 leading-none">
                   Working Clusters
                 </div>
                 <div className="text-xs font-bold text-white font-mono tabular-nums mt-0.5 flex items-center gap-1">
                   <span>{workingClusters.length}</span>
                   <ChevronDown
-                    className={`w-3 h-3 text-slate-400 transition-transform duration-150 ${
-                      openMenu === 'clusters' ? 'rotate-180 text-amber-400' : ''
+                    className={`w-3 h-3 text-white/85 transition-transform duration-150 ${
+                      openMenu === 'clusters' ? 'rotate-180 text-white' : ''
                     }`}
                   />
                 </div>
@@ -672,40 +672,40 @@ export default function PortalTopBanner({
             )}
           </div>
 
-          <span className="h-7 w-px bg-slate-800 shrink-0" aria-hidden="true" />
+          <span className="h-7 w-px bg-white/25 shrink-0" aria-hidden="true" />
 
           {/* 4. Total Working Villages (Interactive Village Filter) */}
           <div className="relative">
             <button
               type="button"
               onClick={() => setOpenMenu((m) => (m === 'villages' ? null : 'villages'))}
-              className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
                 openMenu === 'villages' || geoFilters.village !== 'ALL'
-                  ? 'bg-slate-800 text-white'
-                  : 'hover:bg-slate-900 text-slate-100'
+                  ? 'bg-black/25 text-white'
+                  : 'hover:bg-black/15 text-white'
               }`}
               title="View or Filter by Working Village"
             >
-              <MapPin className="w-4 h-4 text-sky-400 shrink-0" />
+              <MapPin className="w-4 h-4 text-white shrink-0" />
               <div className="whitespace-nowrap">
-                <div className="text-[10px] font-medium text-slate-400 leading-none">
+                <div className="text-[10px] font-medium text-white/85 leading-none">
                   Working Villages
                 </div>
                 <div className="text-xs font-bold text-white mt-0.5 flex items-center gap-1.5">
                   <span className="font-mono tabular-nums">{workingVillages.length}</span>
                   {geoFilters.village !== 'ALL' && (
                     <>
-                      <span className="text-slate-500 font-normal" aria-hidden="true">
+                      <span className="text-white/70 font-normal" aria-hidden="true">
                         ·
                       </span>
-                      <span className="text-sky-300 font-semibold truncate max-w-[110px]">
+                      <span className="text-white font-semibold truncate max-w-[110px] underline decoration-white/60">
                         {geoFilters.village}
                       </span>
                     </>
                   )}
                   <ChevronDown
-                    className={`w-3 h-3 text-slate-400 transition-transform duration-150 ${
-                      openMenu === 'villages' ? 'rotate-180 text-sky-400' : ''
+                    className={`w-3 h-3 text-white/85 transition-transform duration-150 ${
+                      openMenu === 'villages' ? 'rotate-180 text-white' : ''
                     }`}
                   />
                 </div>
@@ -781,7 +781,7 @@ export default function PortalTopBanner({
             <button
               type="button"
               onClick={handleResetScope}
-              className="ml-1 px-2 py-1 rounded-md text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+              className="ml-1 px-2 py-1 rounded-md text-[11px] font-medium text-white hover:bg-black/20 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
               title="Reset Organization, Project & Village filter"
             >
               <RotateCcw className="w-3 h-3" />
@@ -795,19 +795,19 @@ export default function PortalTopBanner({
           <button
             type="button"
             onClick={() => setOpenMenu((m) => (m === 'clock' ? null : 'clock'))}
-            className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-right transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-right transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
               openMenu === 'clock'
-                ? 'bg-slate-800 text-white'
-                : 'hover:bg-slate-900 text-slate-100'
+                ? 'bg-black/25 text-white'
+                : 'hover:bg-black/15 text-white'
             }`}
             title="Live Date & Time — Click to switch 12h / 24h format"
           >
-            <CalendarClock className="w-4 h-4 text-slate-400 shrink-0" />
+            <CalendarClock className="w-4 h-4 text-white/90 shrink-0" />
             <div className="whitespace-nowrap leading-tight">
               <div className="text-xs font-semibold text-white font-mono tabular-nums">
                 {formattedTime}
               </div>
-              <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+              <div className="text-[11px] text-white/85 font-mono tabular-nums">
                 {formattedDate}
               </div>
             </div>
