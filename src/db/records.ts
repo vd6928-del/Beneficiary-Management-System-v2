@@ -563,6 +563,36 @@ function buildMutableFields(
         dugwellData,
       };
     }
+
+    case 'cropCuttingLogs': {
+      const cropCuttingData =
+        body.cropCuttingData && typeof body.cropCuttingData === 'object'
+          ? (sanitizeFirestoreValue(body.cropCuttingData) as Record<string, unknown>)
+          : { rows: [] };
+      const avgDemo = asOptionalNumber(body.avgDemoProductivityKgHa);
+      const avgCtrl = asOptionalNumber(body.avgControlProductivityKgHa);
+      const gainRaw = asOptionalNumber(body.productivityGainPct);
+      const productivityGainPct =
+        gainRaw !== null
+          ? Number(gainRaw.toFixed(2))
+          : avgDemo !== null && avgCtrl !== null && avgCtrl > 0
+            ? Number((((avgDemo - avgCtrl) / avgCtrl) * 100).toFixed(2))
+            : null;
+      return {
+        village: asString(body.village, '', 120),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        cluster: asString(body.cluster, '', 120),
+        year: asString(body.year, '', 40),
+        season: asString(body.season, '', 60),
+        crop: asString(body.crop, '', 120),
+        totalFarmerRows: Math.max(0, asInt(body.totalFarmerRows)),
+        avgDemoProductivityKgHa: avgDemo !== null ? Number(avgDemo.toFixed(2)) : null,
+        avgControlProductivityKgHa: avgCtrl !== null ? Number(avgCtrl.toFixed(2)) : null,
+        productivityGainPct,
+        observerName: asString(body.observerName, '', 160),
+        cropCuttingData,
+      };
+    }
   }
 }
 
@@ -667,6 +697,7 @@ export async function getAllModuleDataForUser(user: DbUser) {
     'netPlans',
     'rainfallLogs',
     'dugwellLogs',
+    'cropCuttingLogs',
   ];
 
   const settled = await Promise.allSettled(
@@ -687,6 +718,7 @@ export async function getAllModuleDataForUser(user: DbUser) {
     netPlans: [],
     rainfallLogs: [],
     dugwellLogs: [],
+    cropCuttingLogs: [],
   };
   const errors: Partial<Record<ModuleKey, unknown>> = {};
 

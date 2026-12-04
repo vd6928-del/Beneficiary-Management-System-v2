@@ -648,6 +648,36 @@ service cloud.firestore {
         hasValidAuditGeoMetadata(data);
     }
 
+    function isValidCropCuttingLog(data) {
+      return data.keys().hasAll([
+          'village', 'totalFarmerRows', 'cropCuttingData',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'village', 'gramPanchayat', 'cluster', 'year', 'season', 'crop',
+          'totalFarmerRows', 'avgDemoProductivityKgHa',
+          'avgControlProductivityKgHa', 'productivityGainPct', 'observerName',
+          'cropCuttingData', 'role', 'organizationId', 'organizationName',
+          'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
+          'blockName', 'clusterName', 'villageName', 'month', 'entryDate',
+          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt',
+          'updatedAt'
+        ]) &&
+        isBoundedString(data.village, 1, 120) &&
+        isOptionalBoundedString(data, 'gramPanchayat', 120) &&
+        isOptionalBoundedString(data, 'cluster', 120) &&
+        isOptionalBoundedString(data, 'year', 40) &&
+        isOptionalBoundedString(data, 'season', 60) &&
+        isOptionalBoundedString(data, 'crop', 120) &&
+        data.totalFarmerRows is int && data.totalFarmerRows >= 0 &&
+        isOptionalNumber(data, 'avgDemoProductivityKgHa') &&
+        isOptionalNumber(data, 'avgControlProductivityKgHa') &&
+        isOptionalNumber(data, 'productivityGainPct') &&
+        isOptionalBoundedString(data, 'observerName', 160) &&
+        data.cropCuttingData is map &&
+        hasValidAuditGeoMetadata(data);
+    }
+
     function isValidOrganization(data) {
       return data.keys().hasAll([
           'name', 'code', 'stateName', 'districtName', 'description', 'status',
@@ -1452,6 +1482,43 @@ service cloud.firestore {
           'preMonsoonAvgBglM', 'postMonsoonAvgBglM', 'netSeasonalRiseM',
           'totalDrySiltedWells', 'observerSignature', 'verifiedBy',
           'dugwellData', 'organizationId', 'organizationName', 'projectId',
+          'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
+          'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
+        ]) &&
+        canModifyDomainRecord(existing()) &&
+        hasVillageScope(incoming().village);
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isManagerOrAbove() &&
+        hasVillageScope(existing().village);
+    }
+
+    // 13b4. Form 13: Crop Cutting Data (Demo vs Control Plot)
+    match /crop_cutting_logs/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
+      allow list: if isVerifiedUser() && (
+        isAdminOrStateIncharge() ||
+        hasVillageScope(resource.data.village) ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidCropCuttingLog(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasVillageScope(incoming().village);
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidCropCuttingLog(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'village', 'gramPanchayat', 'cluster', 'year', 'season', 'crop',
+          'totalFarmerRows', 'avgDemoProductivityKgHa',
+          'avgControlProductivityKgHa', 'productivityGainPct', 'observerName',
+          'cropCuttingData', 'organizationId', 'organizationName', 'projectId',
           'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
           'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
         ]) &&

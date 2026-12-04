@@ -694,6 +694,52 @@
         "updatedAt"
       ]
     },
+    "CropCuttingLog": {
+      "title": "CropCuttingLog",
+      "description": "Form 13 Crop Cutting Data (Demo vs Control Plot 2m x 2m crop cutting yield & productivity register).",
+      "type": "object",
+      "properties": {
+        "village": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "gramPanchayat": { "type": "string", "maxLength": 120 },
+        "cluster": { "type": "string", "maxLength": 120 },
+        "year": { "type": "string", "maxLength": 40 },
+        "season": { "type": "string", "maxLength": 60 },
+        "crop": { "type": "string", "maxLength": 120 },
+        "totalFarmerRows": { "type": "integer", "minimum": 0 },
+        "avgDemoProductivityKgHa": { "type": ["number", "null"] },
+        "avgControlProductivityKgHa": { "type": ["number", "null"] },
+        "productivityGainPct": { "type": ["number", "null"] },
+        "observerName": { "type": "string", "maxLength": 160 },
+        "cropCuttingData": { "type": "object" },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "organizationName": { "type": "string", "maxLength": 200 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "projectName": { "type": "string", "maxLength": 200 },
+        "stateName": { "type": "string", "maxLength": 120 },
+        "districtName": { "type": "string", "maxLength": 120 },
+        "tehsilName": { "type": "string", "maxLength": 120 },
+        "blockName": { "type": "string", "maxLength": 120 },
+        "clusterName": { "type": "string", "maxLength": 120 },
+        "villageName": { "type": "string", "maxLength": 120 },
+        "month": { "type": "string", "maxLength": 40 },
+        "entryDate": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["admin", "state_incharge", "project_manager", "field_worker"] },
+        "assignedVillages": { "type": "array" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "village",
+        "totalFarmerRows",
+        "cropCuttingData",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "LocationDirectoryEntry": {
       "title": "LocationDirectoryEntry",
       "description": "Master geographic hierarchy directory entry (State, District, Tehsil, Block, Cluster, Gram Panchayat, Village) shared across portal forms.",
@@ -790,6 +836,10 @@
     "/dugwell_logs/{recordId}": {
       "schema": { "$ref": "#/entities/DugwellLog" },
       "description": "Form 12 Dugwell Groundwater Level Monitoring & Measurement Form records."
+    },
+    "/crop_cutting_logs/{recordId}": {
+      "schema": { "$ref": "#/entities/CropCuttingLog" },
+      "description": "Form 13 Crop Cutting Data (Demo vs Control Plot) records."
     },
     "/organizations/{orgId}": {
       "schema": { "$ref": "#/entities/Organization" },

@@ -18,6 +18,7 @@ import {
   Form9WaterBudgetRecord,
   Form11RainfallRecord,
   Form12DugwellRecord,
+  Form13CropCuttingRecord,
   ProjectLocation,
   ProjectRecord,
   VILLAGES,
@@ -51,6 +52,7 @@ export interface AllDomainData {
   netPlans: Form10NetPlanRecord[];
   rainfallLogs: Form11RainfallRecord[];
   dugwellLogs: Form12DugwellRecord[];
+  cropCuttingLogs: Form13CropCuttingRecord[];
   projects: ProjectRecord[];
   projectLocations: ProjectLocation[];
   customForms: CustomForm[];
@@ -71,6 +73,7 @@ export type FormSelectionKey =
   | 'netPlans'
   | 'rainfallLogs'
   | 'dugwellLogs'
+  | 'cropCuttingLogs'
   | `custom:${string}`;
 
 export interface FormSummaryItem {
@@ -89,6 +92,7 @@ export interface FormSummaryItem {
     | 'netPlan'
     | 'rainfall'
     | 'dugwell'
+    | 'cropCutting'
     | 'tempForms';
   code: string;
   name: string;
@@ -163,6 +167,7 @@ export function buildFilterOptions(
     ...data.netPlans,
     ...data.rainfallLogs,
     ...data.dugwellLogs,
+    ...data.cropCuttingLogs,
   ];
   for (const r of allRecs) {
     addGeo(r.stateName, r.districtName || r.dist);
@@ -353,6 +358,7 @@ export interface FilteredAnalyticsResult {
     netPlans: Form10NetPlanRecord[];
     rainfallLogs: Form11RainfallRecord[];
     dugwellLogs: Form12DugwellRecord[];
+    cropCuttingLogs: Form13CropCuttingRecord[];
     customForms: CustomForm[];
   };
   totals: {
@@ -470,6 +476,7 @@ export function computeFilteredAnalytics(
   const netPlans = filterList(data.netPlans);
   const rainfallLogs = filterList(data.rainfallLogs);
   const dugwellLogs = filterList(data.dugwellLogs);
+  const cropCuttingLogs = filterList(data.cropCuttingLogs);
 
   const customForms = data.customForms.filter((cf) => {
     if (!selectedProjectOpt) return true;
@@ -499,6 +506,10 @@ export function computeFilteredAnalytics(
   ffsLogs.forEach((f) => registerFarm(f.uniqueId, f.nameOfFarmer, f.village));
   cropDemoRecords.forEach((c) => registerFarm(c.farmerIdSamagra, c.nameOfFarmer, c.village));
   netPlans.forEach((n) => registerFarm(n.uniqueId || n.khasraNo, n.farmerName, n.village));
+  cropCuttingLogs.forEach((cc) => {
+    const rows = cc.cropCuttingData?.rows || [];
+    rows.forEach((row) => registerFarm(undefined, row.farmerName, cc.village));
+  });
 
   // Villages covered
   const villagesCovered = new Set<string>();
@@ -527,6 +538,7 @@ export function computeFilteredAnalytics(
   const npVillages = countVillages(netPlans);
   const rfVillages = countVillages(rainfallLogs);
   const dwVillages = countVillages(dugwellLogs);
+  const ccVillages = countVillages(cropCuttingLogs);
 
   // Land & Farm Area Calculations
   const cropDemoTotalAreaHa = cropDemoRecords.reduce((s, r) => s + toNum(r.totalAreaHa), 0);
@@ -633,7 +645,8 @@ export function computeFilteredAnalytics(
     waterBudgets.length +
     netPlans.length +
     rainfallLogs.length +
-    dugwellLogs.length;
+    dugwellLogs.length +
+    cropCuttingLogs.length;
 
   const formCounts = [
     activities.length,
@@ -648,6 +661,7 @@ export function computeFilteredAnalytics(
     netPlans.length,
     rainfallLogs.length,
     dugwellLogs.length,
+    cropCuttingLogs.length,
   ];
   const formsWithEntriesCount = formCounts.filter((c) => c > 0).length;
 
@@ -828,6 +842,33 @@ export function computeFilteredAnalytics(
         0
       )} dry/silted`,
     },
+    {
+      key: 'cropCuttingLogs',
+      tabId: 'cropCutting',
+      code: 'Form 13',
+      name: 'Crop Cutting Data (Demo vs Control)',
+      shortName: 'Crop Cutting Data',
+      count: cropCuttingLogs.length,
+      villagesCount: ccVillages,
+      primaryMetricLabel: 'Farmer Plots',
+      primaryMetricValue: String(
+        cropCuttingLogs.reduce((s, r) => s + toNum(r.totalFarmerRows), 0)
+      ),
+      secondaryMetricText: (() => {
+        const demos = cropCuttingLogs
+          .map((r) => r.avgDemoProductivityKgHa)
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+        const ctrls = cropCuttingLogs
+          .map((r) => r.avgControlProductivityKgHa)
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+        const avgD = demos.length > 0 ? demos.reduce((a, b) => a + b, 0) / demos.length : null;
+        const avgC = ctrls.length > 0 ? ctrls.reduce((a, b) => a + b, 0) / ctrls.length : null;
+        if (avgD !== null && avgC !== null) {
+          return `Demo ${Math.round(avgD)} vs Ctrl ${Math.round(avgC)} kg/ha`;
+        }
+        return `${cropCuttingLogs.length} sheet${cropCuttingLogs.length === 1 ? '' : 's'} logged`;
+      })(),
+    },
   ];
 
   return {
@@ -845,12 +886,13 @@ export function computeFilteredAnalytics(
       netPlans,
       rainfallLogs,
       dugwellLogs,
+      cropCuttingLogs,
       customForms,
     },
     totals: {
-      predefinedFormCount: 12,
+      predefinedFormCount: 13,
       temporaryFormCount: customForms.length,
-      totalFormsConfigured: 12 + customForms.length,
+      totalFormsConfigured: 13 + customForms.length,
       formsWithEntriesCount,
       totalBeneficiaries: beneficiaries.length,
       totalFormEntries,

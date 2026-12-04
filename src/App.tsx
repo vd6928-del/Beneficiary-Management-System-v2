@@ -18,6 +18,7 @@ import {
   Form10NetPlanRecord,
   Form11RainfallRecord,
   Form12DugwellRecord,
+  Form13CropCuttingRecord,
   type CustomForm,
   type ModuleKey,
   type ProjectLocation,
@@ -80,15 +81,14 @@ import WaterBudgetForm from './components/WaterBudgetForm';
 import NetPlanForm from './components/NetPlanForm';
 import RainfallLogForm from './components/RainfallLogForm';
 import DugwellMonitoringForm from './components/DugwellMonitoringForm';
+import CropCuttingForm from './components/CropCuttingForm';
 import LoginScreen from './components/LoginScreen';
 import SecurityAccessPanel from './components/SecurityAccessPanel';
 import ProjectManagement from './components/ProjectManagement';
 import TempFormBuilder from './components/TempFormBuilder';
 import PortalTopBanner from './components/PortalTopBanner';
 import LocationDirectory from './components/LocationDirectory';
-import SidebarCategoryDropdown, {
-  type CategorizableFormItem,
-} from './components/SidebarCategoryDropdown';
+import type { CategorizableFormItem } from './components/SidebarCategoryDropdown';
 
 // Icons
 import {
@@ -129,6 +129,7 @@ import {
   EyeOff,
   CloudRain,
   Gauge,
+  Scissors,
 } from 'lucide-react';
 
 type ActiveTab =
@@ -150,6 +151,7 @@ type ActiveTab =
   | 'netPlan'
   | 'rainfall'
   | 'dugwell'
+  | 'cropCutting'
   | 'security';
 
 export default function App() {
@@ -181,6 +183,7 @@ export default function App() {
   const [netPlans, setNetPlans] = useState<Form10NetPlanRecord[]>([]);
   const [rainfallLogs, setRainfallLogs] = useState<Form11RainfallRecord[]>([]);
   const [dugwellLogs, setDugwellLogs] = useState<Form12DugwellRecord[]>([]);
+  const [cropCuttingLogs, setCropCuttingLogs] = useState<Form13CropCuttingRecord[]>([]);
 
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -194,7 +197,6 @@ export default function App() {
   // Sidebar Navigation Dropdown States
   const [coreSystemsDropdownOpen, setCoreSystemsDropdownOpen] = useState<boolean>(false);
   const [predefinedDropdownOpen, setPredefinedDropdownOpen] = useState<boolean>(false);
-  const [categoryDropdownOpen, setCategoryDropdownOpen] = useState<boolean>(false);
   const [tempFormsDropdownOpen, setTempFormsDropdownOpen] = useState<boolean>(false);
   const [sidebarTempForms, setSidebarTempForms] = useState<CustomForm[]>([]);
   const [selectedTempFormId, setSelectedTempFormId] = useState<string | null>(null);
@@ -298,6 +300,7 @@ export default function App() {
     setNetPlans(Array.isArray(data?.netPlans) ? data.netPlans : []);
     setRainfallLogs(Array.isArray(data?.rainfallLogs) ? data.rainfallLogs : []);
     setDugwellLogs(Array.isArray(data?.dugwellLogs) ? data.dugwellLogs : []);
+    setCropCuttingLogs(Array.isArray(data?.cropCuttingLogs) ? data.cropCuttingLogs : []);
   }, []);
 
   const loadMasterData = useCallback(async () => {
@@ -426,6 +429,9 @@ export default function App() {
         case 'dugwellLogs':
           setDugwellLogs(records);
           break;
+        case 'cropCuttingLogs':
+          setCropCuttingLogs(records);
+          break;
       }
     };
 
@@ -492,6 +498,7 @@ export default function App() {
       netPlans,
       rainfallLogs,
       dugwellLogs,
+      cropCuttingLogs,
       projects,
       projectLocations,
       customForms: sidebarTempForms,
@@ -510,6 +517,7 @@ export default function App() {
       netPlans,
       rainfallLogs,
       dugwellLogs,
+      cropCuttingLogs,
       projects,
       projectLocations,
       sidebarTempForms,
@@ -545,6 +553,7 @@ export default function App() {
       'netPlan',
       'rainfall',
       'dugwell',
+      'cropCutting',
     ];
     if (predefinedIds.includes(tabId as ActiveTab)) {
       setPredefinedDropdownOpen(true);
@@ -791,6 +800,7 @@ export default function App() {
         netPlans,
         rainfallLogs,
         dugwellLogs,
+        cropCuttingLogs,
       });
       const remaining = detectUnsyncedLocalStorageEntries();
       setLocalScan(remaining.totalRecords > 0 ? remaining : null);
@@ -845,6 +855,7 @@ export default function App() {
           netPlans,
           rainfallLogs,
           dugwellLogs,
+          cropCuttingLogs,
         },
         profile
       );
@@ -907,6 +918,7 @@ export default function App() {
     { id: 'netPlan', label: 'भूमि नियोजन पत्रिका', icon: MapIcon },
     { id: 'rainfall', label: 'Daily Rainfall Log', icon: CloudRain },
     { id: 'dugwell', label: 'Dugwell Water Level', icon: Gauge },
+    { id: 'cropCutting', label: 'Crop Cutting Data', icon: Scissors },
   ] as const;
 
   const categorizablePredefinedItems: CategorizableFormItem[] = [
@@ -947,43 +959,55 @@ export default function App() {
         onChangeGeoFilters={setGeoFilters}
         canManageProjects={Boolean(permissions.canManageProjects)}
         onOpenProjectsManager={() => setActiveTab('projects')}
+        activeTab={activeTab}
+        activeTempFormId={selectedTempFormId}
+        tempFormInitialMode={tempFormInitialMode}
+        predefinedItems={categorizablePredefinedItems}
+        tempForms={sidebarTempForms}
+        canDesignTempForms={Boolean(permissions.canDesignTempForms)}
+        onSelectTab={(tabId) => setActiveTab(tabId as ActiveTab)}
+        onOpenTempForm={(formId) => openTempFormsSection('fill', formId)}
+        onDesignNewTempForm={() => {
+          setTempFormsDropdownOpen(true);
+          openTempFormsSection('design', null);
+        }}
       />
 
       {/* Workspace Body: Sidebar + Main Content */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
       {/* Sidebar Navigation */}
-      <aside className="w-64 bg-slate-900 text-white flex flex-col shrink-0 h-full border-r border-slate-800">
-        <div className="p-5 border-b border-slate-800">
+      <aside className="w-64 bg-[#808080] text-white flex flex-col shrink-0 h-full border-r border-[#666666]">
+        <div className="p-5 border-b border-white/20">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold">
+            <div className="w-8 h-8 rounded-lg bg-[#5c5c5c] border border-white/25 flex items-center justify-center text-white font-bold">
               <Sprout className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-base font-bold tracking-tight text-blue-400">
+              <h1 className="text-base font-bold tracking-tight text-white">
                 Beneficiary Master
               </h1>
-              <p className="text-[10px] text-slate-400 font-semibold tracking-widest uppercase mt-0.5">
+              <p className="text-[10px] text-white/85 font-semibold tracking-widest uppercase mt-0.5">
                 RBAC Portal v3.0
               </p>
             </div>
           </div>
 
           {/* Signed-in User Role Card */}
-          <div className="mt-4 p-3 rounded-lg bg-slate-800/70 border border-slate-700/70 space-y-1.5">
+          <div className="mt-4 p-3 rounded-lg bg-[#6e6e6e] border border-white/20 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-white truncate">
                 {profile.displayName || profile.email}
               </span>
             </div>
-            <p className="text-[10px] text-slate-400 truncate">{profile.email}</p>
+            <p className="text-[10px] text-white/85 truncate">{profile.email}</p>
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
               <span
                 className={`text-[10px] font-bold px-2 py-0.5 rounded border ${roleMeta.badgeColor}`}
               >
                 {roleMeta.shortLabel}
               </span>
-              <span className="inline-flex items-center gap-1 text-[10px] text-slate-300 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-700">
-                <MapPin className="w-2.5 h-2.5 text-blue-400" />
+              <span className="inline-flex items-center gap-1 text-[10px] text-white bg-[#5c5c5c] px-2 py-0.5 rounded border border-white/20">
+                <MapPin className="w-2.5 h-2.5 text-white" />
                 {villageScopeLabel}
               </span>
             </div>
@@ -994,7 +1018,7 @@ export default function App() {
         <nav className="flex-1 py-4 overflow-y-auto space-y-3">
           {/* DROPDOWN 0: Core Systems */}
           <div className="px-3">
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 overflow-hidden">
+            <div className="rounded-xl border border-white/20 bg-[#6e6e6e] overflow-hidden">
               <button
                 type="button"
                 onClick={() => setCoreSystemsDropdownOpen((prev) => !prev)}
@@ -1007,28 +1031,28 @@ export default function App() {
                     'projects',
                     'security',
                   ] as ActiveTab[]).includes(activeTab)
-                    ? 'bg-blue-600/20 text-blue-300'
-                    : 'text-slate-200 hover:bg-slate-800/70'
+                    ? 'bg-black/25 text-white'
+                    : 'text-white hover:bg-black/15'
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <LayoutDashboard className="w-4 h-4 text-sky-400 shrink-0" />
+                  <LayoutDashboard className="w-4 h-4 text-white shrink-0" />
                   <span className="text-xs font-bold truncate">Core Systems</span>
                 </span>
                 <span className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/25 text-white">
                     {4 + (permissions.canManageProjects ? 1 : 0) + (permissions.canViewUsers ? 1 : 0)}
                   </span>
                   {coreSystemsDropdownOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                    <ChevronDown className="w-3.5 h-3.5 text-white/90" />
                   ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                    <ChevronRight className="w-3.5 h-3.5 text-white/90" />
                   )}
                 </span>
               </button>
 
               {coreSystemsDropdownOpen && (
-                <div className="border-t border-slate-800 py-1.5 space-y-0.5 bg-slate-900/50">
+                <div className="border-t border-white/20 py-1.5 space-y-0.5 bg-[#666666]">
                   {tabs.slice(0, 2).map((tab) => {
                     const Icon = tab.icon;
                     const isActive = activeTab === tab.id;
@@ -1039,7 +1063,7 @@ export default function App() {
                         className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
                           isActive
                             ? 'bg-blue-600 text-white'
-                            : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                            : 'text-white/90 hover:bg-black/20 hover:text-white'
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -1053,7 +1077,7 @@ export default function App() {
                     className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
                       activeTab === 'locationDirectory'
                         ? 'bg-blue-600 text-white'
-                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                        : 'text-white/90 hover:bg-black/20 hover:text-white'
                     }`}
                   >
                     <MapPinned className="w-3.5 h-3.5 shrink-0" />
@@ -1065,7 +1089,7 @@ export default function App() {
                     className={`w-full flex items-center justify-between gap-2 px-4 py-2 text-left transition-colors ${
                       activeTab === 'allRecords'
                         ? 'bg-blue-600 text-white'
-                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                        : 'text-white/90 hover:bg-black/20 hover:text-white'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
@@ -1075,8 +1099,8 @@ export default function App() {
                     <span
                       className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${
                         activeTab === 'allRecords'
-                          ? 'bg-blue-700 text-blue-100'
-                          : 'bg-slate-800 text-slate-300'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-black/25 text-white'
                       }`}
                     >
                       {analytics.totals.totalFormEntries}
@@ -1089,7 +1113,7 @@ export default function App() {
                       className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
                         activeTab === 'projects'
                           ? 'bg-blue-600 text-white'
-                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                          : 'text-white/90 hover:bg-black/20 hover:text-white'
                       }`}
                     >
                       <FolderKanban className="w-3.5 h-3.5 shrink-0" />
@@ -1105,7 +1129,7 @@ export default function App() {
                       className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
                         activeTab === 'security'
                           ? 'bg-blue-600 text-white'
-                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                          : 'text-white/90 hover:bg-black/20 hover:text-white'
                       }`}
                     >
                       <Shield className="w-3.5 h-3.5 shrink-0" />
@@ -1119,34 +1143,34 @@ export default function App() {
 
           {/* DROPDOWN 1: Pre-defined Data Entry Forms */}
           <div className="px-3">
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 overflow-hidden">
+            <div className="rounded-xl border border-white/20 bg-[#6e6e6e] overflow-hidden">
               <button
                 type="button"
                 onClick={() => setPredefinedDropdownOpen((prev) => !prev)}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
                   tabs.slice(2).some((t) => t.id === activeTab)
-                    ? 'bg-blue-600/20 text-blue-300'
-                    : 'text-slate-200 hover:bg-slate-800/70'
+                    ? 'bg-black/25 text-white'
+                    : 'text-white hover:bg-black/15'
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <ClipboardList className="w-4 h-4 text-blue-400 shrink-0" />
+                  <ClipboardList className="w-4 h-4 text-white shrink-0" />
                   <span className="text-xs font-bold truncate">Pre-defined Forms</span>
                 </span>
                 <span className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/25 text-white">
                     {tabs.length - 2}
                   </span>
                   {predefinedDropdownOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                    <ChevronDown className="w-3.5 h-3.5 text-white/90" />
                   ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                    <ChevronRight className="w-3.5 h-3.5 text-white/90" />
                   )}
                 </span>
               </button>
 
               {predefinedDropdownOpen && (
-                <div className="border-t border-slate-800 py-1.5 space-y-0.5 bg-slate-900/50">
+                <div className="border-t border-white/20 py-1.5 space-y-0.5 bg-[#666666]">
                   {tabs.slice(2).map((tab, idx) => {
                     const Icon = tab.icon;
                     const isActive = activeTab === tab.id;
@@ -1157,7 +1181,7 @@ export default function App() {
                         className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
                           isActive
                             ? 'bg-blue-600 text-white'
-                            : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                            : 'text-white/90 hover:bg-black/20 hover:text-white'
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -1172,60 +1196,42 @@ export default function App() {
             </div>
           </div>
 
-          {/* DROPDOWN 1B: Category (16 Collapsible Thematic Category Groups) */}
-          <SidebarCategoryDropdown
-            isOpen={categoryDropdownOpen}
-            onToggleOpen={() => setCategoryDropdownOpen((prev) => !prev)}
-            activeTab={activeTab}
-            activeTempFormId={selectedTempFormId}
-            tempFormInitialMode={tempFormInitialMode}
-            predefinedItems={categorizablePredefinedItems}
-            tempForms={sidebarTempForms}
-            canDesignTempForms={Boolean(permissions.canDesignTempForms)}
-            onSelectTab={(tabId) => setActiveTab(tabId as ActiveTab)}
-            onOpenTempForm={(formId) => openTempFormsSection('fill', formId)}
-            onDesignNewTempForm={() => {
-              setTempFormsDropdownOpen(true);
-              openTempFormsSection('design', null);
-            }}
-          />
-
           {/* DROPDOWN 2: Temporary Data Collection Forms */}
           <div className="px-3">
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 overflow-hidden">
+            <div className="rounded-xl border border-white/20 bg-[#6e6e6e] overflow-hidden">
               <button
                 type="button"
                 onClick={() => setTempFormsDropdownOpen((prev) => !prev)}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
                   activeTab === 'tempForms'
-                    ? 'bg-indigo-600/25 text-indigo-300'
-                    : 'text-slate-200 hover:bg-slate-800/70'
+                    ? 'bg-black/25 text-white'
+                    : 'text-white hover:bg-black/15'
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <FilePlus2 className="w-4 h-4 text-indigo-400 shrink-0" />
+                  <FilePlus2 className="w-4 h-4 text-white shrink-0" />
                   <span className="text-xs font-bold truncate">Temporary Forms</span>
                 </span>
                 <span className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/25 text-white">
                     {sidebarTempForms.length}
                   </span>
                   {tempFormsDropdownOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                    <ChevronDown className="w-3.5 h-3.5 text-white/90" />
                   ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                    <ChevronRight className="w-3.5 h-3.5 text-white/90" />
                   )}
                 </span>
               </button>
 
               {tempFormsDropdownOpen && (
-                <div className="border-t border-slate-800 py-1.5 space-y-0.5 bg-slate-900/50">
+                <div className="border-t border-white/20 py-1.5 space-y-0.5 bg-[#666666]">
                   <button
                     onClick={() => openTempFormsSection('list', null)}
                     className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
                       activeTab === 'tempForms' && tempFormInitialMode === 'list'
                         ? 'bg-indigo-600 text-white'
-                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                        : 'text-white/90 hover:bg-black/20 hover:text-white'
                     }`}
                   >
                     <FileText className="w-3.5 h-3.5 shrink-0" />
@@ -1238,7 +1244,7 @@ export default function App() {
                       className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
                         activeTab === 'tempForms' && tempFormInitialMode === 'design'
                           ? 'bg-indigo-600 text-white'
-                          : 'text-indigo-300 hover:bg-slate-800 hover:text-white'
+                          : 'text-white/90 hover:bg-black/20 hover:text-white'
                       }`}
                     >
                       <Plus className="w-3.5 h-3.5 shrink-0" />
@@ -1252,7 +1258,7 @@ export default function App() {
                       className={`w-full flex items-center justify-between gap-2 px-4 py-2 text-left transition-colors ${
                         activeTab === 'tempForms' && tempFormInitialMode === 'import'
                           ? 'bg-emerald-600 text-white'
-                          : 'text-emerald-300 hover:bg-slate-800 hover:text-white'
+                          : 'text-white/95 hover:bg-black/20 hover:text-white'
                       }`}
                       title="Owner Only: Upload .xlsx or .csv file to design a form"
                     >
@@ -1262,18 +1268,18 @@ export default function App() {
                           Upload Excel / CSV
                         </span>
                       </span>
-                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-900/70 text-emerald-200 border border-emerald-700/60 shrink-0">
+                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-black/30 text-white border border-white/25 shrink-0">
                         Owner
                       </span>
                     </button>
                   )}
 
                   {sidebarTempForms.length === 0 ? (
-                    <div className="px-4 py-2 text-[10px] text-slate-500 italic">
+                    <div className="px-4 py-2 text-[10px] text-white/80 italic">
                       No temporary forms created yet
                     </div>
                   ) : (
-                    <div className="pt-1 mt-1 border-t border-slate-800/80 max-h-48 overflow-y-auto space-y-0.5">
+                    <div className="pt-1 mt-1 border-t border-white/15 max-h-48 overflow-y-auto space-y-0.5">
                       {sidebarTempForms.map((tf) => {
                         const isSelected =
                           activeTab === 'tempForms' &&
@@ -1286,7 +1292,7 @@ export default function App() {
                             className={`w-full flex items-center justify-between gap-2 px-4 py-2 text-left transition-colors ${
                               isSelected
                                 ? 'bg-indigo-600 text-white'
-                                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                                : 'text-white/90 hover:bg-black/20 hover:text-white'
                             }`}
                             title={tf.title}
                           >
@@ -1295,7 +1301,7 @@ export default function App() {
                             </span>
                             <span
                               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                tf.isActive ? 'bg-emerald-400' : 'bg-slate-500'
+                                tf.isActive ? 'bg-emerald-300' : 'bg-white/40'
                               }`}
                             />
                           </button>
@@ -1310,10 +1316,10 @@ export default function App() {
         </nav>
 
         {/* Sidebar Footer */}
-        <div className="p-4 bg-slate-950 border-t border-slate-900 space-y-2">
+        <div className="p-4 bg-[#737373] border-t border-white/20 space-y-2">
           <button
             onClick={logout}
-            className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-xs font-semibold transition-colors flex items-center justify-center gap-2"
+            className="w-full py-2 bg-[#5c5c5c] hover:bg-[#4f4f4f] text-white border border-white/20 rounded text-xs font-semibold transition-colors flex items-center justify-center gap-2"
           >
             <LogOut className="w-3.5 h-3.5" />
             Sign Out
@@ -1365,6 +1371,8 @@ export default function App() {
               {activeTab === 'rainfall' && 'Form 11: Daily Rainfall Measurement & Rain Gauge Log Sheet'}
               {activeTab === 'dugwell' &&
                 'Form 12: Dugwell Groundwater Level Monitoring & Measurement Form'}
+              {activeTab === 'cropCutting' &&
+                'Form 13: Crop Cutting Data (Demo vs Control Plot)'}
             </h2>
           </div>
 
@@ -1423,6 +1431,7 @@ export default function App() {
               'netPlan',
               'rainfall',
               'dugwell',
+              'cropCutting',
               'tempForms',
             ] as ActiveTab[]).includes(activeTab) && (
               <>
@@ -1590,6 +1599,7 @@ export default function App() {
                 netPlan: 'netPlans',
                 rainfall: 'rainfallLogs',
                 dugwell: 'dugwellLogs',
+                cropCutting: 'cropCuttingLogs',
               };
               const activeModule = tabToModule[activeTab];
               const scopedError =
@@ -1896,6 +1906,28 @@ export default function App() {
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'dugwell' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
+                onOpenLocationDirectory={() => {
+                  setCoreSystemsDropdownOpen(true);
+                  setActiveTab('locationDirectory');
+                }}
+              />
+            )}
+
+            {activeTab === 'cropCutting' && (
+              <CropCuttingForm
+                cropCuttingLogs={cropCuttingLogs}
+                beneficiaries={beneficiaries}
+                onAdd={(c) => handleCreateRecord('cropCuttingLogs', c, setCropCuttingLogs)}
+                onUpdate={(updated) =>
+                  handleUpdateRecord('cropCuttingLogs', updated, setCropCuttingLogs)
+                }
+                onDelete={(id) => handleDeleteRecord('cropCuttingLogs', id, setCropCuttingLogs)}
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={hideEntryForm}
+                onShowEntryForm={showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'cropCutting' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
                 onOpenLocationDirectory={() => {
                   setCoreSystemsDropdownOpen(true);

@@ -658,6 +658,58 @@ export default function AllFormsTableView({
           })),
         };
 
+      case 'cropCuttingLogs':
+        return {
+          formTitle: 'Form 13: Crop Cutting Data (Demo vs Control Plot)',
+          openTabId: 'cropCutting',
+          exportFileName: 'Table_Form13_Crop_Cutting_Data',
+          columns: [
+            { key: 'year', label: 'Year' },
+            { key: 'season', label: 'Season' },
+            { key: 'crop', label: 'Crop' },
+            { key: 'projectName', label: 'Project' },
+            { key: 'districtName', label: 'District' },
+            { key: 'tehsilName', label: 'Tehsil' },
+            { key: 'cluster', label: 'Cluster' },
+            { key: 'gramPanchayat', label: 'Gram Panchayat' },
+            { key: 'village', label: 'Village' },
+            { key: 'totalFarmerRows', label: 'Farmers', align: 'right', numeric: true },
+            { key: 'avgDemoProductivityKgHa', label: 'Demo (kg/ha)', align: 'right' },
+            { key: 'avgControlProductivityKgHa', label: 'Control (kg/ha)', align: 'right' },
+            { key: 'productivityGainPct', label: 'Gain (%)', align: 'right' },
+            { key: 'observerName', label: 'Observer' },
+          ],
+          rows: filtered.cropCuttingLogs.map((c) => ({
+            _rawRecord: c,
+            _tabId: 'cropCutting',
+            _title: `Form 13: Crop Cutting Data — ${c.village} (${c.crop || 'Sheet'})`,
+            _subtitle: `${c.year || '—'} · ${c.season || '—'} · ${c.totalFarmerRows} farmer row(s)`,
+            year: c.year || '—',
+            season: c.season || '—',
+            crop: c.crop || '—',
+            projectName: c.projectName || '—',
+            districtName: c.districtName || '—',
+            tehsilName: c.tehsilName || '—',
+            cluster: c.cluster || c.clusterName || '—',
+            gramPanchayat: c.gramPanchayat || '—',
+            village: c.village,
+            totalFarmerRows: toNum(c.totalFarmerRows),
+            avgDemoProductivityKgHa:
+              typeof c.avgDemoProductivityKgHa === 'number'
+                ? c.avgDemoProductivityKgHa.toFixed(2)
+                : '—',
+            avgControlProductivityKgHa:
+              typeof c.avgControlProductivityKgHa === 'number'
+                ? c.avgControlProductivityKgHa.toFixed(2)
+                : '—',
+            productivityGainPct:
+              typeof c.productivityGainPct === 'number'
+                ? `${c.productivityGainPct >= 0 ? '+' : ''}${c.productivityGainPct.toFixed(1)}%`
+                : '—',
+            observerName: c.observerName || '—',
+          })),
+        };
+
       default: {
         // Temporary / Custom form selected
         if (selectedCustomForm) {
@@ -919,6 +971,29 @@ export default function AllFormsTableView({
             amountRs: 0,
             date: d.entryDate || formatDateShort(d.createdAt),
           })),
+          ...filtered.cropCuttingLogs.map((c) => ({
+            _rawRecord: c,
+            _tabId: 'cropCutting',
+            _title: `Form 13: Crop Cutting Data — ${c.village}`,
+            _subtitle: `${c.crop || 'Crop'} · ${c.season || ''} ${c.year || ''}`.trim(),
+            formName: 'Form 13: Crop Cutting Data',
+            village: c.village,
+            district: c.districtName || 'Mandla',
+            state: c.stateName || 'Madhya Pradesh',
+            entityName: `${c.village} (${c.crop || 'Sheet'})`,
+            detail: `${c.totalFarmerRows} farmer plots · ${c.season || '—'} ${c.year || ''}`.trim(),
+            keyMetric:
+              typeof c.avgDemoProductivityKgHa === 'number'
+                ? `Demo ${Math.round(c.avgDemoProductivityKgHa)} kg/ha${
+                    typeof c.productivityGainPct === 'number'
+                      ? ` (${c.productivityGainPct >= 0 ? '+' : ''}${c.productivityGainPct.toFixed(1)}%)`
+                      : ''
+                  }`
+                : `${toNum(c.totalFarmerRows)} farmers`,
+            areaHa: 0,
+            amountRs: 0,
+            date: c.entryDate || formatDateShort(c.createdAt),
+          })),
         ];
 
         return {
@@ -1055,7 +1130,7 @@ export default function AllFormsTableView({
                   Master Beneficiary Catalog ({filtered.beneficiaries.length})
                 </option>
               </optgroup>
-              <optgroup label="Pre-defined Forms (1–12)">
+              <optgroup label="Pre-defined Forms (1–13)">
                 <option value="activities">
                   Form 1: CRA Activities ({filtered.activities.length})
                 </option>
@@ -1091,6 +1166,9 @@ export default function AllFormsTableView({
                 </option>
                 <option value="dugwellLogs">
                   Form 12: Dugwell Groundwater Monitoring ({filtered.dugwellLogs.length})
+                </option>
+                <option value="cropCuttingLogs">
+                  Form 13: Crop Cutting Data ({filtered.cropCuttingLogs.length})
                 </option>
               </optgroup>
               {filtered.customForms.length > 0 && (

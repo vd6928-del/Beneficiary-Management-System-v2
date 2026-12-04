@@ -27,6 +27,7 @@ const HIDDEN_KEYS = new Set([
   'netPlanData',
   'rainfallData',
   'dugwellData',
+  'cropCuttingData',
 ]);
 
 function formatLabel(key: string): string {
@@ -84,6 +85,10 @@ function formatLabel(key: string): string {
     totalDrySiltedWells: 'Dry / Silted Wells Observed',
     observerSignature: 'Observer Signature',
     verifiedBy: 'Verified By (Coordinator / Engineer)',
+    totalFarmerRows: 'Farmer Plots Logged',
+    avgDemoProductivityKgHa: 'Avg Demo Productivity (kg/ha)',
+    avgControlProductivityKgHa: 'Avg Control Productivity (kg/ha)',
+    productivityGainPct: 'Demo vs Control Gain (%)',
     createdByEmail: 'Recorded By',
     createdAt: 'Created At',
   };

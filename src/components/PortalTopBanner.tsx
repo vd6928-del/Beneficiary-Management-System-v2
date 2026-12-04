@@ -17,6 +17,10 @@ import {
 } from 'lucide-react';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import type { AllDomainData, GeoProjectFilters } from '../utils/analytics';
+import type { CustomForm } from '../types';
+import SidebarCategoryDropdown, {
+  type CategorizableFormItem,
+} from './SidebarCategoryDropdown';
 
 interface PortalTopBannerProps {
   domainData: AllDomainData;
@@ -24,9 +28,18 @@ interface PortalTopBannerProps {
   onChangeGeoFilters: (next: GeoProjectFilters) => void;
   canManageProjects: boolean;
   onOpenProjectsManager: () => void;
+  activeTab: string;
+  activeTempFormId: string | null;
+  tempFormInitialMode: 'list' | 'design' | 'fill' | 'import';
+  predefinedItems: CategorizableFormItem[];
+  tempForms: CustomForm[];
+  canDesignTempForms: boolean;
+  onSelectTab: (tabId: string) => void;
+  onOpenTempForm: (formId: string) => void;
+  onDesignNewTempForm: () => void;
 }
 
-type OpenMenu = 'org' | 'project' | 'clusters' | 'villages' | 'clock' | null;
+type OpenMenu = 'org' | 'project' | 'clusters' | 'villages' | 'category' | 'clock' | null;
 
 const norm = (val: unknown): string => String(val ?? '').trim().toLowerCase();
 
@@ -43,6 +56,15 @@ export default function PortalTopBanner({
   onChangeGeoFilters,
   canManageProjects,
   onOpenProjectsManager,
+  activeTab,
+  activeTempFormId,
+  tempFormInitialMode,
+  predefinedItems,
+  tempForms,
+  canDesignTempForms,
+  onSelectTab,
+  onOpenTempForm,
+  onDesignNewTempForm,
 }: PortalTopBannerProps) {
   const { organizations, projects, projectLocations } = usePortalConfig();
 
@@ -249,6 +271,7 @@ export default function PortalTopBanner({
       domainData.netPlans,
       domainData.rainfallLogs,
       domainData.dugwellLogs,
+      domainData.cropCuttingLogs,
     ];
 
     allRecordArrays.forEach((arr) => {
@@ -776,6 +799,25 @@ export default function PortalTopBanner({
               </div>
             )}
           </div>
+
+          <span className="h-6 w-px bg-white/25 hidden sm:block shrink-0" />
+
+          {/* 5. Form Categories Dropdown (Shifted from Sidebar to Header) */}
+          <SidebarCategoryDropdown
+            variant="header"
+            isOpen={openMenu === 'category'}
+            onToggleOpen={() => setOpenMenu((m) => (m === 'category' ? null : 'category'))}
+            onClose={() => setOpenMenu(null)}
+            activeTab={activeTab}
+            activeTempFormId={activeTempFormId}
+            tempFormInitialMode={tempFormInitialMode}
+            predefinedItems={predefinedItems}
+            tempForms={tempForms}
+            canDesignTempForms={canDesignTempForms}
+            onSelectTab={onSelectTab}
+            onOpenTempForm={onOpenTempForm}
+            onDesignNewTempForm={onDesignNewTempForm}
+          />
 
           {hasActiveScopeFilter && (
             <button
