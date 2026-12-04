@@ -70,6 +70,7 @@ export default function SidebarCategoryDropdown({
   onDesignNewTempForm,
 }: CategoryDropdownProps) {
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
+  const [selectedCategoryId, setSelectedCategoryId] = useState<FormCategoryId | null>(null);
   const [organizeMode, setOrganizeMode] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [customAssignments, setCustomAssignments] = useState<Record<string, FormCategoryId>>(() =>
@@ -128,12 +129,17 @@ export default function SidebarCategoryDropdown({
     return activeTab === item.tabId;
   };
 
-  const activeCategoryLabel = useMemo(() => {
+  const activeCategoryId = useMemo<FormCategoryId | null>(() => {
     const activeItem = allItems.find((item) => Boolean(getAssignedCategory(item)) && isItemActive(item));
     if (!activeItem) return null;
     const catId = getAssignedCategory(activeItem);
-    return FORM_CATEGORIES.find((c) => c.id === catId)?.label || null;
+    return catId || null;
   }, [allItems, activeTab, activeTempFormId, tempFormInitialMode, customAssignments]);
+
+  const activeCategoryLabel = useMemo(() => {
+    if (!activeCategoryId) return null;
+    return FORM_CATEGORIES.find((c) => c.id === activeCategoryId)?.label || null;
+  }, [activeCategoryId]);
 
   const hasAnyActiveItem = Boolean(activeCategoryLabel);
 
@@ -168,6 +174,7 @@ export default function SidebarCategoryDropdown({
       return next;
     });
     setExpandedCategories((prev) => ({ ...prev, [nextCategoryId]: true }));
+    setSelectedCategoryId(nextCategoryId);
   };
 
   const handleResetAssignments = () => {
@@ -210,6 +217,31 @@ export default function SidebarCategoryDropdown({
     );
   }, [groupedByCategory, normalizedQuery]);
 
+  // Resolve which category's forms panel is currently shown side-by-side in header mode
+  const effectiveSelectedCategoryId = useMemo<FormCategoryId | null>(() => {
+    if (selectedCategoryId) {
+      if (visibleCategories.some((entry) => entry.category.id === selectedCategoryId)) {
+        return selectedCategoryId;
+      }
+    }
+    if (normalizedQuery && visibleCategories.length > 0) {
+      return visibleCategories[0].category.id;
+    }
+    if (activeCategoryId && visibleCategories.some((entry) => entry.category.id === activeCategoryId)) {
+      return activeCategoryId;
+    }
+    return null;
+  }, [selectedCategoryId, visibleCategories, normalizedQuery, activeCategoryId]);
+
+  const selectedCategoryEntry = useMemo(
+    () =>
+      effectiveSelectedCategoryId
+        ? visibleCategories.find((entry) => entry.category.id === effectiveSelectedCategoryId) ||
+          null
+        : null,
+    [effectiveSelectedCategoryId, visibleCategories]
+  );
+
   const handleActivateItem = (item: CategorizableFormItem) => {
     if (item.kind === 'temporary' && item.tempFormId) {
       onOpenTempForm(item.tempFormId);
@@ -223,6 +255,7 @@ export default function SidebarCategoryDropdown({
   };
 
   if (variant === 'header') {
+    const hasSidePanel = Boolean(selectedCategoryEntry);
     return (
       <div className="relative">
         <button
@@ -258,23 +291,17 @@ export default function SidebarCategoryDropdown({
         </button>
 
         {isOpen && (
-          <div className="absolute left-0 top-full mt-1.5 w-80 sm:w-96 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl overflow-hidden z-50">
+          <div
+            className={`absolute right-0 top-full mt-1.5 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl overflow-hidden z-50 max-w-[calc(100vw-1.5rem)] ${
+              hasSidePanel ? 'w-[560px] sm:w-[600px]' : 'w-72 sm:w-80'
+            }`}
+          >
             {/* Popover Header */}
             <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/80">
               <span className="text-xs font-semibold text-slate-700">
                 Form Categories ({FORM_CATEGORIES.length})
               </span>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleToggleExpandAll}
-                  className="text-[11px] font-medium text-slate-600 hover:text-slate-900 transition-colors"
-                >
-                  {allExpanded ? 'Collapse All' : 'Expand All'}
-                </button>
-                <span className="text-slate-300" aria-hidden="true">
-                  ·
-                </span>
                 {hasCustomOverrides && organizeMode && (
                   <button
                     type="button"
@@ -326,156 +353,184 @@ export default function SidebarCategoryDropdown({
               </div>
             </div>
 
-            {/* Scrollable 16 Categories Accordion List */}
-            <div className="max-h-[65vh] overflow-y-auto divide-y divide-slate-100">
-              {visibleCategories.length === 0 ? (
-                <div className="px-4 py-6 text-center text-xs text-slate-500">
-                  No matching categories or forms found.
-                </div>
-              ) : (
-                visibleCategories.map(({ category, items, autoExpand }) => {
-                  const isCatOpen = autoExpand || Boolean(expandedCategories[category.id]);
-                  const hasActiveChild = items.some(isItemActive);
+            {/* Two-Column Split Body: Left = 16 Categories, Right = Selected Category Forms (#C9DEED) */}
+            <div className="flex max-h-[65vh] min-h-[260px]">
+              {/* Left Column: Categories List */}
+              <div
+                className={`overflow-y-auto divide-y divide-slate-100 bg-white ${
+                  hasSidePanel ? 'w-[250px] sm:w-[270px] shrink-0' : 'w-full'
+                }`}
+              >
+                {visibleCategories.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-xs text-slate-500">
+                    No matching categories or forms found.
+                  </div>
+                ) : (
+                  visibleCategories.map(({ category, items }) => {
+                    const isSelected = effectiveSelectedCategoryId === category.id;
+                    const hasActiveChild = items.some(isItemActive);
 
-                  return (
-                    <div key={category.id}>
+                    return (
                       <button
+                        key={category.id}
                         type="button"
-                        onClick={() => toggleCategory(category.id)}
+                        onClick={() => setSelectedCategoryId(category.id)}
                         className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors ${
-                          hasActiveChild
-                            ? 'bg-blue-50/80 text-blue-700'
-                            : 'text-slate-800 hover:bg-slate-50'
+                          isSelected
+                            ? 'bg-[#C9DEED] text-slate-900 font-semibold'
+                            : hasActiveChild
+                              ? 'bg-blue-50/70 text-blue-700 hover:bg-[#C9DEED]/50'
+                              : 'text-slate-800 hover:bg-slate-50'
                         }`}
                         title={category.label}
                       >
-                        <span className="flex items-center gap-2 min-w-0">
-                          {isCatOpen ? (
-                            <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          ) : (
-                            <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          )}
-                          <span className="text-xs font-semibold truncate">
-                            {category.label}
+                        <span className="text-xs font-medium truncate">{category.label}</span>
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className={`text-[11px] font-mono tabular-nums ${
+                              isSelected
+                                ? 'text-slate-900 font-bold'
+                                : items.length > 0
+                                  ? 'text-slate-600 font-semibold'
+                                  : 'text-slate-400'
+                            }`}
+                          >
+                            {items.length}
                           </span>
-                        </span>
-                        <span
-                          className={`text-[11px] font-mono tabular-nums shrink-0 ${
-                            items.length > 0 ? 'text-slate-600 font-semibold' : 'text-slate-400'
-                          }`}
-                        >
-                          {items.length}
+                          <ChevronRight
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              isSelected ? 'text-slate-900' : 'text-slate-400'
+                            }`}
+                          />
                         </span>
                       </button>
+                    );
+                  })
+                )}
+              </div>
 
-                      {isCatOpen && (
-                        <div className="bg-slate-50/70 border-t border-slate-100 py-1 space-y-0.5">
-                          {items.length === 0 ? (
-                            <div className="px-6 py-2 flex items-center justify-between gap-2">
-                              <span className="text-[11px] text-slate-400 italic">
-                                No forms in this category yet
-                              </span>
-                              {canDesignTempForms && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    onDesignNewTempForm();
-                                    onClose?.();
-                                  }}
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700 shrink-0"
-                                >
-                                  <Plus className="w-3 h-3" />
-                                  <span>New Form</span>
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            items.map((item) => {
-                              const Icon = item.icon;
-                              const active = isItemActive(item);
-                              return (
-                                <div key={item.key} className="space-y-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleActivateItem(item)}
-                                    className={`w-full flex items-center justify-between gap-2 pl-7 pr-3.5 py-2 text-left transition-colors ${
-                                      active
-                                        ? 'bg-blue-600 text-white'
-                                        : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                                    }`}
-                                    title={item.label}
-                                  >
-                                    <span className="flex items-center gap-2 min-w-0">
-                                      <Icon
-                                        className={`w-3.5 h-3.5 shrink-0 ${
-                                          active ? 'text-white' : 'text-slate-500'
-                                        }`}
-                                      />
-                                      <span className="text-xs font-medium truncate">
-                                        {item.label}
-                                      </span>
-                                    </span>
-                                    {item.kind === 'temporary' && (
-                                      <span
-                                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                          item.isActiveTemp ? 'bg-emerald-500' : 'bg-slate-300'
-                                        }`}
-                                      />
-                                    )}
-                                  </button>
-
-                                  {organizeMode && (
-                                    <div className="pl-7 pr-3.5 pb-1.5">
-                                      <select
-                                        aria-label={`Category for ${item.label}`}
-                                        value={category.id}
-                                        onChange={(e) =>
-                                          handleMoveFormToCategory(
-                                            item.key,
-                                            e.target.value as FormCategoryId
-                                          )
-                                        }
-                                        className="w-full px-2 py-1 rounded-md bg-white border border-slate-300 text-[11px] text-slate-800 focus:outline-none focus:border-blue-500"
-                                      >
-                                        {FORM_CATEGORIES.map((opt) => (
-                                          <option key={opt.id} value={opt.id}>
-                                            Move to: {opt.label}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })
-                          )}
-
-                          {organizeMode && unassignedTempItems.length > 0 && (
-                            <div className="px-6 pt-1 pb-1.5">
-                              <select
-                                aria-label={`Add temporary form to ${category.label}`}
-                                value=""
-                                onChange={(e) => {
-                                  if (e.target.value) {
-                                    handleMoveFormToCategory(e.target.value, category.id);
-                                  }
-                                }}
-                                className="w-full px-2 py-1 rounded-md bg-white border border-slate-300 text-[11px] text-slate-800 focus:outline-none focus:border-blue-500"
-                              >
-                                <option value="">+ Add Temp Form here...</option>
-                                {unassignedTempItems.map((u) => (
-                                  <option key={u.key} value={u.key}>
-                                    {u.label}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          )}
-                        </div>
-                      )}
+              {/* Right Column: Side-by-side Forms List Panel (#C9DEED) */}
+              {selectedCategoryEntry && (
+                <div className="flex-1 min-w-0 bg-[#C9DEED] border-l border-[#a9c8df] flex flex-col overflow-hidden">
+                  <div className="px-3.5 py-2.5 border-b border-[#a9c8df]/80 flex items-center justify-between gap-2 shrink-0">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 truncate">
+                        {selectedCategoryEntry.category.label}
+                      </div>
+                      <div className="text-[11px] text-slate-700">
+                        {selectedCategoryEntry.items.length}{' '}
+                        {selectedCategoryEntry.items.length === 1 ? 'form' : 'forms'} available
+                      </div>
                     </div>
-                  );
-                })
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-2 space-y-1">
+                    {selectedCategoryEntry.items.length === 0 ? (
+                      <div className="px-3 py-6 text-center space-y-2">
+                        <p className="text-xs text-slate-700">
+                          No forms in this category yet.
+                        </p>
+                        {canDesignTempForms && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onDesignNewTempForm();
+                              onClose?.();
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/80 hover:bg-white text-xs font-semibold text-slate-900 border border-[#a9c8df] transition-colors"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Design Temp Form</span>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      selectedCategoryEntry.items.map((item) => {
+                        const Icon = item.icon;
+                        const active = isItemActive(item);
+                        return (
+                          <div key={item.key} className="space-y-1">
+                            <button
+                              type="button"
+                              onClick={() => handleActivateItem(item)}
+                              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                                active
+                                  ? 'bg-blue-600 text-white shadow-xs'
+                                  : 'text-slate-900 hover:bg-white/70'
+                              }`}
+                              title={item.label}
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <Icon
+                                  className={`w-3.5 h-3.5 shrink-0 ${
+                                    active ? 'text-white' : 'text-slate-700'
+                                  }`}
+                                />
+                                <span className="text-xs font-medium truncate">
+                                  {item.label}
+                                </span>
+                              </span>
+                              {item.kind === 'temporary' && (
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                    item.isActiveTemp ? 'bg-emerald-600' : 'bg-slate-400'
+                                  }`}
+                                />
+                              )}
+                            </button>
+
+                            {organizeMode && (
+                              <div className="px-2 pb-1">
+                                <select
+                                  aria-label={`Category for ${item.label}`}
+                                  value={selectedCategoryEntry.category.id}
+                                  onChange={(e) =>
+                                    handleMoveFormToCategory(
+                                      item.key,
+                                      e.target.value as FormCategoryId
+                                    )
+                                  }
+                                  className="w-full px-2 py-1 rounded-md bg-white border border-[#96bcd6] text-[11px] text-slate-800 focus:outline-none focus:border-blue-600"
+                                >
+                                  {FORM_CATEGORIES.map((opt) => (
+                                    <option key={opt.id} value={opt.id}>
+                                      Move to: {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+
+                    {organizeMode && unassignedTempItems.length > 0 && (
+                      <div className="pt-2 mt-2 border-t border-[#a9c8df]/80 px-1">
+                        <select
+                          aria-label={`Add temporary form to ${selectedCategoryEntry.category.label}`}
+                          value=""
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              handleMoveFormToCategory(
+                                e.target.value,
+                                selectedCategoryEntry.category.id
+                              );
+                            }
+                          }}
+                          className="w-full px-2 py-1.5 rounded-md bg-white border border-[#96bcd6] text-[11px] text-slate-800 focus:outline-none focus:border-blue-600"
+                        >
+                          <option value="">+ Add Temp Form to this category...</option>
+                          {unassignedTempItems.map((u) => (
+                            <option key={u.key} value={u.key}>
+                              {u.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                </div>
               )}
             </div>
 
@@ -483,7 +538,7 @@ export default function SidebarCategoryDropdown({
               <div className="px-3.5 py-2 border-t border-slate-100 bg-slate-50 flex items-start gap-1.5">
                 <FolderKanban className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
                 <p className="text-[11px] text-slate-600 leading-snug">
-                  Select a category on any form to organize it. Routes, permissions, and saved data stay unchanged.
+                  Select a category on the left, then reassign any form on the right. Routes, permissions, and saved data stay unchanged.
                 </p>
               </div>
             )}
