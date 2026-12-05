@@ -19,12 +19,14 @@ import {
   Form11RainfallRecord,
   Form12DugwellRecord,
   Form13CropCuttingRecord,
+  OrganizationRecord,
   ProjectLocation,
   ProjectRecord,
   VILLAGES,
 } from '../types';
 
 export interface GeoProjectFilters {
+  organization: string;
   state: string;
   district: string;
   project: string;
@@ -32,6 +34,7 @@ export interface GeoProjectFilters {
 }
 
 export const EMPTY_GEO_PROJECT_FILTERS: GeoProjectFilters = {
+  organization: 'ALL',
   state: 'ALL',
   district: 'ALL',
   project: 'ALL',
@@ -39,6 +42,7 @@ export const EMPTY_GEO_PROJECT_FILTERS: GeoProjectFilters = {
 };
 
 export interface AllDomainData {
+  organizations?: OrganizationRecord[];
   beneficiaries: Beneficiary[];
   activities: Form1CRAActivity[];
   trainings: Form2TrainingMeeting[];
@@ -107,13 +111,21 @@ export interface FormSummaryItem {
 export interface ProjectOption {
   value: string; // projectId or "name:<projectName>"
   label: string;
+  organizationId?: string;
   stateName: string;
   districtName: string;
   villages: string[];
   matchNames: string[];
 }
 
+export interface OrganizationOption {
+  id: string;
+  name: string;
+  code: string;
+}
+
 export interface FilterOptions {
+  organizations: OrganizationOption[];
   states: string[];
   districts: string[];
   projects: ProjectOption[];
@@ -131,11 +143,110 @@ const toNum = (v: unknown): number => {
 
 const norm = (v: unknown): string => String(v ?? '').trim().toLowerCase();
 
+export interface OrgMatchContext {
+  selectedOrgId: string;
+  selectedOrgNameNorm: string;
+  projectById: Map<string, ProjectRecord>;
+  projectByNameNorm: Map<string, ProjectRecord>;
+}
+
+export function createOrgMatchContext(
+  selectedOrgId: string,
+  organizations: OrganizationRecord[] = [],
+  projects: ProjectRecord[] = []
+): OrgMatchContext {
+  const cleanOrgId = selectedOrgId && selectedOrgId !== 'ALL' ? selectedOrgId.trim() : 'ALL';
+  const org = cleanOrgId !== 'ALL' ? organizations.find((o) => o.id === cleanOrgId) : null;
+  const projectById = new Map<string, ProjectRecord>();
+  const projectByNameNorm = new Map<string, ProjectRecord>();
+  for (const p of projects) {
+    projectById.set(p.id, p);
+    if (p.name) projectByNameNorm.set(norm(p.name), p);
+    if (p.code) projectByNameNorm.set(norm(p.code), p);
+  }
+  return {
+    selectedOrgId: cleanOrgId,
+    selectedOrgNameNorm: org ? norm(org.name) : '',
+    projectById,
+    projectByNameNorm,
+  };
+}
+
+/**
+ * Strictly determines whether a record belongs to the active organization workspace.
+ * Guarantees zero cross-organization data bleed: records tagged to a different
+ * organization (directly or via their parent project) or untagged records never
+ * appear inside another organization's isolated view.
+ */
+export function recordMatchesOrganization(
+  record: {
+    organizationId?: string | null;
+    organizationName?: string | null;
+    projectId?: string | null;
+    projectName?: string | null;
+    nameOfProject?: string | null;
+  },
+  ctx: OrgMatchContext
+): boolean {
+  if (ctx.selectedOrgId === 'ALL') return true;
+
+  const recOrgId = String(record.organizationId ?? '').trim();
+  if (recOrgId) {
+    return recOrgId === ctx.selectedOrgId;
+  }
+
+  const recProjId = String(record.projectId ?? '').trim();
+  if (recProjId) {
+    const parentProj = ctx.projectById.get(recProjId);
+    if (parentProj?.organizationId) {
+      return parentProj.organizationId === ctx.selectedOrgId;
+    }
+    return false;
+  }
+
+  const recOrgName = norm(record.organizationName);
+  if (recOrgName && ctx.selectedOrgNameNorm) {
+    return recOrgName === ctx.selectedOrgNameNorm;
+  }
+
+  const recProjName = norm(record.projectName || record.nameOfProject);
+  if (recProjName) {
+    const matchedProj = ctx.projectByNameNorm.get(recProjName);
+    if (matchedProj?.organizationId) {
+      return matchedProj.organizationId === ctx.selectedOrgId;
+    }
+  }
+
+  return false;
+}
+
 export function buildFilterOptions(
   data: AllDomainData,
   currentFilters: GeoProjectFilters
 ): FilterOptions {
-  const statesSet = new Set<string>([DEFAULT_STATE]);
+  const orgList = (data.organizations || []).map((o) => ({
+    id: o.id,
+    name: o.name,
+    code: o.code,
+  }));
+  const orgCtx = createOrgMatchContext(
+    currentFilters.organization || 'ALL',
+    data.organizations || [],
+    data.projects
+  );
+
+  const scopedProjects =
+    orgCtx.selectedOrgId === 'ALL'
+      ? data.projects
+      : data.projects.filter((p) => p.organizationId === orgCtx.selectedOrgId);
+
+  const scopedProjectIds = new Set(scopedProjects.map((p) => p.id));
+  const scopedLocations =
+    orgCtx.selectedOrgId === 'ALL'
+      ? data.projectLocations
+      : data.projectLocations.filter((l) => scopedProjectIds.has(l.projectId));
+
+  const statesSet = new Set<string>();
   const districtsByState = new Map<string, Set<string>>();
   const addGeo = (stRaw?: string, distRaw?: string) => {
     const st = (stRaw || '').trim() || DEFAULT_STATE;
@@ -145,15 +256,31 @@ export function buildFilterOptions(
     districtsByState.get(st)!.add(dist);
   };
 
-  addGeo(DEFAULT_STATE, DEFAULT_DISTRICT);
+  if (orgCtx.selectedOrgId === 'ALL') {
+    addGeo(DEFAULT_STATE, DEFAULT_DISTRICT);
+  } else {
+    const selectedOrg = (data.organizations || []).find((o) => o.id === orgCtx.selectedOrgId);
+    if (selectedOrg) addGeo(selectedOrg.stateName, selectedOrg.districtName);
+  }
 
-  // From projects
-  for (const p of data.projects) {
+  // From scoped projects
+  for (const p of scopedProjects) {
     addGeo(p.stateName, p.districtName);
   }
 
-  // From all records
-  const allRecs: Array<{ stateName?: string; districtName?: string; dist?: string; village?: string; villageName?: string }> = [
+  // From organization-scoped records
+  const allRecs: Array<{
+    organizationId?: string;
+    organizationName?: string;
+    projectId?: string;
+    projectName?: string;
+    nameOfProject?: string;
+    stateName?: string;
+    districtName?: string;
+    dist?: string;
+    village?: string;
+    villageName?: string;
+  }> = [
     ...data.beneficiaries,
     ...data.activities,
     ...data.trainings,
@@ -168,9 +295,14 @@ export function buildFilterOptions(
     ...data.rainfallLogs,
     ...data.dugwellLogs,
     ...data.cropCuttingLogs,
-  ];
+  ].filter((r) => recordMatchesOrganization(r, orgCtx));
+
   for (const r of allRecs) {
     addGeo(r.stateName, r.districtName || r.dist);
+  }
+
+  if (statesSet.size === 0) {
+    addGeo(DEFAULT_STATE, DEFAULT_DISTRICT);
   }
 
   const states = Array.from(statesSet).sort((a, b) => a.localeCompare(b));
@@ -187,10 +319,10 @@ export function buildFilterOptions(
   }
   const districts = Array.from(districtsSet).sort((a, b) => a.localeCompare(b));
 
-  // Build project options from Firestore projects + free-text nameOfProject in FFS / Crop Demo
+  // Build project options from org-scoped Firestore projects + free-text nameOfProject
   const projectOptionsMap = new Map<string, ProjectOption>();
   const locationsByProject = new Map<string, string[]>();
-  for (const loc of data.projectLocations) {
+  for (const loc of scopedLocations) {
     if (!locationsByProject.has(loc.projectId)) {
       locationsByProject.set(loc.projectId, []);
     }
@@ -199,11 +331,12 @@ export function buildFilterOptions(
     }
   }
 
-  for (const p of data.projects) {
+  for (const p of scopedProjects) {
     const pVillages = Array.from(new Set(locationsByProject.get(p.id) || []));
     projectOptionsMap.set(p.id, {
       value: p.id,
       label: p.code ? `${p.name} (${p.code})` : p.name,
+      organizationId: p.organizationId || undefined,
       stateName: p.stateName || DEFAULT_STATE,
       districtName: p.districtName || DEFAULT_DISTRICT,
       villages: pVillages,
@@ -211,11 +344,16 @@ export function buildFilterOptions(
     });
   }
 
-  const addTextProject = (projName?: string, st?: string, dist?: string, vil?: string) => {
+  const addTextProject = (
+    projName?: string,
+    st?: string,
+    dist?: string,
+    vil?: string,
+    orgId?: string
+  ) => {
     const clean = (projName || '').trim();
     if (!clean) return;
     const cleanNorm = norm(clean);
-    // Avoid duplicating an existing Firestore project with the same name or code
     for (const opt of projectOptionsMap.values()) {
       if (opt.matchNames.includes(cleanNorm)) {
         if (vil && !opt.villages.includes(vil)) opt.villages.push(vil);
@@ -230,6 +368,7 @@ export function buildFilterOptions(
       projectOptionsMap.set(key, {
         value: key,
         label: clean,
+        organizationId: orgId,
         stateName: (st || '').trim() || DEFAULT_STATE,
         districtName: (dist || '').trim() || DEFAULT_DISTRICT,
         villages: vil ? [vil] : [],
@@ -238,11 +377,11 @@ export function buildFilterOptions(
     }
   };
 
-  for (const f of data.ffsLogs) {
-    addTextProject(f.nameOfProject, f.stateName, f.districtName || f.dist, f.village);
+  for (const f of data.ffsLogs.filter((r) => recordMatchesOrganization(r, orgCtx))) {
+    addTextProject(f.nameOfProject, f.stateName, f.districtName || f.dist, f.village, f.organizationId);
   }
-  for (const c of data.cropDemoRecords) {
-    addTextProject(c.nameOfProject, c.stateName, c.districtName || c.dist, c.village);
+  for (const c of data.cropDemoRecords.filter((r) => recordMatchesOrganization(r, orgCtx))) {
+    addTextProject(c.nameOfProject, c.stateName, c.districtName || c.dist, c.village, c.organizationId);
   }
 
   const projects = Array.from(projectOptionsMap.values())
@@ -260,9 +399,9 @@ export function buildFilterOptions(
     })
     .sort((a, b) => a.label.localeCompare(b.label));
 
-  // Villages list
-  const villagesSet = new Set<string>(VILLAGES);
-  for (const loc of data.projectLocations) {
+  // Villages list scoped to organization
+  const villagesSet = new Set<string>(orgCtx.selectedOrgId === 'ALL' ? VILLAGES : []);
+  for (const loc of scopedLocations) {
     if (loc.village.trim()) villagesSet.add(loc.village.trim());
   }
   for (const r of allRecs) {
@@ -280,6 +419,7 @@ export function buildFilterOptions(
   villages.sort((a, b) => a.localeCompare(b));
 
   return {
+    organizations: orgList,
     states,
     districts,
     projects,
@@ -289,6 +429,10 @@ export function buildFilterOptions(
 
 function recordMatchesFilters(
   record: {
+    organizationId?: string;
+    organizationName?: string;
+    projectId?: string;
+    projectName?: string;
     stateName?: string;
     districtName?: string;
     dist?: string;
@@ -297,9 +441,15 @@ function recordMatchesFilters(
     nameOfProject?: string;
   },
   filters: GeoProjectFilters,
+  orgCtx: OrgMatchContext,
   selectedProjectOpt: ProjectOption | null,
   villageToProjectMeta: Map<string, { stateName: string; districtName: string }>
 ): boolean {
+  // 1. Strict Organization Isolation check first
+  if (!recordMatchesOrganization(record, orgCtx)) {
+    return false;
+  }
+
   const village = (record.village || record.villageName || '').trim();
   const mappedGeo = village ? villageToProjectMeta.get(norm(village)) : undefined;
   const recState = (record.stateName || mappedGeo?.stateName || DEFAULT_STATE).trim();
@@ -320,13 +470,15 @@ function recordMatchesFilters(
     return false;
   }
   if (selectedProjectOpt) {
-    const recProj = norm(record.nameOfProject);
+    const recProjId = String(record.projectId || '').trim();
+    if (recProjId) {
+      return recProjId === selectedProjectOpt.value;
+    }
+    const recProj = norm(record.projectName || record.nameOfProject);
     const matchesProjName = recProj.length > 0 && selectedProjectOpt.matchNames.includes(recProj);
     const matchesProjVillage =
       selectedProjectOpt.villages.length > 0 &&
       selectedProjectOpt.villages.some((pv) => norm(pv) === norm(village));
-    // If project has mapped villages or explicit name matches, enforce them.
-    // If a project record has zero mapped villages yet, match by nameOfProject or state+district fallback.
     if (selectedProjectOpt.villages.length > 0) {
       if (!matchesProjName && !matchesProjVillage) return false;
     } else if (recProj.length > 0) {
@@ -424,8 +576,15 @@ export function computeFilteredAnalytics(
   data: AllDomainData,
   filters: GeoProjectFilters
 ): FilteredAnalyticsResult {
+  const orgCtx = createOrgMatchContext(
+    filters.organization || 'ALL',
+    data.organizations || [],
+    data.projects
+  );
+
   const options = buildFilterOptions(data, {
     ...EMPTY_GEO_PROJECT_FILTERS,
+    organization: filters.organization || 'ALL',
   });
 
   const selectedProjectOpt =
@@ -433,13 +592,16 @@ export function computeFilteredAnalytics(
       ? options.projects.find((p) => p.value === filters.project) || null
       : null;
 
-  const projectById = new Map<string, ProjectRecord>();
-  data.projects.forEach((p) => projectById.set(p.id, p));
+  const projectById = orgCtx.projectById;
 
   const villageToProjectMeta = new Map<string, { stateName: string; districtName: string }>();
   for (const loc of data.projectLocations) {
     const parent = projectById.get(loc.projectId);
-    if (parent && loc.village.trim()) {
+    if (
+      parent &&
+      loc.village.trim() &&
+      (orgCtx.selectedOrgId === 'ALL' || parent.organizationId === orgCtx.selectedOrgId)
+    ) {
       villageToProjectMeta.set(norm(loc.village), {
         stateName: parent.stateName || DEFAULT_STATE,
         districtName: parent.districtName || DEFAULT_DISTRICT,
@@ -449,6 +611,10 @@ export function computeFilteredAnalytics(
 
   const filterList = <
     T extends {
+      organizationId?: string;
+      organizationName?: string;
+      projectId?: string;
+      projectName?: string;
       stateName?: string;
       districtName?: string;
       dist?: string;
@@ -460,7 +626,7 @@ export function computeFilteredAnalytics(
     list: T[]
   ): T[] =>
     list.filter((item) =>
-      recordMatchesFilters(item, filters, selectedProjectOpt, villageToProjectMeta)
+      recordMatchesFilters(item, filters, orgCtx, selectedProjectOpt, villageToProjectMeta)
     );
 
   const beneficiaries = filterList(data.beneficiaries);
@@ -479,6 +645,7 @@ export function computeFilteredAnalytics(
   const cropCuttingLogs = filterList(data.cropCuttingLogs);
 
   const customForms = data.customForms.filter((cf) => {
+    if (!recordMatchesOrganization(cf, orgCtx)) return false;
     if (!selectedProjectOpt) return true;
     if (!cf.projectId) return false;
     return cf.projectId === selectedProjectOpt.value;

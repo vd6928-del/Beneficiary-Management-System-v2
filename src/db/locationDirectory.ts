@@ -3,7 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { Unsubscribe } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  serverTimestamp,
+  writeBatch,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { sanitizeDocId, toIsoString } from './index';
 import {
   addFirestoreDocument,
@@ -60,7 +67,7 @@ export function subscribeLocationDirectory(
   );
 }
 
-export async function createLocationDirectoryEntry(params: {
+export interface CreateLocationDirectoryInput {
   stateName: string;
   districtName: string;
   tehsilName: string;
@@ -70,7 +77,11 @@ export async function createLocationDirectoryEntry(params: {
   villageName: string;
   createdByUid: string;
   createdByEmail: string;
-}): Promise<LocationDirectoryEntry> {
+}
+
+export async function createLocationDirectoryEntry(
+  params: CreateLocationDirectoryInput
+): Promise<LocationDirectoryEntry> {
   const saved = await addFirestoreDocument(COLLECTION_NAME, {
     stateName: params.stateName.trim().slice(0, 120),
     districtName: params.districtName.trim().slice(0, 120),
@@ -83,6 +94,63 @@ export async function createLocationDirectoryEntry(params: {
     createdByEmail: params.createdByEmail.trim().toLowerCase().slice(0, 200),
   });
   return serializeLocationEntry(saved.id, saved.data);
+}
+
+/**
+ * Atomically saves multiple Location Directory rows using Firestore writeBatch
+ * (chunked safely under the 500-write batch limit).
+ */
+export async function createLocationDirectoryEntriesBatch(
+  entries: CreateLocationDirectoryInput[]
+): Promise<LocationDirectoryEntry[]> {
+  if (entries.length === 0) return [];
+  const colRef = collection(db, COLLECTION_NAME);
+  const created: LocationDirectoryEntry[] = [];
+  const nowIso = new Date().toISOString();
+  const CHUNK_SIZE = 450;
+
+  try {
+    for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
+      const slice = entries.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const item of slice) {
+        const docRef = doc(colRef);
+        const sanitized = {
+          stateName: item.stateName.trim().slice(0, 120),
+          districtName: item.districtName.trim().slice(0, 120),
+          tehsilName: item.tehsilName.trim().slice(0, 120),
+          blockName: item.blockName.trim().slice(0, 120),
+          clusterName: item.clusterName.trim().slice(0, 120),
+          gramPanchayat: item.gramPanchayat.trim().slice(0, 120),
+          villageName: item.villageName.trim().slice(0, 120),
+          createdByUid: sanitizeDocId(item.createdByUid),
+          createdByEmail: item.createdByEmail.trim().toLowerCase().slice(0, 200),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        batch.set(docRef, sanitized);
+        created.push({
+          id: docRef.id,
+          stateName: sanitized.stateName,
+          districtName: sanitized.districtName,
+          tehsilName: sanitized.tehsilName,
+          blockName: sanitized.blockName,
+          clusterName: sanitized.clusterName,
+          gramPanchayat: sanitized.gramPanchayat,
+          villageName: sanitized.villageName,
+          createdByUid: sanitized.createdByUid,
+          createdByEmail: sanitized.createdByEmail,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      }
+      await batch.commit();
+    }
+    return created;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, COLLECTION_NAME);
+    throw error;
+  }
 }
 
 export async function updateLocationDirectoryEntry(

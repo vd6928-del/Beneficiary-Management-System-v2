@@ -72,6 +72,17 @@ function serializeLocation(id: string, row: Record<string, any>): ProjectLocatio
 }
 
 function serializeTeamMember(id: string, row: Record<string, any>): ProjectTeamMember {
+  const rawSummary = String(row.assignedVillage || '');
+  const parsedVillages: string[] = Array.isArray(row.assignedVillages)
+    ? row.assignedVillages
+        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        .map((v) => v.trim())
+    : rawSummary
+      ? rawSummary
+          .split(',')
+          .map((v) => v.trim())
+          .filter(Boolean)
+      : [];
   return {
     id,
     projectId: String(row.projectId || ''),
@@ -81,44 +92,68 @@ function serializeTeamMember(id: string, row: Record<string, any>): ProjectTeamM
     assignedTehsil: String(row.assignedTehsil || ''),
     assignedBlock: String(row.assignedBlock || ''),
     assignedCluster: String(row.assignedCluster || ''),
-    assignedVillage: String(row.assignedVillage || ''),
+    assignedVillage: rawSummary || parsedVillages.join(', '),
+    assignedVillages: parsedVillages,
     assignedByUid: String(row.assignedByUid || ''),
     createdAt: toIsoString(row.createdAt),
   };
 }
 
-export async function listProjectsBundle(includeTeam: boolean): Promise<{
+export async function listProjectsBundle(
+  includeTeam: boolean,
+  organizationId?: string | null,
+  assignedProjectIds?: string[] | null
+): Promise<{
   projects: ProjectRecord[];
   locations: ProjectLocation[];
   teamMembers: ProjectTeamMember[];
 }> {
+  const cleanOrgId = organizationId && organizationId.trim() ? organizationId.trim() : null;
+  const allowedProjectSet =
+    Array.isArray(assignedProjectIds) && assignedProjectIds.length > 0
+      ? new Set(assignedProjectIds.filter(Boolean))
+      : null;
+
   const projectDocs = await fetchFirestoreDocuments('projects', {
-    filters: [{ field: 'status', op: 'in', value: ['Active', 'Completed', 'On Hold'] }],
+    filters: cleanOrgId
+      ? [{ field: 'organizationId', op: '==', value: cleanOrgId }]
+      : [{ field: 'status', op: 'in', value: ['Active', 'Completed', 'On Hold'] }],
     orderByField: 'createdAt',
     orderDirection: 'desc',
   });
-  const projects = projectDocs.map((d) => serializeProject(d.id, d.data));
+  const allProjects = projectDocs.map((d) => serializeProject(d.id, d.data));
+  const projects = allowedProjectSet
+    ? allProjects.filter((p) => allowedProjectSet.has(p.id))
+    : allProjects;
 
   const [locationArrays, teamArrays] = await Promise.all([
     Promise.all(
       projects.map(async (p) => {
-        const docs = await fetchFirestoreDocuments(`projects/${p.id}/locations`, {
-          filters: [{ field: 'projectId', op: '==', value: p.id }],
-          orderByField: 'createdAt',
-          orderDirection: 'desc',
-        });
-        return docs.map((d) => serializeLocation(d.id, d.data));
+        try {
+          const docs = await fetchFirestoreDocuments(`projects/${p.id}/locations`, {
+            filters: [{ field: 'projectId', op: '==', value: p.id }],
+            orderByField: 'createdAt',
+            orderDirection: 'desc',
+          });
+          return docs.map((d) => serializeLocation(d.id, d.data));
+        } catch {
+          return [] as ProjectLocation[];
+        }
       })
     ),
     includeTeam
       ? Promise.all(
           projects.map(async (p) => {
-            const docs = await fetchFirestoreDocuments(`projects/${p.id}/team`, {
-              filters: [{ field: 'projectId', op: '==', value: p.id }],
-              orderByField: 'createdAt',
-              orderDirection: 'desc',
-            });
-            return docs.map((d) => serializeTeamMember(d.id, d.data));
+            try {
+              const docs = await fetchFirestoreDocuments(`projects/${p.id}/team`, {
+                filters: [{ field: 'projectId', op: '==', value: p.id }],
+                orderByField: 'createdAt',
+                orderDirection: 'desc',
+              });
+              return docs.map((d) => serializeTeamMember(d.id, d.data));
+            } catch {
+              return [] as ProjectTeamMember[];
+            }
           })
         )
       : Promise.resolve([] as ProjectTeamMember[][]),
@@ -136,16 +171,33 @@ export async function listProjectsBundle(includeTeam: boolean): Promise<{
 
 export function subscribeProjects(
   onData: (projects: ProjectRecord[]) => void,
-  onError?: (error: unknown) => void
+  onError?: (error: unknown) => void,
+  organizationId?: string | null,
+  assignedProjectIds?: string[] | null
 ): Unsubscribe {
+  const cleanOrgId = organizationId && organizationId.trim() ? organizationId.trim() : null;
+  const allowedProjectSet =
+    Array.isArray(assignedProjectIds) && assignedProjectIds.length > 0
+      ? new Set(assignedProjectIds.filter(Boolean))
+      : null;
+
   return subscribeFirestoreDocuments(
     'projects',
     {
-      filters: [{ field: 'status', op: 'in', value: ['Active', 'Completed', 'On Hold'] }],
+      filters: cleanOrgId
+        ? [{ field: 'organizationId', op: '==', value: cleanOrgId }]
+        : [{ field: 'status', op: 'in', value: ['Active', 'Completed', 'On Hold'] }],
       orderByField: 'createdAt',
       orderDirection: 'desc',
     },
-    (docs) => onData(docs.map((d) => serializeProject(d.id, d.data))),
+    (docs) => {
+      const serialized = docs.map((d) => serializeProject(d.id, d.data));
+      onData(
+        allowedProjectSet
+          ? serialized.filter((p) => allowedProjectSet.has(p.id))
+          : serialized
+      );
+    },
     onError
   );
 }
@@ -426,12 +478,27 @@ export async function addProjectTeamMemberRecord(params: {
   assignedBlock: string;
   assignedCluster: string;
   assignedVillage: string;
+  assignedVillages?: string[];
   assignedByUid: string;
   createdByEmail?: string;
   districtName?: string;
 }): Promise<ProjectTeamMember> {
   const cleanBlock = params.assignedBlock.trim().slice(0, 120);
-  const cleanVillage = params.assignedVillage.trim().slice(0, 120);
+  const cleanVillages = Array.from(
+    new Set(
+      (params.assignedVillages && params.assignedVillages.length > 0
+        ? params.assignedVillages
+        : params.assignedVillage
+          ? params.assignedVillage.split(',')
+          : []
+      )
+        .map((v) => v.trim().slice(0, 120))
+        .filter(Boolean)
+    )
+  ).slice(0, 50);
+  const cleanVillageSummary = (
+    cleanVillages.length > 0 ? cleanVillages.join(', ') : params.assignedVillage.trim()
+  ).slice(0, 500);
   const cleanUid = sanitizeDocId(params.assignedByUid);
   const saved = await addFirestoreDocument(
     `projects/${params.projectId}/team`,
@@ -443,10 +510,11 @@ export async function addProjectTeamMemberRecord(params: {
       assignedTehsil: params.assignedTehsil.trim().slice(0, 120),
       assignedBlock: cleanBlock,
       assignedCluster: params.assignedCluster.trim().slice(0, 120),
-      assignedVillage: cleanVillage,
+      assignedVillage: cleanVillageSummary,
+      assignedVillages: cleanVillages,
       districtName: (params.districtName?.trim() || 'Mandla').slice(0, 120),
       blockName: cleanBlock,
-      villageName: cleanVillage,
+      villageName: (cleanVillages[0] || cleanVillageSummary).slice(0, 120),
       createdByUid: cleanUid,
       createdByEmail: (params.createdByEmail?.trim().toLowerCase() || '').slice(0, 200),
       assignedByUid: cleanUid,
@@ -465,6 +533,7 @@ export async function updateProjectTeamMemberRecord(
     assignedBlock?: string;
     assignedCluster?: string;
     assignedVillage?: string;
+    assignedVillages?: string[];
   }
 ): Promise<ProjectTeamMember | null> {
   const existing = await getFirestoreDocumentById(
@@ -473,6 +542,31 @@ export async function updateProjectTeamMemberRecord(
   );
   if (!existing) return null;
   const current = serializeTeamMember(existing.id, existing.data);
+
+  const nextVillages =
+    updates.assignedVillages !== undefined
+      ? Array.from(
+          new Set(
+            updates.assignedVillages
+              .map((v) => v.trim().slice(0, 120))
+              .filter(Boolean)
+          )
+        ).slice(0, 50)
+      : updates.assignedVillage !== undefined
+        ? updates.assignedVillage
+            .split(',')
+            .map((v) => v.trim().slice(0, 120))
+            .filter(Boolean)
+            .slice(0, 50)
+        : current.assignedVillages || [];
+
+  const nextVillageSummary = (
+    nextVillages.length > 0
+      ? nextVillages.join(', ')
+      : updates.assignedVillage !== undefined
+        ? updates.assignedVillage.trim()
+        : current.assignedVillage
+  ).slice(0, 500);
 
   const refreshed = await updateFirestoreDocument(
     `projects/${projectId}/team`,
@@ -491,10 +585,8 @@ export async function updateProjectTeamMemberRecord(
         updates.assignedCluster !== undefined
           ? updates.assignedCluster.trim().slice(0, 120)
           : current.assignedCluster,
-      assignedVillage:
-        updates.assignedVillage !== undefined
-          ? updates.assignedVillage.trim().slice(0, 120)
-          : current.assignedVillage,
+      assignedVillage: nextVillageSummary,
+      assignedVillages: nextVillages,
     }
   );
   return serializeTeamMember(refreshed.id, refreshed.data);

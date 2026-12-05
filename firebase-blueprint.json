@@ -10,6 +10,9 @@
         "displayName": { "type": "string", "maxLength": 160 },
         "photoUrl": { "type": "string", "maxLength": 500 },
         "role": { "type": "string", "enum": ["admin", "state_incharge", "project_manager", "field_worker"] },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "organizationName": { "type": "string", "maxLength": 200 },
+        "assignedProjectIds": { "type": "array" },
         "stateName": { "type": "string", "maxLength": 120 },
         "districtName": { "type": "string", "maxLength": 120 },
         "assignedVillages": { "type": "array" },
@@ -22,12 +25,15 @@
     },
     "RoleInvitation": {
       "title": "RoleInvitation",
-      "description": "Admin pre-authorized role assignment applied automatically when the user first signs in.",
+      "description": "Admin or Project Manager pre-authorized role, project, and multi-village assignment applied automatically when the user first signs in.",
       "type": "object",
       "properties": {
         "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
         "displayName": { "type": "string", "maxLength": 160 },
         "role": { "type": "string", "enum": ["admin", "state_incharge", "project_manager", "field_worker"] },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "organizationName": { "type": "string", "maxLength": 200 },
+        "assignedProjectIds": { "type": "array" },
         "stateName": { "type": "string", "maxLength": 120 },
         "districtName": { "type": "string", "maxLength": 120 },
         "assignedVillages": { "type": "array" },
@@ -514,7 +520,8 @@
         "assignedTehsil": { "type": "string", "maxLength": 120 },
         "assignedBlock": { "type": "string", "maxLength": 120 },
         "assignedCluster": { "type": "string", "maxLength": 120 },
-        "assignedVillage": { "type": "string", "maxLength": 120 },
+        "assignedVillage": { "type": "string", "maxLength": 500 },
+        "assignedVillages": { "type": "array" },
         "districtName": { "type": "string", "maxLength": 120 },
         "blockName": { "type": "string", "maxLength": 120 },
         "villageName": { "type": "string", "maxLength": 120 },
@@ -528,14 +535,21 @@
     },
     "CustomForm": {
       "title": "CustomForm",
-      "description": "Temporary data collection form designed by Admin or Project Manager.",
+      "description": "Organization- and project-scoped temporary data collection form designed by Admin or Project Manager, with non-destructive archiving that preserves all submissions and reports.",
       "type": "object",
       "properties": {
-        "projectId": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "organizationName": { "type": "string", "maxLength": 200 },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectName": { "type": "string", "maxLength": 200 },
         "title": { "type": "string", "minLength": 1, "maxLength": 200 },
         "description": { "type": "string", "maxLength": 1500 },
         "fields": { "type": "array" },
         "isActive": { "type": "boolean" },
+        "isArchived": { "type": "boolean" },
+        "archivedAt": { "type": "string", "maxLength": 40 },
+        "archivedByUid": { "type": "string", "maxLength": 128 },
+        "archivedByEmail": { "type": "string", "maxLength": 200 },
         "expiresAt": { "type": "string", "maxLength": 40 },
         "stateName": { "type": "string", "maxLength": 120 },
         "districtName": { "type": "string", "maxLength": 120 },
@@ -547,7 +561,7 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["title", "description", "fields", "isActive", "createdByUid", "createdByEmail", "createdByRole", "createdAt", "updatedAt"]
+      "required": ["projectId", "title", "description", "fields", "isActive", "createdByUid", "createdByEmail", "createdByRole", "createdAt", "updatedAt"]
     },
     "CustomFormSubmission": {
       "title": "CustomFormSubmission",
@@ -555,6 +569,8 @@
       "type": "object",
       "properties": {
         "formId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "organizationName": { "type": "string", "maxLength": 200 },
         "projectId": { "type": "string", "maxLength": 128 },
         "village": { "type": "string", "maxLength": 120 },
         "villageName": { "type": "string", "maxLength": 120 },

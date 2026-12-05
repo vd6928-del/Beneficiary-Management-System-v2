@@ -11,12 +11,18 @@ import {
   ChevronDown,
   FolderKanban,
   Layers,
+  Lock,
   MapPin,
   RotateCcw,
   Settings,
 } from 'lucide-react';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
-import type { AllDomainData, GeoProjectFilters } from '../utils/analytics';
+import {
+  createOrgMatchContext,
+  recordMatchesOrganization,
+  type AllDomainData,
+  type GeoProjectFilters,
+} from '../utils/analytics';
 import type { CustomForm } from '../types';
 import SidebarCategoryDropdown, {
   type CategorizableFormItem,
@@ -30,7 +36,7 @@ interface PortalTopBannerProps {
   onOpenProjectsManager: () => void;
   activeTab: string;
   activeTempFormId: string | null;
-  tempFormInitialMode: 'list' | 'design' | 'fill' | 'import';
+  tempFormInitialMode: 'list' | 'archived' | 'design' | 'fill' | 'import';
   predefinedItems: CategorizableFormItem[];
   tempForms: CustomForm[];
   canDesignTempForms: boolean;
@@ -66,9 +72,19 @@ export default function PortalTopBanner({
   onOpenTempForm,
   onDesignNewTempForm,
 }: PortalTopBannerProps) {
-  const { organizations, projects, projectLocations } = usePortalConfig();
+  const {
+    organizations,
+    scopedProjects: portalScopedProjects,
+    projectLocations,
+    activeOrganizationId,
+    isOrganizationLocked,
+    setActiveOrganizationId,
+    activeProjectId,
+    isProjectLocked,
+    setActiveProjectId,
+  } = usePortalConfig();
 
-  const [selectedOrgId, setSelectedOrgId] = useState<string>('ALL');
+  const selectedOrgId = geoFilters.organization || activeOrganizationId || 'ALL';
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [now, setNow] = useState<Date>(() => new Date());
   const [use24Hour, setUse24Hour] = useState<boolean>(() => {
@@ -106,15 +122,14 @@ export default function PortalTopBanner({
     };
   }, [openMenu]);
 
-  // Keep selectedOrgId synchronized if user selects a specific project elsewhere (e.g. Right Sidebar)
   const activeProject = useMemo(() => {
     if (!geoFilters.project || geoFilters.project === 'ALL') return null;
     if (geoFilters.project.startsWith('name:')) {
       const targetName = norm(geoFilters.project.slice(5));
-      return projects.find((p) => norm(p.name) === targetName) || null;
+      return portalScopedProjects.find((p) => norm(p.name) === targetName) || null;
     }
-    return projects.find((p) => p.id === geoFilters.project) || null;
-  }, [geoFilters.project, projects]);
+    return portalScopedProjects.find((p) => p.id === geoFilters.project) || null;
+  }, [geoFilters.project, portalScopedProjects]);
 
   const effectiveOrg = useMemo(() => {
     if (selectedOrgId !== 'ALL') {
@@ -130,9 +145,9 @@ export default function PortalTopBanner({
   }, [selectedOrgId, activeProject, organizations]);
 
   const scopedProjects = useMemo(() => {
-    if (selectedOrgId === 'ALL') return projects;
-    return projects.filter((p) => p.organizationId === selectedOrgId);
-  }, [projects, selectedOrgId]);
+    if (selectedOrgId === 'ALL') return portalScopedProjects;
+    return portalScopedProjects.filter((p) => p.organizationId === selectedOrgId);
+  }, [portalScopedProjects, selectedOrgId]);
 
   // Display names for Organization and Project
   const organizationDisplayName = useMemo(() => {
@@ -154,8 +169,9 @@ export default function PortalTopBanner({
     return 'All Projects';
   }, [activeProject, geoFilters.project, scopedProjects]);
 
-  // Compute working clusters and working villages scoped to the selected org / project
+  // Compute working clusters and working villages strictly scoped to the selected org / project
   const { workingClusters, workingVillages } = useMemo(() => {
+    const orgCtx = createOrgMatchContext(selectedOrgId, organizations, portalScopedProjects);
     const allowedProjectIds = new Set<string>();
     const allowedProjectNames = new Set<string>();
 
@@ -172,35 +188,19 @@ export default function PortalTopBanner({
     const isScoped = allowedProjectIds.size > 0 || selectedOrgId !== 'ALL';
 
     const matchesScope = (rec: Record<string, any>): boolean => {
-      if (!isScoped) return true;
-      const recOrgId = String(rec.organizationId || '').trim();
+      if (!recordMatchesOrganization(rec, orgCtx)) return false;
+      if (!activeProject) return true;
       const recProjId = String(rec.projectId || '').trim();
+      if (recProjId) return recProjId === activeProject.id;
       const recProjName = norm(rec.projectName || rec.nameOfProject);
-      if (activeProject) {
-        if (recProjId && recProjId === activeProject.id) return true;
-        if (recProjName && allowedProjectNames.has(recProjName)) return true;
-        // Also match via project's mapped locations
-        const projVillages = new Set(
-          projectLocations
-            .filter((l) => l.projectId === activeProject.id)
-            .map((l) => norm(l.village))
-        );
-        if (rec.village && projVillages.has(norm(rec.village))) return true;
-        return false;
-      }
-      if (selectedOrgId !== 'ALL') {
-        if (recOrgId && recOrgId === selectedOrgId) return true;
-        if (recProjId && allowedProjectIds.has(recProjId)) return true;
-        if (recProjName && allowedProjectNames.has(recProjName)) return true;
-        const orgVillages = new Set(
-          projectLocations
-            .filter((l) => allowedProjectIds.has(l.projectId))
-            .map((l) => norm(l.village))
-        );
-        if (rec.village && orgVillages.has(norm(rec.village))) return true;
-        return false;
-      }
-      return true;
+      if (recProjName && allowedProjectNames.has(recProjName)) return true;
+      const projVillages = new Set(
+        projectLocations
+          .filter((l) => l.projectId === activeProject.id)
+          .map((l) => norm(l.village))
+      );
+      if (rec.village && projVillages.has(norm(rec.village))) return true;
+      return false;
     };
 
     const clusterMap = new Map<
@@ -243,7 +243,7 @@ export default function PortalTopBanner({
       ? [activeProject]
       : selectedOrgId !== 'ALL'
         ? scopedProjects
-        : projects;
+        : portalScopedProjects;
 
     relevantProjects.forEach((p) => {
       if (p.clusterName) registerCluster(p.clusterName);
@@ -295,30 +295,46 @@ export default function PortalTopBanner({
       workingClusters: sortedClusters,
       workingVillages: sortedVillages,
     };
-  }, [activeProject, selectedOrgId, scopedProjects, projects, projectLocations, domainData]);
+  }, [activeProject, selectedOrgId, organizations, scopedProjects, portalScopedProjects, projectLocations, domainData]);
 
   const handleSelectOrg = (orgId: string) => {
-    setSelectedOrgId(orgId);
+    if (isOrganizationLocked) return;
+    setActiveOrganizationId(orgId);
     setOpenMenu(null);
     if (orgId === 'ALL') {
+      const nextProj = isProjectLocked ? activeProjectId : 'ALL';
+      if (!isProjectLocked) setActiveProjectId('ALL');
       onChangeGeoFilters({
         ...geoFilters,
-        project: 'ALL',
+        organization: 'ALL',
+        state: 'ALL',
+        district: 'ALL',
+        project: nextProj,
         village: 'ALL',
       });
       return;
     }
-    const org = organizations.find((o) => o.id === orgId);
-    const orgProjects = projects.filter((p) => p.organizationId === orgId);
+    const orgProjects = portalScopedProjects.filter((p) => p.organizationId === orgId);
+    const nextProj = isProjectLocked
+      ? activeProjectId
+      : orgProjects.length === 1
+        ? orgProjects[0].id
+        : 'ALL';
+    if (!isProjectLocked) {
+      setActiveProjectId(nextProj);
+    }
     onChangeGeoFilters({
-      state: org?.stateName || 'ALL',
-      district: org?.districtName || 'ALL',
-      project: orgProjects.length === 1 ? orgProjects[0].id : 'ALL',
+      organization: orgId,
+      state: 'ALL',
+      district: 'ALL',
+      project: nextProj,
       village: 'ALL',
     });
   };
 
   const handleSelectProject = (projectId: string) => {
+    if (isProjectLocked && projectId !== activeProjectId) return;
+    setActiveProjectId(projectId);
     setOpenMenu(null);
     if (projectId === 'ALL') {
       onChangeGeoFilters({
@@ -328,11 +344,16 @@ export default function PortalTopBanner({
       });
       return;
     }
-    const proj = projects.find((p) => p.id === projectId);
-    if (proj?.organizationId) {
-      setSelectedOrgId(proj.organizationId);
+    const proj = portalScopedProjects.find((p) => p.id === projectId);
+    const nextOrgId =
+      proj?.organizationId && !isOrganizationLocked
+        ? proj.organizationId
+        : selectedOrgId;
+    if (proj?.organizationId && !isOrganizationLocked) {
+      setActiveOrganizationId(proj.organizationId);
     }
     onChangeGeoFilters({
+      organization: nextOrgId,
       state: proj?.stateName || geoFilters.state,
       district: proj?.districtName || geoFilters.district,
       project: projectId,
@@ -383,16 +404,24 @@ export default function PortalTopBanner({
   );
 
   const hasActiveScopeFilter =
-    selectedOrgId !== 'ALL' ||
-    geoFilters.project !== 'ALL' ||
+    (!isOrganizationLocked && selectedOrgId !== 'ALL') ||
+    (!isProjectLocked && geoFilters.project !== 'ALL') ||
     geoFilters.village !== 'ALL';
 
   const handleResetScope = () => {
-    setSelectedOrgId('ALL');
+    const nextOrg = isOrganizationLocked ? activeOrganizationId : 'ALL';
+    const nextProj = isProjectLocked ? activeProjectId : 'ALL';
+    if (!isOrganizationLocked) {
+      setActiveOrganizationId('ALL');
+    }
+    if (!isProjectLocked) {
+      setActiveProjectId('ALL');
+    }
     onChangeGeoFilters({
+      organization: nextOrg,
       state: 'ALL',
       district: 'ALL',
-      project: 'ALL',
+      project: nextProj,
       village: 'ALL',
     });
     setOpenMenu(null);
@@ -440,25 +469,27 @@ export default function PortalTopBanner({
               <div className="absolute left-0 top-full mt-1.5 w-72 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl py-1.5 z-50">
                 <div className="px-3 py-1.5 border-b border-slate-100 flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-slate-500">
-                    Select Organization
+                    {isOrganizationLocked ? 'Assigned Organization' : 'Organization Workspace'}
                   </span>
                   <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                    {organizations.length} total
+                    {isOrganizationLocked ? 'Isolated' : `${organizations.length} total`}
                   </span>
                 </div>
                 <div className="max-h-60 overflow-y-auto py-1">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectOrg('ALL')}
-                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
-                      selectedOrgId === 'ALL'
-                        ? 'bg-blue-50 text-blue-700 font-semibold'
-                        : 'text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span className="truncate">All Organizations</span>
-                    {selectedOrgId === 'ALL' && <Check className="w-3.5 h-3.5 shrink-0" />}
-                  </button>
+                  {!isOrganizationLocked && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectOrg('ALL')}
+                      className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+                        selectedOrgId === 'ALL'
+                          ? 'bg-blue-50 text-blue-700 font-semibold'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="truncate">All Organizations</span>
+                      {selectedOrgId === 'ALL' && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  )}
                   {organizations.length === 0 ? (
                     <div className="px-3 py-3 text-xs text-slate-500">
                       No organizations created yet.
@@ -471,6 +502,7 @@ export default function PortalTopBanner({
                           key={org.id}
                           type="button"
                           onClick={() => handleSelectOrg(org.id)}
+                          disabled={isOrganizationLocked && !active}
                           className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
                             active
                               ? 'bg-blue-50 text-blue-700 font-semibold'
@@ -478,7 +510,12 @@ export default function PortalTopBanner({
                           }`}
                         >
                           <div className="min-w-0">
-                            <div className="truncate font-medium">{org.name}</div>
+                            <div className="truncate font-medium flex items-center gap-1.5">
+                              <span className="truncate">{org.name}</span>
+                              {isOrganizationLocked && active && (
+                                <Lock className="w-3 h-3 text-blue-600 shrink-0" />
+                              )}
+                            </div>
                             <div className="text-[11px] text-slate-500 truncate">
                               {org.code} · {org.districtName}, {org.stateName}
                             </div>
@@ -542,25 +579,27 @@ export default function PortalTopBanner({
               <div className="absolute left-0 top-full mt-1.5 w-80 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl py-1.5 z-50">
                 <div className="px-3 py-1.5 border-b border-slate-100 flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-slate-500">
-                    Select Project
+                    {isProjectLocked ? 'Assigned Project' : 'Select Project'}
                   </span>
                   <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                    {scopedProjects.length} active
+                    {isProjectLocked ? 'Isolated' : `${scopedProjects.length} active`}
                   </span>
                 </div>
                 <div className="max-h-64 overflow-y-auto py-1">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectProject('ALL')}
-                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
-                      geoFilters.project === 'ALL'
-                        ? 'bg-blue-50 text-blue-700 font-semibold'
-                        : 'text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span>All Projects</span>
-                    {geoFilters.project === 'ALL' && <Check className="w-3.5 h-3.5 shrink-0" />}
-                  </button>
+                  {!isProjectLocked && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectProject('ALL')}
+                      className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+                        geoFilters.project === 'ALL'
+                          ? 'bg-blue-50 text-blue-700 font-semibold'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span>All Projects ({scopedProjects.length})</span>
+                      {geoFilters.project === 'ALL' && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  )}
                   {scopedProjects.length === 0 ? (
                     <div className="px-3 py-3 text-xs text-slate-500">
                       No projects found for the selected organization.
@@ -581,6 +620,7 @@ export default function PortalTopBanner({
                           key={proj.id}
                           type="button"
                           onClick={() => handleSelectProject(proj.id)}
+                          disabled={isProjectLocked && !isSelected}
                           className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
                             isSelected
                               ? 'bg-blue-50 text-blue-700 font-semibold'
@@ -588,12 +628,17 @@ export default function PortalTopBanner({
                           }`}
                         >
                           <div className="min-w-0">
-                            <div className="truncate font-medium">
-                              {proj.name}{' '}
-                              {proj.code && (
-                                <span className="text-slate-400 font-normal">
-                                  ({proj.code})
-                                </span>
+                            <div className="truncate font-medium flex items-center gap-1.5">
+                              <span className="truncate">
+                                {proj.name}{' '}
+                                {proj.code && (
+                                  <span className="text-slate-400 font-normal">
+                                    ({proj.code})
+                                  </span>
+                                )}
+                              </span>
+                              {isProjectLocked && isSelected && (
+                                <Lock className="w-3 h-3 text-blue-600 shrink-0" />
                               )}
                             </div>
                             <div className="text-[11px] text-slate-500 truncate">

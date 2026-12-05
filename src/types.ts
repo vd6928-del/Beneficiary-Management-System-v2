@@ -43,6 +43,9 @@ export interface UserProfile {
   displayName: string;
   photoUrl?: string | null;
   role: SecurityRole;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  assignedProjectIds?: string[];
   stateName: string;
   districtName: string;
   assignedVillages: string[];
@@ -56,6 +59,9 @@ export interface RoleInvitation {
   email: string;
   displayName: string;
   role: SecurityRole;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  assignedProjectIds?: string[];
   stateName: string;
   districtName: string;
   assignedVillages: string[];
@@ -159,6 +165,7 @@ export interface ProjectTeamMember {
   assignedBlock: string;
   assignedCluster: string;
   assignedVillage: string;
+  assignedVillages?: string[];
   assignedByUid: string;
   createdAt: string;
 }
@@ -182,11 +189,18 @@ export interface CustomFormField {
 
 export interface CustomForm {
   id: string;
+  organizationId?: string | null;
+  organizationName?: string | null;
   projectId: string | null;
+  projectName?: string | null;
   title: string;
   description: string;
   fields: CustomFormField[];
   isActive: boolean;
+  isArchived?: boolean;
+  archivedAt?: string | null;
+  archivedByUid?: string | null;
+  archivedByEmail?: string | null;
   expiresAt?: string | null;
   createdByUid: string;
   createdByEmail: string;
@@ -199,6 +213,8 @@ export interface CustomForm {
 export interface CustomFormSubmission {
   id: string;
   formId: string;
+  organizationId?: string | null;
+  organizationName?: string | null;
   projectId: string | null;
   village: string;
   responses: Record<string, string | number | boolean>;

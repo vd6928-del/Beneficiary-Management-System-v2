@@ -23,6 +23,7 @@ import {
   type ModuleKey,
   type ProjectLocation,
   type ProjectRecord,
+  type ProjectTeamMember,
 } from './types';
 import {
   downloadCSV,
@@ -36,6 +37,7 @@ import {
   SEED_VDC_MEETINGS,
 } from './utils';
 import { useAuth } from './contexts/AuthContext';
+import { usePortalConfig } from './contexts/PortalConfigContext';
 import {
   createModuleRecord,
   deleteModuleRecord,
@@ -59,10 +61,13 @@ import {
 import {
   buildFilterOptions,
   computeFilteredAnalytics,
+  createOrgMatchContext,
   EMPTY_GEO_PROJECT_FILTERS,
+  recordMatchesOrganization,
   type FormSelectionKey,
   type GeoProjectFilters,
 } from './utils/analytics';
+import { canEditRecordForProfile } from './lib/roles';
 
 // Components
 import DashboardOverview from './components/DashboardOverview';
@@ -130,6 +135,8 @@ import {
   CloudRain,
   Gauge,
   Scissors,
+  Archive,
+  Building2,
 } from 'lucide-react';
 
 type ActiveTab =
@@ -166,6 +173,23 @@ export default function App() {
     signInWithGoogle,
     logout,
   } = useAuth();
+  const {
+    organizations,
+    activeOrganizationId,
+    activeOrganization,
+    isOrganizationLocked,
+    setActiveOrganizationId,
+    userAssignedProjectIds,
+    activeProjectId,
+    activeProject,
+    isProjectLocked,
+    setActiveProjectId,
+  } = usePortalConfig();
+
+  const lockedOrgId =
+    profile && profile.role !== 'admin' && profile.organizationId
+      ? profile.organizationId
+      : null;
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
 
@@ -201,17 +225,91 @@ export default function App() {
   const [sidebarTempForms, setSidebarTempForms] = useState<CustomForm[]>([]);
   const [selectedTempFormId, setSelectedTempFormId] = useState<string | null>(null);
   const [tempFormInitialMode, setTempFormInitialMode] = useState<
-    'list' | 'design' | 'fill' | 'import'
+    'list' | 'archived' | 'design' | 'fill' | 'import'
   >('list');
   const [tempFormNavKey, setTempFormNavKey] = useState<number>(0);
 
   // Projects / Locations & Analytics Right Sidebar + All Forms Tabular Explorer State
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [projectLocations, setProjectLocations] = useState<ProjectLocation[]>([]);
-  const [geoFilters, setGeoFilters] = useState<GeoProjectFilters>(EMPTY_GEO_PROJECT_FILTERS);
+  const [projectTeamMembers, setProjectTeamMembers] = useState<ProjectTeamMember[]>([]);
+  const [geoFilters, setGeoFilters] = useState<GeoProjectFilters>(() => ({
+    ...EMPTY_GEO_PROJECT_FILTERS,
+    organization: activeOrganizationId || 'ALL',
+    project: activeProjectId || 'ALL',
+  }));
   const [selectedTableForm, setSelectedTableForm] = useState<FormSelectionKey>('all');
   const [rightSidebarOpen, setRightSidebarOpen] = useState<boolean>(true);
   const [pendingEdit, setPendingEdit] = useState<{ tab: ActiveTab; record: any } | null>(null);
+
+  // Keep geoFilters.organization & geoFilters.project synchronized with global workspace scope
+  useEffect(() => {
+    setGeoFilters((prev) => {
+      const orgChanged = prev.organization !== activeOrganizationId;
+      const projChanged = prev.project !== activeProjectId;
+      if (!orgChanged && !projChanged) return prev;
+      if (orgChanged) {
+        return {
+          ...EMPTY_GEO_PROJECT_FILTERS,
+          organization: activeOrganizationId,
+          project: activeProjectId,
+        };
+      }
+      return {
+        ...prev,
+        project: activeProjectId,
+      };
+    });
+  }, [activeOrganizationId, activeProjectId]);
+
+  const handleChangeGeoFilters = useCallback(
+    (next: GeoProjectFilters) => {
+      const targetOrg = isOrganizationLocked ? activeOrganizationId : next.organization || 'ALL';
+      if (!isOrganizationLocked && targetOrg !== activeOrganizationId) {
+        setActiveOrganizationId(targetOrg);
+      }
+      const targetProject = isProjectLocked ? activeProjectId : next.project || 'ALL';
+      if (!isProjectLocked && targetProject !== activeProjectId && !targetProject.startsWith('name:')) {
+        setActiveProjectId(targetProject);
+      }
+      setGeoFilters({
+        ...next,
+        organization: targetOrg,
+        project: targetProject,
+      });
+    },
+    [
+      isOrganizationLocked,
+      activeOrganizationId,
+      setActiveOrganizationId,
+      isProjectLocked,
+      activeProjectId,
+      setActiveProjectId,
+    ]
+  );
+
+  const handleResetGeoFilters = useCallback(() => {
+    const nextOrg = isOrganizationLocked ? activeOrganizationId : 'ALL';
+    if (!isOrganizationLocked && activeOrganizationId !== 'ALL') {
+      setActiveOrganizationId('ALL');
+    }
+    const nextProj = isProjectLocked ? activeProjectId : 'ALL';
+    if (!isProjectLocked && activeProjectId !== 'ALL') {
+      setActiveProjectId('ALL');
+    }
+    setGeoFilters({
+      ...EMPTY_GEO_PROJECT_FILTERS,
+      organization: nextOrg,
+      project: nextProj,
+    });
+  }, [
+    isOrganizationLocked,
+    activeOrganizationId,
+    setActiveOrganizationId,
+    isProjectLocked,
+    activeProjectId,
+    setActiveProjectId,
+  ]);
   const [hideFormSummaryTable, setHideFormSummaryTable] = useState<boolean>(() => {
     try {
       return localStorage.getItem('cra_hide_form_summary_table') === 'true';
@@ -343,28 +441,47 @@ export default function App() {
         profile.role === 'admin' ||
         profile.role === 'project_manager' ||
         profile.role === 'state_incharge';
-      const onlyOwnUid = profile.role === 'field_worker' ? profile.uid : undefined;
-      const list = await listCustomFormsWithCounts(includeInactive, onlyOwnUid);
+      // Field Workers in an organization/project can view all project submissions
+      const onlyOwnUid =
+        profile.role === 'field_worker' && !userAssignedProjectIds && !lockedOrgId
+          ? profile.uid
+          : undefined;
+      const list = await listCustomFormsWithCounts(
+        includeInactive,
+        onlyOwnUid,
+        lockedOrgId,
+        userAssignedProjectIds
+      );
       setSidebarTempForms(Array.isArray(list) ? list : []);
     } catch {
       // Non-blocking sidebar list refresh
     }
-  }, [profile]);
+  }, [profile, lockedOrgId, userAssignedProjectIds]);
 
   const loadProjectsAndLocations = useCallback(async () => {
     if (!profile) {
       setProjects([]);
       setProjectLocations([]);
+      setProjectTeamMembers([]);
       return;
     }
     try {
-      const bundle = await listProjectsBundle(false);
+      const includeTeam =
+        profile.role === 'admin' ||
+        profile.role === 'project_manager' ||
+        profile.role === 'state_incharge';
+      const bundle = await listProjectsBundle(
+        includeTeam,
+        lockedOrgId,
+        userAssignedProjectIds
+      );
       setProjects(Array.isArray(bundle.projects) ? bundle.projects : []);
       setProjectLocations(Array.isArray(bundle.locations) ? bundle.locations : []);
+      setProjectTeamMembers(Array.isArray(bundle.teamMembers) ? bundle.teamMembers : []);
     } catch {
       // Non-blocking project filter metadata load
     }
-  }, [profile]);
+  }, [profile, lockedOrgId, userAssignedProjectIds]);
 
   useEffect(() => {
     if (!profile) {
@@ -372,6 +489,7 @@ export default function App() {
       setSidebarTempForms([]);
       setProjects([]);
       setProjectLocations([]);
+      setProjectTeamMembers([]);
       setLocalScan(null);
       return;
     }
@@ -470,7 +588,9 @@ export default function App() {
       (formsList) => setSidebarTempForms(formsList),
       () => {
         // Non-blocking sidebar listener error
-      }
+      },
+      lockedOrgId,
+      userAssignedProjectIds
     );
 
     const detected = detectUnsyncedLocalStorageEntries();
@@ -480,9 +600,127 @@ export default function App() {
       unsubModules();
       unsubTempForms();
     };
-  }, [profile, applyServerPayload, loadProjectsAndLocations]);
+  }, [profile, lockedOrgId, userAssignedProjectIds, applyServerPayload, loadProjectsAndLocations]);
 
-  // Shared Domain Analytics & Cascading Filter Options (State -> District -> Project -> Village)
+  // Strict Organization & Project Isolation Context: keeps every organization and project's records completely separate
+  const orgMatchCtx = useMemo(
+    () => createOrgMatchContext(activeOrganizationId, organizations, projects),
+    [activeOrganizationId, organizations, projects]
+  );
+
+  const selectedHeaderProjectId = useMemo<string | null>(() => {
+    if (!geoFilters.project || geoFilters.project === 'ALL') return null;
+    if (geoFilters.project.startsWith('name:')) {
+      const targetName = geoFilters.project.slice(5).trim().toLowerCase();
+      return projects.find((p) => p.name.trim().toLowerCase() === targetName)?.id || null;
+    }
+    return projects.some((p) => p.id === geoFilters.project) ? geoFilters.project : null;
+  }, [geoFilters.project, projects]);
+
+  const selectedProjectObj = useMemo(
+    () =>
+      selectedHeaderProjectId
+        ? projects.find((p) => p.id === selectedHeaderProjectId) || activeProject
+        : activeProject,
+    [selectedHeaderProjectId, projects, activeProject]
+  );
+
+  const recordMatchesWorkspace = useCallback(
+    (r: any): boolean => {
+      if (!recordMatchesOrganization(r, orgMatchCtx)) return false;
+      const recProjId = typeof r?.projectId === 'string' ? r.projectId.trim() : '';
+      const recProjName = String(r?.projectName || r?.nameOfProject || '')
+        .trim()
+        .toLowerCase();
+
+      // If user has explicit assignedProjectIds, only surface records belonging to those projects
+      if (userAssignedProjectIds && userAssignedProjectIds.length > 0) {
+        if (recProjId) {
+          if (!userAssignedProjectIds.includes(recProjId)) return false;
+        } else if (recProjName) {
+          const allowedNames = new Set(
+            projects
+              .filter((p) => userAssignedProjectIds.includes(p.id))
+              .map((p) => p.name.trim().toLowerCase())
+          );
+          if (allowedNames.size > 0 && !allowedNames.has(recProjName)) return false;
+        }
+      }
+
+      // If a specific project is selected in header/workspace, strictly isolate to that project
+      if (selectedHeaderProjectId) {
+        if (recProjId) {
+          return recProjId === selectedHeaderProjectId;
+        }
+        if (selectedProjectObj && recProjName) {
+          return recProjName === selectedProjectObj.name.trim().toLowerCase();
+        }
+        return false;
+      }
+
+      return true;
+    },
+    [orgMatchCtx, userAssignedProjectIds, selectedHeaderProjectId, selectedProjectObj, projects]
+  );
+
+  const orgScopedBeneficiaries = useMemo(
+    () => beneficiaries.filter(recordMatchesWorkspace),
+    [beneficiaries, recordMatchesWorkspace]
+  );
+  const orgScopedActivities = useMemo(
+    () => activities.filter(recordMatchesWorkspace),
+    [activities, recordMatchesWorkspace]
+  );
+  const orgScopedTrainings = useMemo(
+    () => trainings.filter(recordMatchesWorkspace),
+    [trainings, recordMatchesWorkspace]
+  );
+  const orgScopedNutritionLogs = useMemo(
+    () => nutritionLogs.filter(recordMatchesWorkspace),
+    [nutritionLogs, recordMatchesWorkspace]
+  );
+  const orgScopedConvergences = useMemo(
+    () => convergences.filter(recordMatchesWorkspace),
+    [convergences, recordMatchesWorkspace]
+  );
+  const orgScopedSprinklers = useMemo(
+    () => sprinklers.filter(recordMatchesWorkspace),
+    [sprinklers, recordMatchesWorkspace]
+  );
+  const orgScopedFfsLogs = useMemo(
+    () => ffsLogs.filter(recordMatchesWorkspace),
+    [ffsLogs, recordMatchesWorkspace]
+  );
+  const orgScopedVdcMeetings = useMemo(
+    () => vdcMeetings.filter(recordMatchesWorkspace),
+    [vdcMeetings, recordMatchesWorkspace]
+  );
+  const orgScopedCropDemoRecords = useMemo(
+    () => cropDemoRecords.filter(recordMatchesWorkspace),
+    [cropDemoRecords, recordMatchesWorkspace]
+  );
+  const orgScopedWaterBudgets = useMemo(
+    () => waterBudgets.filter(recordMatchesWorkspace),
+    [waterBudgets, recordMatchesWorkspace]
+  );
+  const orgScopedNetPlans = useMemo(
+    () => netPlans.filter(recordMatchesWorkspace),
+    [netPlans, recordMatchesWorkspace]
+  );
+  const orgScopedRainfallLogs = useMemo(
+    () => rainfallLogs.filter(recordMatchesWorkspace),
+    [rainfallLogs, recordMatchesWorkspace]
+  );
+  const orgScopedDugwellLogs = useMemo(
+    () => dugwellLogs.filter(recordMatchesWorkspace),
+    [dugwellLogs, recordMatchesWorkspace]
+  );
+  const orgScopedCropCuttingLogs = useMemo(
+    () => cropCuttingLogs.filter(recordMatchesWorkspace),
+    [cropCuttingLogs, recordMatchesWorkspace]
+  );
+
+  // Shared Domain Analytics & Cascading Filter Options (Organization -> State -> District -> Project -> Village)
   const domainData = useMemo(
     () => ({
       beneficiaries,
@@ -499,6 +737,7 @@ export default function App() {
       rainfallLogs,
       dugwellLogs,
       cropCuttingLogs,
+      organizations,
       projects,
       projectLocations,
       customForms: sidebarTempForms,
@@ -518,6 +757,7 @@ export default function App() {
       rainfallLogs,
       dugwellLogs,
       cropCuttingLogs,
+      organizations,
       projects,
       projectLocations,
       sidebarTempForms,
@@ -563,15 +803,84 @@ export default function App() {
 
   const handleOpenAndEditRecord = useCallback(
     (tabId: string, record: any) => {
+      if (!canEditRecordForProfile(profile, record)) {
+        showNotice(
+          'error',
+          'Field Workers can view records of all project villages, but can only edit forms for their own assigned village(s).'
+        );
+        return;
+      }
       showEntryForm();
       handleOpenFormTab(tabId);
       setPendingEdit({ tab: tabId as ActiveTab, record });
     },
-    [showEntryForm, handleOpenFormTab]
+    [profile, showNotice, showEntryForm, handleOpenFormTab]
   );
 
+  const { activeScopedTempForms, archivedScopedTempFormsCount } = useMemo(() => {
+    if (!profile) {
+      return { activeScopedTempForms: [] as CustomForm[], archivedScopedTempFormsCount: 0 };
+    }
+
+    let restrictedProjectIds: Set<string> | null = null;
+    if (profile.role === 'project_manager' || profile.role === 'field_worker') {
+      const userEmail = profile.email.trim().toLowerCase();
+      const assignedVillagesSet = new Set(
+        (profile.assignedVillages || []).map((v) => v.trim().toLowerCase()).filter(Boolean)
+      );
+      const matched = new Set<string>(userAssignedProjectIds || []);
+      for (const m of projectTeamMembers) {
+        if (m.memberEmail.trim().toLowerCase() === userEmail && m.projectId) {
+          matched.add(m.projectId);
+        }
+      }
+      for (const p of projects) {
+        if (p.createdByUid === profile.uid) {
+          matched.add(p.id);
+        }
+      }
+      if (assignedVillagesSet.size > 0) {
+        for (const loc of projectLocations) {
+          if (assignedVillagesSet.has(loc.village.trim().toLowerCase()) && loc.projectId) {
+            matched.add(loc.projectId);
+          }
+        }
+      }
+      if (matched.size > 0) {
+        restrictedProjectIds = matched;
+      }
+    }
+
+    const scoped = sidebarTempForms.filter((tf) => {
+      if (!recordMatchesOrganization(tf, orgMatchCtx)) return false;
+      if (restrictedProjectIds && restrictedProjectIds.size > 0) {
+        const inAssignedProject = Boolean(tf.projectId) && restrictedProjectIds.has(tf.projectId!);
+        const isOwn = tf.createdByUid === profile.uid;
+        if (!inAssignedProject && !isOwn) return false;
+      }
+      if (selectedHeaderProjectId) {
+        return tf.projectId === selectedHeaderProjectId;
+      }
+      return true;
+    });
+
+    return {
+      activeScopedTempForms: scoped.filter((tf) => !tf.isArchived),
+      archivedScopedTempFormsCount: scoped.filter((tf) => Boolean(tf.isArchived)).length,
+    };
+  }, [
+    sidebarTempForms,
+    orgMatchCtx,
+    profile,
+    projects,
+    projectLocations,
+    projectTeamMembers,
+    selectedHeaderProjectId,
+    userAssignedProjectIds,
+  ]);
+
   const openTempFormsSection = (
-    mode: 'list' | 'design' | 'fill' | 'import',
+    mode: 'list' | 'archived' | 'design' | 'fill' | 'import',
     formId: string | null = null
   ) => {
     setSelectedTempFormId(formId);
@@ -606,6 +915,82 @@ export default function App() {
     [profile]
   );
 
+  // Resolve & enforce organization and project metadata so every saved record stays inside its organization & project
+  const enrichRecordWithOrganization = useCallback(
+    (rawRecord: Record<string, unknown>): Record<string, unknown> => {
+      const next = { ...rawRecord };
+
+      // 1. Resolve Project scope
+      let rawProjectId = typeof next.projectId === 'string' ? next.projectId.trim() : '';
+      if (!rawProjectId && selectedProjectObj) {
+        rawProjectId = selectedProjectObj.id;
+        next.projectId = selectedProjectObj.id;
+        if (!String(next.projectName || '').trim()) {
+          next.projectName = selectedProjectObj.name;
+        }
+      } else if (!rawProjectId && userAssignedProjectIds && userAssignedProjectIds.length === 1) {
+        const singleProj = projects.find((p) => p.id === userAssignedProjectIds[0]);
+        if (singleProj) {
+          rawProjectId = singleProj.id;
+          next.projectId = singleProj.id;
+          if (!String(next.projectName || '').trim()) {
+            next.projectName = singleProj.name;
+          }
+        }
+      } else if (rawProjectId && !String(next.projectName || '').trim()) {
+        const foundProj = projects.find((p) => p.id === rawProjectId);
+        if (foundProj) {
+          next.projectName = foundProj.name;
+        }
+      }
+
+      // 2. Resolve Organization scope
+      if (lockedOrgId) {
+        const lockedOrg = organizations.find((o) => o.id === lockedOrgId);
+        next.organizationId = lockedOrgId;
+        next.organizationName = lockedOrg?.name || profile?.organizationName || '';
+        return next;
+      }
+
+      const rawOrgId = typeof next.organizationId === 'string' ? next.organizationId.trim() : '';
+
+      if (rawOrgId) {
+        const org = organizations.find((o) => o.id === rawOrgId);
+        if (org && !String(next.organizationName || '').trim()) {
+          next.organizationName = org.name;
+        }
+        return next;
+      }
+
+      if (rawProjectId) {
+        const proj = projects.find((p) => p.id === rawProjectId);
+        if (proj?.organizationId) {
+          next.organizationId = proj.organizationId;
+          next.organizationName =
+            proj.organizationName ||
+            organizations.find((o) => o.id === proj.organizationId)?.name ||
+            '';
+          return next;
+        }
+      }
+
+      if (activeOrganization) {
+        next.organizationId = activeOrganization.id;
+        next.organizationName = activeOrganization.name;
+      }
+      return next;
+    },
+    [
+      lockedOrgId,
+      organizations,
+      projects,
+      activeOrganization,
+      selectedProjectObj,
+      userAssignedProjectIds,
+      profile?.organizationName,
+    ]
+  );
+
   // Generic RBAC-checked Firestore CRUD helpers
   const handleCreateRecord = async <T extends { id: string }>(
     module: ModuleKey,
@@ -615,11 +1000,10 @@ export default function App() {
     if (!profile) return;
     setSavingRecord(true);
     try {
-      const created = await createModuleRecord(
-        module,
-        item as unknown as Record<string, unknown>,
-        profile
+      const scopedPayload = enrichRecordWithOrganization(
+        item as unknown as Record<string, unknown>
       );
+      const created = await createModuleRecord(module, scopedPayload, profile);
       setter((prev) => {
         const filtered = prev.filter((row) => row.id !== (created as any).id);
         return [created as unknown as T, ...filtered];
@@ -632,7 +1016,9 @@ export default function App() {
         resourceType: module,
         resourceId: String((created as any).id || ''),
         village: String((created as any).village || '') || null,
-        summary: `Created ${module} entry in ${String((created as any).village || 'portal')}`,
+        summary: `Created ${module} entry in ${String((created as any).village || 'portal')}${
+          (created as any).organizationName ? ` [${(created as any).organizationName}]` : ''
+        }`,
       });
       showNotice('success', 'Record saved to Cloud Firestore.');
     } catch (err: unknown) {
@@ -650,12 +1036,10 @@ export default function App() {
     if (!profile) return;
     setSavingRecord(true);
     try {
-      const saved = await updateModuleRecord(
-        module,
-        updated.id,
-        updated as unknown as Record<string, unknown>,
-        profile
+      const scopedPayload = enrichRecordWithOrganization(
+        updated as unknown as Record<string, unknown>
       );
+      const saved = await updateModuleRecord(module, updated.id, scopedPayload, profile);
       setter((prev) =>
         prev.map((row) => (row.id === updated.id ? (saved as unknown as T) : row))
       );
@@ -737,7 +1121,18 @@ export default function App() {
       );
       return;
     }
-    downloadCSV(rows, filename);
+    const orgPrefix = activeOrganization?.code
+      ? `${activeOrganization.code.replace(/[^a-zA-Z0-9_-]+/g, '_')}_`
+      : '';
+    const projPrefix = selectedProjectObj?.code
+      ? `${selectedProjectObj.code.replace(/[^a-zA-Z0-9_-]+/g, '_')}_`
+      : '';
+    const combinedPrefix = `${orgPrefix}${projPrefix}`;
+    const finalName =
+      combinedPrefix && !filename.startsWith(combinedPrefix)
+        ? `${combinedPrefix}${filename}`
+        : filename;
+    downloadCSV(rows, finalName);
   };
 
   // Admin-only Seed Data helper
@@ -835,40 +1230,87 @@ export default function App() {
     setLocalScan(null);
   };
 
-  // Complete live Firestore JSON backup download
+  // Complete live Firestore JSON backup download (scoped to active organization when isolated)
   const handleBackupData = async () => {
     if (!profile || !permissions?.canBackupDatabase || backingUp) return;
     setBackingUp(true);
     try {
       const dataGroup = await buildFullFirestoreBackup(
         {
-          beneficiaries,
-          activities,
-          trainings,
-          nutritionLogs,
-          convergences,
-          sprinklers,
-          ffsLogs,
-          vdcMeetings,
-          cropDemoRecords,
-          waterBudgets,
-          netPlans,
-          rainfallLogs,
-          dugwellLogs,
-          cropCuttingLogs,
+          beneficiaries: orgScopedBeneficiaries,
+          activities: orgScopedActivities,
+          trainings: orgScopedTrainings,
+          nutritionLogs: orgScopedNutritionLogs,
+          convergences: orgScopedConvergences,
+          sprinklers: orgScopedSprinklers,
+          ffsLogs: orgScopedFfsLogs,
+          vdcMeetings: orgScopedVdcMeetings,
+          cropDemoRecords: orgScopedCropDemoRecords,
+          waterBudgets: orgScopedWaterBudgets,
+          netPlans: orgScopedNetPlans,
+          rainfallLogs: orgScopedRainfallLogs,
+          dugwellLogs: orgScopedDugwellLogs,
+          cropCuttingLogs: orgScopedCropCuttingLogs,
         },
         profile
       );
-      const blob = new Blob([JSON.stringify(dataGroup, null, 2)], {
+      const scopedBackup =
+        activeOrganization || selectedProjectObj
+          ? {
+              ...dataGroup,
+              organizationScope: activeOrganization
+                ? {
+                    id: activeOrganization.id,
+                    name: activeOrganization.name,
+                    code: activeOrganization.code,
+                  }
+                : null,
+              projectScope: selectedProjectObj
+                ? {
+                    id: selectedProjectObj.id,
+                    name: selectedProjectObj.name,
+                    code: selectedProjectObj.code,
+                  }
+                : null,
+              projects: Array.isArray(dataGroup.projects)
+                ? dataGroup.projects.filter(
+                    (p: any) =>
+                      recordMatchesOrganization(p, orgMatchCtx) &&
+                      (!selectedProjectObj || p.id === selectedProjectObj.id)
+                  )
+                : [],
+              customForms: Array.isArray(dataGroup.customForms)
+                ? dataGroup.customForms.filter(
+                    (cf: any) =>
+                      recordMatchesOrganization(cf, orgMatchCtx) &&
+                      (!selectedProjectObj || cf.projectId === selectedProjectObj.id)
+                  )
+                : [],
+            }
+          : dataGroup;
+      const blob = new Blob([JSON.stringify(scopedBackup, null, 2)], {
         type: 'application/json',
       });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `CRA_MasterBackup_${new Date().toISOString().slice(0, 10)}.json`;
+      const orgSlug = activeOrganization?.code
+        ? `${activeOrganization.code.replace(/[^a-zA-Z0-9_-]+/g, '_')}_`
+        : '';
+      const projSlug = selectedProjectObj?.code
+        ? `${selectedProjectObj.code.replace(/[^a-zA-Z0-9_-]+/g, '_')}_`
+        : '';
+      link.download = `${orgSlug}${projSlug}CRA_MasterBackup_${new Date().toISOString().slice(0, 10)}.json`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showNotice('success', 'Full Cloud Firestore backup downloaded.');
+      showNotice(
+        'success',
+        selectedProjectObj
+          ? `Project backup downloaded for ${selectedProjectObj.name}.`
+          : activeOrganization
+            ? `Organization backup downloaded for ${activeOrganization.name}.`
+            : 'Full Cloud Firestore backup downloaded.'
+      );
     } catch (err: unknown) {
       showNotice(
         'error',
@@ -946,9 +1388,11 @@ export default function App() {
   ];
 
   const villageScopeLabel =
-    permissions.canViewAllVillages || profile.assignedVillages.length === 0
-      ? 'All Villages'
-      : `${profile.assignedVillages.length} Village${profile.assignedVillages.length > 1 ? 's' : ''}`;
+    profile.role === 'field_worker' && profile.assignedVillages.length > 0
+      ? `Edit: ${profile.assignedVillages.length} Village${profile.assignedVillages.length > 1 ? 's' : ''}`
+      : permissions.canViewAllVillages || profile.assignedVillages.length === 0
+        ? 'All Villages'
+        : `${profile.assignedVillages.length} Village${profile.assignedVillages.length > 1 ? 's' : ''}`;
 
   return (
     <div className="h-screen w-screen bg-slate-100 flex flex-col overflow-hidden font-sans text-slate-800">
@@ -956,14 +1400,14 @@ export default function App() {
       <PortalTopBanner
         domainData={domainData}
         geoFilters={geoFilters}
-        onChangeGeoFilters={setGeoFilters}
+        onChangeGeoFilters={handleChangeGeoFilters}
         canManageProjects={Boolean(permissions.canManageProjects)}
         onOpenProjectsManager={() => setActiveTab('projects')}
         activeTab={activeTab}
         activeTempFormId={selectedTempFormId}
         tempFormInitialMode={tempFormInitialMode}
         predefinedItems={categorizablePredefinedItems}
-        tempForms={sidebarTempForms}
+        tempForms={activeScopedTempForms}
         canDesignTempForms={Boolean(permissions.canDesignTempForms)}
         onSelectTab={(tabId) => setActiveTab(tabId as ActiveTab)}
         onOpenTempForm={(formId) => openTempFormsSection('fill', formId)}
@@ -1006,10 +1450,40 @@ export default function App() {
               >
                 {roleMeta.shortLabel}
               </span>
-              <span className="inline-flex items-center gap-1 text-[10px] text-white bg-[#5c5c5c] px-2 py-0.5 rounded border border-white/20">
+              <span
+                className="inline-flex items-center gap-1 text-[10px] text-white bg-[#5c5c5c] px-2 py-0.5 rounded border border-white/20"
+                title={
+                  profile.role === 'field_worker' && profile.assignedVillages.length > 0
+                    ? `Can view all project villages. Editable villages: ${profile.assignedVillages.join(', ')}`
+                    : villageScopeLabel
+                }
+              >
                 <MapPin className="w-2.5 h-2.5 text-white" />
                 {villageScopeLabel}
               </span>
+              {userAssignedProjectIds && userAssignedProjectIds.length > 0 && (
+                <span
+                  className="inline-flex items-center gap-1 text-[10px] text-white bg-[#525252] px-2 py-0.5 rounded border border-white/25"
+                  title={`Assigned to ${userAssignedProjectIds.length} project(s)`}
+                >
+                  <FolderKanban className="w-2.5 h-2.5 text-sky-200 shrink-0" />
+                  <span>
+                    {userAssignedProjectIds.length}{' '}
+                    {userAssignedProjectIds.length === 1 ? 'Project' : 'Projects'}
+                  </span>
+                </span>
+              )}
+              {(activeOrganization || profile.organizationName) && (
+                <span
+                  className="inline-flex items-center gap-1 text-[10px] text-white bg-[#525252] px-2 py-0.5 rounded border border-white/25 max-w-full truncate"
+                  title={`Isolated Organization: ${activeOrganization?.name || profile.organizationName}`}
+                >
+                  <Building2 className="w-2.5 h-2.5 text-amber-200 shrink-0" />
+                  <span className="truncate">
+                    {activeOrganization?.name || profile.organizationName}
+                  </span>
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -1133,7 +1607,11 @@ export default function App() {
                       }`}
                     >
                       <Shield className="w-3.5 h-3.5 shrink-0" />
-                      <span className="text-[11px] font-medium truncate">Security &amp; Access</span>
+                      <span className="text-[11px] font-medium truncate">
+                        {profile.role === 'project_manager'
+                          ? 'Team & Field Workers'
+                          : 'Security & Access'}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -1214,7 +1692,7 @@ export default function App() {
                 </span>
                 <span className="flex items-center gap-1.5 shrink-0">
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/25 text-white">
-                    {sidebarTempForms.length}
+                    {activeScopedTempForms.length}
                   </span>
                   {tempFormsDropdownOpen ? (
                     <ChevronDown className="w-3.5 h-3.5 text-white/90" />
@@ -1237,6 +1715,27 @@ export default function App() {
                     <FileText className="w-3.5 h-3.5 shrink-0" />
                     <span className="text-[11px] font-semibold">All Temporary Forms</span>
                   </button>
+
+                  {(profile.role === 'admin' ||
+                    profile.role === 'project_manager' ||
+                    profile.role === 'state_incharge') && (
+                    <button
+                      onClick={() => openTempFormsSection('archived', null)}
+                      className={`w-full flex items-center justify-between gap-2 px-4 py-2 text-left transition-colors ${
+                        activeTab === 'tempForms' && tempFormInitialMode === 'archived'
+                          ? 'bg-amber-600 text-white'
+                          : 'text-white/90 hover:bg-black/20 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Archive className="w-3.5 h-3.5 shrink-0" />
+                        <span className="text-[11px] font-semibold truncate">Archived Forms</span>
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/25 text-white shrink-0">
+                        {archivedScopedTempFormsCount}
+                      </span>
+                    </button>
+                  )}
 
                   {permissions.canDesignTempForms && (
                     <button
@@ -1274,13 +1773,15 @@ export default function App() {
                     </button>
                   )}
 
-                  {sidebarTempForms.length === 0 ? (
+                  {activeScopedTempForms.length === 0 ? (
                     <div className="px-4 py-2 text-[10px] text-white/80 italic">
-                      No temporary forms created yet
+                      {selectedHeaderProjectId
+                        ? 'No active temporary forms for this project'
+                        : 'No active temporary forms yet'}
                     </div>
                   ) : (
                     <div className="pt-1 mt-1 border-t border-white/15 max-h-48 overflow-y-auto space-y-0.5">
-                      {sidebarTempForms.map((tf) => {
+                      {activeScopedTempForms.map((tf) => {
                         const isSelected =
                           activeTab === 'tempForms' &&
                           tempFormInitialMode === 'fill' &&
@@ -1357,7 +1858,10 @@ export default function App() {
               {activeTab === 'allRecords' && 'All Forms Tabular Records & Data Explorer'}
               {activeTab === 'projects' && 'Organizations, Projects & Tehsil/Block/Cluster/Village Setup'}
               {activeTab === 'tempForms' && 'Temporary Data Collection Forms'}
-              {activeTab === 'security' && 'Security Levels, Users & Audit Logs'}
+              {activeTab === 'security' &&
+                (profile.role === 'project_manager'
+                  ? 'Team Members & Field Workers'
+                  : 'Security Levels, Users & Audit Logs')}
               {activeTab === 'cra' && 'Form 1: Climate Resilient Agriculture Activities'}
               {activeTab === 'trainings' && 'Form 2: Trainings & Meetings Record'}
               {activeTab === 'nutrition' && 'Form 3: Health & Nutrition Monitoring'}
@@ -1374,6 +1878,24 @@ export default function App() {
               {activeTab === 'cropCutting' &&
                 'Form 13: Crop Cutting Data (Demo vs Control Plot)'}
             </h2>
+            {activeOrganization && (
+              <span
+                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-semibold shrink-0 max-w-[190px]"
+                title={`All records and forms are strictly isolated to ${activeOrganization.name}`}
+              >
+                <Building2 className="w-3 h-3 text-indigo-600 shrink-0" />
+                <span className="truncate">{activeOrganization.name}</span>
+              </span>
+            )}
+            {selectedProjectObj && (
+              <span
+                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold shrink-0 max-w-[190px]"
+                title={`Project data strictly isolated to ${selectedProjectObj.name}`}
+              >
+                <FolderKanban className="w-3 h-3 text-emerald-600 shrink-0" />
+                <span className="truncate">{selectedProjectObj.name}</span>
+              </span>
+            )}
           </div>
 
           {/* Header Controls & Role Indicator */}
@@ -1647,7 +2169,7 @@ export default function App() {
               <DashboardOverview
                 analytics={analytics}
                 filters={geoFilters}
-                onResetFilters={() => setGeoFilters(EMPTY_GEO_PROJECT_FILTERS)}
+                onResetFilters={handleResetGeoFilters}
                 onOpenFormTab={handleOpenFormTab}
                 onViewFormTable={handleViewFormTable}
                 onLoadSeedData={handleLoadSeedData}
@@ -1662,7 +2184,7 @@ export default function App() {
                 onChangeSelectedForm={setSelectedTableForm}
                 analytics={analytics}
                 filters={geoFilters}
-                onResetFilters={() => setGeoFilters(EMPTY_GEO_PROJECT_FILTERS)}
+                onResetFilters={handleResetGeoFilters}
                 onOpenFormTab={handleOpenFormTab}
                 onEditRecord={handleOpenAndEditRecord}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
@@ -1677,6 +2199,7 @@ export default function App() {
                 initialFormId={selectedTempFormId}
                 initialMode={tempFormInitialMode}
                 navigationKey={tempFormNavKey}
+                selectedHeaderProjectId={selectedHeaderProjectId}
                 onFormsChanged={loadSidebarTempForms}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
@@ -1696,13 +2219,15 @@ export default function App() {
 
             {activeTab === 'directory' && (
               <BeneficiaryMaster
-                beneficiaries={beneficiaries}
+                beneficiaries={orgScopedBeneficiaries}
                 onAdd={(b) => handleCreateRecord('beneficiaries', b, setBeneficiaries)}
                 onUpdate={(updated) =>
                   handleUpdateRecord('beneficiaries', updated, setBeneficiaries)
                 }
                 onDelete={(id) => handleDeleteRecord('beneficiaries', id, setBeneficiaries)}
-                onExportCSV={() => handleExportCSV(beneficiaries, 'Beneficiary_Master_Directory')}
+                onExportCSV={() =>
+                  handleExportCSV(orgScopedBeneficiaries, 'Beneficiary_Master_Directory')
+                }
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
@@ -1713,12 +2238,12 @@ export default function App() {
 
             {activeTab === 'cra' && (
               <CRAActivities
-                activities={activities}
-                beneficiaries={beneficiaries}
+                activities={orgScopedActivities}
+                beneficiaries={orgScopedBeneficiaries}
                 onAdd={(a) => handleCreateRecord('activities', a, setActivities)}
                 onUpdate={(updated) => handleUpdateRecord('activities', updated, setActivities)}
                 onDelete={(id) => handleDeleteRecord('activities', id, setActivities)}
-                onExportCSV={() => handleExportCSV(activities, 'CRA_Activities_Form1')}
+                onExportCSV={() => handleExportCSV(orgScopedActivities, 'CRA_Activities_Form1')}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
@@ -1729,12 +2254,12 @@ export default function App() {
 
             {activeTab === 'trainings' && (
               <TrainingsMeetings
-                trainings={trainings}
-                beneficiaries={beneficiaries}
+                trainings={orgScopedTrainings}
+                beneficiaries={orgScopedBeneficiaries}
                 onAdd={(t) => handleCreateRecord('trainings', t, setTrainings)}
                 onUpdate={(updated) => handleUpdateRecord('trainings', updated, setTrainings)}
                 onDelete={(id) => handleDeleteRecord('trainings', id, setTrainings)}
-                onExportCSV={() => handleExportCSV(trainings, 'Trainings_Meetings_Form2')}
+                onExportCSV={() => handleExportCSV(orgScopedTrainings, 'Trainings_Meetings_Form2')}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
@@ -1745,14 +2270,14 @@ export default function App() {
 
             {activeTab === 'nutrition' && (
               <HealthNutrition
-                nutritionLogs={nutritionLogs}
-                beneficiaries={beneficiaries}
+                nutritionLogs={orgScopedNutritionLogs}
+                beneficiaries={orgScopedBeneficiaries}
                 onAdd={(n) => handleCreateRecord('nutritionLogs', n, setNutritionLogs)}
                 onUpdate={(updated) =>
                   handleUpdateRecord('nutritionLogs', updated, setNutritionLogs)
                 }
                 onDelete={(id) => handleDeleteRecord('nutritionLogs', id, setNutritionLogs)}
-                onExportCSV={() => handleExportCSV(nutritionLogs, 'Health_Nutrition_Form3')}
+                onExportCSV={() => handleExportCSV(orgScopedNutritionLogs, 'Health_Nutrition_Form3')}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
@@ -1763,12 +2288,12 @@ export default function App() {
 
             {activeTab === 'convergence' && (
               <Convergence
-                convergences={convergences}
-                beneficiaries={beneficiaries}
+                convergences={orgScopedConvergences}
+                beneficiaries={orgScopedBeneficiaries}
                 onAdd={(c) => handleCreateRecord('convergences', c, setConvergences)}
                 onUpdate={(updated) => handleUpdateRecord('convergences', updated, setConvergences)}
                 onDelete={(id) => handleDeleteRecord('convergences', id, setConvergences)}
-                onExportCSV={() => handleExportCSV(convergences, 'Convergences_Form4')}
+                onExportCSV={() => handleExportCSV(orgScopedConvergences, 'Convergences_Form4')}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
@@ -1779,12 +2304,14 @@ export default function App() {
 
             {activeTab === 'sprinkler' && (
               <SprinklerActivities
-                sprinklers={sprinklers}
-                beneficiaries={beneficiaries}
+                sprinklers={orgScopedSprinklers}
+                beneficiaries={orgScopedBeneficiaries}
                 onAdd={(s) => handleCreateRecord('sprinklers', s, setSprinklers)}
                 onUpdate={(updated) => handleUpdateRecord('sprinklers', updated, setSprinklers)}
                 onDelete={(id) => handleDeleteRecord('sprinklers', id, setSprinklers)}
-                onExportCSV={() => handleExportCSV(sprinklers, 'Sprinkler_Interventions_Form5')}
+                onExportCSV={() =>
+                  handleExportCSV(orgScopedSprinklers, 'Sprinkler_Interventions_Form5')
+                }
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
@@ -1795,12 +2322,14 @@ export default function App() {
 
             {activeTab === 'ffs' && (
               <FarmerFieldSchool
-                ffsLogs={ffsLogs}
-                beneficiaries={beneficiaries}
+                ffsLogs={orgScopedFfsLogs}
+                beneficiaries={orgScopedBeneficiaries}
                 onAdd={(f) => handleCreateRecord('ffsLogs', f, setFfsLogs)}
                 onUpdate={(updated) => handleUpdateRecord('ffsLogs', updated, setFfsLogs)}
                 onDelete={(id) => handleDeleteRecord('ffsLogs', id, setFfsLogs)}
-                onExportCSV={() => handleExportCSV(ffsLogs, 'Farmer_Field_School_Form6')}
+                onExportCSV={() =>
+                  handleExportCSV(orgScopedFfsLogs, 'Farmer_Field_School_Form6')
+                }
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
@@ -1811,12 +2340,14 @@ export default function App() {
 
             {activeTab === 'vdc' && (
               <VDCMeeting
-                vdcMeetings={vdcMeetings}
-                beneficiaries={beneficiaries}
+                vdcMeetings={orgScopedVdcMeetings}
+                beneficiaries={orgScopedBeneficiaries}
                 onAdd={(v) => handleCreateRecord('vdcMeetings', v, setVdcMeetings)}
                 onUpdate={(updated) => handleUpdateRecord('vdcMeetings', updated, setVdcMeetings)}
                 onDelete={(id) => handleDeleteRecord('vdcMeetings', id, setVdcMeetings)}
-                onExportCSV={() => handleExportCSV(vdcMeetings, 'VDC_Meeting_Minutes_Form7')}
+                onExportCSV={() =>
+                  handleExportCSV(orgScopedVdcMeetings, 'VDC_Meeting_Minutes_Form7')
+                }
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={hideEntryForm}
                 onShowEntryForm={showEntryForm}
@@ -1827,8 +2358,8 @@ export default function App() {
 
             {activeTab === 'cropDemo' && (
               <CropDemoRegister
-                records={cropDemoRecords}
-                beneficiaries={beneficiaries}
+                records={orgScopedCropDemoRecords}
+                beneficiaries={orgScopedBeneficiaries}
                 onAdd={(r) => handleCreateRecord('cropDemoRecords', r, setCropDemoRecords)}
                 onUpdate={(updated) =>
                   handleUpdateRecord('cropDemoRecords', updated, setCropDemoRecords)
@@ -1845,7 +2376,7 @@ export default function App() {
 
             {activeTab === 'waterBudget' && (
               <WaterBudgetForm
-                waterBudgets={waterBudgets}
+                waterBudgets={orgScopedWaterBudgets}
                 onAdd={(w) => handleCreateRecord('waterBudgets', w, setWaterBudgets)}
                 onUpdate={(updated) => handleUpdateRecord('waterBudgets', updated, setWaterBudgets)}
                 onDelete={(id) => handleDeleteRecord('waterBudgets', id, setWaterBudgets)}
@@ -1860,8 +2391,8 @@ export default function App() {
 
             {activeTab === 'netPlan' && (
               <NetPlanForm
-                netPlans={netPlans}
-                beneficiaries={beneficiaries}
+                netPlans={orgScopedNetPlans}
+                beneficiaries={orgScopedBeneficiaries}
                 permissionError={moduleErrors.netPlans || null}
                 onRetrySync={loadMasterData}
                 onAdd={(n) => handleCreateRecord('netPlans', n, setNetPlans)}
@@ -1878,7 +2409,7 @@ export default function App() {
 
             {activeTab === 'rainfall' && (
               <RainfallLogForm
-                rainfallLogs={rainfallLogs}
+                rainfallLogs={orgScopedRainfallLogs}
                 onAdd={(r) => handleCreateRecord('rainfallLogs', r, setRainfallLogs)}
                 onUpdate={(updated) =>
                   handleUpdateRecord('rainfallLogs', updated, setRainfallLogs)
@@ -1895,7 +2426,7 @@ export default function App() {
 
             {activeTab === 'dugwell' && (
               <DugwellMonitoringForm
-                dugwellLogs={dugwellLogs}
+                dugwellLogs={orgScopedDugwellLogs}
                 onAdd={(d) => handleCreateRecord('dugwellLogs', d, setDugwellLogs)}
                 onUpdate={(updated) =>
                   handleUpdateRecord('dugwellLogs', updated, setDugwellLogs)
@@ -1916,8 +2447,8 @@ export default function App() {
 
             {activeTab === 'cropCutting' && (
               <CropCuttingForm
-                cropCuttingLogs={cropCuttingLogs}
-                beneficiaries={beneficiaries}
+                cropCuttingLogs={orgScopedCropCuttingLogs}
+                beneficiaries={orgScopedBeneficiaries}
                 onAdd={(c) => handleCreateRecord('cropCuttingLogs', c, setCropCuttingLogs)}
                 onUpdate={(updated) =>
                   handleUpdateRecord('cropCuttingLogs', updated, setCropCuttingLogs)
@@ -1943,7 +2474,7 @@ export default function App() {
               filters={geoFilters}
               filterOptions={filterOptions}
               analytics={analytics}
-              onChangeFilters={setGeoFilters}
+              onChangeFilters={handleChangeGeoFilters}
               onSelectFormTable={handleViewFormTable}
               onClose={() => setRightSidebarOpen(false)}
             />

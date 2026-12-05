@@ -6,7 +6,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Beneficiary, VillageType } from '../types';
 import { generateId } from '../utils';
+import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
+import { canEditRecordForProfile } from '../lib/roles';
 import {
   DropdownManagerButton,
   EMPTY_PROJECT_GEO,
@@ -28,6 +30,7 @@ import {
   FileText,
   Eye,
   Hash,
+  Lock,
 } from 'lucide-react';
 
 interface BeneficiaryMasterProps {
@@ -73,7 +76,15 @@ export default function BeneficiaryMaster({
   externalEditRecord,
   onClearExternalEdit,
 }: BeneficiaryMasterProps) {
+  const { profile, permissions } = useAuth();
   const { allVillages, allClusters, allGramPanchayats } = usePortalConfig();
+
+  const editableVillages = useMemo(() => {
+    if (profile?.role === 'field_worker' && profile.assignedVillages.length > 0) {
+      return profile.assignedVillages;
+    }
+    return allVillages;
+  }, [profile, allVillages]);
 
   // Form State
   const [isEditing, setIsEditing] = useState(false);
@@ -86,7 +97,9 @@ export default function BeneficiaryMaster({
   const [name, setName] = useState('');
   const [fatherHusbandName, setFatherHusbandName] = useState('');
   const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
-  const [village, setVillage] = useState<VillageType>(allVillages[0] || 'Sukhram');
+  const [village, setVillage] = useState<VillageType>(
+    editableVillages[0] || allVillages[0] || 'Sukhram'
+  );
   const [cluster, setCluster] = useState('');
   const [gramPanchayat, setGramPanchayat] = useState('');
   const [samagraId, setSamagraId] = useState('');
@@ -127,7 +140,7 @@ export default function BeneficiaryMaster({
     setName('');
     setFatherHusbandName('');
     setGender('Male');
-    setVillage(allVillages[0] || 'Sukhram');
+    setVillage(editableVillages[0] || allVillages[0] || 'Sukhram');
     setCluster('');
     setGramPanchayat('');
     setSamagraId('');
@@ -137,6 +150,12 @@ export default function BeneficiaryMaster({
   };
 
   const handleEdit = (b: Beneficiary) => {
+    if (!canEditRecordForProfile(profile, b)) {
+      setFormError(
+        'View-only record: Field Workers can view all project villages, but can only edit records in their own assigned village(s).'
+      );
+      return;
+    }
     setIsEditing(true);
     setEditId(b.id);
     setFormError(null);
@@ -315,7 +334,7 @@ export default function BeneficiaryMaster({
                 label="Village"
                 value={village}
                 onChange={(v) => setVillage(v)}
-                defaultOptions={allVillages}
+                defaultOptions={editableVillages}
                 required
                 accentRingClass="focus:ring-emerald-500"
               />
@@ -646,26 +665,37 @@ export default function BeneficiaryMaster({
                     >
                       <Eye className="w-3.5 h-3.5" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(b)}
-                      className="p-1.5 bg-gray-50 hover:bg-emerald-50 text-gray-500 hover:text-emerald-700 rounded transition"
-                      title="Edit Beneficiary"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm(`Are you sure you want to delete ${b.name}?`)) {
-                          onDelete(b.id);
-                        }
-                      }}
-                      className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 rounded transition"
-                      title="Delete Beneficiary"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {canEditRecordForProfile(profile, b) ? (
+                      <button
+                        type="button"
+                        onClick={() => handleEdit(b)}
+                        className="p-1.5 bg-gray-50 hover:bg-emerald-50 text-gray-500 hover:text-emerald-700 rounded transition"
+                        title="Edit Beneficiary"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                    ) : (
+                      <span
+                        className="p-1.5 bg-slate-50 text-slate-300 rounded cursor-not-allowed"
+                        title="View-only: belongs to another village"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                      </span>
+                    )}
+                    {permissions?.canDeleteRecords && canEditRecordForProfile(profile, b) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`Are you sure you want to delete ${b.name}?`)) {
+                            onDelete(b.id);
+                          }
+                        }}
+                        className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 rounded transition"
+                        title="Delete Beneficiary"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -680,9 +710,13 @@ export default function BeneficiaryMaster({
         subtitle={viewRecord ? `Numeric Unique ID #${viewRecord.uniqueId} · ${viewRecord.village}` : ''}
         record={viewRecord}
         onClose={() => setViewRecord(null)}
-        onEdit={() => {
-          if (viewRecord) handleEdit(viewRecord);
-        }}
+        onEdit={
+          viewRecord && canEditRecordForProfile(profile, viewRecord)
+            ? () => {
+                handleEdit(viewRecord);
+              }
+            : undefined
+        }
       />
     </div>
   );

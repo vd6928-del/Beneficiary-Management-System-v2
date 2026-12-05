@@ -93,11 +93,22 @@ function serializeForm(
 ): CustomForm {
   return {
     id,
+    organizationId:
+      typeof row.organizationId === 'string' && row.organizationId ? row.organizationId : null,
+    organizationName:
+      typeof row.organizationName === 'string' && row.organizationName ? row.organizationName : null,
     projectId: typeof row.projectId === 'string' && row.projectId ? row.projectId : null,
+    projectName: typeof row.projectName === 'string' && row.projectName ? row.projectName : null,
     title: String(row.title || ''),
     description: String(row.description || ''),
     fields: Array.isArray(row.fields) ? row.fields : [],
-    isActive: row.isActive !== false,
+    isActive: row.isActive !== false && row.isArchived !== true,
+    isArchived: row.isArchived === true,
+    archivedAt: typeof row.archivedAt === 'string' && row.archivedAt ? row.archivedAt : null,
+    archivedByUid:
+      typeof row.archivedByUid === 'string' && row.archivedByUid ? row.archivedByUid : null,
+    archivedByEmail:
+      typeof row.archivedByEmail === 'string' && row.archivedByEmail ? row.archivedByEmail : null,
     expiresAt: typeof row.expiresAt === 'string' && row.expiresAt ? row.expiresAt : null,
     createdByUid: String(row.createdByUid || ''),
     createdByEmail: String(row.createdByEmail || ''),
@@ -117,6 +128,10 @@ function serializeSubmission(
   return {
     id,
     formId: String(row.formId || ''),
+    organizationId:
+      typeof row.organizationId === 'string' && row.organizationId ? row.organizationId : null,
+    organizationName:
+      typeof row.organizationName === 'string' && row.organizationName ? row.organizationName : null,
     projectId: typeof row.projectId === 'string' && row.projectId ? row.projectId : null,
     village: String(row.village || ''),
     responses:
@@ -132,16 +147,40 @@ function serializeSubmission(
 
 export async function listCustomFormsWithCounts(
   includeInactive: boolean,
-  onlySubmittedByUid?: string
+  onlySubmittedByUid?: string,
+  organizationId?: string | null,
+  assignedProjectIds?: string[] | null
 ): Promise<CustomForm[]> {
+  const cleanOrgId = organizationId && organizationId.trim() ? organizationId.trim() : null;
+  const cleanProjectIds =
+    Array.isArray(assignedProjectIds) && assignedProjectIds.length > 0
+      ? assignedProjectIds.filter(Boolean).slice(0, 30)
+      : null;
+
   const formDocs = await fetchFirestoreDocuments('custom_forms', {
-    filters: includeInactive ? [] : [{ field: 'isActive', op: '==', value: true }],
+    filters: cleanProjectIds
+      ? [{ field: 'projectId', op: 'in', value: cleanProjectIds }]
+      : cleanOrgId
+        ? [{ field: 'organizationId', op: '==', value: cleanOrgId }]
+        : includeInactive
+          ? []
+          : [{ field: 'isActive', op: '==', value: true }],
     orderByField: 'createdAt',
     orderDirection: 'desc',
   });
 
+  const filteredDocs = formDocs.filter((d) => {
+    if (cleanOrgId && d.data.organizationId && String(d.data.organizationId) !== cleanOrgId) {
+      return false;
+    }
+    if (!includeInactive && (d.data.isActive === false || d.data.isArchived === true)) {
+      return false;
+    }
+    return true;
+  });
+
   const formsWithCounts = await Promise.all(
-    formDocs.map(async (d) => {
+    filteredDocs.map(async (d) => {
       let countVal = 0;
       try {
         const subFilters = [
@@ -168,16 +207,41 @@ export async function listCustomFormsWithCounts(
 export function subscribeCustomForms(
   includeInactive: boolean,
   onData: (forms: CustomForm[]) => void,
-  onError?: (error: unknown) => void
+  onError?: (error: unknown) => void,
+  organizationId?: string | null,
+  assignedProjectIds?: string[] | null
 ): Unsubscribe {
+  const cleanOrgId = organizationId && organizationId.trim() ? organizationId.trim() : null;
+  const cleanProjectIds =
+    Array.isArray(assignedProjectIds) && assignedProjectIds.length > 0
+      ? assignedProjectIds.filter(Boolean).slice(0, 30)
+      : null;
+
   return subscribeFirestoreDocuments(
     'custom_forms',
     {
-      filters: includeInactive ? [] : [{ field: 'isActive', op: '==', value: true }],
+      filters: cleanProjectIds
+        ? [{ field: 'projectId', op: 'in', value: cleanProjectIds }]
+        : cleanOrgId
+          ? [{ field: 'organizationId', op: '==', value: cleanOrgId }]
+          : includeInactive
+            ? []
+            : [{ field: 'isActive', op: '==', value: true }],
       orderByField: 'createdAt',
       orderDirection: 'desc',
     },
-    (docs) => onData(docs.map((d) => serializeForm(d.id, d.data, 0))),
+    (docs) => {
+      const visible = docs.filter((d) => {
+        if (cleanOrgId && d.data.organizationId && String(d.data.organizationId) !== cleanOrgId) {
+          return false;
+        }
+        if (!includeInactive && (d.data.isActive === false || d.data.isArchived === true)) {
+          return false;
+        }
+        return true;
+      });
+      onData(visible.map((d) => serializeForm(d.id, d.data, 0)));
+    },
     onError
   );
 }
@@ -188,7 +252,10 @@ export async function getCustomFormById(id: string): Promise<CustomForm | null> 
 }
 
 export async function createCustomFormRecord(params: {
-  projectId: string | null;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  projectId: string;
+  projectName?: string | null;
   title: string;
   description: string;
   fields: CustomFormField[];
@@ -202,17 +269,37 @@ export async function createCustomFormRecord(params: {
   blockName?: string;
   villageName?: string;
 }): Promise<CustomForm> {
+  const cleanProjectId = params.projectId ? String(params.projectId).trim().slice(0, 128) : '';
+  if (!cleanProjectId) {
+    throw new Error(
+      'Please select a respective project. Temporary forms can only be created for a specific project, not organization-wide.'
+    );
+  }
+
   const cleanFields = sanitizeFormFields(params.fields);
   if (cleanFields.length === 0) {
     throw new Error('Add at least one field to the temporary form.');
   }
 
   const saved = await addFirestoreDocument('custom_forms', {
-    projectId: params.projectId ? String(params.projectId).slice(0, 128) : null,
+    organizationId:
+      params.organizationId && params.organizationId.trim()
+        ? params.organizationId.trim().slice(0, 128)
+        : null,
+    organizationName:
+      params.organizationName && params.organizationName.trim()
+        ? params.organizationName.trim().slice(0, 200)
+        : null,
+    projectId: cleanProjectId,
+    projectName: params.projectName ? params.projectName.trim().slice(0, 200) : null,
     title: params.title.trim().slice(0, 200),
     description: params.description.trim().slice(0, 1500),
     fields: cleanFields,
     isActive: params.isActive,
+    isArchived: false,
+    archivedAt: null,
+    archivedByUid: null,
+    archivedByEmail: null,
     expiresAt: params.expiresAt ? params.expiresAt.trim().slice(0, 40) : null,
     stateName: (params.stateName?.trim() || 'Madhya Pradesh').slice(0, 120),
     districtName: (params.districtName?.trim() || 'Mandla').slice(0, 120),
@@ -228,7 +315,10 @@ export async function createCustomFormRecord(params: {
 export async function updateCustomFormRecord(
   id: string,
   updates: {
+    organizationId?: string | null;
+    organizationName?: string | null;
     projectId?: string | null;
+    projectName?: string | null;
     title?: string;
     description?: string;
     fields?: CustomFormField[];
@@ -240,19 +330,51 @@ export async function updateCustomFormRecord(
   if (!existing) return null;
   const current = serializeForm(existing.id, existing.data);
 
+  if (current.isArchived) {
+    throw new Error('Restore this archived temporary form before modifying its fields or settings.');
+  }
+
   const nextFields =
     updates.fields !== undefined ? sanitizeFormFields(updates.fields) : current.fields;
   if (nextFields.length === 0) {
     throw new Error('Form must have at least one field.');
   }
 
+  // Project binding is immutable once assigned so temporary forms never detach to org-wide scope
+  const nextProjectId = current.projectId
+    ? current.projectId
+    : updates.projectId !== undefined
+      ? updates.projectId
+        ? String(updates.projectId).trim().slice(0, 128)
+        : null
+      : current.projectId;
+
+  const nextProjectName =
+    updates.projectName !== undefined
+      ? updates.projectName
+        ? updates.projectName.trim().slice(0, 200)
+        : null
+      : current.projectName ?? null;
+
+  const nextOrganizationId =
+    updates.organizationId !== undefined
+      ? updates.organizationId && updates.organizationId.trim()
+        ? updates.organizationId.trim().slice(0, 128)
+        : null
+      : current.organizationId ?? null;
+
+  const nextOrganizationName =
+    updates.organizationName !== undefined
+      ? updates.organizationName && updates.organizationName.trim()
+        ? updates.organizationName.trim().slice(0, 200)
+        : null
+      : current.organizationName ?? null;
+
   const refreshed = await updateFirestoreDocument('custom_forms', id, {
-    projectId:
-      updates.projectId !== undefined
-        ? updates.projectId
-          ? String(updates.projectId).slice(0, 128)
-          : null
-        : current.projectId,
+    organizationId: nextOrganizationId,
+    organizationName: nextOrganizationName,
+    projectId: nextProjectId,
+    projectName: nextProjectName,
     title:
       updates.title !== undefined && updates.title.trim()
         ? updates.title.trim().slice(0, 200)
@@ -269,6 +391,40 @@ export async function updateCustomFormRecord(
           ? updates.expiresAt.trim().slice(0, 40)
           : null
         : current.expiresAt ?? null,
+  });
+  return serializeForm(refreshed.id, refreshed.data);
+}
+
+export async function archiveCustomFormRecord(
+  id: string,
+  actor: { uid: string; email: string }
+): Promise<CustomForm | null> {
+  const existing = await getFirestoreDocumentById('custom_forms', id);
+  if (!existing) return null;
+
+  const refreshed = await updateFirestoreDocument('custom_forms', id, {
+    isArchived: true,
+    isActive: false,
+    archivedAt: new Date().toISOString().slice(0, 40),
+    archivedByUid: sanitizeDocId(actor.uid),
+    archivedByEmail: actor.email.trim().toLowerCase().slice(0, 200),
+  });
+  return serializeForm(refreshed.id, refreshed.data);
+}
+
+export async function restoreCustomFormRecord(
+  id: string,
+  reopenActive = true
+): Promise<CustomForm | null> {
+  const existing = await getFirestoreDocumentById('custom_forms', id);
+  if (!existing) return null;
+
+  const refreshed = await updateFirestoreDocument('custom_forms', id, {
+    isArchived: false,
+    isActive: reopenActive,
+    archivedAt: null,
+    archivedByUid: null,
+    archivedByEmail: null,
   });
   return serializeForm(refreshed.id, refreshed.data);
 }
@@ -335,6 +491,8 @@ export function subscribeCustomFormSubmissions(
 
 export async function createCustomFormSubmissionRecord(params: {
   formId: string;
+  organizationId?: string | null;
+  organizationName?: string | null;
   projectId: string | null;
   village: string;
   responses: Record<string, string | number | boolean>;
@@ -353,6 +511,14 @@ export async function createCustomFormSubmissionRecord(params: {
     `custom_forms/${params.formId}/submissions`,
     {
       formId: params.formId,
+      organizationId:
+        params.organizationId && params.organizationId.trim()
+          ? params.organizationId.trim().slice(0, 128)
+          : null,
+      organizationName:
+        params.organizationName && params.organizationName.trim()
+          ? params.organizationName.trim().slice(0, 200)
+          : null,
       projectId: params.projectId ? String(params.projectId).slice(0, 128) : null,
       village: cleanVillage,
       villageName: cleanVillage,
@@ -361,7 +527,7 @@ export async function createCustomFormSubmissionRecord(params: {
       blockName: (params.blockName?.trim() || '').slice(0, 120),
       role: params.submittedByRole,
       assignedVillages: Array.isArray(params.assignedVillages)
-        ? params.assignedVillages.slice(0, 20)
+        ? params.assignedVillages.slice(0, 50)
         : [],
       responses: params.responses,
       createdByUid: cleanUid,
@@ -377,6 +543,8 @@ export async function createCustomFormSubmissionRecord(params: {
 
 export async function bulkCreateCustomFormSubmissionRecords(params: {
   formId: string;
+  organizationId?: string | null;
+  organizationName?: string | null;
   projectId: string | null;
   fields: CustomFormField[];
   rows: Array<{
@@ -462,6 +630,14 @@ export async function bulkCreateCustomFormSubmissionRecords(params: {
         const cleanEmail = params.submittedByEmail.trim().toLowerCase().slice(0, 200);
         batch.set(subRef, {
           formId: params.formId,
+          organizationId:
+            params.organizationId && params.organizationId.trim()
+              ? params.organizationId.trim().slice(0, 128)
+              : null,
+          organizationName:
+            params.organizationName && params.organizationName.trim()
+              ? params.organizationName.trim().slice(0, 200)
+              : null,
           projectId: params.projectId ? String(params.projectId).slice(0, 128) : null,
           village: row.village,
           villageName: row.village,

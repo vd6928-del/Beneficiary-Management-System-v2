@@ -24,9 +24,17 @@ import {
   Upload,
   FileSpreadsheet,
   Lock,
+  Archive,
+  ArchiveRestore,
+  FolderKanban,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { downloadCSV } from '../utils';
+import {
+  createOrgMatchContext,
+  recordMatchesOrganization,
+} from '../utils/analytics';
 import {
   loadSpreadsheetFile,
   parseSheetToFormDraft,
@@ -41,8 +49,10 @@ import {
   type CustomFormSubmission,
   type ProjectLocation,
   type ProjectRecord,
+  type ProjectTeamMember,
 } from '../types';
 import {
+  archiveCustomFormRecord,
   bulkCreateCustomFormSubmissionRecords,
   createCustomFormRecord,
   createCustomFormSubmissionRecord,
@@ -50,6 +60,7 @@ import {
   deleteCustomFormSubmissionRecord,
   listCustomFormsWithCounts,
   listCustomFormSubmissions,
+  restoreCustomFormRecord,
   subscribeCustomForms,
   subscribeCustomFormSubmissions,
   updateCustomFormRecord,
@@ -69,8 +80,9 @@ const FIELD_TYPE_LABELS: Record<CustomFieldType, string> = {
 
 export interface TempFormBuilderProps {
   initialFormId?: string | null;
-  initialMode?: 'list' | 'design' | 'fill' | 'responses' | 'import';
+  initialMode?: 'list' | 'archived' | 'design' | 'fill' | 'responses' | 'import';
   navigationKey?: number;
+  selectedHeaderProjectId?: string | null;
   onFormsChanged?: () => void;
   hideEntryForm?: boolean;
   onShowEntryForm?: () => void;
@@ -80,22 +92,40 @@ export default function TempFormBuilder({
   initialFormId = null,
   initialMode = 'list',
   navigationKey = 0,
+  selectedHeaderProjectId = null,
   onFormsChanged,
   hideEntryForm = false,
   onShowEntryForm,
 }: TempFormBuilderProps) {
   const { profile, permissions, isAppOwner } = useAuth();
+  const {
+    organizations,
+    activeOrganizationId,
+    activeOrganization,
+    userAssignedProjectIds,
+  } = usePortalConfig();
+  const lockedOrgId =
+    profile && profile.role !== 'admin' && profile.organizationId
+      ? profile.organizationId
+      : null;
+  const restrictSubsToOwnUid =
+    profile?.role === 'field_worker' &&
+    !lockedOrgId &&
+    (!userAssignedProjectIds || userAssignedProjectIds.length === 0);
   const canDesign = Boolean(permissions?.canDesignTempForms);
   const canExport = Boolean(permissions?.canExportData);
 
   const [forms, setForms] = useState<CustomForm[]>([]);
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [projectLocations, setProjectLocations] = useState<ProjectLocation[]>([]);
+  const [projectTeamMembers, setProjectTeamMembers] = useState<ProjectTeamMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Active mode: list | design | fill | responses
   const [mode, setMode] = useState<'list' | 'design' | 'fill' | 'responses'>('list');
+  const [listTab, setListTab] = useState<'active' | 'archived'>('active');
+  const [projectFilterId, setProjectFilterId] = useState<string>(selectedHeaderProjectId || 'ALL');
   const [activeForm, setActiveForm] = useState<CustomForm | null>(null);
 
   // Designer State (Admin & Project Manager)
@@ -124,7 +154,9 @@ export default function TempFormBuilder({
   const [submissions, setSubmissions] = useState<CustomFormSubmission[]>([]);
   const [loadingSubmissions, setLoadingSubmissions] = useState(false);
 
-  // Delete Confirmation Modal
+  // Archive & Delete Confirmation Modals
+  const [archiveFormTarget, setArchiveFormTarget] = useState<CustomForm | null>(null);
+  const [archivingFormId, setArchivingFormId] = useState<string | null>(null);
   const [deleteFormTarget, setDeleteFormTarget] = useState<CustomForm | null>(null);
 
   // App-Owner-Only Excel / CSV Auto-Form Designer State
@@ -140,6 +172,18 @@ export default function TempFormBuilder({
   const [parsingExcel, setParsingExcel] = useState(false);
   const [editingFieldId, setEditingFieldId] = useState<string | null>(null);
 
+  const canViewArchived = Boolean(
+    profile &&
+      (profile.role === 'admin' ||
+        profile.role === 'project_manager' ||
+        profile.role === 'state_incharge')
+  );
+
+  // Sync top-header project filter into local list filter
+  useEffect(() => {
+    setProjectFilterId(selectedHeaderProjectId || 'ALL');
+  }, [selectedHeaderProjectId]);
+
   const loadWorkspace = useCallback(async () => {
     if (!profile) return;
     setLoading(true);
@@ -148,15 +192,16 @@ export default function TempFormBuilder({
         profile.role === 'admin' ||
         profile.role === 'project_manager' ||
         profile.role === 'state_incharge';
-      const onlyOwnUid = profile.role === 'field_worker' ? profile.uid : undefined;
+      const onlyOwnUid = restrictSubsToOwnUid ? profile.uid : undefined;
 
       const [fData, pData] = await Promise.all([
-        listCustomFormsWithCounts(includeInactive, onlyOwnUid),
-        listProjectsBundle(false),
+        listCustomFormsWithCounts(includeInactive, onlyOwnUid, lockedOrgId, userAssignedProjectIds),
+        listProjectsBundle(includeInactive, lockedOrgId, userAssignedProjectIds),
       ]);
       setForms(Array.isArray(fData) ? fData : []);
       setProjects(Array.isArray(pData.projects) ? pData.projects : []);
       setProjectLocations(Array.isArray(pData.locations) ? pData.locations : []);
+      setProjectTeamMembers(Array.isArray(pData.teamMembers) ? pData.teamMembers : []);
     } catch (err: unknown) {
       console.error('Failed to load temporary forms:', err);
       setNotice({
@@ -166,7 +211,7 @@ export default function TempFormBuilder({
     } finally {
       setLoading(false);
     }
-  }, [profile]);
+  }, [profile, lockedOrgId, userAssignedProjectIds, restrictSubsToOwnUid]);
 
   useEffect(() => {
     loadWorkspace();
@@ -192,15 +237,17 @@ export default function TempFormBuilder({
       },
       (err) => {
         console.error('Live temporary forms subscription error:', err);
-      }
+      },
+      lockedOrgId,
+      userAssignedProjectIds
     );
     return () => unsub();
-  }, [profile]);
+  }, [profile, lockedOrgId, userAssignedProjectIds]);
 
   // Real-time Firestore onSnapshot sync for active form submissions when viewing responses
   useEffect(() => {
     if (!profile || mode !== 'responses' || !activeForm) return;
-    const onlyOwnUid = profile.role === 'field_worker' ? profile.uid : undefined;
+    const onlyOwnUid = restrictSubsToOwnUid ? profile.uid : undefined;
     const unsub = subscribeCustomFormSubmissions(
       activeForm.id,
       onlyOwnUid,
@@ -219,9 +266,116 @@ export default function TempFormBuilder({
       }
     );
     return () => unsub();
-  }, [profile, mode, activeForm]);
+  }, [profile, mode, activeForm, restrictSubsToOwnUid]);
 
-  // Sync external dropdown selection (open specific temporary form or designer)
+  const orgMatchCtx = useMemo(
+    () => createOrgMatchContext(activeOrganizationId, organizations, projects),
+    [activeOrganizationId, organizations, projects]
+  );
+
+  const orgScopedProjects = useMemo(
+    () =>
+      activeOrganizationId === 'ALL'
+        ? projects
+        : projects.filter((p) => recordMatchesOrganization(p, orgMatchCtx)),
+    [activeOrganizationId, projects, orgMatchCtx]
+  );
+
+  const projectMap = useMemo(() => {
+    const map = new Map<string, ProjectRecord>();
+    projects.forEach((p) => map.set(p.id, p));
+    return map;
+  }, [projects]);
+
+  // Determine respective projects the signed-in user is scoped to (within active organization)
+  const { eligibleProjects, restrictedProjectIds } = useMemo(() => {
+    if (!profile) {
+      return { eligibleProjects: [] as ProjectRecord[], restrictedProjectIds: null as Set<string> | null };
+    }
+    if (profile.role === 'admin' || profile.role === 'state_incharge') {
+      return { eligibleProjects: orgScopedProjects, restrictedProjectIds: null as Set<string> | null };
+    }
+
+    const userEmail = profile.email.trim().toLowerCase();
+    const assignedVillagesSet = new Set(
+      (profile.assignedVillages || []).map((v) => v.trim().toLowerCase()).filter(Boolean)
+    );
+    const matchedIds = new Set<string>(userAssignedProjectIds || []);
+
+    // 1. Direct team assignment or project creator (Project Managers)
+    for (const member of projectTeamMembers) {
+      if (member.memberEmail.trim().toLowerCase() === userEmail && member.projectId) {
+        matchedIds.add(member.projectId);
+      }
+    }
+    for (const proj of orgScopedProjects) {
+      if (proj.createdByUid === profile.uid) {
+        matchedIds.add(proj.id);
+      }
+    }
+
+    // 2. Village-based project membership (Field Workers & village-scoped PMs)
+    if (assignedVillagesSet.size > 0) {
+      for (const loc of projectLocations) {
+        if (assignedVillagesSet.has(loc.village.trim().toLowerCase()) && loc.projectId) {
+          matchedIds.add(loc.projectId);
+        }
+      }
+    }
+
+    if (matchedIds.size > 0) {
+      const scoped = orgScopedProjects.filter((p) => matchedIds.has(p.id));
+      return { eligibleProjects: scoped, restrictedProjectIds: matchedIds };
+    }
+    return { eligibleProjects: orgScopedProjects, restrictedProjectIds: null as Set<string> | null };
+  }, [profile, userAssignedProjectIds, orgScopedProjects, projectTeamMembers, projectLocations]);
+
+  const resolveDefaultProjectId = useCallback((): string => {
+    if (selectedHeaderProjectId && eligibleProjects.some((p) => p.id === selectedHeaderProjectId)) {
+      return selectedHeaderProjectId;
+    }
+    if (projectFilterId !== 'ALL' && eligibleProjects.some((p) => p.id === projectFilterId)) {
+      return projectFilterId;
+    }
+    if (eligibleProjects.length === 1) {
+      return eligibleProjects[0].id;
+    }
+    return '';
+  }, [selectedHeaderProjectId, projectFilterId, eligibleProjects]);
+
+  // Scoped forms list: strictly respect active organization, assigned project(s), and selected project filter
+  const scopedForms = useMemo(() => {
+    return forms.filter((form) => {
+      if (!recordMatchesOrganization(form, orgMatchCtx)) return false;
+      // Field workers never see archived forms
+      if (!canViewArchived && form.isArchived) return false;
+      // If user is assigned to specific project(s), only show those respective projects' forms (or own forms)
+      if (restrictedProjectIds && restrictedProjectIds.size > 0) {
+        const belongsToAssignedProject =
+          Boolean(form.projectId) && restrictedProjectIds.has(form.projectId!);
+        const isOwnForm = Boolean(profile && form.createdByUid === profile.uid);
+        if (!belongsToAssignedProject && !isOwnForm) return false;
+      }
+      if (projectFilterId !== 'ALL') {
+        return form.projectId === projectFilterId;
+      }
+      return true;
+    });
+  }, [forms, orgMatchCtx, canViewArchived, restrictedProjectIds, profile, projectFilterId]);
+
+  const activeFormsList = useMemo(
+    () => scopedForms.filter((f) => !f.isArchived),
+    [scopedForms]
+  );
+
+  const archivedFormsList = useMemo(
+    () => scopedForms.filter((f) => Boolean(f.isArchived)),
+    [scopedForms]
+  );
+
+  const displayedForms = listTab === 'archived' ? archivedFormsList : activeFormsList;
+
+  // Sync external dropdown selection (open specific temporary form, archived list, or designer)
   const lastHandledNavKeyRef = useRef<number>(-1);
 
   useEffect(() => {
@@ -233,7 +387,7 @@ export default function TempFormBuilder({
       setEditingFormId(null);
       setFormTitle('');
       setFormDescription('');
-      setFormProjectId('');
+      setFormProjectId(resolveDefaultProjectId());
       setFormExpiresAt('');
       setFormIsActive(true);
       setFields([]);
@@ -256,7 +410,7 @@ export default function TempFormBuilder({
       setEditingFormId(null);
       setFormTitle('');
       setFormDescription('');
-      setFormProjectId('');
+      setFormProjectId(resolveDefaultProjectId());
       setFormExpiresAt('');
       setFormIsActive(true);
       setWorkbookCtx(null);
@@ -288,9 +442,24 @@ export default function TempFormBuilder({
       return;
     }
 
+    if (initialMode === 'archived' && canViewArchived) {
+      setListTab('archived');
+      setMode('list');
+      return;
+    }
+
     if (initialMode === 'fill' && initialFormId != null) {
       const target = forms.find((f) => f.id === initialFormId);
       if (target) {
+        if (target.isArchived) {
+          setListTab('archived');
+          setMode('list');
+          setNotice({
+            type: 'error',
+            text: `"${target.title}" is archived. You can still view its collected responses and export CSV reports under Archived Forms.`,
+          });
+          return;
+        }
         const isExpired =
           Boolean(target.expiresAt) &&
           target.expiresAt! < new Date().toISOString().slice(0, 10);
@@ -316,17 +485,25 @@ export default function TempFormBuilder({
     }
 
     if (initialMode === 'list' || (initialMode === 'import' && !isAppOwner)) {
+      setListTab('active');
       setMode('list');
     }
-  }, [initialFormId, initialMode, navigationKey, loading, forms, canDesign, isAppOwner]);
-
-  const projectMap = useMemo(() => {
-    const map = new Map<string, ProjectRecord>();
-    projects.forEach((p) => map.set(p.id, p));
-    return map;
-  }, [projects]);
+  }, [
+    initialFormId,
+    initialMode,
+    navigationKey,
+    loading,
+    forms,
+    canDesign,
+    canViewArchived,
+    isAppOwner,
+    resolveDefaultProjectId,
+  ]);
 
   const availableVillagesForActiveForm = useMemo(() => {
+    if (profile?.role === 'field_worker' && profile.assignedVillages.length > 0) {
+      return profile.assignedVillages;
+    }
     const set = new Set<string>(VILLAGES);
     if (activeForm?.projectId) {
       projectLocations
@@ -336,7 +513,7 @@ export default function TempFormBuilder({
       projectLocations.forEach((l) => set.add(l.village));
     }
     return Array.from(set);
-  }, [activeForm, projectLocations]);
+  }, [profile, activeForm, projectLocations]);
 
   const clearExcelUpload = () => {
     setWorkbookCtx(null);
@@ -357,7 +534,7 @@ export default function TempFormBuilder({
     setEditingFormId(null);
     setFormTitle('');
     setFormDescription('');
-    setFormProjectId('');
+    setFormProjectId(resolveDefaultProjectId());
     setFormExpiresAt('');
     setFormIsActive(true);
     clearExcelUpload();
@@ -386,7 +563,7 @@ export default function TempFormBuilder({
     setEditingFormId(null);
     setFormTitle('');
     setFormDescription('');
-    setFormProjectId('');
+    setFormProjectId(resolveDefaultProjectId());
     setFormExpiresAt('');
     setFormIsActive(true);
     clearExcelUpload();
@@ -396,10 +573,17 @@ export default function TempFormBuilder({
   };
 
   const openDesignerEdit = (form: CustomForm) => {
+    if (form.isArchived) {
+      setNotice({
+        type: 'error',
+        text: `Restore "${form.title}" from archive before editing its fields.`,
+      });
+      return;
+    }
     setEditingFormId(form.id);
     setFormTitle(form.title);
     setFormDescription(form.description || '');
-    setFormProjectId(form.projectId ? String(form.projectId) : '');
+    setFormProjectId(form.projectId ? String(form.projectId) : resolveDefaultProjectId());
     setFormExpiresAt(form.expiresAt || '');
     setFormIsActive(form.isActive);
     clearExcelUpload();
@@ -565,6 +749,27 @@ export default function TempFormBuilder({
       return;
     }
 
+    const selectedProject = formProjectId ? projectMap.get(formProjectId) : null;
+    if (!formProjectId || !selectedProject) {
+      setNotice({
+        type: 'error',
+        text: 'Please select a respective project. Temporary forms can only be created for a specific project and are not applied organization-wide.',
+      });
+      return;
+    }
+
+    const resolvedOrgId =
+      lockedOrgId ||
+      selectedProject.organizationId ||
+      activeOrganization?.id ||
+      null;
+    const resolvedOrgName =
+      selectedProject.organizationName ||
+      organizations.find((o) => o.id === resolvedOrgId)?.name ||
+      activeOrganization?.name ||
+      profile.organizationName ||
+      null;
+
     setSavingForm(true);
     setNotice(null);
     try {
@@ -572,7 +777,10 @@ export default function TempFormBuilder({
         ? await updateCustomFormRecord(editingFormId, {
             title: formTitle.trim(),
             description: formDescription.trim(),
-            projectId: formProjectId || null,
+            projectId: formProjectId,
+            projectName: selectedProject.name,
+            organizationId: resolvedOrgId,
+            organizationName: resolvedOrgName,
             expiresAt: formExpiresAt || null,
             isActive: formIsActive,
             fields,
@@ -580,16 +788,19 @@ export default function TempFormBuilder({
         : await createCustomFormRecord({
             title: formTitle.trim(),
             description: formDescription.trim(),
-            projectId: formProjectId || null,
+            projectId: formProjectId,
+            projectName: selectedProject.name,
+            organizationId: resolvedOrgId,
+            organizationName: resolvedOrgName,
             expiresAt: formExpiresAt || null,
             isActive: formIsActive,
             fields,
             createdByUid: profile.uid,
             createdByEmail: profile.email,
             createdByRole: profile.role,
-            stateName: profile.stateName,
-            districtName: profile.districtName,
-            blockName: '',
+            stateName: selectedProject.stateName || profile.stateName,
+            districtName: selectedProject.districtName || profile.districtName,
+            blockName: selectedProject.blockName || '',
             villageName: '',
           });
 
@@ -621,6 +832,8 @@ export default function TempFormBuilder({
           importedRowCount = await bulkCreateCustomFormSubmissionRecords({
             formId: saved.id,
             projectId: saved.projectId,
+            organizationId: resolvedOrgId,
+            organizationName: resolvedOrgName,
             fields: saved.fields,
             rows: parsedExcelRows,
             submittedByUid: profile.uid,
@@ -668,6 +881,13 @@ export default function TempFormBuilder({
 
   const handleToggleFormStatus = async (form: CustomForm) => {
     if (!profile) return;
+    if (form.isArchived) {
+      setNotice({
+        type: 'error',
+        text: `"${form.title}" is archived. Restore it first to reopen data entry.`,
+      });
+      return;
+    }
     setNotice(null);
     try {
       const updated = await updateCustomFormRecord(form.id, {
@@ -699,6 +919,118 @@ export default function TempFormBuilder({
         type: 'error',
         text: formatFirestoreUserMessage(err, 'Failed to update form status.'),
       });
+    }
+  };
+
+  const handleConfirmArchiveForm = async () => {
+    if (!archiveFormTarget || !profile) return;
+    setArchivingFormId(archiveFormTarget.id);
+    setNotice(null);
+    try {
+      const archived = await archiveCustomFormRecord(archiveFormTarget.id, {
+        uid: profile.uid,
+        email: profile.email,
+      });
+      if (!archived) {
+        setNotice({ type: 'error', text: 'Temporary form not found.' });
+        return;
+      }
+      setForms((prev) =>
+        prev.map((f) =>
+          f.id === archiveFormTarget.id
+            ? {
+                ...f,
+                isActive: false,
+                isArchived: true,
+                archivedAt: archived.archivedAt,
+                archivedByUid: archived.archivedByUid,
+                archivedByEmail: archived.archivedByEmail,
+              }
+            : f
+        )
+      );
+      void recordAuditLog({
+        actorUid: profile.uid,
+        actorEmail: profile.email,
+        actorRole: profile.role,
+        action: 'ARCHIVE_TEMP_FORM',
+        resourceType: 'custom_form',
+        resourceId: archiveFormTarget.id,
+        summary: `Archived temporary form "${archiveFormTarget.title}" (all responses and reports preserved)`,
+      });
+      onFormsChanged?.();
+      setNotice({
+        type: 'success',
+        text: `"${archiveFormTarget.title}" moved to Archive. All ${archiveFormTarget.submissionCount || 0} responses and CSV reports remain safely preserved under Archived Forms.`,
+      });
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to archive temporary form.'),
+      });
+    } finally {
+      setArchivingFormId(null);
+      setArchiveFormTarget(null);
+    }
+  };
+
+  const handleRestoreForm = async (form: CustomForm) => {
+    if (!profile) return;
+    setArchivingFormId(form.id);
+    setNotice(null);
+    try {
+      const restored = await restoreCustomFormRecord(form.id, true);
+      if (!restored) {
+        setNotice({ type: 'error', text: 'Temporary form not found.' });
+        return;
+      }
+      setForms((prev) =>
+        prev.map((f) =>
+          f.id === form.id
+            ? {
+                ...f,
+                isActive: restored.isActive,
+                isArchived: false,
+                archivedAt: null,
+                archivedByUid: null,
+                archivedByEmail: null,
+              }
+            : f
+        )
+      );
+      setActiveForm((prev) =>
+        prev && prev.id === form.id
+          ? {
+              ...prev,
+              isActive: restored.isActive,
+              isArchived: false,
+              archivedAt: null,
+              archivedByUid: null,
+              archivedByEmail: null,
+            }
+          : prev
+      );
+      void recordAuditLog({
+        actorUid: profile.uid,
+        actorEmail: profile.email,
+        actorRole: profile.role,
+        action: 'RESTORE_TEMP_FORM',
+        resourceType: 'custom_form',
+        resourceId: form.id,
+        summary: `Restored archived temporary form "${form.title}" to Active`,
+      });
+      onFormsChanged?.();
+      setNotice({
+        type: 'success',
+        text: `"${form.title}" restored to Active Forms with all collected responses intact.`,
+      });
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to restore temporary form.'),
+      });
+    } finally {
+      setArchivingFormId(null);
     }
   };
 
@@ -790,12 +1122,29 @@ export default function TempFormBuilder({
       }
     }
 
+    const linkedProj = activeForm.projectId ? projectMap.get(activeForm.projectId) : null;
+    const subOrgId =
+      lockedOrgId ||
+      activeForm.organizationId ||
+      linkedProj?.organizationId ||
+      activeOrganization?.id ||
+      null;
+    const subOrgName =
+      activeForm.organizationName ||
+      linkedProj?.organizationName ||
+      organizations.find((o) => o.id === subOrgId)?.name ||
+      activeOrganization?.name ||
+      profile.organizationName ||
+      null;
+
     setSubmittingEntry(true);
     setNotice(null);
     try {
       const created = await createCustomFormSubmissionRecord({
         formId: activeForm.id,
         projectId: activeForm.projectId,
+        organizationId: subOrgId,
+        organizationName: subOrgName,
         village: fillVillage,
         responses: sanitizedResponses,
         submittedByUid: profile.uid,
@@ -845,7 +1194,7 @@ export default function TempFormBuilder({
     setLoadingSubmissions(true);
     setNotice(null);
     try {
-      const onlyOwnUid = profile.role === 'field_worker' ? profile.uid : undefined;
+      const onlyOwnUid = restrictSubsToOwnUid ? profile.uid : undefined;
       const data = await listCustomFormSubmissions(form.id, onlyOwnUid);
       setSubmissions(Array.isArray(data) ? data : []);
     } catch (err: unknown) {
@@ -884,9 +1233,15 @@ export default function TempFormBuilder({
 
   const handleExportResponsesCSV = () => {
     if (!activeForm || !canExport || submissions.length === 0) return;
+    const projectLabel =
+      (activeForm.projectId ? projectMap.get(activeForm.projectId)?.name : null) ||
+      activeForm.projectName ||
+      '';
     const rows = submissions.map((s) => {
       const flat: Record<string, any> = {
         Submission_ID: s.id,
+        Project: projectLabel,
+        Form_Status: activeForm.isArchived ? 'Archived' : activeForm.isActive ? 'Active' : 'Closed',
         Village: s.village || '',
         Submitted_By: s.submittedByEmail,
         Submitted_At: new Date(s.createdAt).toLocaleString(),
@@ -984,74 +1339,178 @@ export default function TempFormBuilder({
         </div>
       )}
 
-      {/* MODE 1: FORM LIST */}
+      {/* MODE 1: FORM LIST (Active & Archived Tabs + Respective Project Scope) */}
       {mode === 'list' && (
-        <div>
-          {forms.length === 0 ? (
+        <div className="space-y-4">
+          {/* Sub-navigation: Active Forms vs Archived Forms + Project Filter */}
+          <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg w-fit">
+              <button
+                type="button"
+                onClick={() => setListTab('active')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 ${
+                  listTab === 'active'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <ClipboardCheck className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Active Forms</span>
+                <span className="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                  {activeFormsList.length}
+                </span>
+              </button>
+              {canViewArchived && (
+                <button
+                  type="button"
+                  onClick={() => setListTab('archived')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1.5 ${
+                    listTab === 'archived'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Archive className="w-3.5 h-3.5 text-amber-700" />
+                  <span>Archived Forms</span>
+                  <span className="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-amber-50 text-amber-800">
+                    {archivedFormsList.length}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <FolderKanban className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <label htmlFor="temp-forms-project-filter" className="text-xs font-semibold text-slate-600 whitespace-nowrap">
+                Project Scope:
+              </label>
+              <select
+                id="temp-forms-project-filter"
+                value={projectFilterId}
+                onChange={(e) => setProjectFilterId(e.target.value)}
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 max-w-[240px]"
+              >
+                <option value="ALL">
+                  {restrictedProjectIds
+                    ? `My Projects (${eligibleProjects.length})`
+                    : `All Projects (${eligibleProjects.length})`}
+                </option>
+                {eligibleProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {listTab === 'archived' && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-start gap-2.5 text-xs text-amber-900">
+              <Archive className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">Archived Temporary Forms — Data &amp; Reports Preserved.</span>{' '}
+                Archived forms are hidden from active data-entry menus, while every collected response and CSV report remains safely stored and exportable anytime.
+              </div>
+            </div>
+          )}
+
+          {displayedForms.length === 0 ? (
             <div className="bg-white rounded-xl border border-dashed border-slate-300 p-12 text-center space-y-3">
-              <FilePlus2 className="w-10 h-10 text-slate-300 mx-auto" />
-              <h3 className="text-sm font-bold text-slate-700">
-                No Temporary Forms Available
-              </h3>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
-                {canDesign
-                  ? 'Need quick data collection for a seasonal drive, survey, or baseline check? Click "Design New Form" to build and publish a custom form in seconds.'
-                  : 'No active temporary data collection forms are published right now.'}
-              </p>
-              {canDesign && (
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                  {isAppOwner && (
-                    <button
-                      onClick={openExcelImportDesigner}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold"
-                    >
-                      <FileSpreadsheet className="w-4 h-4" />
-                      Import from Excel / CSV
-                    </button>
+              {listTab === 'archived' ? (
+                <>
+                  <Archive className="w-10 h-10 text-slate-300 mx-auto" />
+                  <h3 className="text-sm font-bold text-slate-700">
+                    No Archived Temporary Forms
+                  </h3>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    When a temporary form is no longer needed, use the Archive option on any active form to move it here without losing any data or reports.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <FilePlus2 className="w-10 h-10 text-slate-300 mx-auto" />
+                  <h3 className="text-sm font-bold text-slate-700">
+                    No Temporary Forms Available
+                    {projectFilterId !== 'ALL' && projectMap.get(projectFilterId)
+                      ? ` for ${projectMap.get(projectFilterId)!.name}`
+                      : ''}
+                  </h3>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    {canDesign
+                      ? 'Design a project-specific temporary survey or field data collection form. Each temporary form applies only to its respective project.'
+                      : 'No active temporary data collection forms are published for your project right now.'}
+                  </p>
+                  {canDesign && (
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      {isAppOwner && (
+                        <button
+                          onClick={openExcelImportDesigner}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold"
+                        >
+                          <FileSpreadsheet className="w-4 h-4" />
+                          Import from Excel / CSV
+                        </button>
+                      )}
+                      <button
+                        onClick={openDesignerNew}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold"
+                      >
+                        <Plus className="w-4 h-4" />
+                        Create First Temporary Form
+                      </button>
+                    </div>
                   )}
-                  <button
-                    onClick={openDesignerNew}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Create First Temporary Form
-                  </button>
-                </div>
+                </>
               )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {forms.map((form) => {
+              {displayedForms.map((form) => {
                 const linkedProject = form.projectId ? projectMap.get(form.projectId) : null;
+                const projectDisplayName = linkedProject?.name || form.projectName || null;
                 const isExpired =
                   Boolean(form.expiresAt) &&
                   form.expiresAt! < new Date().toISOString().slice(0, 10);
-                const canFill = form.isActive && !isExpired;
+                const isArchived = Boolean(form.isArchived);
+                const canFill = !isArchived && form.isActive && !isExpired;
+                const isBusy = archivingFormId === form.id;
 
                 return (
                   <div
                     key={form.id}
-                    className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-4 hover:border-indigo-200 transition"
+                    className={`bg-white rounded-xl border p-5 shadow-sm flex flex-col justify-between gap-4 transition ${
+                      isArchived
+                        ? 'border-amber-200/90 bg-amber-50/15 hover:border-amber-300'
+                        : 'border-slate-200 hover:border-indigo-200'
+                    }`}
                   >
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
-                              canFill
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-slate-200 text-slate-600'
+                              isArchived
+                                ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                                : canFill
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-slate-200 text-slate-600'
                             }`}
                           >
-                            {isExpired ? 'Expired' : form.isActive ? 'Active' : 'Closed'}
+                            {isArchived
+                              ? 'Archived'
+                              : isExpired
+                                ? 'Expired'
+                                : form.isActive
+                                  ? 'Active'
+                                  : 'Closed'}
                           </span>
-                          {linkedProject && (
+                          {projectDisplayName && (
                             <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100">
-                              {linkedProject.name}
+                              Project: {projectDisplayName}
                             </span>
                           )}
                         </div>
-                        <span className="text-[11px] font-mono text-slate-400">
+                        <span className="text-[11px] font-mono text-slate-400 shrink-0">
                           {form.fields.length} fields · {form.submissionCount || 0} entries
                         </span>
                       </div>
@@ -1065,7 +1524,14 @@ export default function TempFormBuilder({
 
                       <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 pt-1">
                         <span>By {form.createdByEmail}</span>
-                        {form.expiresAt && (
+                        {isArchived && form.archivedAt && (
+                          <span className="inline-flex items-center gap-1 text-amber-800 font-medium">
+                            <Archive className="w-3 h-3" />
+                            Archived {new Date(form.archivedAt).toLocaleDateString()}
+                            {form.archivedByEmail ? ` by ${form.archivedByEmail}` : ''}
+                          </span>
+                        )}
+                        {!isArchived && form.expiresAt && (
                           <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
                             <Calendar className="w-3 h-3" />
                             Valid till {form.expiresAt}
@@ -1076,46 +1542,86 @@ export default function TempFormBuilder({
 
                     <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => openFillForm(form)}
-                          disabled={!canFill}
-                          className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
-                        >
-                          <ClipboardCheck className="w-3.5 h-3.5" />
-                          Fill Form
-                        </button>
+                        {!isArchived && (
+                          <button
+                            onClick={() => openFillForm(form)}
+                            disabled={!canFill}
+                            className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
+                          >
+                            <ClipboardCheck className="w-3.5 h-3.5" />
+                            Fill Form
+                          </button>
+                        )}
                         <button
                           onClick={() => openResponses(form)}
-                          className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
+                            isArchived
+                              ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                          }`}
                         >
                           <Table2 className="w-3.5 h-3.5" />
-                          Responses ({form.submissionCount || 0})
+                          {isArchived
+                            ? `Data & Reports (${form.submissionCount || 0})`
+                            : `Responses (${form.submissionCount || 0})`}
                         </button>
                       </div>
 
                       {canDesign && (
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => handleToggleFormStatus(form)}
-                            title={form.isActive ? 'Close form' : 'Re-open form'}
-                            className="p-1.5 bg-slate-50 hover:bg-amber-50 text-slate-500 hover:text-amber-700 rounded transition"
-                          >
-                            <Power className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => openDesignerEdit(form)}
-                            title="Edit form fields"
-                            className="p-1.5 bg-slate-50 hover:bg-blue-50 text-slate-500 hover:text-blue-700 rounded transition"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => setDeleteFormTarget(form)}
-                            title="Delete form"
-                            className="p-1.5 bg-slate-50 hover:bg-rose-50 text-slate-500 hover:text-rose-700 rounded transition"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                        <div className="flex items-center gap-1.5">
+                          {isArchived ? (
+                            <>
+                              <button
+                                onClick={() => handleRestoreForm(form)}
+                                disabled={isBusy}
+                                title="Restore form back to Active Forms"
+                                className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 disabled:opacity-60 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition"
+                              >
+                                <ArchiveRestore className="w-3.5 h-3.5" />
+                                {isBusy ? 'Restoring...' : 'Restore'}
+                              </button>
+                              <button
+                                onClick={() => setDeleteFormTarget(form)}
+                                title="Permanently delete form and its responses"
+                                className="p-1.5 bg-slate-50 hover:bg-rose-50 text-slate-400 hover:text-rose-700 rounded transition"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                onClick={() => setArchiveFormTarget(form)}
+                                disabled={isBusy}
+                                title="Move to Archive (preserves all data & reports)"
+                                className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 disabled:opacity-60 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition"
+                              >
+                                <Archive className="w-3.5 h-3.5" />
+                                Archive
+                              </button>
+                              <button
+                                onClick={() => handleToggleFormStatus(form)}
+                                title={form.isActive ? 'Close form' : 'Re-open form'}
+                                className="p-1.5 bg-slate-50 hover:bg-amber-50 text-slate-500 hover:text-amber-700 rounded transition"
+                              >
+                                <Power className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => openDesignerEdit(form)}
+                                title="Edit form fields"
+                                className="p-1.5 bg-slate-50 hover:bg-blue-50 text-slate-500 hover:text-blue-700 rounded transition"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => setDeleteFormTarget(form)}
+                                title="Delete form permanently"
+                                className="p-1.5 bg-slate-50 hover:bg-rose-50 text-slate-500 hover:text-rose-700 rounded transition"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1307,20 +1813,35 @@ export default function TempFormBuilder({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Link to Project (Optional)
+                    Respective Project <span className="text-rose-500">*</span>
                   </label>
                   <select
+                    required
                     value={formProjectId}
                     onChange={(e) => setFormProjectId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
+                    disabled={Boolean(
+                      editingFormId &&
+                        forms.find((f) => f.id === editingFormId)?.projectId
+                    )}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
-                    <option value="">General / All Projects</option>
-                    {projects.map((p) => (
+                    <option value="">-- Select Respective Project (Required) --</option>
+                    {eligibleProjects.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} ({p.code})
                       </option>
                     ))}
                   </select>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    {editingFormId && forms.find((f) => f.id === editingFormId)?.projectId
+                      ? 'Bound exclusively to this project so collected data stays isolated.'
+                      : 'Applies only to the selected project — not applied across the entire organization.'}
+                  </p>
+                  {eligibleProjects.length === 0 && (
+                    <p className="text-[11px] text-rose-600 font-semibold mt-1">
+                      Create or assign a project under Organizations &amp; Projects before creating a temporary form.
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -1623,7 +2144,7 @@ export default function TempFormBuilder({
               </button>
               <button
                 type="submit"
-                disabled={savingForm || fields.length === 0}
+                disabled={savingForm || fields.length === 0 || !formProjectId}
                 className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
               >
                 <Check className="w-4 h-4" />
@@ -1815,26 +2336,54 @@ export default function TempFormBuilder({
         )
       )}
 
-      {/* MODE 4: VIEW COLLECTED RESPONSES */}
+      {/* MODE 4: VIEW COLLECTED RESPONSES & REPORTS */}
       {mode === 'responses' && activeForm && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
           <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Collected Responses · {activeForm.title}
-              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Collected Responses &amp; Reports · {activeForm.title}
+                </h3>
+                {activeForm.isArchived && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold uppercase">
+                    <Archive className="w-3 h-3" />
+                    Archived · Data Preserved
+                  </span>
+                )}
+                {(activeForm.projectId ? projectMap.get(activeForm.projectId)?.name : activeForm.projectName) && (
+                  <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100 text-[10px] font-semibold">
+                    Project:{' '}
+                    {(activeForm.projectId && projectMap.get(activeForm.projectId)?.name) ||
+                      activeForm.projectName}
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-500 mt-0.5">
                 {submissions.length} record{submissions.length !== 1 ? 's' : ''} collected
+                {activeForm.isArchived && activeForm.archivedAt
+                  ? ` · Archived on ${new Date(activeForm.archivedAt).toLocaleDateString()}`
+                  : ''}
               </p>
             </div>
             <div className="flex items-center gap-2">
+              {canDesign && activeForm.isArchived && (
+                <button
+                  onClick={() => handleRestoreForm(activeForm)}
+                  disabled={archivingFormId === activeForm.id}
+                  className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <ArchiveRestore className="w-3.5 h-3.5" />
+                  Restore Form
+                </button>
+              )}
               {canExport && submissions.length > 0 && (
                 <button
                   onClick={handleExportResponsesCSV}
                   className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Export CSV
+                  Export CSV Report
                 </button>
               )}
             </div>
@@ -1851,14 +2400,14 @@ export default function TempFormBuilder({
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                    <th className="py-2.5 px-4 font-bold whitespace-nowrap">Date & By</th>
+                    <th className="py-2.5 px-4 font-bold whitespace-nowrap">Date &amp; By</th>
                     <th className="py-2.5 px-4 font-bold whitespace-nowrap">Village</th>
                     {activeForm.fields.map((f) => (
                       <th key={f.id} className="py-2.5 px-4 font-bold whitespace-nowrap">
                         {f.label}
                       </th>
                     ))}
-                    {canDesign && (
+                    {canDesign && !activeForm.isArchived && (
                       <th className="py-2.5 px-4 font-bold text-right">Action</th>
                     )}
                   </tr>
@@ -1891,7 +2440,7 @@ export default function TempFormBuilder({
                           </td>
                         );
                       })}
-                      {canDesign && (
+                      {canDesign && !activeForm.isArchived && (
                         <td className="py-2.5 px-4 text-right">
                           <button
                             onClick={() => handleDeleteSubmission(sub.id)}
@@ -1911,14 +2460,56 @@ export default function TempFormBuilder({
         </div>
       )}
 
+      {/* Archive Form Confirmation Modal */}
+      {archiveFormTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                <Archive className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Archive Temporary Form?</h3>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  Move <strong>{archiveFormTarget.title}</strong> to Archive? Field teams will no longer see it for new entries, while all{' '}
+                  <strong>{archiveFormTarget.submissionCount || 0} collected responses and CSV reports</strong> remain safely preserved under the Archived Forms tab.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                onClick={() => setArchiveFormTarget(null)}
+                disabled={archivingFormId === archiveFormTarget.id}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmArchiveForm}
+                disabled={archivingFormId === archiveFormTarget.id}
+                className="px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Archive className="w-3.5 h-3.5" />
+                {archivingFormId === archiveFormTarget.id ? 'Archiving...' : 'Move to Archive'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Delete Form Confirmation Modal */}
       {deleteFormTarget && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-bold text-slate-900">Delete Temporary Form?</h3>
-            <p className="text-xs text-slate-600">
-              Delete <strong>{deleteFormTarget.title}</strong> and all of its collected
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Permanently delete <strong>{deleteFormTarget.title}</strong> and all of its collected
               responses? This cannot be undone.
+              {!deleteFormTarget.isArchived && (
+                <span className="block mt-1.5 text-amber-800 font-medium">
+                  Tip: Use Archive instead if you want to retire this form without losing data and reports.
+                </span>
+              )}
             </p>
             <div className="flex justify-end gap-2">
               <button

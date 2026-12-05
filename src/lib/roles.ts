@@ -36,9 +36,11 @@ export interface RolePermissions {
   canExportData: boolean;
   canBackupDatabase: boolean;
   canManageUsers: boolean;
+  canManageFieldWorkers: boolean;
   canViewUsers: boolean;
   canViewAuditLogs: boolean;
   canSeedOrReset: boolean;
+  canManageOrganizations: boolean;
   canManageProjects: boolean;
   canDesignTempForms: boolean;
 }
@@ -51,8 +53,8 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
     shortLabel: 'L4 · Admin',
     badgeColor: 'bg-rose-100 text-rose-800 border-rose-200',
     description:
-      'Full system administrator with complete control over users, security levels, projects, temporary forms, village datasets, backups, and audit logs.',
-    scopeSummary: 'All States, Projects, Temp Forms & Security Control',
+      'Full system administrator with complete control to create multiple organizations, create and assign multiple projects to Project Managers, manage all users, temporary forms, backups, and audit logs.',
+    scopeSummary: 'All Organizations, Multi-Project Control & Security Admin',
     permissions: {
       canViewAllVillages: true,
       canCreateRecords: true,
@@ -62,9 +64,11 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
       canExportData: true,
       canBackupDatabase: true,
       canManageUsers: true,
+      canManageFieldWorkers: true,
       canViewUsers: true,
       canViewAuditLogs: true,
       canSeedOrReset: true,
+      canManageOrganizations: true,
       canManageProjects: true,
       canDesignTempForms: true,
     },
@@ -87,9 +91,11 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
       canExportData: true,
       canBackupDatabase: true,
       canManageUsers: false,
+      canManageFieldWorkers: false,
       canViewUsers: true,
       canViewAuditLogs: true,
       canSeedOrReset: false,
+      canManageOrganizations: false,
       canManageProjects: true,
       canDesignTempForms: false,
     },
@@ -101,10 +107,10 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
     shortLabel: 'L2 · Project Manager',
     badgeColor: 'bg-blue-100 text-blue-800 border-blue-200',
     description:
-      'Project & cluster manager able to create projects, manage Tehsil/Block/Cluster/Village hierarchies, assign teams, design temporary data collection forms, and export CSV reports.',
-    scopeSummary: 'Projects, Locations, Team & Temp Form Designer',
+      'Project manager able to manage one or more assigned projects separately, manage Tehsil/Block/Cluster/Village hierarchies, create team members and Field Workers with multi-village assignments, design project temporary forms, and export CSV reports.',
+    scopeSummary: 'Assigned Projects (Multi-Project) · Team & Field Workers · Temp Forms',
     permissions: {
-      canViewAllVillages: false,
+      canViewAllVillages: true,
       canCreateRecords: true,
       canEditAnyRecord: true,
       canEditOwnRecords: true,
@@ -112,9 +118,11 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
       canExportData: true,
       canBackupDatabase: false,
       canManageUsers: false,
-      canViewUsers: false,
+      canManageFieldWorkers: true,
+      canViewUsers: true,
       canViewAuditLogs: false,
       canSeedOrReset: false,
+      canManageOrganizations: false,
       canManageProjects: true,
       canDesignTempForms: true,
     },
@@ -126,8 +134,8 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
     shortLabel: 'L1 · Field Worker',
     badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
     description:
-      'Ground-level enumerator authorized to register beneficiaries, submit standard & active temporary forms in assigned villages, and edit only their own submissions.',
-    scopeSummary: 'Assigned Villages · Data Entry & Own Edits Only',
+      'Ground-level enumerator who can view records across all villages of their assigned project(s), and can create or edit forms only for their own assigned village(s).',
+    scopeSummary: 'View All Project Villages · Edit Own Assigned Village(s) Only',
     permissions: {
       canViewAllVillages: false,
       canCreateRecords: true,
@@ -137,9 +145,11 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
       canExportData: false,
       canBackupDatabase: false,
       canManageUsers: false,
+      canManageFieldWorkers: false,
       canViewUsers: false,
       canViewAuditLogs: false,
       canSeedOrReset: false,
+      canManageOrganizations: false,
       canManageProjects: false,
       canDesignTempForms: false,
     },
@@ -157,6 +167,32 @@ export function getRoleMetadata(role: SecurityRole): RoleMetadata {
   return ROLE_HIERARCHY[role] || ROLE_HIERARCHY.field_worker;
 }
 
+export function isVillageInList(
+  assignedVillages: string[] | undefined | null,
+  village: string | undefined | null
+): boolean {
+  if (!assignedVillages || assignedVillages.length === 0) return false;
+  const target = String(village || '').trim().toLowerCase();
+  if (!target) return false;
+  return assignedVillages.some((v) => String(v || '').trim().toLowerCase() === target);
+}
+
+export function canAccessProject(
+  role: SecurityRole,
+  assignedProjectIds: string[] | undefined | null,
+  projectId?: string | null
+): boolean {
+  if (role === 'admin') return true;
+  if (!assignedProjectIds || assignedProjectIds.length === 0) return true;
+  if (!projectId) return false;
+  return assignedProjectIds.includes(projectId);
+}
+
+/**
+ * Checks whether the role is authorized to create or edit records in the given village.
+ * Admin, State Incharge, and Project Manager can operate across all villages in their org/project scope.
+ * Field Workers can write/edit ONLY in their own assigned village(s) (or any if none explicitly restricted).
+ */
 export function canAccessVillage(
   role: SecurityRole,
   assignedVillages: string[],
@@ -165,7 +201,7 @@ export function canAccessVillage(
   const perms = getRoleMetadata(role).permissions;
   if (perms.canViewAllVillages) return true;
   if (!assignedVillages || assignedVillages.length === 0) return true;
-  return assignedVillages.includes(village);
+  return isVillageInList(assignedVillages, village);
 }
 
 export function canModifyRecord(
@@ -173,15 +209,52 @@ export function canModifyRecord(
   userUid: string,
   assignedVillages: string[],
   recordVillage: string,
-  recordCreatedByUid?: string | null
+  recordCreatedByUid?: string | null,
+  assignedProjectIds?: string[] | null,
+  recordProjectId?: string | null
 ): boolean {
-  if (!canAccessVillage(role, assignedVillages, recordVillage)) {
+  if (!canAccessProject(role, assignedProjectIds, recordProjectId)) {
     return false;
   }
   const perms = getRoleMetadata(role).permissions;
-  if (perms.canEditAnyRecord) return true;
-  if (perms.canEditOwnRecords && recordCreatedByUid && recordCreatedByUid === userUid) {
+  if (perms.canEditAnyRecord) {
     return true;
   }
+  // Field Worker: can edit forms in their own assigned village(s);
+  // if no villages are explicitly assigned (legacy fallback), allow editing own created records only.
+  if (role === 'field_worker') {
+    if (assignedVillages && assignedVillages.length > 0) {
+      return isVillageInList(assignedVillages, recordVillage);
+    }
+    return Boolean(recordCreatedByUid && recordCreatedByUid === userUid);
+  }
+  if (perms.canEditOwnRecords && recordCreatedByUid && recordCreatedByUid === userUid) {
+    return canAccessVillage(role, assignedVillages, recordVillage);
+  }
   return false;
+}
+
+export function canEditRecordForProfile(
+  profile: {
+    role: SecurityRole;
+    uid: string;
+    assignedVillages: string[];
+    assignedProjectIds?: string[];
+  } | null | undefined,
+  record: {
+    village?: string | null;
+    createdByUid?: string | null;
+    projectId?: string | null;
+  } | null | undefined
+): boolean {
+  if (!profile || !record) return false;
+  return canModifyRecord(
+    profile.role,
+    profile.uid,
+    profile.assignedVillages || [],
+    String(record.village || ''),
+    record.createdByUid,
+    profile.assignedProjectIds,
+    record.projectId
+  );
 }

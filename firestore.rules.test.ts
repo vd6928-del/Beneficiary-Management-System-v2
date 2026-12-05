@@ -128,4 +128,28 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
     actor: { uid: 'admin_uid', email: 'vd6928@gmail.com', email_verified: true, role: 'admin' },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 13,
+    name: 'Organization-Wide Temporary Form Create Without Project',
+    operation: 'create',
+    path: 'custom_forms/org_wide_form_1',
+    actor: { uid: 'pm_uid', email: 'pm@example.com', email_verified: true, role: 'project_manager' },
+    payload: {
+      projectId: null,
+      title: 'Org Wide Form',
+      description: 'Should be rejected',
+      fields: [{ id: 'f1', label: 'Name', type: 'text', required: true }],
+      isActive: true,
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 14,
+    name: 'Archived Temporary Form Active State Bypass',
+    operation: 'update',
+    path: 'custom_forms/project_form_1',
+    actor: { uid: 'pm_uid', email: 'pm@example.com', email_verified: true, role: 'project_manager' },
+    payload: { isArchived: true, isActive: true },
+    expected: 'PERMISSION_DENIED',
+  },
 ];

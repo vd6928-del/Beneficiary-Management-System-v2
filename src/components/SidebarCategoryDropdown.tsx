@@ -45,7 +45,7 @@ export interface CategoryDropdownProps {
   onClose?: () => void;
   activeTab: string;
   activeTempFormId: string | null;
-  tempFormInitialMode: 'list' | 'design' | 'fill' | 'import';
+  tempFormInitialMode: 'list' | 'archived' | 'design' | 'fill' | 'import';
   predefinedItems: CategorizableFormItem[];
   tempForms: CustomForm[];
   canDesignTempForms: boolean;

@@ -33,8 +33,44 @@ import {
 import { subscribeLocationDirectory } from '../db/locationDirectory';
 
 const LOCAL_DROPDOWN_FALLBACK_KEY = 'cra_portal_custom_dropdown_options_v1';
+const ACTIVE_ORG_STORAGE_KEY = 'cra_active_organization_id_v1';
+const ACTIVE_PROJECT_STORAGE_KEY = 'cra_active_project_id_v1';
 const STALE_CLUSTER_CLEANUP_KEY = 'cra_cleanup_cluster_indore_ratlam_v1';
 const STALE_CLUSTER_VALUES = new Set(['indore', 'ratlam']);
+
+function loadStoredActiveOrgId(): string {
+  try {
+    const val = localStorage.getItem(ACTIVE_ORG_STORAGE_KEY);
+    return val && val.trim() ? val.trim() : 'ALL';
+  } catch {
+    return 'ALL';
+  }
+}
+
+function saveStoredActiveOrgId(orgId: string): void {
+  try {
+    localStorage.setItem(ACTIVE_ORG_STORAGE_KEY, orgId);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadStoredActiveProjectId(): string {
+  try {
+    const val = localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY);
+    return val && val.trim() ? val.trim() : 'ALL';
+  } catch {
+    return 'ALL';
+  }
+}
+
+function saveStoredActiveProjectId(projectId: string): void {
+  try {
+    localStorage.setItem(ACTIVE_PROJECT_STORAGE_KEY, projectId);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function isStaleClusterOption(opt: DropdownOptionRecord): boolean {
   return (
@@ -63,6 +99,17 @@ interface PortalConfigContextValue {
   organizations: OrganizationRecord[];
   projects: ProjectRecord[];
   projectLocations: ProjectLocation[];
+  scopedProjects: ProjectRecord[];
+  scopedProjectLocations: ProjectLocation[];
+  activeOrganizationId: string;
+  activeOrganization: OrganizationRecord | null;
+  isOrganizationLocked: boolean;
+  setActiveOrganizationId: (orgId: string) => void;
+  userAssignedProjectIds: string[] | null;
+  activeProjectId: string;
+  activeProject: ProjectRecord | null;
+  isProjectLocked: boolean;
+  setActiveProjectId: (projectId: string) => void;
   locationDirectory: LocationDirectoryEntry[];
   dropdownOptions: DropdownOptionRecord[];
   canManageDropdowns: boolean;
@@ -121,13 +168,144 @@ function dedupeStrings(items: Array<string | undefined | null>): string[] {
 
 export function PortalConfigProvider({ children }: { children: React.ReactNode }) {
   const { profile } = useAuth();
-  const [organizations, setOrganizations] = useState<OrganizationRecord[]>([]);
+  const [rawOrganizations, setRawOrganizations] = useState<OrganizationRecord[]>([]);
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [projectLocations, setProjectLocations] = useState<ProjectLocation[]>([]);
   const [locationDirectory, setLocationDirectory] = useState<LocationDirectoryEntry[]>([]);
   const [dropdownOptions, setDropdownOptions] = useState<DropdownOptionRecord[]>(() =>
     loadLocalDropdownFallback()
   );
+  const [selectedOrgIdState, setSelectedOrgIdState] = useState<string>(() =>
+    loadStoredActiveOrgId()
+  );
+  const [selectedProjectIdState, setSelectedProjectIdState] = useState<string>(() =>
+    loadStoredActiveProjectId()
+  );
+
+  const lockedOrganizationId = useMemo(() => {
+    if (!profile || profile.role === 'admin') return null;
+    const assigned = typeof profile.organizationId === 'string' ? profile.organizationId.trim() : '';
+    return assigned.length > 0 ? assigned : null;
+  }, [profile]);
+
+  const userAssignedProjectIds = useMemo(() => {
+    if (!profile || profile.role === 'admin') return null;
+    const ids = Array.isArray(profile.assignedProjectIds)
+      ? profile.assignedProjectIds.filter((id) => typeof id === 'string' && id.trim().length > 0)
+      : [];
+    return ids.length > 0 ? ids : null;
+  }, [profile]);
+
+  const isOrganizationLocked = Boolean(lockedOrganizationId);
+
+  const organizations = useMemo(() => {
+    if (!lockedOrganizationId) return rawOrganizations;
+    return rawOrganizations.filter((o) => o.id === lockedOrganizationId);
+  }, [rawOrganizations, lockedOrganizationId]);
+
+  const activeOrganizationId = useMemo(() => {
+    if (lockedOrganizationId) return lockedOrganizationId;
+    if (selectedOrgIdState === 'ALL') return 'ALL';
+    if (rawOrganizations.length > 0 && !rawOrganizations.some((o) => o.id === selectedOrgIdState)) {
+      return 'ALL';
+    }
+    return selectedOrgIdState;
+  }, [lockedOrganizationId, selectedOrgIdState, rawOrganizations]);
+
+  const activeOrganization = useMemo(() => {
+    if (activeOrganizationId === 'ALL') return null;
+    return (
+      organizations.find((o) => o.id === activeOrganizationId) ||
+      (lockedOrganizationId && profile?.organizationName
+        ? {
+            id: lockedOrganizationId,
+            name: profile.organizationName,
+            code: 'ORG',
+            description: '',
+            stateName: profile.stateName || 'Madhya Pradesh',
+            districtName: profile.districtName || 'Mandla',
+            status: 'Active' as const,
+            createdByUid: '',
+            createdByEmail: '',
+            createdAt: '',
+            updatedAt: '',
+          }
+        : null)
+    );
+  }, [activeOrganizationId, organizations, lockedOrganizationId, profile]);
+
+  const setActiveOrganizationId = useCallback(
+    (nextOrgId: string) => {
+      if (lockedOrganizationId) {
+        setSelectedOrgIdState(lockedOrganizationId);
+        return;
+      }
+      const clean = nextOrgId && nextOrgId.trim() ? nextOrgId.trim() : 'ALL';
+      setSelectedOrgIdState(clean);
+      saveStoredActiveOrgId(clean);
+      // Reset project selection when switching organizations so records never bleed across orgs
+      setSelectedProjectIdState('ALL');
+      saveStoredActiveProjectId('ALL');
+    },
+    [lockedOrganizationId]
+  );
+
+  const scopedProjects = useMemo(() => {
+    let list = projects;
+    if (userAssignedProjectIds) {
+      const allowedSet = new Set(userAssignedProjectIds);
+      list = list.filter((p) => allowedSet.has(p.id));
+    }
+    if (activeOrganizationId !== 'ALL') {
+      list = list.filter((p) => p.organizationId === activeOrganizationId);
+    }
+    return list;
+  }, [projects, activeOrganizationId, userAssignedProjectIds]);
+
+  const lockedSingleProjectId = useMemo(() => {
+    if (!userAssignedProjectIds || userAssignedProjectIds.length !== 1) return null;
+    return userAssignedProjectIds[0];
+  }, [userAssignedProjectIds]);
+
+  const isProjectLocked = Boolean(lockedSingleProjectId);
+
+  const activeProjectId = useMemo(() => {
+    if (lockedSingleProjectId) return lockedSingleProjectId;
+    if (selectedProjectIdState === 'ALL') return 'ALL';
+    if (scopedProjects.length > 0 && !scopedProjects.some((p) => p.id === selectedProjectIdState)) {
+      return 'ALL';
+    }
+    return selectedProjectIdState;
+  }, [lockedSingleProjectId, selectedProjectIdState, scopedProjects]);
+
+  const activeProject = useMemo(() => {
+    if (activeProjectId === 'ALL') return null;
+    return scopedProjects.find((p) => p.id === activeProjectId) || null;
+  }, [activeProjectId, scopedProjects]);
+
+  const setActiveProjectId = useCallback(
+    (nextProjectId: string) => {
+      if (lockedSingleProjectId) {
+        setSelectedProjectIdState(lockedSingleProjectId);
+        return;
+      }
+      const clean = nextProjectId && nextProjectId.trim() ? nextProjectId.trim() : 'ALL';
+      setSelectedProjectIdState(clean);
+      saveStoredActiveProjectId(clean);
+    },
+    [lockedSingleProjectId]
+  );
+
+  const scopedProjectLocations = useMemo(() => {
+    if (activeProjectId !== 'ALL') {
+      return projectLocations.filter((l) => l.projectId === activeProjectId);
+    }
+    if (activeOrganizationId === 'ALL' && !userAssignedProjectIds) {
+      return projectLocations;
+    }
+    const allowedIds = new Set(scopedProjects.map((p) => p.id));
+    return projectLocations.filter((l) => allowedIds.has(l.projectId));
+  }, [projectLocations, scopedProjects, activeOrganizationId, activeProjectId, userAssignedProjectIds]);
 
   const canManageDropdowns = Boolean(
     profile &&
@@ -138,24 +316,28 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
 
   const refreshConfig = useCallback(async () => {
     if (!profile) {
-      setOrganizations([]);
+      setRawOrganizations([]);
       setProjects([]);
       setProjectLocations([]);
       setLocationDirectory([]);
       return;
     }
     try {
-      const bundle = await listProjectsBundle(false);
+      const bundle = await listProjectsBundle(
+        false,
+        lockedOrganizationId,
+        userAssignedProjectIds
+      );
       setProjects(Array.isArray(bundle.projects) ? bundle.projects : []);
       setProjectLocations(Array.isArray(bundle.locations) ? bundle.locations : []);
     } catch {
       // Non-blocking refresh
     }
-  }, [profile]);
+  }, [profile, lockedOrganizationId, userAssignedProjectIds]);
 
   useEffect(() => {
     if (!profile) {
-      setOrganizations([]);
+      setRawOrganizations([]);
       setProjects([]);
       setProjectLocations([]);
       setLocationDirectory([]);
@@ -165,7 +347,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
     void refreshConfig();
 
     const unsubOrgs = subscribeOrganizations(
-      (orgs) => setOrganizations(orgs),
+      (orgs) => setRawOrganizations(orgs),
       () => {
         // Non-blocking if organizations collection rules not yet updated on default DB
       }
@@ -175,11 +357,13 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       (projs) => {
         setProjects(projs);
         // Also refresh locations when project list updates
-        void listProjectsBundle(false)
+        void listProjectsBundle(false, lockedOrganizationId, userAssignedProjectIds)
           .then((b) => setProjectLocations(Array.isArray(b.locations) ? b.locations : []))
           .catch(() => {});
       },
-      () => {}
+      () => {},
+      lockedOrganizationId,
+      userAssignedProjectIds
     );
 
     const unsubDropdowns = subscribeDropdownOptions(
@@ -226,7 +410,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       unsubDropdowns();
       unsubLocationDirectory();
     };
-  }, [profile, canManageDropdowns, refreshConfig]);
+  }, [profile, canManageDropdowns, refreshConfig, lockedOrganizationId, userAssignedProjectIds]);
 
   const getCustomOptionsForField = useCallback(
     (fieldKey: string) =>
@@ -424,6 +608,17 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
     organizations,
     projects,
     projectLocations,
+    scopedProjects,
+    scopedProjectLocations,
+    activeOrganizationId,
+    activeOrganization,
+    isOrganizationLocked,
+    setActiveOrganizationId,
+    userAssignedProjectIds,
+    activeProjectId,
+    activeProject,
+    isProjectLocked,
+    setActiveProjectId,
     locationDirectory,
     dropdownOptions,
     canManageDropdowns,

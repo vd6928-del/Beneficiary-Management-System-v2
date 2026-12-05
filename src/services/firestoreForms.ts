@@ -55,6 +55,8 @@ export interface AuditGeoActor {
   uid: string;
   email: string;
   role: SecurityRole;
+  organizationId?: string | null;
+  organizationName?: string | null;
   stateName?: string | null;
   districtName?: string | null;
   assignedVillages?: string[] | null;
@@ -168,8 +170,14 @@ export function buildAuditGeoMetadata(
   const blockName = cleanString(body.blockName ?? body.block, '', 120);
   const clusterName = cleanString(body.clusterName ?? body.cluster, '', 120);
   const villageName = cleanString(body.villageName ?? body.village, '', 120);
-  const organizationId = cleanString(body.organizationId, '', 128);
-  const organizationName = cleanString(body.organizationName, '', 200);
+  const lockedOrgId =
+    actor.role !== 'admin' && actor.organizationId ? cleanString(actor.organizationId, '', 128) : '';
+  const lockedOrgName =
+    lockedOrgId && actor.organizationName ? cleanString(actor.organizationName, '', 200) : '';
+  const organizationId = lockedOrgId || cleanString(body.organizationId ?? actor.organizationId, '', 128);
+  const organizationName = lockedOrgId
+    ? lockedOrgName || cleanString(body.organizationName, '', 200)
+    : cleanString(body.organizationName ?? actor.organizationName, '', 200);
   const projectId = cleanString(body.projectId, '', 128);
   const projectName = cleanString(body.projectName ?? body.nameOfProject, '', 200);
   const month = cleanString(body.month, '', 40);
@@ -212,8 +220,14 @@ export function buildGeoUpdateMetadata(
 ): Record<string, string> {
   const tehsilName = cleanString(body.tehsilName ?? body.tehsil, '', 120);
   const clusterName = cleanString(body.clusterName ?? body.cluster, '', 120);
-  const organizationId = cleanString(body.organizationId, '', 128);
-  const organizationName = cleanString(body.organizationName, '', 200);
+  const lockedOrgId =
+    actor.role !== 'admin' && actor.organizationId ? cleanString(actor.organizationId, '', 128) : '';
+  const lockedOrgName =
+    lockedOrgId && actor.organizationName ? cleanString(actor.organizationName, '', 200) : '';
+  const organizationId = lockedOrgId || cleanString(body.organizationId ?? actor.organizationId, '', 128);
+  const organizationName = lockedOrgId
+    ? lockedOrgName || cleanString(body.organizationName, '', 200)
+    : cleanString(body.organizationName ?? actor.organizationName, '', 200);
   const projectId = cleanString(body.projectId, '', 128);
   const projectName = cleanString(body.projectName ?? body.nameOfProject, '', 200);
   const month = cleanString(body.month, '', 40);

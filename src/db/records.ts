@@ -36,7 +36,12 @@ import {
 } from '../services/firestoreForms';
 import type { ModuleKey } from '../types';
 import type { DbUser } from './users';
-import { canAccessVillage, canModifyRecord, getRoleMetadata } from '../lib/roles';
+import {
+  canAccessProject,
+  canAccessVillage,
+  canModifyRecord,
+  getRoleMetadata,
+} from '../lib/roles';
 
 const VALID_MODULES = Object.keys(FORM_COLLECTIONS) as ModuleKey[];
 
@@ -128,7 +133,28 @@ function getVillageFilter(user: DbUser): string[] | null {
   const perms = getRoleMetadata(user.role).permissions;
   if (perms.canViewAllVillages) return null;
   if (!user.assignedVillages || user.assignedVillages.length === 0) return null;
-  return user.assignedVillages.slice(0, 20);
+  return user.assignedVillages.slice(0, 30);
+}
+
+function getOrganizationFilter(user: DbUser): string | null {
+  if (user.role === 'admin') return null;
+  const orgId = typeof user.organizationId === 'string' ? user.organizationId.trim() : '';
+  return orgId.length > 0 ? orgId : null;
+}
+
+function getProjectFilter(user: DbUser): string[] | null {
+  if (user.role === 'admin') return null;
+  if (!Array.isArray(user.assignedProjectIds) || user.assignedProjectIds.length === 0) {
+    return null;
+  }
+  return user.assignedProjectIds.slice(0, 30);
+}
+
+function filterRecordsByOrg(records: any[], orgFilter: string | null): any[] {
+  if (!orgFilter) return records;
+  return records.filter(
+    (r) => !r.organizationId || String(r.organizationId).trim() === orgFilter
+  );
 }
 
 function buildMutableFields(
@@ -596,21 +622,35 @@ function buildMutableFields(
   }
 }
 
-async function fetchModuleList(module: ModuleKey, villageFilter: string[] | null) {
+async function fetchModuleList(
+  module: ModuleKey,
+  projectFilter: string[] | null,
+  orgFilter: string | null,
+  villageFilter: string[] | null
+) {
   const colName = getCollectionName(module);
+  const filters = projectFilter
+    ? [{ field: 'projectId', op: 'in' as const, value: projectFilter }]
+    : orgFilter
+      ? [{ field: 'organizationId', op: '==' as const, value: orgFilter }]
+      : villageFilter
+        ? [{ field: 'village', op: 'in' as const, value: villageFilter }]
+        : [];
   const docs = await fetchFormDocuments(colName, {
-    filters: villageFilter
-      ? [{ field: 'village', op: 'in', value: villageFilter }]
-      : [],
+    filters,
     orderByField: 'createdAt',
     orderDirection: 'desc',
   });
-  return docs.map((d) => serializeDoc(d.id, d.data));
+  const rows = docs.map((d) => serializeDoc(d.id, d.data));
+  // When scoped to project(s) or organization, Field Workers can read records across all villages of that project
+  return projectFilter ? filterRecordsByOrg(rows, orgFilter) : rows;
 }
 
 export async function fetchModuleRecords(module: ModuleKey, user: DbUser) {
+  const projectFilter = getProjectFilter(user);
+  const orgFilter = getOrganizationFilter(user);
   const villageFilter = getVillageFilter(user);
-  return fetchModuleList(module, villageFilter);
+  return fetchModuleList(module, projectFilter, orgFilter, villageFilter);
 }
 
 export function subscribeModuleRecords(
@@ -620,17 +660,27 @@ export function subscribeModuleRecords(
   onError?: (error: unknown) => void
 ): Unsubscribe {
   const colName = getCollectionName(module);
+  const projectFilter = getProjectFilter(user);
+  const orgFilter = getOrganizationFilter(user);
   const villageFilter = getVillageFilter(user);
+  const filters = projectFilter
+    ? [{ field: 'projectId', op: 'in' as const, value: projectFilter }]
+    : orgFilter
+      ? [{ field: 'organizationId', op: '==' as const, value: orgFilter }]
+      : villageFilter
+        ? [{ field: 'village', op: 'in' as const, value: villageFilter }]
+        : [];
   return subscribeFormDocuments(
     colName,
     {
-      filters: villageFilter
-        ? [{ field: 'village', op: 'in', value: villageFilter }]
-        : [],
+      filters,
       orderByField: 'createdAt',
       orderDirection: 'desc',
     },
-    (docs) => onData(docs.map((d) => serializeDoc(d.id, d.data))),
+    (docs) => {
+      const rows = docs.map((d) => serializeDoc(d.id, d.data));
+      onData(projectFilter ? filterRecordsByOrg(rows, orgFilter) : rows);
+    },
     onError
   );
 }
@@ -681,6 +731,8 @@ export function subscribeAllModuleDataForUser(
 }
 
 export async function getAllModuleDataForUser(user: DbUser) {
+  const projectFilter = getProjectFilter(user);
+  const orgFilter = getOrganizationFilter(user);
   const villageFilter = getVillageFilter(user);
 
   const keys: ModuleKey[] = [
@@ -701,7 +753,7 @@ export async function getAllModuleDataForUser(user: DbUser) {
   ];
 
   const settled = await Promise.allSettled(
-    keys.map((key) => fetchModuleList(key, villageFilter))
+    keys.map((key) => fetchModuleList(key, projectFilter, orgFilter, villageFilter))
   );
 
   const result: Record<ModuleKey, any[]> = {
@@ -755,9 +807,17 @@ export async function createModuleRecord(
   if (!village) {
     throw new Error('A valid village must be selected.');
   }
+  const targetProjectId = asOptionalString(body.projectId, 128);
+  if (!canAccessProject(actor.role, actor.assignedProjectIds, targetProjectId)) {
+    throw new Error(
+      'Access denied. Please select one of your assigned projects before submitting this form.'
+    );
+  }
   if (!canAccessVillage(actor.role, actor.assignedVillages, village)) {
     throw new Error(
-      `Access denied. Your account is not authorized to submit records for ${village}.`
+      actor.role === 'field_worker'
+        ? `Field Workers can view records of all project villages, but can only submit forms for their own assigned village(s) (${actor.assignedVillages.join(', ')}).`
+        : `Access denied. Your account is not authorized to submit records for ${village}.`
     );
   }
 
@@ -787,19 +847,31 @@ export async function updateModuleRecord(
   }
   const existing = existingDoc.data;
 
+  const actorOrgId = getOrganizationFilter(actor);
+  if (actorOrgId && String(existing.organizationId || '') !== actorOrgId) {
+    throw new Error('Access denied. This record belongs to another organization.');
+  }
+
+  const existingProjectId = existing.projectId ? String(existing.projectId) : null;
+  if (!canAccessProject(actor.role, actor.assignedProjectIds, existingProjectId)) {
+    throw new Error('Access denied. This record belongs to another project.');
+  }
+
   if (
     !canModifyRecord(
       actor.role,
       actor.uid,
       actor.assignedVillages,
       String(existing.village || ''),
-      existing.createdByUid ? String(existing.createdByUid) : null
+      existing.createdByUid ? String(existing.createdByUid) : null,
+      actor.assignedProjectIds,
+      existingProjectId
     )
   ) {
     throw new Error(
       actor.role === 'field_worker'
-        ? 'Field Workers can only edit records they personally submitted.'
-        : 'Access denied. You cannot modify records outside your assigned villages.'
+        ? 'Field Workers can view records of all project villages, but can only edit forms for their own assigned village(s).'
+        : 'Access denied. You cannot modify records outside your assigned scope.'
     );
   }
 
@@ -808,12 +880,34 @@ export async function updateModuleRecord(
     !targetVillage ||
     !canAccessVillage(actor.role, actor.assignedVillages, targetVillage)
   ) {
-    throw new Error(`You are not authorized to move this record to ${targetVillage}.`);
+    throw new Error(
+      actor.role === 'field_worker'
+        ? `Field Workers can only save edits under their own assigned village(s) (${actor.assignedVillages.join(', ')}).`
+        : `You are not authorized to move this record to ${targetVillage}.`
+    );
+  }
+
+  // Prevent Field Workers from reassigning record organization or project
+  const safeBody: Record<string, unknown> =
+    actor.role === 'field_worker'
+      ? {
+          ...body,
+          village: targetVillage,
+          organizationId: existing.organizationId ?? body.organizationId,
+          organizationName: existing.organizationName ?? body.organizationName,
+          projectId: existing.projectId ?? body.projectId,
+          projectName: existing.projectName ?? body.projectName,
+        }
+      : { ...body, village: targetVillage };
+
+  const targetProjectId = asOptionalString(safeBody.projectId, 128);
+  if (!canAccessProject(actor.role, actor.assignedProjectIds, targetProjectId)) {
+    throw new Error('Access denied. You cannot move this record to an unassigned project.');
   }
 
   const updatePayload = {
-    ...buildMutableFields(module, { ...body, village: targetVillage }),
-    ...buildGeoUpdateMetadata(actor, { ...body, village: targetVillage }),
+    ...buildMutableFields(module, safeBody),
+    ...buildGeoUpdateMetadata(actor, safeBody),
   };
   const refreshed = await updateFormDocument(colName, docId, updatePayload);
   return serializeDoc(refreshed.id, refreshed.data);
@@ -834,6 +928,18 @@ export async function deleteModuleRecord(
 
   const existingDoc = await getFormDocumentById(colName, docId);
   if (!existingDoc) return false;
+
+  const actorOrgId = getOrganizationFilter(actor);
+  if (actorOrgId && String(existingDoc.data.organizationId || '') !== actorOrgId) {
+    throw new Error('Access denied. This record belongs to another organization.');
+  }
+
+  const existingProjectId = existingDoc.data.projectId
+    ? String(existingDoc.data.projectId)
+    : null;
+  if (!canAccessProject(actor.role, actor.assignedProjectIds, existingProjectId)) {
+    throw new Error('Access denied. This record belongs to another project.');
+  }
 
   if (
     !canAccessVillage(

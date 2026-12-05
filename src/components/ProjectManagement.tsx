@@ -26,11 +26,12 @@ import {
   getRoleMetadata,
   type SecurityRole,
 } from '../lib/roles';
-import type {
-  OrganizationRecord,
-  ProjectLocation,
-  ProjectRecord,
-  ProjectTeamMember,
+import {
+  VILLAGES,
+  type OrganizationRecord,
+  type ProjectLocation,
+  type ProjectRecord,
+  type ProjectTeamMember,
 } from '../types';
 import {
   createOrganizationRecord,
@@ -54,7 +55,11 @@ import {
   updateProjectRecord,
   updateProjectTeamMemberRecord,
 } from '../db/projects';
-import { listAllUsers, recordAuditLog } from '../db/users';
+import {
+  listUsersForActor,
+  recordAuditLog,
+  syncProjectAssignmentToUser,
+} from '../db/users';
 import { formatFirestoreUserMessage } from '../services/firestoreService';
 import { ManagedDropdown } from './FormFieldControls';
 
@@ -62,11 +67,18 @@ interface StaffSuggestion {
   displayName: string;
   email: string;
   role: SecurityRole;
+  organizationId: string | null;
+  assignedProjectIds: string[];
+  assignedVillages: string[];
 }
 
 export default function ProjectManagement() {
-  const { profile } = useAuth();
+  const { profile, permissions } = useAuth();
   const {
+    activeOrganizationId,
+    isOrganizationLocked,
+    setActiveOrganizationId,
+    userAssignedProjectIds,
     allStates,
     allDistricts,
     allTehsils,
@@ -75,21 +87,52 @@ export default function ProjectManagement() {
     refreshConfig,
   } = usePortalConfig();
   const actorLevel = profile ? ROLE_HIERARCHY[profile.role].level : 1;
+  const canManageOrgs = Boolean(permissions?.canManageOrganizations);
+  const canCreateOrDeleteProject =
+    profile?.role === 'admin' || profile?.role === 'state_incharge';
+  const isPmOnly = profile?.role === 'project_manager';
+  const lockedOrgId =
+    profile && profile.role !== 'admin' && profile.organizationId
+      ? profile.organizationId
+      : null;
 
-  const assignableRoles = useMemo(
-    () => SECURITY_ROLES.filter((r) => ROLE_HIERARCHY[r].level <= actorLevel),
-    [actorLevel]
+  const assignableRoles = useMemo<SecurityRole[]>(
+    () =>
+      isPmOnly
+        ? ['field_worker']
+        : SECURITY_ROLES.filter((r) => ROLE_HIERARCHY[r].level <= actorLevel),
+    [actorLevel, isPmOnly]
   );
 
   // Organizations & Projects state
   const [organizations, setOrganizations] = useState<OrganizationRecord[]>([]);
-  const [selectedOrgId, setSelectedOrgId] = useState<string>('ALL');
+  const [selectedOrgId, setSelectedOrgId] = useState<string>(
+    lockedOrgId || activeOrganizationId || 'ALL'
+  );
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [locations, setLocations] = useState<ProjectLocation[]>([]);
   const [teamMembers, setTeamMembers] = useState<ProjectTeamMember[]>([]);
   const [staffList, setStaffList] = useState<StaffSuggestion[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<'locations' | 'team'>('locations');
+
+  // Keep selectedOrgId synchronized with top-header active organization workspace
+  useEffect(() => {
+    const target = lockedOrgId || activeOrganizationId || 'ALL';
+    setSelectedOrgId(target);
+  }, [lockedOrgId, activeOrganizationId]);
+
+  const handleSelectOrg = useCallback(
+    (orgId: string) => {
+      if (isOrganizationLocked && lockedOrgId) {
+        setSelectedOrgId(lockedOrgId);
+        return;
+      }
+      setSelectedOrgId(orgId);
+      setActiveOrganizationId(orgId);
+    },
+    [isOrganizationLocked, lockedOrgId, setActiveOrganizationId]
+  );
 
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -121,6 +164,9 @@ export default function ProjectManagement() {
   const [projCluster, setProjCluster] = useState('');
   const [projStatus, setProjStatus] = useState<'Active' | 'Completed' | 'On Hold'>('Active');
   const [projDesc, setProjDesc] = useState('');
+  const [projManagerEmails, setProjManagerEmails] = useState<string[]>([]);
+  const [quickPmName, setQuickPmName] = useState('');
+  const [quickPmEmail, setQuickPmEmail] = useState('');
   const [savingProject, setSavingProject] = useState(false);
 
   // Add / Edit Location Form State (Tehsil -> Block -> Cluster -> Village)
@@ -132,15 +178,22 @@ export default function ProjectManagement() {
   const [gramPanchayat, setGramPanchayat] = useState('');
   const [savingLocation, setSavingLocation] = useState(false);
 
-  // Add Team Member Form State
+  // Add Team Member / Field Worker Form State (supports multiple villages)
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
   const [memberRole, setMemberRole] = useState<SecurityRole>('field_worker');
   const [assignedTehsil, setAssignedTehsil] = useState('');
   const [assignedBlock, setAssignedBlock] = useState('');
   const [assignedCluster, setAssignedCluster] = useState('');
-  const [assignedVillage, setAssignedVillage] = useState('');
+  const [assignedVillages, setAssignedVillages] = useState<string[]>([]);
+  const [customVillageInput, setCustomVillageInput] = useState('');
   const [savingTeam, setSavingTeam] = useState(false);
+
+  // Inline multi-village editor for existing team members
+  const [editingTeamMemberId, setEditingTeamMemberId] = useState<string | null>(null);
+  const [editMemberVillages, setEditMemberVillages] = useState<string[]>([]);
+  const [editCustomVillage, setEditCustomVillage] = useState('');
+  const [savingMemberVillages, setSavingMemberVillages] = useState(false);
 
   // Delete Confirmation Modal
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -153,12 +206,15 @@ export default function ProjectManagement() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [orgsList, bundle, allUsers] = await Promise.all([
+      const [orgsList, bundle, actorUsers] = await Promise.all([
         listOrganizations().catch(() => [] as OrganizationRecord[]),
-        listProjectsBundle(true),
-        listAllUsers().catch(() => []),
+        listProjectsBundle(true, lockedOrgId, userAssignedProjectIds),
+        profile ? listUsersForActor(profile).catch(() => []) : Promise.resolve([]),
       ]);
-      setOrganizations(orgsList);
+      const scopedOrgs = lockedOrgId
+        ? orgsList.filter((o) => o.id === lockedOrgId)
+        : orgsList;
+      setOrganizations(scopedOrgs);
       const nextProjects: ProjectRecord[] = bundle.projects || [];
       setProjects(nextProjects);
       setLocations(bundle.locations || []);
@@ -168,12 +224,19 @@ export default function ProjectManagement() {
         return nextProjects[0]?.id ?? null;
       });
       setStaffList(
-        allUsers
-          .filter((u) => u.isActive)
+        actorUsers
+          .filter(
+            (u) =>
+              u.isActive &&
+              (!lockedOrgId || !u.organizationId || u.organizationId === lockedOrgId)
+          )
           .map((u) => ({
             displayName: u.displayName,
             email: u.email,
             role: u.role,
+            organizationId: u.organizationId || null,
+            assignedProjectIds: u.assignedProjectIds || [],
+            assignedVillages: u.assignedVillages || [],
           }))
       );
     } catch (err: unknown) {
@@ -185,7 +248,7 @@ export default function ProjectManagement() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [lockedOrgId, userAssignedProjectIds, profile]);
 
   useEffect(() => {
     void loadData();
@@ -195,7 +258,10 @@ export default function ProjectManagement() {
   useEffect(() => {
     if (!profile) return;
     const unsubOrgs = subscribeOrganizations(
-      (liveOrgs) => setOrganizations(liveOrgs),
+      (liveOrgs) =>
+        setOrganizations(
+          lockedOrgId ? liveOrgs.filter((o) => o.id === lockedOrgId) : liveOrgs
+        ),
       () => {}
     );
     const unsubProjects = subscribeProjects(
@@ -208,13 +274,15 @@ export default function ProjectManagement() {
       },
       (err) => {
         console.error('Live projects subscription error:', err);
-      }
+      },
+      lockedOrgId,
+      userAssignedProjectIds
     );
     return () => {
       unsubOrgs();
       unsubProjects();
     };
-  }, [profile]);
+  }, [profile, lockedOrgId, userAssignedProjectIds]);
 
   // Real-time Firestore onSnapshot sync for selected project's Locations & Team
   useEffect(() => {
@@ -305,22 +373,70 @@ export default function ProjectManagement() {
       ),
     [projectLocations, assignedTehsil, assignedBlock]
   );
-  const uniqueVillages = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          projectLocations
-            .filter(
-              (l) =>
-                (!assignedTehsil || l.tehsil === assignedTehsil) &&
-                (!assignedBlock || l.block === assignedBlock) &&
-                (!assignedCluster || l.cluster === assignedCluster)
-            )
-            .map((l) => l.village)
-        )
-      ),
-    [projectLocations, assignedTehsil, assignedBlock, assignedCluster]
-  );
+  const uniqueVillages = useMemo(() => {
+    const filteredLocVillages = projectLocations
+      .filter(
+        (l) =>
+          (!assignedTehsil || l.tehsil === assignedTehsil) &&
+          (!assignedBlock || l.block === assignedBlock) &&
+          (!assignedCluster || l.cluster === assignedCluster)
+      )
+      .map((l) => l.village.trim())
+      .filter(Boolean);
+    const combined =
+      !assignedTehsil && !assignedBlock && !assignedCluster
+        ? [...filteredLocVillages, ...VILLAGES]
+        : filteredLocVillages;
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const v of combined) {
+      const key = v.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(v);
+      }
+    }
+    return out;
+  }, [projectLocations, assignedTehsil, assignedBlock, assignedCluster]);
+
+  const allProjectVillageOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const v of [...projectLocations.map((l) => l.village), ...VILLAGES]) {
+      const trimmed = v.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(trimmed);
+      }
+    }
+    return out;
+  }, [projectLocations]);
+
+  const eligibleProjectManagers = useMemo(() => {
+    const effectiveOrg = lockedOrgId || projOrgId;
+    return staffList.filter(
+      (s) =>
+        s.role === 'project_manager' &&
+        (!effectiveOrg || !s.organizationId || s.organizationId === effectiveOrg)
+    );
+  }, [staffList, lockedOrgId, projOrgId]);
+
+  const toggleVillageSelection = (
+    list: string[],
+    setter: React.Dispatch<React.SetStateAction<string[]>>,
+    villageName: string
+  ) => {
+    const trimmed = villageName.trim();
+    if (!trimmed) return;
+    const exists = list.some((v) => v.toLowerCase() === trimmed.toLowerCase());
+    if (exists) {
+      setter(list.filter((v) => v.toLowerCase() !== trimmed.toLowerCase()));
+    } else {
+      setter([...list, trimmed]);
+    }
+  };
 
   // Organization Form Helpers
   const resetOrgForm = () => {
@@ -355,6 +471,13 @@ export default function ProjectManagement() {
   const handleSaveOrganization = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orgName.trim() || !profile) return;
+    if (!canManageOrgs) {
+      setNotice({
+        type: 'error',
+        text: 'Only Administrators can create or modify organizations.',
+      });
+      return;
+    }
     setSavingOrg(true);
     setNotice(null);
     try {
@@ -406,7 +529,7 @@ export default function ProjectManagement() {
           : `Organization "${saved.name}" created. You can now add projects under it.`,
       });
       resetOrgForm();
-      setSelectedOrgId(saved.id);
+      handleSelectOrg(saved.id);
       await loadData();
       await refreshConfig();
     } catch (err: unknown) {
@@ -422,7 +545,9 @@ export default function ProjectManagement() {
   // Project Form Helpers
   const resetProjectForm = () => {
     setEditingProjectId(null);
-    setProjOrgId(selectedOrgId !== 'ALL' ? selectedOrgId : organizations[0]?.id || '');
+    setProjOrgId(
+      lockedOrgId || (selectedOrgId !== 'ALL' ? selectedOrgId : organizations[0]?.id || '')
+    );
     setProjName('');
     setProjCode('');
     setProjState(selectedOrganization?.stateName || profile?.stateName || 'Madhya Pradesh');
@@ -432,10 +557,20 @@ export default function ProjectManagement() {
     setProjCluster('');
     setProjStatus('Active');
     setProjDesc('');
+    setProjManagerEmails([]);
+    setQuickPmName('');
+    setQuickPmEmail('');
     setShowProjectForm(false);
   };
 
   const openCreateProject = () => {
+    if (!canCreateOrDeleteProject) {
+      setNotice({
+        type: 'error',
+        text: 'Only Administrators or State Incharge can create new projects.',
+      });
+      return;
+    }
     resetProjectForm();
     setShowOrgForm(false);
     setShowProjectForm(true);
@@ -443,7 +578,7 @@ export default function ProjectManagement() {
 
   const openEditProject = (p: ProjectRecord) => {
     setEditingProjectId(p.id);
-    setProjOrgId(p.organizationId || '');
+    setProjOrgId(lockedOrgId || p.organizationId || '');
     setProjName(p.name);
     setProjCode(p.code);
     setProjState(p.stateName);
@@ -453,6 +588,20 @@ export default function ProjectManagement() {
     setProjCluster(p.clusterName || '');
     setProjStatus(p.status);
     setProjDesc(p.description);
+    const existingPms = new Set<string>();
+    for (const m of teamMembers) {
+      if (m.projectId === p.id && m.role === 'project_manager') {
+        existingPms.add(m.memberEmail.trim().toLowerCase());
+      }
+    }
+    for (const s of staffList) {
+      if (s.role === 'project_manager' && s.assignedProjectIds.includes(p.id)) {
+        existingPms.add(s.email.trim().toLowerCase());
+      }
+    }
+    setProjManagerEmails(Array.from(existingPms));
+    setQuickPmName('');
+    setQuickPmEmail('');
     setShowOrgForm(false);
     setShowProjectForm(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -461,15 +610,30 @@ export default function ProjectManagement() {
   const handleSaveProject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!projName.trim() || !profile) return;
+    if (!editingProjectId && !canCreateOrDeleteProject) {
+      setNotice({
+        type: 'error',
+        text: 'Only Administrators or State Incharge can create new projects.',
+      });
+      return;
+    }
+    const effectiveOrgId = lockedOrgId || projOrgId;
+    if (organizations.length > 0 && !effectiveOrgId) {
+      setNotice({
+        type: 'error',
+        text: 'Please select an Organization so every project and its records stay strictly separated.',
+      });
+      return;
+    }
     setSavingProject(true);
     setNotice(null);
 
-    const linkedOrg = organizations.find((o) => o.id === projOrgId);
+    const linkedOrg = organizations.find((o) => o.id === effectiveOrgId);
 
     try {
       const saved = editingProjectId
         ? await updateProjectRecord(editingProjectId, {
-            organizationId: projOrgId,
+            organizationId: effectiveOrgId,
             organizationName: linkedOrg?.name || '',
             name: projName.trim(),
             code: projCode.trim() || undefined,
@@ -482,7 +646,7 @@ export default function ProjectManagement() {
             description: projDesc.trim(),
           })
         : await createProjectRecord({
-            organizationId: projOrgId,
+            organizationId: effectiveOrgId,
             organizationName: linkedOrg?.name || '',
             name: projName.trim(),
             code: projCode.trim(),
@@ -502,6 +666,71 @@ export default function ProjectManagement() {
         return;
       }
 
+      // Sync assigned Project Manager(s) into both users/invitations (merging assignedProjectIds) and project team
+      let assignedPmCount = 0;
+      if (canCreateOrDeleteProject) {
+        const pmQueue: Array<{ email: string; displayName: string }> = [];
+        const seenPm = new Set<string>();
+        for (const em of projManagerEmails) {
+          const norm = em.trim().toLowerCase();
+          if (!norm || seenPm.has(norm)) continue;
+          seenPm.add(norm);
+          const found = staffList.find((s) => s.email.toLowerCase() === norm);
+          pmQueue.push({
+            email: norm,
+            displayName: found?.displayName || norm.split('@')[0],
+          });
+        }
+        const quickNorm = quickPmEmail.trim().toLowerCase();
+        if (quickNorm && !seenPm.has(quickNorm)) {
+          seenPm.add(quickNorm);
+          pmQueue.push({
+            email: quickNorm,
+            displayName: quickPmName.trim() || quickNorm.split('@')[0],
+          });
+        }
+
+        for (const pm of pmQueue) {
+          try {
+            await syncProjectAssignmentToUser({
+              email: pm.email,
+              displayName: pm.displayName,
+              role: 'project_manager',
+              organizationId: saved.organizationId || undefined,
+              organizationName: saved.organizationName || undefined,
+              projectId: saved.id,
+              stateName: saved.stateName || profile.stateName,
+              districtName: saved.districtName || profile.districtName,
+              assignedByUid: profile.uid,
+            });
+            const alreadyInTeam = teamMembers.some(
+              (m) =>
+                m.projectId === saved.id &&
+                m.memberEmail.trim().toLowerCase() === pm.email
+            );
+            if (!alreadyInTeam) {
+              await addProjectTeamMemberRecord({
+                projectId: saved.id,
+                memberName: pm.displayName,
+                memberEmail: pm.email,
+                role: 'project_manager',
+                assignedTehsil: saved.tehsil || '',
+                assignedBlock: saved.blockName || '',
+                assignedCluster: saved.clusterName || '',
+                assignedVillage: '',
+                assignedVillages: [],
+                assignedByUid: profile.uid,
+                createdByEmail: profile.email,
+                districtName: saved.districtName || profile.districtName,
+              });
+            }
+            assignedPmCount += 1;
+          } catch (pmErr) {
+            console.warn(`Could not sync project manager ${pm.email}:`, pmErr);
+          }
+        }
+      }
+
       void recordAuditLog({
         actorUid: profile.uid,
         actorEmail: profile.email,
@@ -509,14 +738,20 @@ export default function ProjectManagement() {
         action: editingProjectId ? 'UPDATE_PROJECT' : 'CREATE_PROJECT',
         resourceType: 'project',
         resourceId: saved.id,
-        summary: `${editingProjectId ? 'Updated' : 'Created'} project "${saved.name}" (${saved.code})`,
+        summary: `${editingProjectId ? 'Updated' : 'Created'} project "${saved.name}" (${saved.code})${
+          assignedPmCount > 0 ? ` with ${assignedPmCount} Project Manager(s)` : ''
+        }`,
       });
 
       setNotice({
         type: 'success',
         text: editingProjectId
-          ? `Project "${saved.name}" details updated and synced to all forms.`
-          : `Project "${saved.name}" created and linked to all forms.`,
+          ? `Project "${saved.name}" updated${
+              assignedPmCount > 0 ? ` and assigned to ${assignedPmCount} Project Manager(s)` : ''
+            }.`
+          : `Project "${saved.name}" created${
+              assignedPmCount > 0 ? ` and assigned to ${assignedPmCount} Project Manager(s)` : ''
+            }.`,
       });
       resetProjectForm();
       await loadData();
@@ -624,29 +859,53 @@ export default function ProjectManagement() {
   const handleAssignTeamMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProjectId || !profile) return;
-    if (ROLE_HIERARCHY[memberRole].level > actorLevel) {
+    const effectiveRole: SecurityRole = isPmOnly ? 'field_worker' : memberRole;
+    if (ROLE_HIERARCHY[effectiveRole].level > actorLevel) {
       setNotice({
         type: 'error',
-        text: `Your security level cannot assign the ${getRoleMetadata(memberRole).label} role.`,
+        text: `Your security level cannot assign the ${getRoleMetadata(effectiveRole).label} role.`,
       });
       return;
     }
     setSavingTeam(true);
     setNotice(null);
     try {
+      const normalizedVillages =
+        effectiveRole === 'field_worker' || effectiveRole === 'project_manager'
+          ? assignedVillages
+          : [];
       const created = await addProjectTeamMemberRecord({
         projectId: selectedProjectId,
         memberName: memberName.trim(),
         memberEmail: memberEmail.trim(),
-        role: memberRole,
+        role: effectiveRole,
         assignedTehsil,
         assignedBlock,
         assignedCluster,
-        assignedVillage,
+        assignedVillage: normalizedVillages.join(', '),
+        assignedVillages: normalizedVillages,
         assignedByUid: profile.uid,
         createdByEmail: profile.email,
         districtName: selectedProject?.districtName || profile.districtName,
       });
+
+      // Sync the member's project & multi-village scope onto their user profile / role invitation
+      try {
+        await syncProjectAssignmentToUser({
+          email: memberEmail.trim(),
+          displayName: memberName.trim(),
+          role: effectiveRole,
+          organizationId: selectedProject?.organizationId || profile.organizationId || undefined,
+          organizationName: selectedProject?.organizationName || profile.organizationName || undefined,
+          projectId: selectedProjectId,
+          assignedVillages: normalizedVillages,
+          stateName: selectedProject?.stateName || profile.stateName,
+          districtName: selectedProject?.districtName || profile.districtName,
+          assignedByUid: profile.uid,
+        });
+      } catch (syncErr) {
+        console.warn('User security profile sync warning:', syncErr);
+      }
 
       void recordAuditLog({
         actorUid: profile.uid,
@@ -655,8 +914,10 @@ export default function ProjectManagement() {
         action: 'ASSIGN_PROJECT_TEAM',
         resourceType: 'project_team',
         resourceId: created.id,
-        village: created.assignedVillage || null,
-        summary: `Assigned ${created.memberName} (${getRoleMetadata(created.role).label})`,
+        village: normalizedVillages.join(', ') || null,
+        summary: `Assigned ${created.memberName} (${getRoleMetadata(created.role).label})${
+          normalizedVillages.length > 0 ? ` — Villages: ${normalizedVillages.join(', ')}` : ''
+        }`,
       });
 
       setTeamMembers((prev) => [created, ...prev]);
@@ -666,10 +927,15 @@ export default function ProjectManagement() {
       setAssignedTehsil('');
       setAssignedBlock('');
       setAssignedCluster('');
-      setAssignedVillage('');
+      setAssignedVillages([]);
+      setCustomVillageInput('');
       setNotice({
         type: 'success',
-        text: `Assigned ${created.memberName} as ${getRoleMetadata(created.role).label}.`,
+        text: `Assigned ${created.memberName} as ${getRoleMetadata(created.role).label}${
+          normalizedVillages.length > 0
+            ? ` with editable access to ${normalizedVillages.length} village(s)`
+            : ''
+        } and synced portal login permissions.`,
       });
     } catch (err: unknown) {
       setNotice({
@@ -683,6 +949,13 @@ export default function ProjectManagement() {
 
   const handleUpdateMemberRole = async (member: ProjectTeamMember, nextRole: SecurityRole) => {
     if (!profile) return;
+    if (isPmOnly && nextRole !== 'field_worker') {
+      setNotice({
+        type: 'error',
+        text: 'Project Managers can only assign Field Worker roles.',
+      });
+      return;
+    }
     if (ROLE_HIERARCHY[nextRole].level > actorLevel) {
       setNotice({
         type: 'error',
@@ -723,6 +996,71 @@ export default function ProjectManagement() {
     }
   };
 
+  const startEditingMemberVillages = (member: ProjectTeamMember) => {
+    setEditingTeamMemberId(member.id);
+    const currentList =
+      Array.isArray(member.assignedVillages) && member.assignedVillages.length > 0
+        ? member.assignedVillages
+        : member.assignedVillage
+          ? member.assignedVillage
+              .split(',')
+              .map((v) => v.trim())
+              .filter(Boolean)
+          : [];
+    setEditMemberVillages(currentList);
+    setEditCustomVillage('');
+  };
+
+  const handleSaveMemberVillages = async (member: ProjectTeamMember) => {
+    if (!profile) return;
+    setSavingMemberVillages(true);
+    setNotice(null);
+    try {
+      const updated = await updateProjectTeamMemberRecord(member.projectId, member.id, {
+        assignedVillages: editMemberVillages,
+        assignedVillage: editMemberVillages.join(', '),
+      });
+      if (!updated) {
+        setNotice({ type: 'error', text: 'Team assignment not found.' });
+        return;
+      }
+
+      try {
+        await syncProjectAssignmentToUser({
+          email: member.memberEmail,
+          displayName: member.memberName,
+          role: member.role,
+          organizationId: selectedProject?.organizationId || profile.organizationId || undefined,
+          organizationName: selectedProject?.organizationName || profile.organizationName || undefined,
+          projectId: member.projectId,
+          assignedVillages: editMemberVillages,
+          replaceVillages: true,
+          stateName: selectedProject?.stateName || profile.stateName,
+          districtName: selectedProject?.districtName || profile.districtName,
+          assignedByUid: profile.uid,
+        });
+      } catch (syncErr) {
+        console.warn('Could not sync updated villages to user profile:', syncErr);
+      }
+
+      setTeamMembers((prev) => prev.map((m) => (m.id === member.id ? updated : m)));
+      setEditingTeamMemberId(null);
+      setNotice({
+        type: 'success',
+        text: `Updated assigned villages for ${member.memberName} (${
+          editMemberVillages.length > 0 ? editMemberVillages.join(', ') : 'All Villages'
+        }).`,
+      });
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to update assigned villages.'),
+      });
+    } finally {
+      setSavingMemberVillages(false);
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!deleteTarget || !profile) return;
     setNotice(null);
@@ -738,7 +1076,7 @@ export default function ProjectManagement() {
           resourceId: deleteTarget.id,
           summary: `Deleted organization "${deleteTarget.label}"`,
         });
-        if (selectedOrgId === deleteTarget.id) setSelectedOrgId('ALL');
+        if (selectedOrgId === deleteTarget.id) handleSelectOrg('ALL');
         await loadData();
         await refreshConfig();
       } else if (deleteTarget.type === 'project') {
@@ -807,26 +1145,30 @@ export default function ProjectManagement() {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              resetOrgForm();
-              setShowProjectForm(false);
-              setShowOrgForm(true);
-            }}
-            className="px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition flex items-center gap-1.5 shadow-sm"
-          >
-            <Building2 className="w-4 h-4" />
-            New Organization
-          </button>
-          <button
-            type="button"
-            onClick={openCreateProject}
-            className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition flex items-center gap-1.5 shadow-sm"
-          >
-            <Plus className="w-4 h-4" />
-            New Project
-          </button>
+          {canManageOrgs && (
+            <button
+              type="button"
+              onClick={() => {
+                resetOrgForm();
+                setShowProjectForm(false);
+                setShowOrgForm(true);
+              }}
+              className="px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition flex items-center gap-1.5 shadow-sm"
+            >
+              <Building2 className="w-4 h-4" />
+              New Organization
+            </button>
+          )}
+          {canCreateOrDeleteProject && (
+            <button
+              type="button"
+              onClick={openCreateProject}
+              className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition flex items-center gap-1.5 shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              New Project
+            </button>
+          )}
         </div>
       </div>
 
@@ -857,9 +1199,11 @@ export default function ProjectManagement() {
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-            Registered Organizations ({organizations.length})
+            {isOrganizationLocked
+              ? 'Your Assigned Organization (Isolated Workspace)'
+              : `Registered Organizations (${organizations.length})`}
           </h3>
-          {selectedOrganization && (
+          {selectedOrganization && canManageOrgs && (
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -888,17 +1232,19 @@ export default function ProjectManagement() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setSelectedOrgId('ALL')}
-            className={`px-3 py-2 rounded-lg text-xs font-semibold border transition ${
-              selectedOrgId === 'ALL'
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            All Organizations ({projects.length} Projects)
-          </button>
+          {!isOrganizationLocked && (
+            <button
+              type="button"
+              onClick={() => handleSelectOrg('ALL')}
+              className={`px-3 py-2 rounded-lg text-xs font-semibold border transition ${
+                selectedOrgId === 'ALL'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              All Organizations ({projects.length} Projects)
+            </button>
+          )}
           {organizations.map((org) => {
             const count = projects.filter((p) => p.organizationId === org.id).length;
             const active = selectedOrgId === org.id;
@@ -906,7 +1252,7 @@ export default function ProjectManagement() {
               <button
                 key={org.id}
                 type="button"
-                onClick={() => setSelectedOrgId(org.id)}
+                onClick={() => handleSelectOrg(org.id)}
                 className={`px-3 py-2 rounded-lg text-xs font-semibold border transition inline-flex items-center gap-2 ${
                   active
                     ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
@@ -1090,14 +1436,18 @@ export default function ProjectManagement() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Organization
+                  Organization {organizations.length > 0 && <span className="text-rose-500">*</span>}
                 </label>
                 <select
-                  value={projOrgId}
+                  value={lockedOrgId || projOrgId}
+                  required={organizations.length > 0}
+                  disabled={isOrganizationLocked}
                   onChange={(e) => setProjOrgId(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-600"
                 >
-                  <option value="">-- Independent / Select Organization --</option>
+                  {!isOrganizationLocked && (
+                    <option value="">-- Select Organization --</option>
+                  )}
                   {organizations.map((org) => (
                     <option key={org.id} value={org.id}>
                       {org.name} ({org.code})
@@ -1201,6 +1551,79 @@ export default function ProjectManagement() {
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
+
+            {canCreateOrDeleteProject && (
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-800">
+                    Assign Project Manager(s)
+                  </label>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Select one or more Project Managers (a Project Manager can manage multiple projects with strictly separated records).
+                  </p>
+                </div>
+
+                {eligibleProjectManagers.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {eligibleProjectManagers.map((pm) => {
+                      const norm = pm.email.toLowerCase();
+                      const selected = projManagerEmails.includes(norm);
+                      return (
+                        <button
+                          key={norm}
+                          type="button"
+                          onClick={() =>
+                            setProjManagerEmails((prev) =>
+                              prev.includes(norm)
+                                ? prev.filter((em) => em !== norm)
+                                : [...prev, norm]
+                            )
+                          }
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition inline-flex items-center gap-1.5 ${
+                            selected
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
+                          }`}
+                        >
+                          {selected && <Check className="w-3 h-3" />}
+                          <span>{pm.displayName}</span>
+                          <span className={selected ? 'text-blue-100' : 'text-slate-400'}>
+                            ({pm.email})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Or Assign New Project Manager by Email (Optional)
+                    </label>
+                    <input
+                      type="email"
+                      value={quickPmEmail}
+                      onChange={(e) => setQuickPmEmail(e.target.value)}
+                      placeholder="pm@gmail.com"
+                      className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Project Manager Name (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={quickPmName}
+                      onChange={(e) => setQuickPmName(e.target.value)}
+                      placeholder="e.g., Suresh Patel"
+                      className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="flex justify-end gap-2">
               <button
@@ -1378,20 +1801,22 @@ export default function ProjectManagement() {
                       <Edit2 className="w-3.5 h-3.5" />
                       Update Project Details
                     </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDeleteTarget({
-                          type: 'project',
-                          id: selectedProject.id,
-                          label: selectedProject.name,
-                        })
-                      }
-                      className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold flex items-center gap-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Delete
-                    </button>
+                    {canCreateOrDeleteProject && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({
+                            type: 'project',
+                            id: selectedProject.id,
+                            label: selectedProject.name,
+                          })
+                        }
+                        className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Delete
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1613,19 +2038,22 @@ export default function ProjectManagement() {
                 </div>
               )}
 
-              {/* TAB B: PROJECT TEAM & ROLE ASSIGNMENT */}
+              {/* TAB B: PROJECT TEAM & FIELD WORKER ASSIGNMENT */}
               {detailTab === 'team' && (
                 <div className="space-y-5">
                   <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
                     <div className="flex items-center gap-2 mb-1">
                       <UserPlus className="w-4 h-4 text-blue-600" />
                       <h4 className="text-sm font-bold text-slate-900">
-                        Assign Team Member &amp; Role
+                        {isPmOnly
+                          ? 'Create Team Member / Field Worker'
+                          : 'Assign Team Member, Project Manager or Field Worker'}
                       </h4>
                     </div>
                     <p className="text-[11px] text-slate-500 mb-4">
-                      Assign staff to <strong>{selectedProject.name}</strong> with their role and
-                      optional Tehsil/Block/Cluster/Village responsibility.
+                      Add team members to <strong>{selectedProject.name}</strong> and assign one or{' '}
+                      <strong>multiple villages</strong>. Field Workers can view records of all
+                      villages in this project, and edit forms only for their assigned village(s).
                     </p>
 
                     <form onSubmit={handleAssignTeamMember} className="space-y-3">
@@ -1641,19 +2069,26 @@ export default function ProjectManagement() {
                               if (found) {
                                 setMemberName(found.displayName);
                                 setMemberEmail(found.email);
-                                if (ROLE_HIERARCHY[found.role].level <= actorLevel) {
+                                if (!isPmOnly && ROLE_HIERARCHY[found.role].level <= actorLevel) {
                                   setMemberRole(found.role);
+                                } else if (isPmOnly) {
+                                  setMemberRole('field_worker');
+                                }
+                                if (found.assignedVillages.length > 0) {
+                                  setAssignedVillages(found.assignedVillages);
                                 }
                               }
                             }}
                             className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
                           >
                             <option value="">-- Pick an existing registered user --</option>
-                            {staffList.map((s) => (
-                              <option key={s.email} value={s.email}>
-                                {s.displayName} ({s.email}) — {getRoleMetadata(s.role).label}
-                              </option>
-                            ))}
+                            {staffList
+                              .filter((s) => !isPmOnly || s.role === 'field_worker')
+                              .map((s) => (
+                                <option key={s.email} value={s.email}>
+                                  {s.displayName} ({s.email}) — {getRoleMetadata(s.role).label}
+                                </option>
+                              ))}
                           </select>
                         </div>
                       )}
@@ -1674,14 +2109,14 @@ export default function ProjectManagement() {
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Email <span className="text-rose-500">*</span>
+                            Google Email <span className="text-rose-500">*</span>
                           </label>
                           <input
                             type="email"
                             required
                             value={memberEmail}
                             onChange={(e) => setMemberEmail(e.target.value)}
-                            placeholder="staff@example.com"
+                            placeholder="fieldworker@gmail.com"
                             className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                           />
                         </div>
@@ -1690,9 +2125,10 @@ export default function ProjectManagement() {
                             Project Role
                           </label>
                           <select
-                            value={memberRole}
+                            value={isPmOnly ? 'field_worker' : memberRole}
+                            disabled={isPmOnly}
                             onChange={(e) => setMemberRole(e.target.value as SecurityRole)}
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-600"
                           >
                             {assignableRoles.map((r) => (
                               <option key={r} value={r}>
@@ -1703,10 +2139,10 @@ export default function ProjectManagement() {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Tehsil
+                            Tehsil (Optional Filter)
                           </label>
                           <select
                             value={assignedTehsil}
@@ -1714,7 +2150,6 @@ export default function ProjectManagement() {
                               setAssignedTehsil(e.target.value);
                               setAssignedBlock('');
                               setAssignedCluster('');
-                              setAssignedVillage('');
                             }}
                             className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
                           >
@@ -1728,14 +2163,13 @@ export default function ProjectManagement() {
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Block
+                            Block (Optional Filter)
                           </label>
                           <select
                             value={assignedBlock}
                             onChange={(e) => {
                               setAssignedBlock(e.target.value);
                               setAssignedCluster('');
-                              setAssignedVillage('');
                             }}
                             className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
                           >
@@ -1749,14 +2183,11 @@ export default function ProjectManagement() {
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Cluster
+                            Cluster (Optional Filter)
                           </label>
                           <select
                             value={assignedCluster}
-                            onChange={(e) => {
-                              setAssignedCluster(e.target.value);
-                              setAssignedVillage('');
-                            }}
+                            onChange={(e) => setAssignedCluster(e.target.value)}
                             className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
                           >
                             <option value="">All Clusters</option>
@@ -1767,22 +2198,92 @@ export default function ProjectManagement() {
                             ))}
                           </select>
                         </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Village
+                      </div>
+
+                      {/* Multi-Village Assignment Picker */}
+                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-xs font-bold text-slate-700">
+                            Assigned Editable Villages ({assignedVillages.length} selected)
                           </label>
-                          <select
-                            value={assignedVillage}
-                            onChange={(e) => setAssignedVillage(e.target.value)}
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
-                          >
-                            <option value="">All Villages</option>
-                            {uniqueVillages.map((v) => (
-                              <option key={v} value={v}>
+                          <div className="flex items-center gap-2 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => setAssignedVillages(uniqueVillages)}
+                              className="text-blue-600 hover:underline font-semibold"
+                            >
+                              Select All
+                            </button>
+                            <span className="text-slate-300">|</span>
+                            <button
+                              type="button"
+                              onClick={() => setAssignedVillages([])}
+                              className="text-slate-500 hover:underline font-semibold"
+                            >
+                              Clear
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {Array.from(new Set([...uniqueVillages, ...assignedVillages])).map((v) => {
+                            const selected = assignedVillages.some(
+                              (item) => item.toLowerCase() === v.toLowerCase()
+                            );
+                            return (
+                              <button
+                                key={v}
+                                type="button"
+                                onClick={() =>
+                                  toggleVillageSelection(assignedVillages, setAssignedVillages, v)
+                                }
+                                className={`px-2.5 py-1 rounded text-[11px] font-medium border transition inline-flex items-center gap-1 ${
+                                  selected
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                }`}
+                              >
+                                {selected && <Check className="w-3 h-3" />}
                                 {v}
-                              </option>
-                            ))}
-                          </select>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex items-center gap-2 pt-1">
+                          <input
+                            type="text"
+                            value={customVillageInput}
+                            onChange={(e) => setCustomVillageInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && customVillageInput.trim()) {
+                                e.preventDefault();
+                                toggleVillageSelection(
+                                  assignedVillages,
+                                  setAssignedVillages,
+                                  customVillageInput.trim()
+                                );
+                                setCustomVillageInput('');
+                              }
+                            }}
+                            placeholder="Add another village name..."
+                            className="flex-1 px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!customVillageInput.trim()) return;
+                              toggleVillageSelection(
+                                assignedVillages,
+                                setAssignedVillages,
+                                customVillageInput.trim()
+                              );
+                              setCustomVillageInput('');
+                            }}
+                            className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-lg text-xs font-semibold"
+                          >
+                            + Add Village
+                          </button>
                         </div>
                       </div>
 
@@ -1793,7 +2294,11 @@ export default function ProjectManagement() {
                           className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
                         >
                           <UserPlus className="w-3.5 h-3.5" />
-                          {savingTeam ? 'Assigning...' : 'Assign to Project'}
+                          {savingTeam
+                            ? 'Saving & Syncing...'
+                            : isPmOnly
+                              ? 'Create / Assign Field Worker'
+                              : 'Assign to Project'}
                         </button>
                       </div>
                     </form>
@@ -1803,7 +2308,7 @@ export default function ProjectManagement() {
                   <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
                     <div className="p-4 border-b border-slate-100 flex items-center justify-between">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                        Project Team Members
+                        Project Team Members &amp; Field Workers
                       </h4>
                       <span className="text-xs text-slate-400">{projectTeam.length} assigned</span>
                     </div>
@@ -1818,64 +2323,220 @@ export default function ProjectManagement() {
                             <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
                               <th className="py-2.5 px-4 font-bold">Member</th>
                               <th className="py-2.5 px-4 font-bold">Role</th>
-                              <th className="py-2.5 px-4 font-bold">Assigned Area</th>
+                              <th className="py-2.5 px-4 font-bold">Assigned Villages &amp; Area</th>
                               <th className="py-2.5 px-4 font-bold text-right">Action</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
-                            {projectTeam.map((m) => (
-                              <tr key={m.id} className="hover:bg-slate-50">
-                                <td className="py-2.5 px-4">
-                                  <div className="font-semibold text-slate-800">{m.memberName}</div>
-                                  <div className="text-[11px] text-slate-400">{m.memberEmail}</div>
-                                </td>
-                                <td className="py-2.5 px-4">
-                                  <select
-                                    value={m.role}
-                                    onChange={(e) =>
-                                      void handleUpdateMemberRole(
-                                        m,
-                                        e.target.value as SecurityRole
-                                      )
-                                    }
-                                    className="px-2 py-1 border border-slate-200 rounded text-xs bg-white"
-                                  >
-                                    {assignableRoles.map((r) => (
-                                      <option key={r} value={r}>
-                                        {getRoleMetadata(r).label}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </td>
-                                <td className="py-2.5 px-4 text-slate-600">
-                                  {[
-                                    m.assignedTehsil,
-                                    m.assignedBlock,
-                                    m.assignedCluster,
-                                    m.assignedVillage,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' → ') || 'All Project Areas'}
-                                </td>
-                                <td className="py-2.5 px-4 text-right">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setDeleteTarget({
-                                        type: 'team',
-                                        id: m.id,
-                                        projectId: m.projectId,
-                                        label: m.memberName,
-                                      })
-                                    }
-                                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
-                                    title="Remove team member"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
+                            {projectTeam.map((m) => {
+                              const memberVillageList =
+                                Array.isArray(m.assignedVillages) && m.assignedVillages.length > 0
+                                  ? m.assignedVillages
+                                  : m.assignedVillage
+                                    ? m.assignedVillage
+                                        .split(',')
+                                        .map((v) => v.trim())
+                                        .filter(Boolean)
+                                    : [];
+                              const isEditingVillages = editingTeamMemberId === m.id;
+                              const canPmEditRow = !isPmOnly || m.role === 'field_worker';
+
+                              return (
+                                <React.Fragment key={m.id}>
+                                  <tr className="hover:bg-slate-50">
+                                    <td className="py-2.5 px-4">
+                                      <div className="font-semibold text-slate-800">
+                                        {m.memberName}
+                                      </div>
+                                      <div className="text-[11px] text-slate-400">
+                                        {m.memberEmail}
+                                      </div>
+                                    </td>
+                                    <td className="py-2.5 px-4">
+                                      {isPmOnly ? (
+                                        <span
+                                          className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                            getRoleMetadata(m.role).badgeColor
+                                          }`}
+                                        >
+                                          {getRoleMetadata(m.role).label}
+                                        </span>
+                                      ) : (
+                                        <select
+                                          value={m.role}
+                                          onChange={(e) =>
+                                            void handleUpdateMemberRole(
+                                              m,
+                                              e.target.value as SecurityRole
+                                            )
+                                          }
+                                          className="px-2 py-1 border border-slate-200 rounded text-xs bg-white"
+                                        >
+                                          {assignableRoles.map((r) => (
+                                            <option key={r} value={r}>
+                                              {getRoleMetadata(r).label}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      )}
+                                    </td>
+                                    <td className="py-2.5 px-4 text-slate-600">
+                                      <div className="flex flex-wrap items-center gap-1">
+                                        {memberVillageList.length > 0 ? (
+                                          memberVillageList.map((v) => (
+                                            <span
+                                              key={v}
+                                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold"
+                                            >
+                                              <MapPin className="w-2.5 h-2.5" />
+                                              {v}
+                                            </span>
+                                          ))
+                                        ) : (
+                                          <span className="text-[11px] text-slate-500">
+                                            {[
+                                              m.assignedTehsil,
+                                              m.assignedBlock,
+                                              m.assignedCluster,
+                                            ]
+                                              .filter(Boolean)
+                                              .join(' → ') || 'All Project Villages'}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td className="py-2.5 px-4 text-right whitespace-nowrap space-x-1">
+                                      {canPmEditRow && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            isEditingVillages
+                                              ? setEditingTeamMemberId(null)
+                                              : startEditingMemberVillages(m)
+                                          }
+                                          className="px-2 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded transition"
+                                          title="Edit assigned villages"
+                                        >
+                                          {isEditingVillages ? 'Close' : 'Edit Villages'}
+                                        </button>
+                                      )}
+                                      {canPmEditRow && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setDeleteTarget({
+                                              type: 'team',
+                                              id: m.id,
+                                              projectId: m.projectId,
+                                              label: m.memberName,
+                                            })
+                                          }
+                                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                                          title="Remove team member"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+                                    </td>
+                                  </tr>
+                                  {isEditingVillages && (
+                                    <tr className="bg-blue-50/40">
+                                      <td colSpan={4} className="p-4">
+                                        <div className="space-y-2.5">
+                                          <div className="flex items-center justify-between">
+                                            <span className="text-xs font-bold text-slate-800">
+                                              Assign Multiple Villages for {m.memberName} ({editMemberVillages.length} selected)
+                                            </span>
+                                            <button
+                                              type="button"
+                                              onClick={() => setEditMemberVillages([])}
+                                              className="text-[11px] text-slate-500 hover:underline font-semibold"
+                                            >
+                                              Clear All
+                                            </button>
+                                          </div>
+                                          <div className="flex flex-wrap gap-1.5">
+                                            {Array.from(
+                                              new Set([
+                                                ...allProjectVillageOptions,
+                                                ...editMemberVillages,
+                                              ])
+                                            ).map((v) => {
+                                              const selected = editMemberVillages.some(
+                                                (item) => item.toLowerCase() === v.toLowerCase()
+                                              );
+                                              return (
+                                                <button
+                                                  key={v}
+                                                  type="button"
+                                                  onClick={() =>
+                                                    toggleVillageSelection(
+                                                      editMemberVillages,
+                                                      setEditMemberVillages,
+                                                      v
+                                                    )
+                                                  }
+                                                  className={`px-2 py-1 rounded text-[11px] font-medium border transition ${
+                                                    selected
+                                                      ? 'bg-blue-600 text-white border-blue-600'
+                                                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                                  }`}
+                                                >
+                                                  {v}
+                                                </button>
+                                              );
+                                            })}
+                                          </div>
+                                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                                            <input
+                                              type="text"
+                                              value={editCustomVillage}
+                                              onChange={(e) => setEditCustomVillage(e.target.value)}
+                                              placeholder="Add custom village..."
+                                              className="px-2.5 py-1 border border-slate-200 rounded text-xs bg-white"
+                                            />
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                if (!editCustomVillage.trim()) return;
+                                                toggleVillageSelection(
+                                                  editMemberVillages,
+                                                  setEditMemberVillages,
+                                                  editCustomVillage.trim()
+                                                );
+                                                setEditCustomVillage('');
+                                              }}
+                                              className="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded text-xs font-semibold"
+                                            >
+                                              + Add
+                                            </button>
+                                            <div className="ml-auto flex items-center gap-2">
+                                              <button
+                                                type="button"
+                                                onClick={() => setEditingTeamMemberId(null)}
+                                                className="px-3 py-1 bg-white border border-slate-200 text-slate-600 rounded text-xs font-semibold"
+                                              >
+                                                Cancel
+                                              </button>
+                                              <button
+                                                type="button"
+                                                disabled={savingMemberVillages}
+                                                onClick={() => void handleSaveMemberVillages(m)}
+                                                className="px-3 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded text-xs font-semibold"
+                                              >
+                                                {savingMemberVillages
+                                                  ? 'Saving...'
+                                                  : 'Save Villages'}
+                                              </button>
+                                            </div>
+                                          </div>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )}
+                                </React.Fragment>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>

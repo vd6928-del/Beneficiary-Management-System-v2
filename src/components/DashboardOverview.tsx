@@ -5,6 +5,7 @@
 
 import React, { useMemo } from 'react';
 import { VILLAGES } from '../types';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
   type FilteredAnalyticsResult,
   type FormSelectionKey,
@@ -64,15 +65,20 @@ export default function DashboardOverview({
   canSeedOrReset = false,
   roleLabel,
 }: DashboardOverviewProps) {
+  const { activeOrganization, isOrganizationLocked } = usePortalConfig();
   const { filtered, totals, formSummaries } = analytics;
 
   const hasActiveFilters =
+    (!isOrganizationLocked && filters.organization !== 'ALL') ||
     filters.state !== 'ALL' ||
     filters.district !== 'ALL' ||
     filters.project !== 'ALL' ||
     filters.village !== 'ALL';
 
   const activeScopeParts = [
+    filters.organization !== 'ALL'
+      ? `Organization: ${activeOrganization?.name || 'Selected Organization'}`
+      : null,
     filters.state !== 'ALL' ? `State: ${filters.state}` : null,
     filters.district !== 'ALL' ? `District: ${filters.district}` : null,
     filters.project !== 'ALL' ? 'Project Filter Active' : null,
@@ -244,6 +250,7 @@ export default function DashboardOverview({
         <div className="space-y-1">
           <div className="text-xs font-medium text-slate-500">
             Rural Development & CRA Monitoring
+            {activeOrganization ? ` · ${activeOrganization.name}` : ''}
             {roleLabel ? ` · ${roleLabel}` : ''}
             {` · ${totals.totalFormsConfigured} Forms Configured`}
           </div>

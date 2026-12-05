@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Shield,
   UserPlus,
@@ -16,6 +16,8 @@ import {
   AlertCircle,
   Lock,
   RefreshCw,
+  Building2,
+  FolderKanban,
 } from 'lucide-react';
 import {
   ROLE_HIERARCHY,
@@ -30,12 +32,13 @@ import {
   type UserProfile,
 } from '../types';
 import { useAuth } from '../contexts/AuthContext';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
   deleteRoleInvitationById,
   inviteOrUpdateUserRole,
-  listAllUsers,
   listAuditLogs,
-  listRoleInvitations,
+  listInvitationsForActor,
+  listUsersForActor,
   recordAuditLog,
   updateUserSecurityProfile,
 } from '../db/users';
@@ -43,7 +46,20 @@ import { formatFirestoreUserMessage } from '../services/firestoreService';
 
 export default function SecurityAccessPanel() {
   const { profile, permissions, refreshProfile } = useAuth();
+  const {
+    organizations,
+    projects,
+    scopedProjects,
+    projectLocations,
+    scopedProjectLocations,
+    allVillages,
+  } = usePortalConfig();
+
   const canManageUsers = Boolean(permissions?.canManageUsers);
+  const canManageFieldWorkers = Boolean(permissions?.canManageFieldWorkers);
+  const isPmScopedMode = profile?.role === 'project_manager';
+  const canAssignMembers = canManageUsers || canManageFieldWorkers;
+  const canViewAuditLogs = Boolean(permissions?.canViewAuditLogs);
 
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [invitations, setInvitations] = useState<RoleInvitation[]>([]);
@@ -61,26 +77,42 @@ export default function SecurityAccessPanel() {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState<SecurityRole>('field_worker');
-  const [inviteState, setInviteState] = useState('Madhya Pradesh');
-  const [inviteDistrict, setInviteDistrict] = useState('Mandla');
+  const [inviteOrgId, setInviteOrgId] = useState<string>(
+    isPmScopedMode ? profile?.organizationId || '' : ''
+  );
+  const [inviteProjectIds, setInviteProjectIds] = useState<string[]>([]);
+  const [inviteState, setInviteState] = useState(profile?.stateName || 'Madhya Pradesh');
+  const [inviteDistrict, setInviteDistrict] = useState(profile?.districtName || 'Mandla');
   const [inviteVillages, setInviteVillages] = useState<string[]>([]);
+  const [inviteCustomVillage, setInviteCustomVillage] = useState('');
   const [savingInvite, setSavingInvite] = useState(false);
 
-  // Editing existing user's village scope
+  // Editing existing user's project, village & organization scope
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editRole, setEditRole] = useState<SecurityRole>('field_worker');
+  const [editOrgId, setEditOrgId] = useState<string>('');
+  const [editProjectIds, setEditProjectIds] = useState<string[]>([]);
   const [editState, setEditState] = useState('Madhya Pradesh');
   const [editDistrict, setEditDistrict] = useState('Mandla');
   const [editVillages, setEditVillages] = useState<string[]>([]);
+  const [editCustomVillage, setEditCustomVillage] = useState('');
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (isPmScopedMode) {
+      setInviteRole('field_worker');
+      setInviteOrgId(profile?.organizationId || '');
+    }
+  }, [isPmScopedMode, profile?.organizationId]);
+
   const fetchSecurityData = useCallback(async () => {
+    if (!profile) return;
     setLoading(true);
     try {
       const [userList, invitationList, logsList] = await Promise.all([
-        listAllUsers(),
-        listRoleInvitations(),
-        listAuditLogs(100),
+        listUsersForActor(profile),
+        listInvitationsForActor(profile),
+        canViewAuditLogs ? listAuditLogs(100) : Promise.resolve([] as AuditLogEntry[]),
       ]);
       setUsers(userList);
       setInvitations(invitationList);
@@ -97,21 +129,92 @@ export default function SecurityAccessPanel() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [profile, canViewAuditLogs]);
 
   useEffect(() => {
     fetchSecurityData();
   }, [fetchSecurityData]);
 
-  const toggleVillage = (
+  // Available projects for Invite & Edit forms (filtered by selected Org, or PM's assigned projects)
+  const inviteAvailableProjects = useMemo(() => {
+    if (isPmScopedMode) return scopedProjects;
+    if (!inviteOrgId) return projects;
+    return projects.filter((p) => p.organizationId === inviteOrgId);
+  }, [isPmScopedMode, scopedProjects, projects, inviteOrgId]);
+
+  const editAvailableProjects = useMemo(() => {
+    if (isPmScopedMode) return scopedProjects;
+    if (!editOrgId) return projects;
+    return projects.filter((p) => p.organizationId === editOrgId);
+  }, [isPmScopedMode, scopedProjects, projects, editOrgId]);
+
+  // Dynamic Village list from selected projects' locations + portal villages
+  const buildVillageOptions = useCallback(
+    (selectedProjIds: string[]) => {
+      const sourceLocs = isPmScopedMode ? scopedProjectLocations : projectLocations;
+      const filteredLocs =
+        selectedProjIds.length > 0
+          ? sourceLocs.filter((l) => selectedProjIds.includes(l.projectId))
+          : sourceLocs;
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const v of [
+        ...filteredLocs.map((l) => l.village),
+        ...(selectedProjIds.length === 0 ? allVillages : []),
+        ...VILLAGES,
+      ]) {
+        const trimmed = v.trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          out.push(trimmed);
+        }
+      }
+      return out;
+    },
+    [isPmScopedMode, scopedProjectLocations, projectLocations, allVillages]
+  );
+
+  const inviteVillageOptions = useMemo(
+    () => buildVillageOptions(inviteProjectIds),
+    [buildVillageOptions, inviteProjectIds]
+  );
+  const editVillageOptions = useMemo(
+    () => buildVillageOptions(editProjectIds),
+    [buildVillageOptions, editProjectIds]
+  );
+
+  const projectNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of projects) {
+      map.set(p.id, p.name);
+    }
+    for (const p of scopedProjects) {
+      map.set(p.id, p.name);
+    }
+    return map;
+  }, [projects, scopedProjects]);
+
+  const toggleSelection = (
     list: string[],
     setter: React.Dispatch<React.SetStateAction<string[]>>,
-    village: string
+    value: string,
+    caseInsensitive = false
   ) => {
-    if (list.includes(village)) {
-      setter(list.filter((v) => v !== village));
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    const exists = caseInsensitive
+      ? list.some((v) => v.toLowerCase() === trimmed.toLowerCase())
+      : list.includes(trimmed);
+    if (exists) {
+      setter(
+        list.filter((v) =>
+          caseInsensitive ? v.toLowerCase() !== trimmed.toLowerCase() : v !== trimmed
+        )
+      );
     } else {
-      setter([...list, village]);
+      setter([...list, trimmed]);
     }
   };
 
@@ -123,14 +226,43 @@ export default function SecurityAccessPanel() {
 
     try {
       const normalizedEmail = inviteEmail.trim().toLowerCase();
+      const effectiveRole: SecurityRole = isPmScopedMode ? 'field_worker' : inviteRole;
+      const effectiveOrgId = isPmScopedMode
+        ? profile.organizationId || ''
+        : effectiveRole === 'admin'
+          ? ''
+          : inviteOrgId;
+      const selectedInviteOrg = effectiveOrgId
+        ? organizations.find((o) => o.id === effectiveOrgId) || null
+        : null;
+      const effectiveProjectIds =
+        effectiveRole === 'admin' || effectiveRole === 'state_incharge'
+          ? []
+          : isPmScopedMode && inviteProjectIds.length === 0
+            ? scopedProjects.map((p) => p.id)
+            : inviteProjectIds;
+
       const result = await inviteOrUpdateUserRole({
         email: normalizedEmail,
         displayName: inviteName.trim(),
-        role: inviteRole,
+        role: effectiveRole,
+        organizationId: selectedInviteOrg
+          ? selectedInviteOrg.id
+          : isPmScopedMode
+            ? profile.organizationId || null
+            : null,
+        organizationName: selectedInviteOrg
+          ? selectedInviteOrg.name
+          : isPmScopedMode
+            ? profile.organizationName || null
+            : null,
+        assignedProjectIds: effectiveProjectIds,
         stateName: inviteState.trim() || 'Madhya Pradesh',
         districtName: inviteDistrict.trim() || 'Mandla',
         assignedVillages:
-          inviteRole === 'admin' || inviteRole === 'state_incharge' ? [] : inviteVillages,
+          effectiveRole === 'admin' || effectiveRole === 'state_incharge'
+            ? []
+            : inviteVillages,
         invitedByUid: profile.uid,
       });
 
@@ -141,20 +273,27 @@ export default function SecurityAccessPanel() {
         action: 'INVITE_USER',
         resourceType: 'user_security',
         resourceId: normalizedEmail,
-        summary: `Assigned ${getRoleMetadata(inviteRole).label} access to ${normalizedEmail}`,
+        summary: `Assigned ${getRoleMetadata(effectiveRole).label} access to ${normalizedEmail}${
+          selectedInviteOrg ? ` (${selectedInviteOrg.name})` : ''
+        }${
+          effectiveProjectIds.length > 0 ? ` · ${effectiveProjectIds.length} Project(s)` : ''
+        }`,
       });
 
       setStatusMessage({
         type: 'success',
         text:
           result.kind === 'user_updated'
-            ? `Updated security level for ${normalizedEmail}.`
-            : `Pre-authorized ${normalizedEmail} as ${getRoleMetadata(inviteRole).label}.`,
+            ? `Updated access for ${normalizedEmail}.`
+            : `Pre-authorized ${normalizedEmail} as ${getRoleMetadata(effectiveRole).label}.`,
       });
       setInviteEmail('');
       setInviteName('');
       setInviteRole('field_worker');
+      if (!isPmScopedMode) setInviteOrgId('');
+      setInviteProjectIds([]);
       setInviteVillages([]);
+      setInviteCustomVillage('');
       await fetchSecurityData();
       await refreshProfile();
     } catch (err: any) {
@@ -173,9 +312,12 @@ export default function SecurityAccessPanel() {
   const startEditingUser = (u: UserProfile) => {
     setEditingUserId(u.id);
     setEditRole(u.role);
+    setEditOrgId(u.organizationId || '');
+    setEditProjectIds(u.assignedProjectIds || []);
     setEditState(u.stateName || 'Madhya Pradesh');
     setEditDistrict(u.districtName || 'Mandla');
     setEditVillages(u.assignedVillages || []);
+    setEditCustomVillage('');
   };
 
   const handleSaveUserEdit = async (targetUser: UserProfile) => {
@@ -183,12 +325,35 @@ export default function SecurityAccessPanel() {
     setSavingUserId(targetUser.id);
     setStatusMessage(null);
     try {
+      const effectiveRole: SecurityRole = isPmScopedMode ? targetUser.role : editRole;
+      const effectiveOrgId = isPmScopedMode
+        ? profile.organizationId || targetUser.organizationId || ''
+        : effectiveRole === 'admin'
+          ? ''
+          : editOrgId;
+      const selectedEditOrg = effectiveOrgId
+        ? organizations.find((o) => o.id === effectiveOrgId) || null
+        : null;
+      const effectiveProjectIds =
+        effectiveRole === 'admin' || effectiveRole === 'state_incharge' ? [] : editProjectIds;
+
       const updated = await updateUserSecurityProfile(targetUser.id, {
-        role: editRole,
+        ...(isPmScopedMode ? {} : { role: effectiveRole }),
+        organizationId: selectedEditOrg
+          ? selectedEditOrg.id
+          : isPmScopedMode
+            ? profile.organizationId || null
+            : null,
+        organizationName: selectedEditOrg
+          ? selectedEditOrg.name
+          : isPmScopedMode
+            ? profile.organizationName || null
+            : null,
+        assignedProjectIds: effectiveProjectIds,
         stateName: editState,
         districtName: editDistrict,
         assignedVillages:
-          editRole === 'admin' || editRole === 'state_incharge' ? [] : editVillages,
+          effectiveRole === 'admin' || effectiveRole === 'state_incharge' ? [] : editVillages,
       });
       if (!updated) {
         setStatusMessage({ type: 'error', text: 'User not found.' });
@@ -210,7 +375,7 @@ export default function SecurityAccessPanel() {
       setEditingUserId(null);
       setStatusMessage({
         type: 'success',
-        text: `Updated ${targetUser.email} to ${getRoleMetadata(editRole).label}.`,
+        text: `Updated ${targetUser.email} (${getRoleMetadata(effectiveRole).label}).`,
       });
       await fetchSecurityData();
       await refreshProfile();
@@ -292,12 +457,14 @@ export default function SecurityAccessPanel() {
           </div>
           <div>
             <h2 className="text-lg font-bold text-slate-900">
-              Security Levels & Access Control
+              {isPmScopedMode
+                ? 'Team Members & Field Workers Management'
+                : 'Security Levels & Access Control'}
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              Manage 4-tier security access across <strong>Admin</strong>,{' '}
-              <strong>State Incharge</strong>, <strong>Project Manager</strong>, and{' '}
-              <strong>Field Worker</strong> roles with village-level scoping and audit logging.
+              {isPmScopedMode
+                ? 'Create Field Workers for your assigned project(s) and assign multiple editable villages. Field Workers can view records of all project villages and edit forms only for their assigned village(s).'
+                : 'Manage 4-tier security access across Admin, State Incharge, Project Manager (multi-project), and Field Worker (multi-village) roles with strict organization & project data isolation.'}
             </p>
           </div>
         </div>
@@ -350,7 +517,7 @@ export default function SecurityAccessPanel() {
           }`}
         >
           <Users className="w-3.5 h-3.5" />
-          Team & Role Assignments ({users.length})
+          {isPmScopedMode ? `Field Workers (${users.length})` : `Team & Role Assignments (${users.length})`}
         </button>
         <button
           onClick={() => setSubTab('matrix')}
@@ -363,24 +530,26 @@ export default function SecurityAccessPanel() {
           <Lock className="w-3.5 h-3.5" />
           4-Level Permission Matrix
         </button>
-        <button
-          onClick={() => setSubTab('audit')}
-          className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${
-            subTab === 'audit'
-              ? 'bg-slate-900 text-white'
-              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-          }`}
-        >
-          <Activity className="w-3.5 h-3.5" />
-          Security Audit Logs ({auditLogs.length})
-        </button>
+        {canViewAuditLogs && (
+          <button
+            onClick={() => setSubTab('audit')}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${
+              subTab === 'audit'
+                ? 'bg-slate-900 text-white'
+                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5" />
+            Security Audit Logs ({auditLogs.length})
+          </button>
+        )}
       </div>
 
       {/* SUB-TAB 1: TEAM & ROLE ASSIGNMENTS */}
       {subTab === 'team' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Assign / Pre-Authorize Form (Admin Only) */}
-          {canManageUsers && (
+          {/* Assign / Pre-Authorize Form (Admin + Project Manager) */}
+          {canAssignMembers && (
             <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
               <div className="flex items-center gap-2.5 mb-5">
                 <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center">
@@ -388,10 +557,12 @@ export default function SecurityAccessPanel() {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
-                    Assign Security Level
+                    {isPmScopedMode ? 'Create / Invite Field Worker' : 'Assign Security Level'}
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Pre-authorize a Google email or update an existing team member.
+                    {isPmScopedMode
+                      ? 'Pre-authorize a Field Worker with multiple projects & editable villages.'
+                      : 'Pre-authorize a Google email or update an existing team member.'}
                   </p>
                 </div>
               </div>
@@ -429,17 +600,86 @@ export default function SecurityAccessPanel() {
                     Security Level <span className="text-rose-500">*</span>
                   </label>
                   <select
-                    value={inviteRole}
+                    value={isPmScopedMode ? 'field_worker' : inviteRole}
+                    disabled={isPmScopedMode}
                     onChange={(e) => setInviteRole(e.target.value as SecurityRole)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-600"
                   >
-                    {SECURITY_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {ROLE_HIERARCHY[r].shortLabel} — {ROLE_HIERARCHY[r].scopeSummary}
-                      </option>
-                    ))}
+                    {(isPmScopedMode ? (['field_worker'] as SecurityRole[]) : SECURITY_ROLES).map(
+                      (r) => (
+                        <option key={r} value={r}>
+                          {ROLE_HIERARCHY[r].shortLabel} — {ROLE_HIERARCHY[r].scopeSummary}
+                        </option>
+                      )
+                    )}
                   </select>
                 </div>
+
+                {!isPmScopedMode && inviteRole !== 'admin' && organizations.length > 0 && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
+                      <Building2 className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>Assigned Organization (Data Isolation)</span>
+                    </label>
+                    <select
+                      value={inviteOrgId}
+                      onChange={(e) => {
+                        setInviteOrgId(e.target.value);
+                        setInviteProjectIds([]);
+                      }}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="">All Organizations (Unrestricted)</option>
+                      {organizations.map((org) => (
+                        <option key={org.id} value={org.id}>
+                          {org.name} ({org.code})
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      Assigning an organization locks this user strictly to that organization&apos;s records, projects, and forms.
+                    </p>
+                  </div>
+                )}
+
+                {(isPmScopedMode ||
+                  inviteRole === 'project_manager' ||
+                  inviteRole === 'field_worker') &&
+                  inviteAvailableProjects.length > 0 && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1">
+                        <FolderKanban className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>
+                          Assigned Projects ({inviteProjectIds.length} selected — multi-project supported)
+                        </span>
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {inviteAvailableProjects.map((p) => {
+                          const selected = inviteProjectIds.includes(p.id);
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() =>
+                                toggleSelection(inviteProjectIds, setInviteProjectIds, p.id)
+                              }
+                              className={`px-2.5 py-1 rounded text-[11px] font-medium border transition inline-flex items-center gap-1 ${
+                                selected
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                              }`}
+                            >
+                              {selected && <Check className="w-3 h-3" />}
+                              <span>{p.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-1">
+                        Select one or more projects. Each project&apos;s records remain strictly separated.
+                      </p>
+                    </div>
+                  )}
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -466,19 +706,27 @@ export default function SecurityAccessPanel() {
                   </div>
                 </div>
 
-                {(inviteRole === 'project_manager' || inviteRole === 'field_worker') && (
+                {(isPmScopedMode ||
+                  inviteRole === 'project_manager' ||
+                  inviteRole === 'field_worker') && (
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Assigned Villages (leave empty for all 8 villages)
+                      {isPmScopedMode || inviteRole === 'field_worker'
+                        ? `Assigned Editable Villages (${inviteVillages.length} selected)`
+                        : 'Assigned Villages (leave empty for all villages)'}
                     </label>
                     <div className="flex flex-wrap gap-1.5">
-                      {VILLAGES.map((v) => {
-                        const selected = inviteVillages.includes(v);
+                      {Array.from(new Set([...inviteVillageOptions, ...inviteVillages])).map((v) => {
+                        const selected = inviteVillages.some(
+                          (item) => item.toLowerCase() === v.toLowerCase()
+                        );
                         return (
                           <button
                             key={v}
                             type="button"
-                            onClick={() => toggleVillage(inviteVillages, setInviteVillages, v)}
+                            onClick={() =>
+                              toggleSelection(inviteVillages, setInviteVillages, v, true)
+                            }
                             className={`px-2.5 py-1 rounded text-[11px] font-medium border transition ${
                               selected
                                 ? 'bg-blue-600 text-white border-blue-600'
@@ -490,6 +738,36 @@ export default function SecurityAccessPanel() {
                         );
                       })}
                     </div>
+                    <div className="flex items-center gap-2 mt-2">
+                      <input
+                        type="text"
+                        value={inviteCustomVillage}
+                        onChange={(e) => setInviteCustomVillage(e.target.value)}
+                        placeholder="Add another village..."
+                        className="flex-1 px-2.5 py-1 border border-slate-200 rounded text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!inviteCustomVillage.trim()) return;
+                          toggleSelection(
+                            inviteVillages,
+                            setInviteVillages,
+                            inviteCustomVillage.trim(),
+                            true
+                          );
+                          setInviteCustomVillage('');
+                        }}
+                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-xs font-semibold"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                    {(isPmScopedMode || inviteRole === 'field_worker') && (
+                      <p className="text-[10px] text-slate-500 mt-1">
+                        Field Workers can view records across all villages of their assigned project(s), but can edit forms only for their assigned village(s).
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -499,7 +777,11 @@ export default function SecurityAccessPanel() {
                   className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-xs font-semibold transition flex items-center justify-center gap-2"
                 >
                   <Check className="w-4 h-4" />
-                  {savingInvite ? 'Saving Assignment...' : 'Save Security Assignment'}
+                  {savingInvite
+                    ? 'Saving Assignment...'
+                    : isPmScopedMode
+                      ? 'Save Field Worker Access'
+                      : 'Save Security Assignment'}
                 </button>
               </form>
             </div>
@@ -508,19 +790,23 @@ export default function SecurityAccessPanel() {
           {/* Active Users + Pending Invitations */}
           <div
             className={`${
-              canManageUsers ? 'lg:col-span-7' : 'lg:col-span-12'
+              canAssignMembers ? 'lg:col-span-7' : 'lg:col-span-12'
             } space-y-6`}
           >
             <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
-                    Registered Accounts ({users.length})
+                    {isPmScopedMode
+                      ? `Registered Field Workers (${users.length})`
+                      : `Registered Accounts (${users.length})`}
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     {canManageUsers
-                      ? 'Update any account role, village boundary, or active status.'
-                      : 'Read-only State Incharge oversight of registered portal accounts.'}
+                      ? 'Update any account role, assigned projects, village boundaries, or active status.'
+                      : isPmScopedMode
+                        ? 'Manage Field Workers assigned to your organization and project(s).'
+                        : 'Read-only State Incharge oversight of registered portal accounts.'}
                   </p>
                 </div>
               </div>
@@ -530,6 +816,11 @@ export default function SecurityAccessPanel() {
                   const meta = getRoleMetadata(u.role);
                   const isEditing = editingUserId === u.id;
                   const isSelf = profile?.uid === u.uid;
+                  const canEditThisUser =
+                    canManageUsers || (isPmScopedMode && u.role === 'field_worker');
+                  const assignedProjNames = (u.assignedProjectIds || [])
+                    .map((pid) => projectNameMap.get(pid) || pid)
+                    .filter(Boolean);
 
                   return (
                     <div
@@ -563,20 +854,40 @@ export default function SecurityAccessPanel() {
                             )}
                           </div>
                           <p className="text-xs text-slate-500">{u.email}</p>
-                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 pt-0.5">
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 pt-0.5">
                             <span>
                               {u.districtName}, {u.stateName}
                             </span>
+                            {u.organizationId && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">
+                                <Building2 className="w-3 h-3 text-indigo-600" />
+                                {u.organizationName ||
+                                  organizations.find((o) => o.id === u.organizationId)?.name ||
+                                  'Assigned Org'}
+                              </span>
+                            )}
+                            {assignedProjNames.map((pName) => (
+                              <span
+                                key={pName}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold"
+                              >
+                                <FolderKanban className="w-3 h-3 text-emerald-600" />
+                                {pName}
+                              </span>
+                            ))}
                             <span className="inline-flex items-center gap-1">
                               <MapPin className="w-3 h-3 text-blue-500" />
-                              {meta.permissions.canViewAllVillages || u.assignedVillages.length === 0
-                                ? 'All 8 Villages'
-                                : u.assignedVillages.join(', ')}
+                              {u.role === 'field_worker' && u.assignedVillages.length > 0
+                                ? `Edit: ${u.assignedVillages.join(', ')}`
+                                : meta.permissions.canViewAllVillages ||
+                                    u.assignedVillages.length === 0
+                                  ? 'All Villages'
+                                  : u.assignedVillages.join(', ')}
                             </span>
                           </div>
                         </div>
 
-                        {canManageUsers && !isEditing && (
+                        {canEditThisUser && !isEditing && (
                           <div className="flex items-center gap-2 shrink-0">
                             <button
                               onClick={() => startEditingUser(u)}
@@ -599,7 +910,7 @@ export default function SecurityAccessPanel() {
                         )}
                       </div>
 
-                      {canManageUsers && isEditing && (
+                      {canEditThisUser && isEditing && (
                         <div className="mt-4 pt-4 border-t border-slate-100 space-y-3">
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
@@ -607,11 +918,15 @@ export default function SecurityAccessPanel() {
                                 Security Level
                               </label>
                               <select
-                                value={editRole}
+                                value={isPmScopedMode ? u.role : editRole}
+                                disabled={isPmScopedMode}
                                 onChange={(e) => setEditRole(e.target.value as SecurityRole)}
-                                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
+                                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white disabled:bg-slate-100"
                               >
-                                {SECURITY_ROLES.map((r) => (
+                                {(isPmScopedMode
+                                  ? ([u.role] as SecurityRole[])
+                                  : SECURITY_ROLES
+                                ).map((r) => (
                                   <option key={r} value={r}>
                                     {ROLE_HIERARCHY[r].shortLabel}
                                   </option>
@@ -642,29 +957,127 @@ export default function SecurityAccessPanel() {
                             </div>
                           </div>
 
-                          {(editRole === 'project_manager' || editRole === 'field_worker') && (
+                          {!isPmScopedMode && editRole !== 'admin' && organizations.length > 0 && (
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1 flex items-center gap-1">
+                                <Building2 className="w-3 h-3 text-indigo-600" />
+                                <span>Assigned Organization (Data Isolation)</span>
+                              </label>
+                              <select
+                                value={editOrgId}
+                                onChange={(e) => {
+                                  setEditOrgId(e.target.value);
+                                  setEditProjectIds([]);
+                                }}
+                                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
+                              >
+                                <option value="">All Organizations (Unrestricted)</option>
+                                {organizations.map((org) => (
+                                  <option key={org.id} value={org.id}>
+                                    {org.name} ({org.code})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
+                          {(isPmScopedMode ||
+                            editRole === 'project_manager' ||
+                            editRole === 'field_worker') &&
+                            editAvailableProjects.length > 0 && (
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-600 mb-1.5 flex items-center gap-1">
+                                  <FolderKanban className="w-3 h-3 text-emerald-600" />
+                                  <span>
+                                    Assigned Projects ({editProjectIds.length} selected)
+                                  </span>
+                                </label>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {editAvailableProjects.map((p) => {
+                                    const selected = editProjectIds.includes(p.id);
+                                    return (
+                                      <button
+                                        key={p.id}
+                                        type="button"
+                                        onClick={() =>
+                                          toggleSelection(
+                                            editProjectIds,
+                                            setEditProjectIds,
+                                            p.id
+                                          )
+                                        }
+                                        className={`px-2 py-1 rounded text-[11px] font-medium border transition ${
+                                          selected
+                                            ? 'bg-emerald-600 text-white border-emerald-600'
+                                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                        }`}
+                                      >
+                                        {p.name}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+
+                          {(isPmScopedMode ||
+                            editRole === 'project_manager' ||
+                            editRole === 'field_worker') && (
                             <div>
                               <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">
-                                Assigned Villages (empty = all villages)
+                                {isPmScopedMode || editRole === 'field_worker'
+                                  ? `Assigned Editable Villages (${editVillages.length} selected)`
+                                  : 'Assigned Villages (empty = all villages)'}
                               </label>
                               <div className="flex flex-wrap gap-1.5">
-                                {VILLAGES.map((v) => {
-                                  const selected = editVillages.includes(v);
-                                  return (
-                                    <button
-                                      key={v}
-                                      type="button"
-                                      onClick={() => toggleVillage(editVillages, setEditVillages, v)}
-                                      className={`px-2 py-1 rounded text-[11px] font-medium border transition ${
-                                        selected
-                                          ? 'bg-blue-600 text-white border-blue-600'
-                                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                                      }`}
-                                    >
-                                      {v}
-                                    </button>
-                                  );
-                                })}
+                                {Array.from(new Set([...editVillageOptions, ...editVillages])).map(
+                                  (v) => {
+                                    const selected = editVillages.some(
+                                      (item) => item.toLowerCase() === v.toLowerCase()
+                                    );
+                                    return (
+                                      <button
+                                        key={v}
+                                        type="button"
+                                        onClick={() =>
+                                          toggleSelection(editVillages, setEditVillages, v, true)
+                                        }
+                                        className={`px-2 py-1 rounded text-[11px] font-medium border transition ${
+                                          selected
+                                            ? 'bg-blue-600 text-white border-blue-600'
+                                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                        }`}
+                                      >
+                                        {v}
+                                      </button>
+                                    );
+                                  }
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 mt-2">
+                                <input
+                                  type="text"
+                                  value={editCustomVillage}
+                                  onChange={(e) => setEditCustomVillage(e.target.value)}
+                                  placeholder="Add another village..."
+                                  className="flex-1 px-2 py-1 border border-slate-200 rounded text-xs"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!editCustomVillage.trim()) return;
+                                    toggleSelection(
+                                      editVillages,
+                                      setEditVillages,
+                                      editCustomVillage.trim(),
+                                      true
+                                    );
+                                    setEditCustomVillage('');
+                                  }}
+                                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-xs font-semibold"
+                                >
+                                  + Add
+                                </button>
                               </div>
                             </div>
                           )}
@@ -707,13 +1120,16 @@ export default function SecurityAccessPanel() {
                 <div className="space-y-2.5">
                   {invitations.map((inv) => {
                     const meta = getRoleMetadata(inv.role);
+                    const invProjNames = (inv.assignedProjectIds || [])
+                      .map((pid) => projectNameMap.get(pid) || pid)
+                      .filter(Boolean);
                     return (
                       <div
                         key={inv.id}
                         className="p-3.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 flex items-center justify-between gap-3"
                       >
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="text-xs font-bold text-slate-800">
                               {inv.email}
                             </span>
@@ -725,13 +1141,23 @@ export default function SecurityAccessPanel() {
                           </div>
                           <p className="text-[11px] text-slate-500 mt-0.5">
                             {inv.displayName ? `${inv.displayName} · ` : ''}
+                            {inv.organizationId
+                              ? `Org: ${
+                                  inv.organizationName ||
+                                  organizations.find((o) => o.id === inv.organizationId)?.name ||
+                                  inv.organizationId
+                                } · `
+                              : ''}
+                            {invProjNames.length > 0
+                              ? `Projects: ${invProjNames.join(', ')} · `
+                              : ''}
                             Villages:{' '}
                             {inv.assignedVillages.length === 0
                               ? 'All Villages'
                               : inv.assignedVillages.join(', ')}
                           </p>
                         </div>
-                        {canManageUsers && (
+                        {(canManageUsers || (isPmScopedMode && inv.role === 'field_worker')) && (
                           <button
                             onClick={() => handleDeleteInvitation(inv.id)}
                             className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
@@ -780,19 +1206,23 @@ export default function SecurityAccessPanel() {
               <tbody className="divide-y divide-slate-100">
                 {[
                   {
-                    label: 'State-Wide Village Access (All 8 Villages)',
+                    label: 'Create & Manage Multiple Organizations (Isolated Records)',
+                    key: 'canManageOrganizations' as const,
+                  },
+                  {
+                    label: 'View Records Across All Villages in Assigned Project(s)',
                     key: 'canViewAllVillages' as const,
                   },
                   {
-                    label: 'Register Beneficiaries & Submit Forms 1–7',
+                    label: 'Register Beneficiaries & Submit Forms (Own Assigned Villages for FW)',
                     key: 'canCreateRecords' as const,
                   },
                   {
-                    label: 'Edit Own Submitted Records',
+                    label: 'Edit Forms for Assigned Village(s) / Own Records',
                     key: 'canEditOwnRecords' as const,
                   },
                   {
-                    label: 'Edit Any Record in Scope',
+                    label: 'Edit Any Record Across All Villages in Project Scope',
                     key: 'canEditAnyRecord' as const,
                   },
                   {
@@ -800,11 +1230,15 @@ export default function SecurityAccessPanel() {
                     key: 'canDeleteRecords' as const,
                   },
                   {
-                    label: 'Create Projects, Assign Teams & Add Tehsil/Block/Cluster/Village',
+                    label: 'Manage Multiple Projects & Tehsil/Block/Cluster/Village Setup',
                     key: 'canManageProjects' as const,
                   },
                   {
-                    label: 'Design & Manage Temporary Data Collection Forms',
+                    label: 'Create Team Members & Field Workers (Multi-Village Assignment)',
+                    key: 'canManageFieldWorkers' as const,
+                  },
+                  {
+                    label: 'Design, Archive & Manage Project-Specific Temporary Forms',
                     key: 'canDesignTempForms' as const,
                   },
                   {
@@ -816,11 +1250,11 @@ export default function SecurityAccessPanel() {
                     key: 'canBackupDatabase' as const,
                   },
                   {
-                    label: 'View Team Directory & Audit Logs',
+                    label: 'View Audit Logs & Full Team Directory',
                     key: 'canViewAuditLogs' as const,
                   },
                   {
-                    label: 'Assign & Modify User Security Levels',
+                    label: 'Assign Project Managers & Modify Any User Security Level',
                     key: 'canManageUsers' as const,
                   },
                   {

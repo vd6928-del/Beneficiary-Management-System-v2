@@ -3,17 +3,19 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   Calendar,
   Check,
   FolderKanban,
+  Lock,
   Plus,
   Settings2,
   Trash2,
   X,
 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 
 export const YEAR_OPTIONS = [
@@ -100,6 +102,7 @@ export function ManagedDropdown({
   className = '',
   accentRingClass = 'focus:ring-blue-500',
 }: ManagedDropdownProps) {
+  const { profile } = useAuth();
   const {
     getOptions,
     getCustomOptionsForField,
@@ -111,18 +114,26 @@ export function ManagedDropdown({
   const [newOptionText, setNewOptionText] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const isFieldWorkerVillageRestricted =
+    fieldKey === 'village_name' &&
+    profile?.role === 'field_worker' &&
+    Array.isArray(profile.assignedVillages) &&
+    profile.assignedVillages.length > 0;
+
   const customFieldOptions = useMemo(
     () => getCustomOptionsForField(fieldKey),
     [getCustomOptionsForField, fieldKey]
   );
 
   const mergedOptions = useMemo(() => {
-    const base = getOptions(fieldKey, defaultOptions);
+    const base = isFieldWorkerVillageRestricted
+      ? [...(profile?.assignedVillages || [])]
+      : getOptions(fieldKey, defaultOptions);
     if (value && !base.some((o) => o.toLowerCase() === value.toLowerCase())) {
       return [value, ...base];
     }
     return base;
-  }, [getOptions, fieldKey, defaultOptions, value]);
+  }, [isFieldWorkerVillageRestricted, profile?.assignedVillages, getOptions, fieldKey, defaultOptions, value]);
 
   const handleSaveNewOption = async () => {
     const clean = newOptionText.trim();
@@ -152,6 +163,11 @@ export function ManagedDropdown({
       <div className="flex items-center justify-between gap-2 mb-1">
         <label className="block text-xs font-semibold text-gray-700 truncate">
           {label} {required && <span className="text-red-500">*</span>}
+          {isFieldWorkerVillageRestricted && (
+            <span className="ml-1 text-[10px] font-medium text-emerald-700">
+              (Own Villages)
+            </span>
+          )}
         </label>
         {canManageDropdowns && !disabled && (
           <button
@@ -289,10 +305,17 @@ export function ProjectGeoLinkSelector({
   showVillage = false,
   compact = false,
 }: ProjectGeoLinkSelectorProps) {
+  const { profile } = useAuth();
   const {
     organizations,
-    projects,
-    projectLocations,
+    scopedProjects,
+    scopedProjectLocations,
+    activeOrganizationId,
+    activeOrganization,
+    isOrganizationLocked,
+    activeProjectId,
+    activeProject,
+    isProjectLocked,
     allStates,
     allDistricts,
     allTehsils,
@@ -301,18 +324,110 @@ export function ProjectGeoLinkSelector({
     allVillages,
   } = usePortalConfig();
 
+  const isOrgScopedWorkspace = activeOrganizationId !== 'ALL' && Boolean(activeOrganization);
+  const isProjectScopedWorkspace = activeProjectId !== 'ALL' && Boolean(activeProject);
+
+  // Auto-sync form's Organization & Project selection with the active isolated workspace
+  useEffect(() => {
+    const needsOrgSync =
+      isOrgScopedWorkspace &&
+      Boolean(activeOrganization) &&
+      value.organizationId !== activeOrganization!.id;
+    const needsProjectSync =
+      isProjectScopedWorkspace &&
+      Boolean(activeProject) &&
+      value.projectId !== activeProject!.id;
+
+    if (!needsOrgSync && !needsProjectSync) return;
+
+    const targetOrgId = isProjectScopedWorkspace && activeProject?.organizationId
+      ? activeProject.organizationId
+      : isOrgScopedWorkspace && activeOrganization
+        ? activeOrganization.id
+        : value.organizationId;
+    const targetOrgName = isProjectScopedWorkspace && activeProject?.organizationName
+      ? activeProject.organizationName
+      : isOrgScopedWorkspace && activeOrganization
+        ? activeOrganization.name
+        : value.organizationName;
+
+    const currentProj = value.projectId
+      ? scopedProjects.find((p) => p.id === value.projectId)
+      : null;
+    const projectBelongsToTargetOrg =
+      Boolean(currentProj) && (!targetOrgId || currentProj!.organizationId === targetOrgId);
+
+    const nextProjectId = isProjectScopedWorkspace && activeProject
+      ? activeProject.id
+      : projectBelongsToTargetOrg
+        ? value.projectId
+        : '';
+    const nextProjectName = isProjectScopedWorkspace && activeProject
+      ? activeProject.name
+      : projectBelongsToTargetOrg
+        ? value.projectName
+        : '';
+
+    const projLoc = nextProjectId
+      ? scopedProjectLocations.find((l) => l.projectId === nextProjectId)
+      : undefined;
+
+    onChange({
+      ...value,
+      organizationId: targetOrgId,
+      organizationName: targetOrgName,
+      projectId: nextProjectId,
+      projectName: nextProjectName,
+      stateName:
+        value.stateName ||
+        activeProject?.stateName ||
+        activeOrganization?.stateName ||
+        'Madhya Pradesh',
+      districtName:
+        value.districtName ||
+        activeProject?.districtName ||
+        activeOrganization?.districtName ||
+        'Mandla',
+      tehsilName: value.tehsilName || activeProject?.tehsil || projLoc?.tehsil || '',
+      blockName: value.blockName || activeProject?.blockName || projLoc?.block || '',
+      clusterName: value.clusterName || activeProject?.clusterName || projLoc?.cluster || '',
+    });
+  }, [
+    isOrgScopedWorkspace,
+    isProjectScopedWorkspace,
+    activeOrganization,
+    activeProject,
+    value,
+    scopedProjects,
+    scopedProjectLocations,
+    onChange,
+  ]);
+
+  const effectiveOrgId = isOrgScopedWorkspace
+    ? activeOrganizationId
+    : value.organizationId;
+
+  const effectiveProjectId = isProjectScopedWorkspace
+    ? activeProjectId
+    : value.projectId;
+
   const filteredProjects = useMemo(() => {
-    if (!value.organizationId) return projects;
-    return projects.filter(
-      (p) => !p.organizationId || p.organizationId === value.organizationId
-    );
-  }, [projects, value.organizationId]);
+    if (!effectiveOrgId) return scopedProjects;
+    return scopedProjects.filter((p) => p.organizationId === effectiveOrgId);
+  }, [scopedProjects, effectiveOrgId]);
 
   const selectedProjectLocations = useMemo(() => {
-    if (!value.projectId) return projectLocations;
-    const matched = projectLocations.filter((l) => l.projectId === value.projectId);
-    return matched.length > 0 ? matched : projectLocations;
-  }, [projectLocations, value.projectId]);
+    if (effectiveProjectId) {
+      const matched = scopedProjectLocations.filter((l) => l.projectId === effectiveProjectId);
+      if (matched.length > 0) return matched;
+    }
+    if (effectiveOrgId) {
+      const allowedProjIds = new Set(filteredProjects.map((p) => p.id));
+      const orgLocs = scopedProjectLocations.filter((l) => allowedProjIds.has(l.projectId));
+      if (orgLocs.length > 0) return orgLocs;
+    }
+    return scopedProjectLocations;
+  }, [scopedProjectLocations, effectiveProjectId, effectiveOrgId, filteredProjects]);
 
   const tehsilChoices = useMemo(() => {
     const set = new Set<string>(allTehsils);
@@ -341,30 +456,45 @@ export function ProjectGeoLinkSelector({
   }, [allClusters, selectedProjectLocations, value.tehsilName, value.blockName]);
 
   const villageChoices = useMemo(() => {
+    if (profile?.role === 'field_worker' && profile.assignedVillages.length > 0) {
+      return profile.assignedVillages;
+    }
     const set = new Set<string>(allVillages);
     selectedProjectLocations.forEach((l) => l.village && set.add(l.village));
     return Array.from(set);
-  }, [allVillages, selectedProjectLocations]);
+  }, [profile, allVillages, selectedProjectLocations]);
 
   const handleOrgChange = (orgId: string) => {
+    if (isOrgScopedWorkspace || isOrganizationLocked) return;
     const org = organizations.find((o) => o.id === orgId);
+    const currentProj = value.projectId
+      ? scopedProjects.find((p) => p.id === value.projectId)
+      : null;
+    const keepProject = !orgId || (currentProj && currentProj.organizationId === orgId);
     onChange({
       ...value,
       organizationId: orgId,
       organizationName: org?.name || '',
+      projectId: keepProject ? value.projectId : '',
+      projectName: keepProject ? value.projectName : '',
       stateName: org?.stateName || value.stateName,
       districtName: org?.districtName || value.districtName,
     });
   };
 
   const handleProjectChange = (projId: string) => {
-    const proj = projects.find((p) => p.id === projId);
+    if (isProjectScopedWorkspace || isProjectLocked) return;
+    const proj = scopedProjects.find((p) => p.id === projId);
     if (!proj) {
       onChange({ ...value, projectId: '', projectName: '' });
       return;
     }
-    const locs = projectLocations.filter((l) => l.projectId === proj.id);
+    const locs = scopedProjectLocations.filter((l) => l.projectId === proj.id);
     const firstLoc = locs[0];
+    const nextVillage =
+      profile?.role === 'field_worker' && profile.assignedVillages.length > 0
+        ? value.villageName || profile.assignedVillages[0]
+        : firstLoc?.village || value.villageName;
     onChange({
       ...value,
       organizationId: proj.organizationId || value.organizationId,
@@ -376,7 +506,7 @@ export function ProjectGeoLinkSelector({
       tehsilName: proj.tehsil || firstLoc?.tehsil || value.tehsilName,
       blockName: proj.blockName || firstLoc?.block || value.blockName,
       clusterName: proj.clusterName || firstLoc?.cluster || value.clusterName,
-      villageName: firstLoc?.village || value.villageName,
+      villageName: nextVillage,
     });
   };
 
@@ -402,14 +532,25 @@ export function ProjectGeoLinkSelector({
             <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
               <Building2 className="w-3 h-3 text-slate-500" />
               Organization
+              {isOrgScopedWorkspace && (
+                <span className="ml-1 text-[10px] font-medium text-indigo-600">
+                  (Workspace Locked)
+                </span>
+              )}
             </label>
             <select
-              value={value.organizationId}
+              value={effectiveOrgId}
+              disabled={isOrgScopedWorkspace || isOrganizationLocked}
               onChange={(e) => handleOrgChange(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed"
             >
-              <option value="">-- All / Select Organization --</option>
-              {organizations.map((org) => (
+              {!isOrgScopedWorkspace && !isOrganizationLocked && (
+                <option value="">-- Select Organization --</option>
+              )}
+              {(isOrgScopedWorkspace && activeOrganization
+                ? [activeOrganization]
+                : organizations
+              ).map((org) => (
                 <option key={org.id} value={org.id}>
                   {org.name} ({org.code})
                 </option>
@@ -419,16 +560,28 @@ export function ProjectGeoLinkSelector({
         )}
 
         <div>
-          <label className="block text-xs font-semibold text-gray-700 mb-1">
-            Project Name
+          <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
+            <span>Project Name</span>
+            {(isProjectScopedWorkspace || isProjectLocked) && (
+              <span className="ml-1 text-[10px] font-medium text-indigo-600 inline-flex items-center gap-0.5">
+                <Lock className="w-2.5 h-2.5" />
+                (Workspace Locked)
+              </span>
+            )}
           </label>
           <select
-            value={value.projectId}
+            value={effectiveProjectId}
+            disabled={isProjectScopedWorkspace || isProjectLocked}
             onChange={(e) => handleProjectChange(e.target.value)}
-            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed"
           >
-            <option value="">-- Select Project --</option>
-            {filteredProjects.map((proj) => (
+            {!isProjectScopedWorkspace && !isProjectLocked && (
+              <option value="">-- Select Project --</option>
+            )}
+            {(isProjectScopedWorkspace && activeProject
+              ? [activeProject]
+              : filteredProjects
+            ).map((proj) => (
               <option key={proj.id} value={proj.id}>
                 {proj.name} {proj.code ? `(${proj.code})` : ''}
               </option>

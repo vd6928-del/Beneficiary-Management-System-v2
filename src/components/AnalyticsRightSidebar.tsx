@@ -18,6 +18,7 @@ import {
   Table2,
   X,
 } from 'lucide-react';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
 
 interface AnalyticsRightSidebarProps {
   filters: GeoProjectFilters;
@@ -44,33 +45,63 @@ export default function AnalyticsRightSidebar({
   onSelectFormTable,
   onClose,
 }: AnalyticsRightSidebarProps) {
+  const {
+    isOrganizationLocked,
+    activeOrganizationId,
+    setActiveOrganizationId,
+    isProjectLocked,
+    activeProjectId,
+    setActiveProjectId,
+  } = usePortalConfig();
   const { totals, formSummaries } = analytics;
 
   const hasActiveFilters =
+    (!isOrganizationLocked && filters.organization !== 'ALL') ||
     filters.state !== 'ALL' ||
     filters.district !== 'ALL' ||
-    filters.project !== 'ALL' ||
+    (!isProjectLocked && filters.project !== 'ALL') ||
     filters.village !== 'ALL';
 
-  const handleStateChange = (state: string) => {
+  const handleOrgChange = (organization: string) => {
+    if (isOrganizationLocked) return;
+    setActiveOrganizationId(organization);
+    const nextProject = isProjectLocked ? activeProjectId : 'ALL';
+    if (!isProjectLocked) setActiveProjectId('ALL');
     onChangeFilters({
+      organization,
+      state: 'ALL',
+      district: 'ALL',
+      project: nextProject,
+      village: 'ALL',
+    });
+  };
+
+  const handleStateChange = (state: string) => {
+    const nextProject = isProjectLocked ? activeProjectId : 'ALL';
+    if (!isProjectLocked) setActiveProjectId('ALL');
+    onChangeFilters({
+      ...filters,
       state,
       district: 'ALL',
-      project: 'ALL',
+      project: nextProject,
       village: 'ALL',
     });
   };
 
   const handleDistrictChange = (district: string) => {
+    const nextProject = isProjectLocked ? activeProjectId : 'ALL';
+    if (!isProjectLocked) setActiveProjectId('ALL');
     onChangeFilters({
       ...filters,
       district,
-      project: 'ALL',
+      project: nextProject,
       village: 'ALL',
     });
   };
 
   const handleProjectChange = (project: string) => {
+    if (isProjectLocked) return;
+    setActiveProjectId(project);
     onChangeFilters({
       ...filters,
       project,
@@ -82,6 +113,18 @@ export default function AnalyticsRightSidebar({
     onChangeFilters({
       ...filters,
       village,
+    });
+  };
+
+  const handleReset = () => {
+    const nextOrg = isOrganizationLocked ? activeOrganizationId : 'ALL';
+    const nextProject = isProjectLocked ? activeProjectId : 'ALL';
+    if (!isOrganizationLocked) setActiveOrganizationId('ALL');
+    if (!isProjectLocked) setActiveProjectId('ALL');
+    onChangeFilters({
+      ...EMPTY_GEO_PROJECT_FILTERS,
+      organization: nextOrg,
+      project: nextProject,
     });
   };
 
@@ -125,7 +168,7 @@ export default function AnalyticsRightSidebar({
             {hasActiveFilters && (
               <button
                 type="button"
-                onClick={() => onChangeFilters(EMPTY_GEO_PROJECT_FILTERS)}
+                onClick={handleReset}
                 className="text-[11px] font-semibold text-white hover:text-white/80 underline underline-offset-2 flex items-center gap-1 transition"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -135,6 +178,31 @@ export default function AnalyticsRightSidebar({
           </div>
 
           <div className="grid grid-cols-1 gap-2.5">
+            {filterOptions.organizations.length > 0 && (
+              <div>
+                <label className="block text-[11px] font-semibold text-white/90 mb-1">
+                  Organization
+                </label>
+                <select
+                  value={filters.organization}
+                  onChange={(e) => handleOrgChange(e.target.value)}
+                  disabled={isOrganizationLocked}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-white/30 bg-white text-xs text-slate-900 focus:ring-2 focus:ring-white focus:border-white outline-none disabled:bg-slate-100 disabled:text-slate-700"
+                >
+                  {!isOrganizationLocked && (
+                    <option value="ALL">
+                      All Organizations ({filterOptions.organizations.length})
+                    </option>
+                  )}
+                  {filterOptions.organizations.map((org) => (
+                    <option key={org.id} value={org.id}>
+                      {org.name} ({org.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div>
               <label className="block text-[11px] font-semibold text-white/90 mb-1">
                 State
@@ -178,11 +246,14 @@ export default function AnalyticsRightSidebar({
               <select
                 value={filters.project}
                 onChange={(e) => handleProjectChange(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-white/30 bg-white text-xs text-slate-900 focus:ring-2 focus:ring-white focus:border-white outline-none"
+                disabled={isProjectLocked}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-white/30 bg-white text-xs text-slate-900 focus:ring-2 focus:ring-white focus:border-white outline-none disabled:bg-slate-100 disabled:text-slate-700"
               >
-                <option value="ALL">
-                  All Projects ({filterOptions.projects.length})
-                </option>
+                {!isProjectLocked && (
+                  <option value="ALL">
+                    All Projects ({filterOptions.projects.length})
+                  </option>
+                )}
                 {filterOptions.projects.map((p) => (
                   <option key={p.value} value={p.value}>
                     {p.label}

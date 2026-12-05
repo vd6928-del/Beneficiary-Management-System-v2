@@ -57,12 +57,35 @@ export function isAppOwnerUser(
 
 export function sanitizeVillages(input: unknown): string[] {
   if (!Array.isArray(input)) return [];
-  const validSet = new Set<string>(VILLAGES);
-  return Array.from(
-    new Set(
-      input.filter((v): v is string => typeof v === 'string' && validSet.has(v))
-    )
-  ).slice(0, 20);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of input) {
+    if (typeof raw !== 'string') continue;
+    const clean = raw.trim().slice(0, 120);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
+export function sanitizeProjectIds(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of input) {
+    if (typeof raw !== 'string') continue;
+    const clean = raw.trim().slice(0, 128);
+    if (!clean || !/^[a-zA-Z0-9_-]+$/.test(clean)) continue;
+    if (seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= 30) break;
+  }
+  return out;
 }
 
 function serializeUser(id: string, data: Record<string, any>): DbUser {
@@ -76,9 +99,22 @@ function serializeUser(id: string, data: Record<string, any>): DbUser {
     displayName: String(data.displayName || ''),
     photoUrl: typeof data.photoUrl === 'string' ? data.photoUrl : null,
     role: safeRole,
+    organizationId:
+      typeof data.organizationId === 'string' && data.organizationId.trim()
+        ? data.organizationId.trim()
+        : null,
+    organizationName:
+      typeof data.organizationName === 'string' && data.organizationName.trim()
+        ? data.organizationName.trim()
+        : null,
+    assignedProjectIds: Array.isArray(data.assignedProjectIds)
+      ? sanitizeProjectIds(data.assignedProjectIds)
+      : [],
     stateName: String(data.stateName || 'Madhya Pradesh'),
     districtName: String(data.districtName || 'Mandla'),
-    assignedVillages: Array.isArray(data.assignedVillages) ? data.assignedVillages : [],
+    assignedVillages: Array.isArray(data.assignedVillages)
+      ? sanitizeVillages(data.assignedVillages)
+      : [],
     isActive: data.isActive !== false,
     lastLoginAt: toIsoString(data.lastLoginAt),
     createdAt: toIsoString(data.createdAt),
@@ -91,9 +127,22 @@ function serializeInvitation(id: string, data: Record<string, any>): RoleInvitat
     email: String(data.email || ''),
     displayName: String(data.displayName || ''),
     role: (isValidSecurityRole(data.role) ? data.role : 'field_worker') as SecurityRole,
+    organizationId:
+      typeof data.organizationId === 'string' && data.organizationId.trim()
+        ? data.organizationId.trim()
+        : null,
+    organizationName:
+      typeof data.organizationName === 'string' && data.organizationName.trim()
+        ? data.organizationName.trim()
+        : null,
+    assignedProjectIds: Array.isArray(data.assignedProjectIds)
+      ? sanitizeProjectIds(data.assignedProjectIds)
+      : [],
     stateName: String(data.stateName || 'Madhya Pradesh'),
     districtName: String(data.districtName || 'Mandla'),
-    assignedVillages: Array.isArray(data.assignedVillages) ? data.assignedVillages : [],
+    assignedVillages: Array.isArray(data.assignedVillages)
+      ? sanitizeVillages(data.assignedVillages)
+      : [],
     invitedByUid: String(data.invitedByUid || ''),
     createdAt: toIsoString(data.createdAt),
   };
@@ -146,6 +195,9 @@ export async function getOrCreateUser(params: {
     }
 
     let initialRole: SecurityRole = 'field_worker';
+    let organizationId: string | null = null;
+    let organizationName: string | null = null;
+    let assignedProjectIds: string[] = [];
     let stateName = 'Madhya Pradesh';
     let districtName = 'Mandla';
     let assignedVillages: string[] = [];
@@ -153,10 +205,21 @@ export async function getOrCreateUser(params: {
 
     if (invData && String(invData.email || '').toLowerCase() === normalizedEmail) {
       initialRole = isValidSecurityRole(invData.role) ? invData.role : 'field_worker';
+      organizationId =
+        typeof invData.organizationId === 'string' && invData.organizationId.trim()
+          ? invData.organizationId.trim().slice(0, 128)
+          : null;
+      organizationName =
+        typeof invData.organizationName === 'string' && invData.organizationName.trim()
+          ? invData.organizationName.trim().slice(0, 200)
+          : null;
+      assignedProjectIds = Array.isArray(invData.assignedProjectIds)
+        ? sanitizeProjectIds(invData.assignedProjectIds)
+        : [];
       stateName = String(invData.stateName || stateName).slice(0, 120);
       districtName = String(invData.districtName || districtName).slice(0, 120);
       assignedVillages = Array.isArray(invData.assignedVillages)
-        ? invData.assignedVillages.slice(0, 20)
+        ? sanitizeVillages(invData.assignedVillages)
         : [];
       if (invData.displayName) {
         resolvedDisplayName = String(invData.displayName).slice(0, 160);
@@ -171,6 +234,9 @@ export async function getOrCreateUser(params: {
       displayName: resolvedDisplayName,
       photoUrl,
       role: initialRole,
+      organizationId,
+      organizationName,
+      assignedProjectIds,
       stateName,
       districtName,
       assignedVillages,
@@ -203,6 +269,32 @@ export async function listAllUsers(): Promise<DbUser[]> {
   return docs.map((d) => serializeUser(d.id, d.data));
 }
 
+export async function listUsersForActor(actor: DbUser): Promise<DbUser[]> {
+  const all = await listAllUsers();
+  if (actor.role === 'admin') return all;
+
+  const actorOrgId = actor.organizationId?.trim() || null;
+  const actorProjectIds = actor.assignedProjectIds || [];
+
+  if (actor.role === 'state_incharge') {
+    if (!actorOrgId) return all;
+    return all.filter((u) => !u.organizationId || u.organizationId === actorOrgId);
+  }
+
+  if (actor.role === 'project_manager') {
+    return all.filter((u) => {
+      if (u.role !== 'field_worker') return false;
+      if (actorOrgId && u.organizationId && u.organizationId !== actorOrgId) return false;
+      if (actorProjectIds.length > 0 && u.assignedProjectIds && u.assignedProjectIds.length > 0) {
+        return u.assignedProjectIds.some((pid) => actorProjectIds.includes(pid));
+      }
+      return true;
+    });
+  }
+
+  return all.filter((u) => u.uid === actor.uid);
+}
+
 export async function listRoleInvitations(): Promise<RoleInvitation[]> {
   const docs = await fetchFirestoreDocuments('role_invitations', {
     orderByField: 'createdAt',
@@ -211,10 +303,49 @@ export async function listRoleInvitations(): Promise<RoleInvitation[]> {
   return docs.map((d) => serializeInvitation(d.id, d.data));
 }
 
+export async function listInvitationsForActor(actor: DbUser): Promise<RoleInvitation[]> {
+  if (actor.role === 'admin') {
+    return listRoleInvitations();
+  }
+  const actorOrgId = actor.organizationId?.trim() || null;
+  const actorProjectIds = actor.assignedProjectIds || [];
+
+  if (actor.role === 'state_incharge') {
+    const all = await listRoleInvitations();
+    if (!actorOrgId) return all;
+    return all.filter((inv) => !inv.organizationId || inv.organizationId === actorOrgId);
+  }
+
+  if (actor.role === 'project_manager') {
+    const docs = await fetchFirestoreDocuments('role_invitations', {
+      filters: [{ field: 'role', op: '==', value: 'field_worker' }],
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
+    });
+    const list = docs.map((d) => serializeInvitation(d.id, d.data));
+    return list.filter((inv) => {
+      if (actorOrgId && inv.organizationId && inv.organizationId !== actorOrgId) return false;
+      if (
+        actorProjectIds.length > 0 &&
+        inv.assignedProjectIds &&
+        inv.assignedProjectIds.length > 0
+      ) {
+        return inv.assignedProjectIds.some((pid) => actorProjectIds.includes(pid));
+      }
+      return true;
+    });
+  }
+
+  return [];
+}
+
 export async function inviteOrUpdateUserRole(params: {
   email: string;
   displayName: string;
   role: SecurityRole;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  assignedProjectIds?: string[];
   stateName: string;
   districtName: string;
   assignedVillages: string[];
@@ -222,9 +353,23 @@ export async function inviteOrUpdateUserRole(params: {
 }) {
   const normalizedEmail = params.email.trim().toLowerCase();
   const cleanVillages =
-    params.role === 'admin' || params.role === 'state_incharge'
+    params.role === 'field_worker'
+      ? sanitizeVillages(params.assignedVillages)
+      : [];
+  const cleanOrgId =
+    params.role === 'admin'
+      ? null
+      : params.organizationId && params.organizationId.trim()
+        ? params.organizationId.trim().slice(0, 128)
+        : null;
+  const cleanOrgName =
+    cleanOrgId && params.organizationName && params.organizationName.trim()
+      ? params.organizationName.trim().slice(0, 200)
+      : null;
+  const cleanProjectIds =
+    params.role === 'admin'
       ? []
-      : sanitizeVillages(params.assignedVillages);
+      : sanitizeProjectIds(params.assignedProjectIds ?? []);
 
   try {
     const existingQ = query(
@@ -249,15 +394,22 @@ export async function inviteOrUpdateUserRole(params: {
       }
 
       const targetRef = doc(db, 'users', targetDoc.id);
-      await updateDoc(targetRef, {
+      const updatePayload: Record<string, unknown> = {
         displayName: (params.displayName.trim() || current.displayName).slice(0, 160),
-        role: params.role,
+        organizationId: cleanOrgId,
+        organizationName: cleanOrgName,
+        assignedProjectIds: cleanProjectIds,
         stateName: (params.stateName.trim() || 'Madhya Pradesh').slice(0, 120),
         districtName: (params.districtName.trim() || 'Mandla').slice(0, 120),
         assignedVillages: cleanVillages,
         isActive: true,
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (params.role !== current.role) {
+        updatePayload.role = params.role;
+      }
+
+      await updateDoc(targetRef, updatePayload);
 
       const refreshed = await getDoc(targetRef);
       return {
@@ -274,6 +426,9 @@ export async function inviteOrUpdateUserRole(params: {
       await updateDoc(invRef, {
         displayName: params.displayName.trim().slice(0, 160),
         role: params.role,
+        organizationId: cleanOrgId,
+        organizationName: cleanOrgName,
+        assignedProjectIds: cleanProjectIds,
         stateName: (params.stateName.trim() || 'Madhya Pradesh').slice(0, 120),
         districtName: (params.districtName.trim() || 'Mandla').slice(0, 120),
         assignedVillages: cleanVillages,
@@ -285,6 +440,9 @@ export async function inviteOrUpdateUserRole(params: {
         email: normalizedEmail,
         displayName: params.displayName.trim().slice(0, 160),
         role: params.role,
+        organizationId: cleanOrgId,
+        organizationName: cleanOrgName,
+        assignedProjectIds: cleanProjectIds,
         stateName: (params.stateName.trim() || 'Madhya Pradesh').slice(0, 120),
         districtName: (params.districtName.trim() || 'Mandla').slice(0, 120),
         assignedVillages: cleanVillages,
@@ -315,6 +473,9 @@ export async function updateUserSecurityProfile(
   targetUserId: string,
   updates: {
     role?: SecurityRole;
+    organizationId?: string | null;
+    organizationName?: string | null;
+    assignedProjectIds?: string[];
     stateName?: string;
     districtName?: string;
     assignedVillages?: string[];
@@ -347,15 +508,42 @@ export async function updateUserSecurityProfile(
 
     const nextVillages =
       updates.assignedVillages !== undefined
-        ? nextRole === 'admin' || nextRole === 'state_incharge'
-          ? []
-          : sanitizeVillages(updates.assignedVillages)
-        : nextRole === 'admin' || nextRole === 'state_incharge'
-          ? []
-          : current.assignedVillages;
+        ? nextRole === 'field_worker'
+          ? sanitizeVillages(updates.assignedVillages)
+          : []
+        : nextRole === 'field_worker'
+          ? current.assignedVillages
+          : [];
 
-    await updateDoc(userRef, {
-      role: nextRole,
+    const nextOrgId =
+      nextRole === 'admin'
+        ? null
+        : updates.organizationId !== undefined
+          ? updates.organizationId && updates.organizationId.trim()
+            ? updates.organizationId.trim().slice(0, 128)
+            : null
+          : current.organizationId ?? null;
+
+    const nextOrgName =
+      nextOrgId
+        ? updates.organizationName !== undefined
+          ? updates.organizationName && updates.organizationName.trim()
+            ? updates.organizationName.trim().slice(0, 200)
+            : null
+          : current.organizationName ?? null
+        : null;
+
+    const nextProjectIds =
+      nextRole === 'admin'
+        ? []
+        : updates.assignedProjectIds !== undefined
+          ? sanitizeProjectIds(updates.assignedProjectIds)
+          : current.assignedProjectIds ?? [];
+
+    const updatePayload: Record<string, unknown> = {
+      organizationId: nextOrgId,
+      organizationName: nextOrgName,
+      assignedProjectIds: nextProjectIds,
       stateName:
         updates.stateName !== undefined
           ? updates.stateName.trim().slice(0, 120)
@@ -371,7 +559,12 @@ export async function updateUserSecurityProfile(
           ? updates.displayName.trim().slice(0, 160)
           : current.displayName,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (nextRole !== current.role) {
+      updatePayload.role = nextRole;
+    }
+
+    await updateDoc(userRef, updatePayload);
 
     const refreshed = await getDoc(userRef);
     return serializeUser(refreshed.id, refreshed.data() || {});
@@ -381,6 +574,107 @@ export async function updateUserSecurityProfile(
     }
     handleFirestoreError(error, OperationType.UPDATE, `users/${targetUserId}`);
   }
+}
+
+/**
+ * Merges a project assignment (and optional multi-village list for Field Workers)
+ * onto an existing user account or pre-authorized role invitation without erasing
+ * their other assigned projects.
+ */
+export async function syncProjectAssignmentToUser(params: {
+  email: string;
+  displayName: string;
+  role: SecurityRole;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  projectId: string;
+  assignedVillages?: string[];
+  stateName?: string;
+  districtName?: string;
+  assignedByUid: string;
+  replaceVillages?: boolean;
+}) {
+  const normalizedEmail = params.email.trim().toLowerCase();
+  const cleanProjectId = params.projectId.trim();
+  const incomingVillages = sanitizeVillages(params.assignedVillages ?? []);
+
+  const existingQ = query(
+    collection(db, 'users'),
+    where('email', '==', normalizedEmail),
+    limit(1)
+  );
+  const existingSnap = await getDocs(existingQ);
+
+  if (!existingSnap.empty) {
+    const targetDoc = existingSnap.docs[0];
+    const current = serializeUser(targetDoc.id, targetDoc.data());
+
+    // Never downgrade an existing admin or state_incharge via project team assignment
+    const effectiveRole: SecurityRole =
+      current.role === 'admin' || current.role === 'state_incharge'
+        ? current.role
+        : params.role;
+
+    const mergedProjectIds =
+      effectiveRole === 'admin'
+        ? []
+        : sanitizeProjectIds([...(current.assignedProjectIds || []), cleanProjectId]);
+
+    const mergedVillages =
+      effectiveRole === 'field_worker'
+        ? params.replaceVillages
+          ? incomingVillages
+          : sanitizeVillages([...(current.assignedVillages || []), ...incomingVillages])
+        : [];
+
+    const updated = await updateUserSecurityProfile(current.id, {
+      role: effectiveRole,
+      displayName: current.displayName || params.displayName,
+      organizationId: params.organizationId ?? current.organizationId ?? null,
+      organizationName: params.organizationName ?? current.organizationName ?? null,
+      assignedProjectIds: mergedProjectIds,
+      assignedVillages: mergedVillages,
+      stateName: params.stateName || current.stateName || 'Madhya Pradesh',
+      districtName: params.districtName || current.districtName || 'Mandla',
+    });
+    return { kind: 'user_updated' as const, user: updated };
+  }
+
+  const emailKey = emailToDocId(normalizedEmail);
+  const invRef = doc(db, 'role_invitations', emailKey);
+  let existingInv: RoleInvitation | null = null;
+  try {
+    const invSnap = await getDoc(invRef);
+    if (invSnap.exists()) {
+      existingInv = serializeInvitation(invSnap.id, invSnap.data());
+    }
+  } catch {
+    // Invitation may not exist or not readable
+  }
+
+  const mergedProjectIds = sanitizeProjectIds([
+    ...(existingInv?.assignedProjectIds || []),
+    cleanProjectId,
+  ]);
+  const mergedVillages =
+    params.role === 'field_worker'
+      ? params.replaceVillages
+        ? incomingVillages
+        : sanitizeVillages([...(existingInv?.assignedVillages || []), ...incomingVillages])
+      : [];
+
+  return inviteOrUpdateUserRole({
+    email: normalizedEmail,
+    displayName: params.displayName || existingInv?.displayName || normalizedEmail.split('@')[0],
+    role: params.role,
+    organizationId: params.organizationId ?? existingInv?.organizationId ?? null,
+    organizationName: params.organizationName ?? existingInv?.organizationName ?? null,
+    assignedProjectIds: mergedProjectIds,
+    stateName: params.stateName || existingInv?.stateName || 'Madhya Pradesh',
+    districtName: params.districtName || existingInv?.districtName || 'Mandla',
+    assignedVillages: mergedVillages,
+    invitedByUid: params.assignedByUid,
+  });
 }
 
 export async function recordAuditLog(params: {

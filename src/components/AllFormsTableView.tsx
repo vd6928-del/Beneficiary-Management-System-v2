@@ -9,8 +9,9 @@ import {
   type UserProfile,
 } from '../types';
 import { listCustomFormSubmissions } from '../db/customForms';
+import { canEditRecordForProfile } from '../lib/roles';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
-  EMPTY_GEO_PROJECT_FILTERS,
   type FilteredAnalyticsResult,
   type FormSelectionKey,
   type GeoProjectFilters,
@@ -24,6 +25,7 @@ import {
   Edit2,
   ExternalLink,
   Eye,
+  Lock,
   RotateCcw,
   Search,
   Table2,
@@ -74,6 +76,7 @@ export default function AllFormsTableView({
   onExportCSV,
   profile,
 }: AllFormsTableViewProps) {
+  const { activeOrganization, isOrganizationLocked } = usePortalConfig();
   const { filtered } = analytics;
 
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -109,7 +112,12 @@ export default function AllFormsTableView({
     }
     let cancelled = false;
     setLoadingCustomSubs(true);
-    const onlyUid = profile.role === 'field_worker' ? profile.uid : undefined;
+    const onlyUid =
+      profile.role === 'field_worker' &&
+      !profile.organizationId &&
+      (!profile.assignedProjectIds || profile.assignedProjectIds.length === 0)
+        ? profile.uid
+        : undefined;
     listCustomFormSubmissions(selectedCustomFormId, onlyUid)
       .then((rows) => {
         if (!cancelled) setCustomSubs(rows);
@@ -123,7 +131,7 @@ export default function AllFormsTableView({
     return () => {
       cancelled = true;
     };
-  }, [selectedCustomFormId, profile.role, profile.uid]);
+  }, [selectedCustomFormId, profile.role, profile.uid, profile.organizationId, profile.assignedProjectIds]);
 
   // Reset sort column when switching forms
   useEffect(() => {
@@ -132,6 +140,7 @@ export default function AllFormsTableView({
   }, [selectedForm]);
 
   const hasActiveFilters =
+    (!isOrganizationLocked && filters.organization !== 'ALL') ||
     filters.state !== 'ALL' ||
     filters.district !== 'ALL' ||
     filters.project !== 'ALL' ||
@@ -1215,6 +1224,9 @@ export default function AllFormsTableView({
                 <span className="text-blue-700 font-medium">
                   Filtered by:{' '}
                   {[
+                    filters.organization !== 'ALL'
+                      ? `Org: ${activeOrganization?.name || 'Selected'}`
+                      : null,
                     filters.state !== 'ALL' ? `State: ${filters.state}` : null,
                     filters.district !== 'ALL' ? `District: ${filters.district}` : null,
                     filters.project !== 'ALL' ? 'Project Selected' : null,
@@ -1372,14 +1384,23 @@ export default function AllFormsTableView({
                           </button>
                         )}
                         {onEditRecord && row._rawRecord && row._tabId && row._tabId !== 'tempForms' && (
-                          <button
-                            type="button"
-                            onClick={() => onEditRecord(row._tabId, row._rawRecord)}
-                            className="p-1.5 rounded text-slate-500 hover:text-blue-700 hover:bg-blue-50 transition"
-                            title="Open in entry form & edit"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
+                          canEditRecordForProfile(profile, row._rawRecord) ? (
+                            <button
+                              type="button"
+                              onClick={() => onEditRecord(row._tabId, row._rawRecord)}
+                              className="p-1.5 rounded text-slate-500 hover:text-blue-700 hover:bg-blue-50 transition"
+                              title="Open in entry form & edit"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                          ) : (
+                            <span
+                              className="p-1.5 text-slate-300 cursor-not-allowed"
+                              title="View-only: Field Workers can only edit records from their assigned village(s)"
+                            >
+                              <Lock className="w-3.5 h-3.5" />
+                            </span>
+                          )
                         )}
                       </div>
                     </td>
@@ -1428,7 +1449,11 @@ export default function AllFormsTableView({
         subtitle={viewingItem?.subtitle}
         record={viewingItem?.record || null}
         onEdit={
-          viewingItem && onEditRecord && viewingItem.tabId && viewingItem.tabId !== 'tempForms'
+          viewingItem &&
+          onEditRecord &&
+          viewingItem.tabId &&
+          viewingItem.tabId !== 'tempForms' &&
+          canEditRecordForProfile(profile, viewingItem.record)
             ? () => {
                 const target = viewingItem;
                 setViewingItem(null);

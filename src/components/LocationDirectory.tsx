@@ -6,10 +6,17 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Check,
   CheckCircle2,
+  Copy,
+  CopyPlus,
   Download,
   Edit2,
   Eye,
+  Filter,
   MapPin,
   MapPinned,
   Plus,
@@ -23,16 +30,15 @@ import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import type { LocationDirectoryEntry } from '../types';
 import {
-  createLocationDirectoryEntry,
+  createLocationDirectoryEntriesBatch,
   deleteLocationDirectoryEntry,
   updateLocationDirectoryEntry,
 } from '../db/locationDirectory';
 import {
-  DISTRICTS_BY_STATE,
   INDIA_STATES_AND_UTS,
   getReferenceDistrictsForState,
 } from '../data/indiaLocations';
-import { DropdownManagerButton, ManagedDropdown } from './FormFieldControls';
+import { DropdownManagerButton } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
 import { formatFirestoreUserMessage } from '../services/firestoreForms';
 
@@ -43,7 +49,8 @@ interface LocationDirectoryProps {
   onShowEntryForm?: () => void;
 }
 
-interface LocationFormState {
+interface LocationDraftRow {
+  rowKey: string;
   stateName: string;
   districtName: string;
   tehsilName: string;
@@ -53,15 +60,67 @@ interface LocationFormState {
   villageName: string;
 }
 
-const INITIAL_FORM_STATE: LocationFormState = {
-  stateName: 'Madhya Pradesh',
-  districtName: 'Mandla',
+type ColumnKey =
+  | 'stateName'
+  | 'districtName'
+  | 'tehsilName'
+  | 'blockName'
+  | 'clusterName'
+  | 'gramPanchayat'
+  | 'villageName';
+
+type ColumnFilters = Record<ColumnKey, string>;
+
+const EMPTY_COLUMN_FILTERS: ColumnFilters = {
+  stateName: '',
+  districtName: '',
   tehsilName: '',
   blockName: '',
   clusterName: '',
   gramPanchayat: '',
   villageName: '',
 };
+
+const BLANK_SENTINEL = '__BLANK__';
+
+const DIRECTORY_COLUMNS: Array<{
+  key: ColumnKey;
+  fieldKey: string;
+  label: string;
+  minWidth: string;
+  required?: boolean;
+}> = [
+  { key: 'stateName', fieldKey: 'state_name', label: 'State', minWidth: 'min-w-[155px]', required: true },
+  { key: 'districtName', fieldKey: 'district_name', label: 'District', minWidth: 'min-w-[145px]', required: true },
+  { key: 'tehsilName', fieldKey: 'tehsil_name', label: 'Tehsil', minWidth: 'min-w-[140px]' },
+  { key: 'blockName', fieldKey: 'block_name', label: 'Block', minWidth: 'min-w-[140px]' },
+  { key: 'clusterName', fieldKey: 'cluster_name', label: 'Cluster', minWidth: 'min-w-[140px]' },
+  { key: 'gramPanchayat', fieldKey: 'gram_panchayat', label: 'Gram Panchayat', minWidth: 'min-w-[155px]' },
+  { key: 'villageName', fieldKey: 'village_name', label: 'Village', minWidth: 'min-w-[155px]', required: true },
+];
+
+let rowCounter = 1;
+function nextRowKey(): string {
+  rowCounter += 1;
+  return `loc_row_${Date.now()}_${rowCounter}`;
+}
+
+function createDraftRow(seed?: Partial<LocationDraftRow>): LocationDraftRow {
+  return {
+    rowKey: nextRowKey(),
+    stateName: seed?.stateName ?? 'Madhya Pradesh',
+    districtName: seed?.districtName ?? 'Mandla',
+    tehsilName: seed?.tehsilName ?? '',
+    blockName: seed?.blockName ?? '',
+    clusterName: seed?.clusterName ?? '',
+    gramPanchayat: seed?.gramPanchayat ?? '',
+    villageName: seed?.villageName ?? '',
+  };
+}
+
+function createInitialDraftRows(): LocationDraftRow[] {
+  return [createDraftRow(), createDraftRow(), createDraftRow()];
+}
 
 function dedupeList(values: Array<string | undefined | null>): string[] {
   const seen = new Set<string>();
@@ -99,6 +158,16 @@ function buildLocationSignature(loc: {
     .join('|');
 }
 
+function isRowTouched(row: LocationDraftRow): boolean {
+  return Boolean(
+    row.villageName.trim() ||
+      row.gramPanchayat.trim() ||
+      row.clusterName.trim() ||
+      row.blockName.trim() ||
+      row.tehsilName.trim()
+  );
+}
+
 export default function LocationDirectory({
   onExportCSV,
   hideSummaryTable = false,
@@ -108,11 +177,16 @@ export default function LocationDirectory({
   const { profile, permissions } = useAuth();
   const {
     locationDirectory,
-    allStates,
-    allDistricts,
+    canManageDropdowns,
+    getCustomOptionsForField,
+    addDropdownOption,
+    removeDropdownOption,
   } = usePortalConfig();
 
-  const [form, setForm] = useState<LocationFormState>(INITIAL_FORM_STATE);
+  // Multi-row tabular entry state
+  const [draftRows, setDraftRows] = useState<LocationDraftRow[]>(() =>
+    createInitialDraftRows()
+  );
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -122,11 +196,17 @@ export default function LocationDirectory({
     null
   );
 
-  // Table search & filters
+  // Per-column inline "+ Add Option" header state
+  const [addingColumnKey, setAddingColumnKey] = useState<ColumnKey | null>(null);
+  const [newColumnOptionValue, setNewColumnOptionValue] = useState('');
+  const [savingColumnOption, setSavingColumnOption] = useState(false);
+
+  // Saved directory table search, per-column filters, and sorting
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterState, setFilterState] = useState('');
-  const [filterDistrict, setFilterDistrict] = useState('');
-  const [filterBlock, setFilterBlock] = useState('');
+  const [showColumnFilters, setShowColumnFilters] = useState(true);
+  const [columnFilters, setColumnFilters] = useState<ColumnFilters>(EMPTY_COLUMN_FILTERS);
+  const [sortKey, setSortKey] = useState<ColumnKey | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
   const isManagerOrAbove = Boolean(
     profile &&
@@ -135,227 +215,469 @@ export default function LocationDirectory({
         profile.role === 'project_manager')
   );
 
-  // Cascading + pre-populated dropdown option lists
+  // Custom options explicitly added via "+ Add Option" (no hardcoded defaults for Tehsil/Block/Cluster/GP/Village)
+  const customStates = useMemo(
+    () => getCustomOptionsForField('state_name'),
+    [getCustomOptionsForField]
+  );
+  const customDistricts = useMemo(
+    () => getCustomOptionsForField('district_name'),
+    [getCustomOptionsForField]
+  );
+  const customTehsils = useMemo(
+    () => getCustomOptionsForField('tehsil_name'),
+    [getCustomOptionsForField]
+  );
+  const customBlocks = useMemo(
+    () => getCustomOptionsForField('block_name'),
+    [getCustomOptionsForField]
+  );
+  const customClusters = useMemo(
+    () => getCustomOptionsForField('cluster_name'),
+    [getCustomOptionsForField]
+  );
+  const customGramPanchayats = useMemo(
+    () => getCustomOptionsForField('gram_panchayat'),
+    [getCustomOptionsForField]
+  );
+  const customVillages = useMemo(
+    () => getCustomOptionsForField('village_name'),
+    [getCustomOptionsForField]
+  );
+
+  // State & District retain India reference lists; Tehsil, Block, Cluster, GP & Village have ZERO pre-filled defaults
   const stateOptions = useMemo(
     () =>
       dedupeList([
         ...INDIA_STATES_AND_UTS,
-        ...allStates,
+        ...customStates.map((o) => o.value),
         ...locationDirectory.map((e) => e.stateName),
       ]),
-    [allStates, locationDirectory]
+    [customStates, locationDirectory]
   );
 
-  const districtOptions = useMemo(() => {
-    const refForState = getReferenceDistrictsForState(form.stateName);
-    const dirForState = locationDirectory
-      .filter(
-        (e) =>
-          !form.stateName ||
-          e.stateName.toLowerCase() === form.stateName.toLowerCase()
-      )
-      .map((e) => e.districtName);
-    const hasMappedState = Boolean(form.stateName && DISTRICTS_BY_STATE[form.stateName]);
-    return dedupeList([
-      ...refForState,
-      ...dirForState,
-      ...(hasMappedState ? [] : allDistricts),
-    ]);
-  }, [form.stateName, locationDirectory, allDistricts]);
+  const tehsilOptions = useMemo(
+    () =>
+      dedupeList([
+        ...customTehsils.map((o) => o.value),
+        ...locationDirectory.map((e) => e.tehsilName),
+      ]).sort((a, b) => a.localeCompare(b)),
+    [customTehsils, locationDirectory]
+  );
 
-  const tehsilOptions = useMemo(() => {
-    const dirForDist = locationDirectory
-      .filter(
-        (e) =>
-          !form.districtName ||
-          e.districtName.toLowerCase() === form.districtName.toLowerCase()
-      )
-      .map((e) => e.tehsilName);
-    return dedupeList(dirForDist);
-  }, [form.districtName, locationDirectory]);
+  const blockOptions = useMemo(
+    () =>
+      dedupeList([
+        ...customBlocks.map((o) => o.value),
+        ...locationDirectory.map((e) => e.blockName),
+      ]).sort((a, b) => a.localeCompare(b)),
+    [customBlocks, locationDirectory]
+  );
 
-  const blockOptions = useMemo(() => {
-    const dirForDist = locationDirectory
-      .filter(
-        (e) =>
-          !form.districtName ||
-          e.districtName.toLowerCase() === form.districtName.toLowerCase()
-      )
-      .map((e) => e.blockName);
-    return dedupeList(dirForDist);
-  }, [form.districtName, locationDirectory]);
+  const clusterOptions = useMemo(
+    () =>
+      dedupeList([
+        ...customClusters.map((o) => o.value),
+        ...locationDirectory.map((e) => e.clusterName),
+      ]).sort((a, b) => a.localeCompare(b)),
+    [customClusters, locationDirectory]
+  );
 
-  const clusterOptions = useMemo(() => {
-    const dirClusters = locationDirectory
-      .filter(
-        (e) =>
-          !form.blockName ||
-          e.blockName.toLowerCase() === form.blockName.toLowerCase()
-      )
-      .map((e) => e.clusterName);
-    return dedupeList(dirClusters);
-  }, [form.blockName, locationDirectory]);
-
-  const gramPanchayatOptions = useMemo(() => {
-    const dirForBlock = locationDirectory
-      .filter(
-        (e) =>
-          !form.blockName ||
-          e.blockName.toLowerCase() === form.blockName.toLowerCase()
-      )
-      .map((e) => e.gramPanchayat);
-    return dedupeList(dirForBlock);
-  }, [form.blockName, locationDirectory]);
+  const gramPanchayatOptions = useMemo(
+    () =>
+      dedupeList([
+        ...customGramPanchayats.map((o) => o.value),
+        ...locationDirectory.map((e) => e.gramPanchayat),
+      ]).sort((a, b) => a.localeCompare(b)),
+    [customGramPanchayats, locationDirectory]
+  );
 
   const villageOptions = useMemo(() => {
-    const dirForBlock = locationDirectory
-      .filter(
-        (e) =>
-          !form.blockName ||
-          e.blockName.toLowerCase() === form.blockName.toLowerCase()
+    if (profile?.role === 'field_worker' && profile.assignedVillages.length > 0) {
+      return dedupeList(profile.assignedVillages).sort((a, b) => a.localeCompare(b));
+    }
+    return dedupeList([
+      ...customVillages.map((o) => o.value),
+      ...locationDirectory.map((e) => e.villageName),
+    ]).sort((a, b) => a.localeCompare(b));
+  }, [profile, customVillages, locationDirectory]);
+
+  const districtOptionsByState = useMemo(() => {
+    const map = new Map<string, string[]>();
+    const uniqueStates = dedupeList(draftRows.map((r) => r.stateName));
+    const customDistrictVals = customDistricts.map((o) => o.value);
+    for (const st of uniqueStates) {
+      const refForState = getReferenceDistrictsForState(st);
+      const savedForState = locationDirectory
+        .filter((e) => e.stateName.toLowerCase() === st.toLowerCase())
+        .map((e) => e.districtName);
+      map.set(
+        st,
+        dedupeList([...refForState, ...customDistrictVals, ...savedForState])
+      );
+    }
+    return map;
+  }, [draftRows, locationDirectory, customDistricts]);
+
+  const activeAddColumnMeta = useMemo(
+    () => DIRECTORY_COLUMNS.find((c) => c.key === addingColumnKey) || null,
+    [addingColumnKey]
+  );
+
+  const activeAddCustomOptions = useMemo(
+    () => (activeAddColumnMeta ? getCustomOptionsForField(activeAddColumnMeta.fieldKey) : []),
+    [activeAddColumnMeta, getCustomOptionsForField]
+  );
+
+  const handleSaveHeaderOption = async () => {
+    if (!activeAddColumnMeta || savingColumnOption) return;
+    const parts = newColumnOptionValue
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length === 0) return;
+
+    setSavingColumnOption(true);
+    try {
+      for (const val of parts) {
+        await addDropdownOption(activeAddColumnMeta.fieldKey, val);
+      }
+      // If a single option was added, auto-select it in the first empty row for convenience
+      if (parts.length === 1) {
+        const addedVal = parts[0];
+        const colKey = activeAddColumnMeta.key;
+        setDraftRows((prev) => {
+          const targetIdx = prev.findIndex((r) => !r[colKey].trim());
+          if (targetIdx === -1) return prev;
+          return prev.map((r, i) => (i === targetIdx ? { ...r, [colKey]: addedVal } : r));
+        });
+      }
+      setNewColumnOptionValue('');
+    } finally {
+      setSavingColumnOption(false);
+    }
+  };
+
+  const handleRemoveHeaderOption = async (optionId: string, optionValue: string) => {
+    if (!activeAddColumnMeta) return;
+    await removeDropdownOption(optionId);
+    const colKey = activeAddColumnMeta.key;
+    const normVal = optionValue.trim().toLowerCase();
+    setDraftRows((prev) =>
+      prev.map((r) =>
+        r[colKey].trim().toLowerCase() === normVal ? { ...r, [colKey]: '' } : r
       )
-      .map((e) => e.villageName);
-    return dedupeList(dirForBlock);
-  }, [form.blockName, locationDirectory]);
-
-  // Smart cascading handlers
-  const handleStateChange = (nextState: string) => {
-    const validDistricts = nextState ? getReferenceDistrictsForState(nextState) : [];
-    const savedDistricts = locationDirectory
-      .filter((e) => e.stateName.toLowerCase() === nextState.toLowerCase())
-      .map((e) => e.districtName);
-    const combined = new Set(
-      [...validDistricts, ...savedDistricts].map((d) => d.toLowerCase())
     );
-    const keepDistrict =
-      form.districtName && combined.has(form.districtName.toLowerCase());
-
-    setForm((prev) => ({
-      ...prev,
-      stateName: nextState,
-      districtName: keepDistrict ? prev.districtName : '',
-      tehsilName: keepDistrict ? prev.tehsilName : '',
-      blockName: keepDistrict ? prev.blockName : '',
-      gramPanchayat: keepDistrict ? prev.gramPanchayat : '',
-      villageName: keepDistrict ? prev.villageName : '',
-    }));
   };
 
-  const handleDistrictChange = (nextDistrict: string) => {
-    const savedForDist = locationDirectory.filter(
-      (e) => e.districtName.toLowerCase() === nextDistrict.toLowerCase()
-    );
-    const tehsilSet = new Set(
-      savedForDist.map((e) => e.tehsilName.toLowerCase()).filter(Boolean)
-    );
-    const blockSet = new Set(
-      savedForDist.map((e) => e.blockName.toLowerCase()).filter(Boolean)
-    );
+  // Existing signatures set for instant duplicate detection
+  const existingSignatures = useMemo(() => {
+    const set = new Set<string>();
+    for (const entry of locationDirectory) {
+      if (editingId && entry.id === editingId) continue;
+      set.add(buildLocationSignature(entry));
+    }
+    return set;
+  }, [locationDirectory, editingId]);
 
-    const keepTehsil = form.tehsilName && tehsilSet.has(form.tehsilName.toLowerCase());
-    const keepBlock = form.blockName && blockSet.has(form.blockName.toLowerCase());
+  // Row-level live validation state
+  const rowDiagnostics = useMemo(() => {
+    const seenBatchSigs = new Set<string>();
+    const map = new Map<
+      string,
+      { status: 'ready' | 'blank' | 'incomplete' | 'duplicate'; message?: string }
+    >();
 
-    setForm((prev) => ({
-      ...prev,
-      districtName: nextDistrict,
-      tehsilName: keepTehsil ? prev.tehsilName : '',
-      blockName: keepBlock ? prev.blockName : '',
-      gramPanchayat: keepBlock ? prev.gramPanchayat : '',
-      villageName: keepBlock ? prev.villageName : '',
-    }));
+    for (const row of draftRows) {
+      const hasState = Boolean(row.stateName.trim());
+      const hasDistrict = Boolean(row.districtName.trim());
+      const hasVillage = Boolean(row.villageName.trim());
+
+      if (!editingId && !isRowTouched(row)) {
+        map.set(row.rowKey, { status: 'blank' });
+        continue;
+      }
+
+      if (!hasState || !hasDistrict || !hasVillage) {
+        const missing: string[] = [];
+        if (!hasState) missing.push('State');
+        if (!hasDistrict) missing.push('District');
+        if (!hasVillage) missing.push('Village');
+        map.set(row.rowKey, {
+          status: 'incomplete',
+          message: `Missing ${missing.join(', ')}`,
+        });
+        continue;
+      }
+
+      const sig = buildLocationSignature(row);
+      if (existingSignatures.has(sig)) {
+        map.set(row.rowKey, {
+          status: 'duplicate',
+          message: 'Already exists in directory',
+        });
+        continue;
+      }
+      if (seenBatchSigs.has(sig)) {
+        map.set(row.rowKey, {
+          status: 'duplicate',
+          message: 'Duplicate row in this table',
+        });
+        continue;
+      }
+      seenBatchSigs.add(sig);
+      map.set(row.rowKey, { status: 'ready' });
+    }
+    return map;
+  }, [draftRows, editingId, existingSignatures]);
+
+  const readyRowsCount = useMemo(
+    () =>
+      draftRows.filter((r) => rowDiagnostics.get(r.rowKey)?.status === 'ready').length,
+    [draftRows, rowDiagnostics]
+  );
+
+  // Draft table manipulation handlers
+  const updateDraftCell = (rowKey: string, field: ColumnKey, value: string) => {
+    setDraftRows((prev) =>
+      prev.map((row) => {
+        if (row.rowKey !== rowKey) return row;
+        if (field === 'stateName') {
+          const validRef = value ? getReferenceDistrictsForState(value) : [];
+          const savedDist = locationDirectory
+            .filter((e) => e.stateName.toLowerCase() === value.toLowerCase())
+            .map((e) => e.districtName);
+          const combined = new Set([...validRef, ...savedDist].map((d) => d.toLowerCase()));
+          const keepDistrict =
+            row.districtName && combined.has(row.districtName.toLowerCase());
+          return {
+            ...row,
+            stateName: value,
+            districtName: keepDistrict ? row.districtName : '',
+          };
+        }
+        return { ...row, [field]: value };
+      })
+    );
   };
 
-  const handleBlockChange = (nextBlock: string) => {
-    setForm((prev) => ({
-      ...prev,
-      blockName: nextBlock,
-    }));
+  const handleAddRows = (count = 1) => {
+    if (editingId) return;
+    setDraftRows((prev) => {
+      const last = prev[prev.length - 1];
+      const seed: Partial<LocationDraftRow> = last
+        ? {
+            stateName: last.stateName,
+            districtName: last.districtName,
+            tehsilName: last.tehsilName,
+            blockName: last.blockName,
+            clusterName: last.clusterName,
+            gramPanchayat: last.gramPanchayat,
+            villageName: '',
+          }
+        : {};
+      const additions = Array.from({ length: count }, () => createDraftRow(seed));
+      return [...prev, ...additions];
+    });
+  };
+
+  const handleDuplicateRow = (rowKey: string) => {
+    if (editingId) return;
+    setDraftRows((prev) => {
+      const idx = prev.findIndex((r) => r.rowKey === rowKey);
+      if (idx === -1) return prev;
+      const src = prev[idx];
+      const cloned = createDraftRow({
+        stateName: src.stateName,
+        districtName: src.districtName,
+        tehsilName: src.tehsilName,
+        blockName: src.blockName,
+        clusterName: src.clusterName,
+        gramPanchayat: src.gramPanchayat,
+        villageName: '',
+      });
+      const next = [...prev];
+      next.splice(idx + 1, 0, cloned);
+      return next;
+    });
+  };
+
+  const handleRemoveRow = (rowKey: string) => {
+    if (editingId) return;
+    setDraftRows((prev) => {
+      if (prev.length <= 1) {
+        return [createDraftRow()];
+      }
+      return prev.filter((r) => r.rowKey !== rowKey);
+    });
+  };
+
+  const handleCopyFirstHierarchyDown = () => {
+    if (editingId || draftRows.length <= 1) return;
+    setDraftRows((prev) => {
+      const first = prev[0];
+      if (!first) return prev;
+      return prev.map((row, index) =>
+        index === 0
+          ? row
+          : {
+              ...row,
+              stateName: first.stateName,
+              districtName: first.districtName,
+              tehsilName: first.tehsilName,
+              blockName: first.blockName,
+              clusterName: first.clusterName,
+              gramPanchayat: first.gramPanchayat,
+            }
+      );
+    });
   };
 
   const resetForm = () => {
     setEditingId(null);
-    setForm(INITIAL_FORM_STATE);
+    setDraftRows(createInitialDraftRows());
+    setNotice(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || saving) return;
 
-    const cleanState = form.stateName.trim();
-    const cleanDistrict = form.districtName.trim();
-    const cleanVillage = form.villageName.trim();
+    // Single-record Edit Mode
+    if (editingId) {
+      const row = draftRows[0];
+      if (!row) return;
+      const diag = rowDiagnostics.get(row.rowKey);
+      if (diag?.status === 'incomplete' || !row.stateName.trim() || !row.districtName.trim() || !row.villageName.trim()) {
+        setNotice({
+          type: 'error',
+          message: 'State, District, and Village are required fields.',
+        });
+        return;
+      }
+      if (diag?.status === 'duplicate') {
+        setNotice({
+          type: 'error',
+          message: `Location "${row.villageName.trim()}" with the same hierarchy already exists in the directory.`,
+        });
+        return;
+      }
 
-    if (!cleanState || !cleanDistrict || !cleanVillage) {
+      setSaving(true);
+      setNotice(null);
+      try {
+        await updateLocationDirectoryEntry(editingId, {
+          stateName: row.stateName.trim(),
+          districtName: row.districtName.trim(),
+          tehsilName: row.tehsilName.trim(),
+          blockName: row.blockName.trim(),
+          clusterName: row.clusterName.trim(),
+          gramPanchayat: row.gramPanchayat.trim(),
+          villageName: row.villageName.trim(),
+        });
+        setNotice({
+          type: 'success',
+          message: `Updated location "${row.villageName.trim()}" in Location Directory.`,
+        });
+        setEditingId(null);
+        setDraftRows(createInitialDraftRows());
+      } catch (err: unknown) {
+        setNotice({
+          type: 'error',
+          message: formatFirestoreUserMessage(
+            err,
+            'Could not update Location Directory entry right now.'
+          ),
+        });
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    // Multi-row Bulk Create Mode
+    const touchedRows = draftRows.filter((r) => isRowTouched(r));
+    if (touchedRows.length === 0) {
       setNotice({
         type: 'error',
-        message: 'State, District, and Village are required fields.',
+        message: 'Please enter at least one village row (State, District, and Village are required).',
       });
       return;
     }
 
-    const candidateSig = buildLocationSignature(form);
-    const duplicate = locationDirectory.find(
-      (entry) => entry.id !== editingId && buildLocationSignature(entry) === candidateSig
+    const incompleteRows = touchedRows.filter(
+      (r) => rowDiagnostics.get(r.rowKey)?.status === 'incomplete'
     );
-    if (duplicate) {
+    if (incompleteRows.length > 0) {
       setNotice({
         type: 'error',
-        message: `Location "${cleanVillage}" (${cleanDistrict}, ${cleanState}) with the same hierarchy already exists in the directory.`,
+        message: `${incompleteRows.length} row(s) are incomplete. Please fill State, District, and Village on every filled row before saving.`,
       });
       return;
     }
+
+    const duplicateRows = touchedRows.filter(
+      (r) => rowDiagnostics.get(r.rowKey)?.status === 'duplicate'
+    );
+    if (duplicateRows.length > 0) {
+      setNotice({
+        type: 'error',
+        message: `${duplicateRows.length} row(s) are duplicates (already saved or repeated in the table). Please fix or remove duplicate rows before saving.`,
+      });
+      return;
+    }
+
+    const rowsToSave = touchedRows.filter(
+      (r) => rowDiagnostics.get(r.rowKey)?.status === 'ready'
+    );
+    if (rowsToSave.length === 0) return;
 
     setSaving(true);
     setNotice(null);
     try {
-      if (editingId) {
-        await updateLocationDirectoryEntry(editingId, {
-          stateName: cleanState,
-          districtName: cleanDistrict,
-          tehsilName: form.tehsilName.trim(),
-          blockName: form.blockName.trim(),
-          clusterName: form.clusterName.trim(),
-          gramPanchayat: form.gramPanchayat.trim(),
-          villageName: cleanVillage,
-        });
-        setNotice({
-          type: 'success',
-          message: `Updated location "${cleanVillage}" in Location Directory.`,
-        });
-        setEditingId(null);
-        setForm((prev) => ({
-          ...prev,
-          gramPanchayat: '',
-          villageName: '',
-        }));
-      } else {
-        await createLocationDirectoryEntry({
-          stateName: cleanState,
-          districtName: cleanDistrict,
-          tehsilName: form.tehsilName.trim(),
-          blockName: form.blockName.trim(),
-          clusterName: form.clusterName.trim(),
-          gramPanchayat: form.gramPanchayat.trim(),
-          villageName: cleanVillage,
+      await createLocationDirectoryEntriesBatch(
+        rowsToSave.map((r) => ({
+          stateName: r.stateName.trim(),
+          districtName: r.districtName.trim(),
+          tehsilName: r.tehsilName.trim(),
+          blockName: r.blockName.trim(),
+          clusterName: r.clusterName.trim(),
+          gramPanchayat: r.gramPanchayat.trim(),
+          villageName: r.villageName.trim(),
           createdByUid: profile.uid,
           createdByEmail: profile.email,
-        });
-        setNotice({
-          type: 'success',
-          message: `Saved "${cleanVillage}" to Location Directory and synced across portal dropdowns.`,
-        });
-        setForm((prev) => ({
-          ...prev,
-          gramPanchayat: '',
-          villageName: '',
-        }));
-      }
+        }))
+      );
+
+      const lastSaved = rowsToSave[rowsToSave.length - 1];
+      const carryForwardSeed: Partial<LocationDraftRow> = {
+        stateName: lastSaved.stateName,
+        districtName: lastSaved.districtName,
+        tehsilName: lastSaved.tehsilName,
+        blockName: lastSaved.blockName,
+        clusterName: lastSaved.clusterName,
+        gramPanchayat: lastSaved.gramPanchayat,
+        villageName: '',
+      };
+
+      setDraftRows([
+        createDraftRow(carryForwardSeed),
+        createDraftRow(carryForwardSeed),
+        createDraftRow(carryForwardSeed),
+      ]);
+      setNotice({
+        type: 'success',
+        message:
+          rowsToSave.length === 1
+            ? `Saved "${rowsToSave[0].villageName.trim()}" to Location Directory and synced across portal dropdowns.`
+            : `Saved ${rowsToSave.length} village entries to Location Directory and synced across portal dropdowns.`,
+      });
     } catch (err: unknown) {
       setNotice({
         type: 'error',
         message: formatFirestoreUserMessage(
           err,
-          'Could not save Location Directory entry right now.'
+          'Could not save Location Directory entries right now.'
         ),
       });
     } finally {
@@ -365,19 +687,22 @@ export default function LocationDirectory({
 
   const handleStartEdit = (entry: LocationDirectoryEntry) => {
     setEditingId(entry.id);
-    setForm({
-      stateName: entry.stateName,
-      districtName: entry.districtName,
-      tehsilName: entry.tehsilName,
-      blockName: entry.blockName,
-      clusterName: entry.clusterName,
-      gramPanchayat: entry.gramPanchayat,
-      villageName: entry.villageName,
-    });
+    setDraftRows([
+      createDraftRow({
+        stateName: entry.stateName,
+        districtName: entry.districtName,
+        tehsilName: entry.tehsilName,
+        blockName: entry.blockName,
+        clusterName: entry.clusterName,
+        gramPanchayat: entry.gramPanchayat,
+        villageName: entry.villageName,
+      }),
+    ]);
     setNotice(null);
     if (hideEntryForm && onShowEntryForm) {
       onShowEntryForm();
     }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleConfirmDelete = async (id: string) => {
@@ -407,72 +732,104 @@ export default function LocationDirectory({
     }
   };
 
-  // Directory summary stats
-  const summaryStats = useMemo(() => {
-    const states = new Set<string>();
-    const districts = new Set<string>();
-    const tehsils = new Set<string>();
-    const blocks = new Set<string>();
-    const clusters = new Set<string>();
-    const gps = new Set<string>();
-    const villages = new Set<string>();
-    for (const row of locationDirectory) {
-      if (row.stateName) states.add(row.stateName.toLowerCase());
-      if (row.districtName) districts.add(row.districtName.toLowerCase());
-      if (row.tehsilName) tehsils.add(row.tehsilName.toLowerCase());
-      if (row.blockName) blocks.add(row.blockName.toLowerCase());
-      if (row.clusterName) clusters.add(row.clusterName.toLowerCase());
-      if (row.gramPanchayat) gps.add(row.gramPanchayat.toLowerCase());
-      if (row.villageName) villages.add(row.villageName.toLowerCase());
+  // Per-column filter helpers
+  const activeColumnFilterCount = useMemo(
+    () => Object.values(columnFilters).filter(Boolean).length,
+    [columnFilters]
+  );
+
+  const hasAnyFilter = Boolean(searchQuery.trim() || activeColumnFilterCount > 0);
+
+  const handleColumnFilterChange = (colKey: ColumnKey, value: string) => {
+    setColumnFilters((prev) => ({ ...prev, [colKey]: value }));
+  };
+
+  const handleClearAllFilters = () => {
+    setSearchQuery('');
+    setColumnFilters(EMPTY_COLUMN_FILTERS);
+  };
+
+  const handleToggleSort = (colKey: ColumnKey) => {
+    if (sortKey !== colKey) {
+      setSortKey(colKey);
+      setSortDir('asc');
+    } else if (sortDir === 'asc') {
+      setSortDir('desc');
+    } else {
+      setSortKey(null);
+      setSortDir('asc');
     }
-    return {
-      total: locationDirectory.length,
-      states: states.size,
-      districts: districts.size,
-      tehsils: tehsils.size,
-      blocks: blocks.size,
-      clusters: clusters.size,
-      gramPanchayats: gps.size,
-      villages: villages.size,
+  };
+
+  // Cross-filtered unique options for every single column
+  const columnFilterOptions = useMemo(() => {
+    const result: Record<ColumnKey, { values: string[]; hasBlank: boolean }> = {
+      stateName: { values: [], hasBlank: false },
+      districtName: { values: [], hasBlank: false },
+      tehsilName: { values: [], hasBlank: false },
+      blockName: { values: [], hasBlank: false },
+      clusterName: { values: [], hasBlank: false },
+      gramPanchayat: { values: [], hasBlank: false },
+      villageName: { values: [], hasBlank: false },
     };
-  }, [locationDirectory]);
 
-  // Table filter options derived from saved rows
-  const savedStates = useMemo(
-    () => dedupeList(locationDirectory.map((e) => e.stateName)).sort(),
-    [locationDirectory]
-  );
+    const q = searchQuery.trim().toLowerCase();
 
-  const savedDistricts = useMemo(
-    () =>
-      dedupeList(
-        locationDirectory
-          .filter((e) => !filterState || e.stateName === filterState)
-          .map((e) => e.districtName)
-      ).sort(),
-    [locationDirectory, filterState]
-  );
+    for (const col of DIRECTORY_COLUMNS) {
+      const subset = locationDirectory.filter((entry) => {
+        for (const other of DIRECTORY_COLUMNS) {
+          if (other.key === col.key) continue;
+          const fVal = columnFilters[other.key];
+          if (!fVal) continue;
+          const cellVal = String(entry[other.key] || '').trim();
+          if (fVal === BLANK_SENTINEL) {
+            if (cellVal !== '') return false;
+          } else if (cellVal.toLowerCase() !== fVal.toLowerCase()) {
+            return false;
+          }
+        }
+        if (q) {
+          const matchesSearch =
+            entry.stateName.toLowerCase().includes(q) ||
+            entry.districtName.toLowerCase().includes(q) ||
+            entry.tehsilName.toLowerCase().includes(q) ||
+            entry.blockName.toLowerCase().includes(q) ||
+            entry.clusterName.toLowerCase().includes(q) ||
+            entry.gramPanchayat.toLowerCase().includes(q) ||
+            entry.villageName.toLowerCase().includes(q);
+          if (!matchesSearch) return false;
+        }
+        return true;
+      });
 
-  const savedBlocks = useMemo(
-    () =>
-      dedupeList(
-        locationDirectory
-          .filter(
-            (e) =>
-              (!filterState || e.stateName === filterState) &&
-              (!filterDistrict || e.districtName === filterDistrict)
-          )
-          .map((e) => e.blockName)
-      ).sort(),
-    [locationDirectory, filterState, filterDistrict]
-  );
+      const hasBlank = subset.some((e) => !String(e[col.key] || '').trim());
+      const values = dedupeList([
+        ...subset.map((e) => e[col.key]),
+        columnFilters[col.key] && columnFilters[col.key] !== BLANK_SENTINEL
+          ? columnFilters[col.key]
+          : '',
+      ]).sort((a, b) => a.localeCompare(b));
 
+      result[col.key] = { values, hasBlank };
+    }
+
+    return result;
+  }, [locationDirectory, columnFilters, searchQuery]);
+
+  // Filtered + sorted directory rows
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return locationDirectory.filter((entry) => {
-      if (filterState && entry.stateName !== filterState) return false;
-      if (filterDistrict && entry.districtName !== filterDistrict) return false;
-      if (filterBlock && entry.blockName !== filterBlock) return false;
+    const matched = locationDirectory.filter((entry) => {
+      for (const col of DIRECTORY_COLUMNS) {
+        const fVal = columnFilters[col.key];
+        if (!fVal) continue;
+        const cellVal = String(entry[col.key] || '').trim();
+        if (fVal === BLANK_SENTINEL) {
+          if (cellVal !== '') return false;
+        } else if (cellVal.toLowerCase() !== fVal.toLowerCase()) {
+          return false;
+        }
+      }
       if (!q) return true;
       return (
         entry.stateName.toLowerCase().includes(q) ||
@@ -484,7 +841,45 @@ export default function LocationDirectory({
         entry.villageName.toLowerCase().includes(q)
       );
     });
-  }, [locationDirectory, searchQuery, filterState, filterDistrict, filterBlock]);
+
+    if (!sortKey) return matched;
+    return [...matched].sort((a, b) => {
+      const av = String(a[sortKey] || '').trim().toLowerCase();
+      const bv = String(b[sortKey] || '').trim().toLowerCase();
+      const cmp = av.localeCompare(bv);
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+  }, [locationDirectory, searchQuery, columnFilters, sortKey, sortDir]);
+
+  // Summary metrics reflect the currently filtered view
+  const summaryStats = useMemo(() => {
+    const states = new Set<string>();
+    const districts = new Set<string>();
+    const tehsils = new Set<string>();
+    const blocks = new Set<string>();
+    const clusters = new Set<string>();
+    const gps = new Set<string>();
+    const villages = new Set<string>();
+    for (const row of filteredEntries) {
+      if (row.stateName) states.add(row.stateName.toLowerCase());
+      if (row.districtName) districts.add(row.districtName.toLowerCase());
+      if (row.tehsilName) tehsils.add(row.tehsilName.toLowerCase());
+      if (row.blockName) blocks.add(row.blockName.toLowerCase());
+      if (row.clusterName) clusters.add(row.clusterName.toLowerCase());
+      if (row.gramPanchayat) gps.add(row.gramPanchayat.toLowerCase());
+      if (row.villageName) villages.add(row.villageName.toLowerCase());
+    }
+    return {
+      total: filteredEntries.length,
+      states: states.size,
+      districts: districts.size,
+      tehsils: tehsils.size,
+      blocks: blocks.size,
+      clusters: clusters.size,
+      gramPanchayats: gps.size,
+      villages: villages.size,
+    };
+  }, [filteredEntries]);
 
   const handleExportDirectory = () => {
     const rows = filteredEntries.map((entry, idx) => ({
@@ -535,25 +930,61 @@ export default function LocationDirectory({
         </div>
       )}
 
-      {/* Entry Form Card */}
+      {/* Multi-Row Tabular Entry Form */}
       {!hideEntryForm && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
                 <MapPinned className="w-5 h-5" />
               </div>
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-slate-900 truncate">
-                  {editingId ? 'Edit Location Directory Entry' : 'Location Directory Master Form'}
+                  {editingId
+                    ? 'Edit Location Directory Entry'
+                    : 'Location Directory — Bulk Table Entry Form'}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Pre-populated with State &amp; District lists. Add Tehsil, Block, Cluster, Gram Panchayat &amp; Village options directly using + Add Option.
+                  {editingId
+                    ? 'Update the selected village hierarchy and save changes.'
+                    : 'Fill multiple villages row by row in the table below. Click + Add Row to add more villages and save all entries together.'}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!editingId && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleAddRows(1)}
+                    className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Row</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddRows(5)}
+                    className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+                    title="Add 5 rows carrying forward the last row's State, District, Tehsil, Block, Cluster & GP"
+                  >
+                    <CopyPlus className="w-3.5 h-3.5" />
+                    <span>+5 Rows</span>
+                  </button>
+                  {draftRows.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={handleCopyFirstHierarchyDown}
+                      className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+                      title="Copy Row 1's State, District, Tehsil, Block, Cluster & Gram Panchayat to all rows below"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy Row 1 Down</span>
+                    </button>
+                  )}
+                </>
+              )}
               <DropdownManagerButton
                 formTitle="Location Directory (All 7 Geographic Dropdowns)"
                 fields={[
@@ -569,86 +1000,370 @@ export default function LocationDirectory({
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="p-6 space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <ManagedDropdown
-                fieldKey="state_name"
-                label="State"
-                value={form.stateName}
-                onChange={handleStateChange}
-                defaultOptions={stateOptions}
-                required
-                placeholder="-- Select State --"
-              />
+          <form onSubmit={handleSubmit}>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  {/* + Add Option Action Row directly above every column header */}
+                  {canManageDropdowns && (
+                    <tr className="bg-slate-50/90 border-b border-slate-200/80">
+                      <th className="py-1.5 px-3 w-10" />
+                      {DIRECTORY_COLUMNS.map((col) => {
+                        const isOpen = addingColumnKey === col.key;
+                        return (
+                          <th key={col.key} className={`py-1.5 px-2.5 ${col.minWidth}`}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAddingColumnKey((prev) =>
+                                  prev === col.key ? null : col.key
+                                );
+                                setNewColumnOptionValue('');
+                              }}
+                              className={`text-[11px] font-semibold inline-flex items-center gap-1 px-2 py-1 rounded-md border transition whitespace-nowrap ${
+                                isOpen
+                                  ? 'bg-blue-600 text-white border-blue-600'
+                                  : 'bg-white text-blue-600 border-blue-200 hover:bg-blue-50 hover:text-blue-800'
+                              }`}
+                              title={`Add new ${col.label} dropdown options`}
+                            >
+                              {isOpen ? (
+                                <X className="w-3 h-3" />
+                              ) : (
+                                <Plus className="w-3 h-3" />
+                              )}
+                              <span>{isOpen ? 'Close' : 'Add Option'}</span>
+                            </button>
+                          </th>
+                        );
+                      })}
+                      {!editingId && <th className="py-1.5 px-3 w-20" />}
+                    </tr>
+                  )}
 
-              <ManagedDropdown
-                fieldKey="district_name"
-                label="District"
-                value={form.districtName}
-                onChange={handleDistrictChange}
-                defaultOptions={districtOptions}
-                required
-                placeholder="-- Select District --"
-              />
+                  {/* Inline Add Option Panel when a column's + Add Option button is active */}
+                  {canManageDropdowns && activeAddColumnMeta && (
+                    <tr className="bg-blue-50/80 border-b border-blue-200">
+                      <td colSpan={editingId ? 8 : 9} className="px-4 py-3">
+                        <div className="space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-blue-900">
+                              Add Option for {activeAddColumnMeta.label}
+                            </span>
+                            <span className="text-[11px] text-blue-700">
+                              Tip: Separate multiple names with commas (e.g., Name 1, Name 2) to add several at once.
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="text"
+                              value={newColumnOptionValue}
+                              onChange={(e) => setNewColumnOptionValue(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void handleSaveHeaderOption();
+                                }
+                              }}
+                              placeholder={`Enter new ${activeAddColumnMeta.label} value(s)...`}
+                              className="flex-1 min-w-[220px] max-w-md px-3 py-1.5 text-xs bg-white border border-blue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              autoFocus
+                            />
+                            <button
+                              type="button"
+                              disabled={savingColumnOption || !newColumnOptionValue.trim()}
+                              onClick={() => void handleSaveHeaderOption()}
+                              className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{savingColumnOption ? 'Adding...' : 'Add'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAddingColumnKey(null);
+                                setNewColumnOptionValue('');
+                              }}
+                              className="px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded-lg text-xs font-semibold transition"
+                            >
+                              Done
+                            </button>
+                          </div>
 
-              <ManagedDropdown
-                fieldKey="tehsil_name"
-                label="Tehsil"
-                value={form.tehsilName}
-                onChange={(v) => setForm((prev) => ({ ...prev, tehsilName: v }))}
-                defaultOptions={tehsilOptions}
-                placeholder="-- Select Tehsil --"
-              />
+                          {activeAddCustomOptions.length > 0 && (
+                            <div className="pt-2 border-t border-blue-200/70">
+                              <p className="text-[11px] font-semibold text-blue-800 mb-1.5">
+                                Added {activeAddColumnMeta.label} Options ({activeAddCustomOptions.length})
+                              </p>
+                              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                                {activeAddCustomOptions.map((item) => (
+                                  <span
+                                    key={item.id}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-blue-200 rounded-md text-xs text-slate-700 font-medium"
+                                  >
+                                    <span>{item.value}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleRemoveHeaderOption(item.id, item.value)
+                                      }
+                                      className="text-slate-400 hover:text-rose-600 transition"
+                                      title={`Remove "${item.value}"`}
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
 
-              <ManagedDropdown
-                fieldKey="block_name"
-                label="Block"
-                value={form.blockName}
-                onChange={handleBlockChange}
-                defaultOptions={blockOptions}
-                placeholder="-- Select Block --"
-              />
+                  {/* Column Title Row */}
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                    <th className="py-2.5 px-3 w-10 text-center">#</th>
+                    {DIRECTORY_COLUMNS.map((col) => (
+                      <th key={col.key} className={`py-2.5 px-2.5 ${col.minWidth}`}>
+                        {col.label}{' '}
+                        {col.required && <span className="text-rose-500">*</span>}
+                      </th>
+                    ))}
+                    {!editingId && (
+                      <th className="py-2.5 px-3 w-20 text-right">Row</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {draftRows.map((row, idx) => {
+                    const diag = rowDiagnostics.get(row.rowKey);
+                    const rowDistrictChoices = dedupeList([
+                      ...(row.stateName ? districtOptionsByState.get(row.stateName) || [] : []),
+                      ...customDistricts.map((o) => o.value),
+                      row.districtName,
+                    ]);
+                    const rowTehsilChoices = dedupeList([...tehsilOptions, row.tehsilName]);
+                    const rowBlockChoices = dedupeList([...blockOptions, row.blockName]);
+                    const rowClusterChoices = dedupeList([...clusterOptions, row.clusterName]);
+                    const rowGpChoices = dedupeList([
+                      ...gramPanchayatOptions,
+                      row.gramPanchayat,
+                    ]);
+                    const rowVillageChoices = dedupeList([
+                      ...villageOptions,
+                      row.villageName,
+                    ]);
 
-              <ManagedDropdown
-                fieldKey="cluster_name"
-                label="Cluster"
-                value={form.clusterName}
-                onChange={(v) => setForm((prev) => ({ ...prev, clusterName: v }))}
-                defaultOptions={clusterOptions}
-                placeholder="-- Select Cluster --"
-              />
+                    const rowBgClass =
+                      diag?.status === 'duplicate'
+                        ? 'bg-rose-50/60'
+                        : diag?.status === 'incomplete'
+                          ? 'bg-amber-50/60'
+                          : diag?.status === 'ready'
+                            ? 'bg-emerald-50/25'
+                            : 'bg-white';
 
-              <ManagedDropdown
-                fieldKey="gram_panchayat"
-                label="Gram Panchayat"
-                value={form.gramPanchayat}
-                onChange={(v) => setForm((prev) => ({ ...prev, gramPanchayat: v }))}
-                defaultOptions={gramPanchayatOptions}
-                placeholder="-- Select Gram Panchayat --"
-              />
-
-              <ManagedDropdown
-                fieldKey="village_name"
-                label="Village"
-                value={form.villageName}
-                onChange={(v) => setForm((prev) => ({ ...prev, villageName: v }))}
-                defaultOptions={villageOptions}
-                required
-                placeholder="-- Select Village --"
-                className="sm:col-span-2"
-              />
+                    return (
+                      <tr key={row.rowKey} className={`${rowBgClass} transition-colors`}>
+                        <td className="py-2 px-3 text-center font-mono tabular-nums text-slate-400 align-top pt-3">
+                          {idx + 1}
+                        </td>
+                        <td className="py-2 px-2 align-top">
+                          <select
+                            value={row.stateName}
+                            onChange={(e) =>
+                              updateDraftCell(row.rowKey, 'stateName', e.target.value)
+                            }
+                            aria-label={`Row ${idx + 1} State`}
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          >
+                            <option value="">-- Select State --</option>
+                            {dedupeList([...stateOptions, row.stateName]).map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-2 px-2 align-top">
+                          <select
+                            value={row.districtName}
+                            onChange={(e) =>
+                              updateDraftCell(row.rowKey, 'districtName', e.target.value)
+                            }
+                            aria-label={`Row ${idx + 1} District`}
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          >
+                            <option value="">-- Select District --</option>
+                            {rowDistrictChoices.map((dist) => (
+                              <option key={dist} value={dist}>
+                                {dist}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-2 px-2 align-top">
+                          <select
+                            value={row.tehsilName}
+                            onChange={(e) =>
+                              updateDraftCell(row.rowKey, 'tehsilName', e.target.value)
+                            }
+                            aria-label={`Row ${idx + 1} Tehsil`}
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          >
+                            <option value="">-- Select Tehsil --</option>
+                            {rowTehsilChoices.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-2 px-2 align-top">
+                          <select
+                            value={row.blockName}
+                            onChange={(e) =>
+                              updateDraftCell(row.rowKey, 'blockName', e.target.value)
+                            }
+                            aria-label={`Row ${idx + 1} Block`}
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          >
+                            <option value="">-- Select Block --</option>
+                            {rowBlockChoices.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-2 px-2 align-top">
+                          <select
+                            value={row.clusterName}
+                            onChange={(e) =>
+                              updateDraftCell(row.rowKey, 'clusterName', e.target.value)
+                            }
+                            aria-label={`Row ${idx + 1} Cluster`}
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          >
+                            <option value="">-- Select Cluster --</option>
+                            {rowClusterChoices.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-2 px-2 align-top">
+                          <select
+                            value={row.gramPanchayat}
+                            onChange={(e) =>
+                              updateDraftCell(row.rowKey, 'gramPanchayat', e.target.value)
+                            }
+                            aria-label={`Row ${idx + 1} Gram Panchayat`}
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          >
+                            <option value="">-- Select GP --</option>
+                            {rowGpChoices.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-2 px-2 align-top">
+                          <select
+                            value={row.villageName}
+                            onChange={(e) =>
+                              updateDraftCell(row.rowKey, 'villageName', e.target.value)
+                            }
+                            aria-label={`Row ${idx + 1} Village`}
+                            className={`w-full px-2.5 py-1.5 text-xs bg-white border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                              diag?.status === 'duplicate'
+                                ? 'border-rose-400 text-rose-900'
+                                : diag?.status === 'incomplete'
+                                  ? 'border-amber-400'
+                                  : 'border-slate-200'
+                            }`}
+                          >
+                            <option value="">-- Select Village --</option>
+                            {rowVillageChoices.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                          {diag?.message && (
+                            <p
+                              className={`text-[10px] font-medium mt-1 ${
+                                diag.status === 'duplicate'
+                                  ? 'text-rose-600'
+                                  : 'text-amber-700'
+                              }`}
+                            >
+                              {diag.message}
+                            </p>
+                          )}
+                        </td>
+                        {!editingId && (
+                          <td className="py-2 px-2.5 text-right whitespace-nowrap align-top pt-2.5">
+                            <span className="inline-flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleDuplicateRow(row.rowKey)}
+                                className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition"
+                                title="Insert row below with same State, District, Tehsil, Block, Cluster & GP"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveRow(row.rowKey)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                                title="Remove row"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </span>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
 
-            <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-[11px] text-slate-500">
-                Tip: Use <span className="font-semibold text-blue-700">+ Add Option</span> above any dropdown to add a new State, District, Tehsil, Block, Cluster, Gram Panchayat, or Village instantly.
-              </p>
+            {/* Entry Table Footer Actions */}
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                {!editingId && (
+                  <button
+                    type="button"
+                    onClick={() => handleAddRows(1)}
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-800 inline-flex items-center gap-1 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Another Row</span>
+                  </button>
+                )}
+                <span aria-hidden="true" className="text-slate-300">
+                  ·
+                </span>
+                <span className="font-mono tabular-nums text-[11px] text-slate-600">
+                  {editingId
+                    ? 'Editing 1 record'
+                    : `${draftRows.length} rows in table · ${readyRowsCount} ready to save`}
+                </span>
+              </div>
+
               <div className="flex items-center gap-2">
                 {editingId ? (
                   <button
                     type="button"
                     onClick={resetForm}
-                    className="px-3.5 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                    className="px-3.5 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
                   >
                     <X className="w-3.5 h-3.5" />
                     <span>Cancel Edit</span>
@@ -657,25 +1372,27 @@ export default function LocationDirectory({
                   <button
                     type="button"
                     onClick={resetForm}
-                    className="px-3.5 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                    className="px-3.5 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reset</span>
+                    <span>Reset Table</span>
                   </button>
                 )}
 
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
                 >
-                  {editingId ? <Save className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                  <Save className="w-3.5 h-3.5" />
                   <span>
                     {saving
                       ? 'Saving...'
                       : editingId
                         ? 'Update Location'
-                        : 'Save Location Entry'}
+                        : readyRowsCount > 1
+                          ? `Save ${readyRowsCount} Village Entries`
+                          : 'Save Location Entries'}
                   </span>
                 </button>
               </div>
@@ -684,105 +1401,85 @@ export default function LocationDirectory({
         </div>
       )}
 
-      {/* Summary Metrics Strip (Unboxed hairline grid) */}
+      {/* Summary Metrics + Column-Filtered Directory Table */}
       {!hideSummaryTable && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-b border-slate-200">
             {[
-              { label: 'Saved Entries', value: summaryStats.total, accent: 'text-blue-700' },
+              {
+                label: hasAnyFilter ? 'Matching Rows' : 'Saved Entries',
+                value: summaryStats.total,
+                accent: 'text-blue-700',
+              },
               { label: 'States', value: summaryStats.states, accent: 'text-slate-900' },
               { label: 'Districts', value: summaryStats.districts, accent: 'text-slate-900' },
               { label: 'Tehsils', value: summaryStats.tehsils, accent: 'text-slate-900' },
               { label: 'Blocks', value: summaryStats.blocks, accent: 'text-slate-900' },
               { label: 'Clusters', value: summaryStats.clusters, accent: 'text-slate-900' },
-              { label: 'Gram Panchayats', value: summaryStats.gramPanchayats, accent: 'text-slate-900' },
+              {
+                label: 'Gram Panchayats',
+                value: summaryStats.gramPanchayats,
+                accent: 'text-slate-900',
+              },
               { label: 'Villages', value: summaryStats.villages, accent: 'text-emerald-700' },
             ].map((metric) => (
               <div key={metric.label} className="px-4 py-3">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
+                <p className="text-[11px] font-medium text-slate-500 truncate">
                   {metric.label}
                 </p>
-                <p className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${metric.accent}`}>
+                <p
+                  className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${metric.accent}`}
+                >
                   {metric.value}
                 </p>
               </div>
             ))}
           </div>
 
-          {/* Filter & Action Toolbar */}
+          {/* Search, Column Filter Toggle & Export Toolbar */}
           <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
             <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
-              <div className="relative flex-1 min-w-[200px] max-w-xs">
+              <div className="relative flex-1 min-w-[210px] max-w-sm">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search village, GP, cluster, block..."
+                  placeholder="Search across all columns..."
                   className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
-              <select
-                value={filterState}
-                onChange={(e) => {
-                  setFilterState(e.target.value);
-                  setFilterDistrict('');
-                  setFilterBlock('');
-                }}
-                className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              <button
+                type="button"
+                onClick={() => setShowColumnFilters((prev) => !prev)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg border inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0 ${
+                  showColumnFilters || activeColumnFilterCount > 0
+                    ? 'bg-blue-50 border-blue-200 text-blue-700'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
               >
-                <option value="">All States ({savedStates.length})</option>
-                {savedStates.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
+                <Filter className="w-3.5 h-3.5" />
+                <span>
+                  Column Filters
+                  {activeColumnFilterCount > 0 ? ` (${activeColumnFilterCount})` : ''}
+                </span>
+              </button>
 
-              <select
-                value={filterDistrict}
-                onChange={(e) => {
-                  setFilterDistrict(e.target.value);
-                  setFilterBlock('');
-                }}
-                className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="">All Districts ({savedDistricts.length})</option>
-                {savedDistricts.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={filterBlock}
-                onChange={(e) => setFilterBlock(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="">All Blocks ({savedBlocks.length})</option>
-                {savedBlocks.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
-
-              {(searchQuery || filterState || filterDistrict || filterBlock) && (
+              {hasAnyFilter && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setFilterState('');
-                    setFilterDistrict('');
-                    setFilterBlock('');
-                  }}
-                  className="px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition"
+                  onClick={handleClearAllFilters}
+                  className="px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg inline-flex items-center gap-1 transition whitespace-nowrap shrink-0"
                 >
-                  Clear Filters
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Clear All Filters</span>
                 </button>
               )}
+
+              <span className="text-xs text-slate-500 font-mono tabular-nums">
+                Showing {filteredEntries.length} of {locationDirectory.length}
+              </span>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -790,10 +1487,10 @@ export default function LocationDirectory({
                 <button
                   type="button"
                   onClick={onShowEntryForm}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Add Location</span>
+                  <span>Add Locations</span>
                 </button>
               )}
 
@@ -802,7 +1499,7 @@ export default function LocationDirectory({
                   type="button"
                   onClick={handleExportDirectory}
                   disabled={filteredEntries.length === 0}
-                  className="px-3 py-1.5 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                  className="px-3 py-1.5 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Export CSV</span>
@@ -811,70 +1508,155 @@ export default function LocationDirectory({
             </div>
           </div>
 
-          {/* Saved Directory Table */}
+          {/* Saved Directory Table with Inline Per-Column Filters & Sorting */}
           <div className="overflow-x-auto">
-            {filteredEntries.length === 0 ? (
-              <div className="px-6 py-12 text-center">
-                <MapPin className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                <p className="text-sm font-semibold text-slate-700">
-                  {locationDirectory.length === 0
-                    ? 'No locations saved in Location Directory yet'
-                    : 'No locations match the current filter'}
-                </p>
-                <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                  {locationDirectory.length === 0
-                    ? 'Select State and District above, use + Add Option to add Tehsil, Block, Cluster, Gram Panchayat, and Village values, and save your first entry.'
-                    : 'Try clearing your search query or selecting a different State, District, or Block.'}
-                </p>
-              </div>
-            ) : (
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    <th className="py-2.5 px-4 w-12">#</th>
-                    <th className="py-2.5 px-4">State</th>
-                    <th className="py-2.5 px-4">District</th>
-                    <th className="py-2.5 px-4">Tehsil</th>
-                    <th className="py-2.5 px-4">Block</th>
-                    <th className="py-2.5 px-4">Cluster</th>
-                    <th className="py-2.5 px-4">Gram Panchayat</th>
-                    <th className="py-2.5 px-4">Village</th>
-                    <th className="py-2.5 px-4 text-right">Actions</th>
+            <table className="w-full text-left border-collapse">
+              <thead>
+                {/* Column Header Row (Sortable) */}
+                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                  <th className="py-2.5 px-3 w-12 text-center">#</th>
+                  {DIRECTORY_COLUMNS.map((col) => {
+                    const isSorted = sortKey === col.key;
+                    const isFiltered = Boolean(columnFilters[col.key]);
+                    return (
+                      <th key={col.key} className={`py-2.5 px-3 ${col.minWidth}`}>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSort(col.key)}
+                          className={`inline-flex items-center gap-1 hover:text-slate-900 transition ${
+                            isFiltered ? 'text-blue-700' : ''
+                          }`}
+                          title={`Sort by ${col.label}`}
+                        >
+                          <span>{col.label}</span>
+                          {isSorted ? (
+                            sortDir === 'asc' ? (
+                              <ArrowUp className="w-3 h-3 text-blue-600" />
+                            ) : (
+                              <ArrowDown className="w-3 h-3 text-blue-600" />
+                            )
+                          ) : (
+                            <ArrowUpDown className="w-3 h-3 text-slate-300" />
+                          )}
+                        </button>
+                      </th>
+                    );
+                  })}
+                  <th className="py-2.5 px-3 text-right w-28">Actions</th>
+                </tr>
+
+                {/* Per-Column Filter Row */}
+                {showColumnFilters && (
+                  <tr className="bg-slate-50/70 border-b border-slate-200">
+                    <td className="py-2 px-3 text-center text-[10px] font-medium text-slate-400">
+                      Filter
+                    </td>
+                    {DIRECTORY_COLUMNS.map((col) => {
+                      const opts = columnFilterOptions[col.key];
+                      const activeVal = columnFilters[col.key];
+                      return (
+                        <td key={col.key} className="py-2 px-2">
+                          <select
+                            value={activeVal}
+                            onChange={(e) =>
+                              handleColumnFilterChange(col.key, e.target.value)
+                            }
+                            aria-label={`Filter by ${col.label}`}
+                            className={`w-full px-2 py-1 text-[11px] rounded-md border focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                              activeVal
+                                ? 'bg-blue-50 border-blue-300 text-blue-800 font-semibold'
+                                : 'bg-white border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            <option value="">
+                              All {col.label} ({opts.values.length})
+                            </option>
+                            {opts.hasBlank && (
+                              <option value={BLANK_SENTINEL}>(Blank / Empty)</option>
+                            )}
+                            {opts.values.map((val) => (
+                              <option key={val} value={val}>
+                                {val}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      );
+                    })}
+                    <td className="py-2 px-3 text-right">
+                      {activeColumnFilterCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setColumnFilters(EMPTY_COLUMN_FILTERS)}
+                          className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 whitespace-nowrap"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
-                  {filteredEntries.map((entry, idx) => (
+                )}
+              </thead>
+
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {filteredEntries.length === 0 ? (
+                  <tr>
+                    <td colSpan={DIRECTORY_COLUMNS.length + 2} className="px-6 py-12 text-center">
+                      <MapPin className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                      <p className="text-sm font-semibold text-slate-700">
+                        {locationDirectory.length === 0
+                          ? 'No locations saved in Location Directory yet'
+                          : 'No locations match the selected column filters'}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                        {locationDirectory.length === 0
+                          ? 'Use the bulk table form above to enter one or more villages and save them together.'
+                          : 'Try clearing one or more column filters or adjusting your search query.'}
+                      </p>
+                      {hasAnyFilter && (
+                        <button
+                          type="button"
+                          onClick={handleClearAllFilters}
+                          className="mt-3 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition"
+                        >
+                          Clear All Filters
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredEntries.map((entry, idx) => (
                     <tr
                       key={entry.id}
                       className={`hover:bg-slate-50/80 transition-colors ${
-                        editingId === entry.id ? 'bg-blue-50/50' : ''
+                        editingId === entry.id ? 'bg-blue-50/60' : ''
                       }`}
                     >
-                      <td className="py-2.5 px-4 font-mono tabular-nums text-slate-400">
+                      <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-400">
                         {idx + 1}
                       </td>
-                      <td className="py-2.5 px-4 font-medium text-slate-800">
+                      <td className="py-2.5 px-3 font-medium text-slate-800">
                         {entry.stateName || '—'}
                       </td>
-                      <td className="py-2.5 px-4 text-slate-700">
+                      <td className="py-2.5 px-3 text-slate-700">
                         {entry.districtName || '—'}
                       </td>
-                      <td className="py-2.5 px-4 text-slate-700">
+                      <td className="py-2.5 px-3 text-slate-700">
                         {entry.tehsilName || '—'}
                       </td>
-                      <td className="py-2.5 px-4 text-slate-700">
+                      <td className="py-2.5 px-3 text-slate-700">
                         {entry.blockName || '—'}
                       </td>
-                      <td className="py-2.5 px-4 text-slate-700">
+                      <td className="py-2.5 px-3 text-slate-700">
                         {entry.clusterName || '—'}
                       </td>
-                      <td className="py-2.5 px-4 text-slate-700">
+                      <td className="py-2.5 px-3 text-slate-700">
                         {entry.gramPanchayat || '—'}
                       </td>
-                      <td className="py-2.5 px-4 font-semibold text-slate-900">
+                      <td className="py-2.5 px-3 font-semibold text-slate-900">
                         {entry.villageName || '—'}
                       </td>
-                      <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
                         {confirmDeleteId === entry.id ? (
                           <span className="inline-flex items-center gap-1.5">
                             <button
@@ -927,10 +1709,10 @@ export default function LocationDirectory({
                         )}
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
