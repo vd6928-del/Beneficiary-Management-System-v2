@@ -32,6 +32,14 @@ import type {
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { canAccessVillage, canModifyRecord } from '../lib/roles';
+import {
+  applyGeoSelectionChange,
+  buildLinkedGeoNodes,
+  getCascadedGeoOptions,
+  sortByEntryOrder,
+  type GeoHierarchyField,
+  type GeoHierarchyState,
+} from '../lib/geoHierarchy';
 import { ManagedDropdown } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
 
@@ -221,21 +229,21 @@ export default function CropCuttingForm({
   const {
     organizations,
     projects,
+    scopedProjects,
     projectLocations,
+    scopedProjectLocations,
     locationDirectory,
-    allDistricts,
-    allTehsils,
     allBlocks,
-    allClusters,
-    allGramPanchayats,
-    allVillages,
     getOptions,
   } = usePortalConfig();
 
   // Pre-form Location Directory & Project context state
   const [selectedDirectoryId, setSelectedDirectoryId] = useState<string>('');
+  const [selectedOrgId, setSelectedOrgId] = useState<string>('');
+  const [selectedOrgName, setSelectedOrgName] = useState<string>('');
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
-  const [selectedState, setSelectedState] = useState<string>('Madhya Pradesh');
+  const [selectedProjectName, setSelectedProjectName] = useState<string>('');
+  const [selectedState, setSelectedState] = useState<string>('');
   const [selectedDistrict, setSelectedDistrict] = useState<string>('');
   const [selectedTehsil, setSelectedTehsil] = useState<string>('');
   const [selectedBlock, setSelectedBlock] = useState<string>('');
@@ -267,10 +275,29 @@ export default function CropCuttingForm({
   const [tableVillageFilter, setTableVillageFilter] = useState<string>('');
   const [tableCropFilter, setTableCropFilter] = useState<string>('');
 
-  // Scope-authorized Location Directory records
+  const effectiveProjects = useMemo(
+    () => (scopedProjects.length > 0 ? scopedProjects : projects),
+    [scopedProjects, projects]
+  );
+
+  const effectiveProjectLocations = useMemo(
+    () => (scopedProjectLocations.length > 0 ? scopedProjectLocations : projectLocations),
+    [scopedProjectLocations, projectLocations]
+  );
+
+  const allowedVillages = useMemo(
+    () =>
+      profile?.role === 'field_worker' && profile.assignedVillages.length > 0
+        ? profile.assignedVillages
+        : null,
+    [profile]
+  );
+
+  // Scope-authorized Location Directory records in exact chronological entry order
   const authorizedLocationDirectory = useMemo(() => {
-    if (!profile) return locationDirectory;
-    return locationDirectory.filter(
+    const ordered = sortByEntryOrder(locationDirectory);
+    if (!profile) return ordered;
+    return ordered.filter(
       (entry) =>
         !entry.villageName ||
         canAccessVillage(profile.role, profile.assignedVillages, entry.villageName)
@@ -279,117 +306,94 @@ export default function CropCuttingForm({
 
   const hasSavedDirectory = authorizedLocationDirectory.length > 0;
 
-  // Cascading Location Directory option lists
-  const districtChoices = useMemo(() => {
-    if (hasSavedDirectory) {
-      return dedupeStrings(authorizedLocationDirectory.map((e) => e.districtName)).sort((a, b) =>
-        a.localeCompare(b)
-      );
-    }
-    return dedupeStrings([...projects.map((p) => p.districtName), ...allDistricts]);
-  }, [hasSavedDirectory, authorizedLocationDirectory, projects, allDistricts]);
+  const orderedOrganizations = useMemo(
+    () => sortByEntryOrder(organizations),
+    [organizations]
+  );
 
-  const tehsilChoices = useMemo(() => {
-    if (hasSavedDirectory) {
-      const matched = authorizedLocationDirectory.filter(
-        (e) =>
-          !selectedDistrict ||
-          e.districtName.toLowerCase() === selectedDistrict.toLowerCase()
-      );
-      return dedupeStrings(matched.map((e) => e.tehsilName)).sort((a, b) =>
-        a.localeCompare(b)
-      );
-    }
-    return dedupeStrings([...projectLocations.map((l) => l.tehsil), ...allTehsils]);
-  }, [hasSavedDirectory, authorizedLocationDirectory, selectedDistrict, projectLocations, allTehsils]);
+  const orderedProjects = useMemo(
+    () => sortByEntryOrder(effectiveProjects),
+    [effectiveProjects]
+  );
 
-  const clusterChoices = useMemo(() => {
-    if (hasSavedDirectory) {
-      const matched = authorizedLocationDirectory.filter(
-        (e) =>
-          (!selectedDistrict ||
-            e.districtName.toLowerCase() === selectedDistrict.toLowerCase()) &&
-          (!selectedTehsil || e.tehsilName.toLowerCase() === selectedTehsil.toLowerCase())
-      );
-      return dedupeStrings(matched.map((e) => e.clusterName)).sort((a, b) =>
-        a.localeCompare(b)
-      );
-    }
-    return dedupeStrings([...projectLocations.map((l) => l.cluster), ...allClusters]);
-  }, [
-    hasSavedDirectory,
-    authorizedLocationDirectory,
-    selectedDistrict,
-    selectedTehsil,
-    projectLocations,
-    allClusters,
-  ]);
+  const linkedGeoNodes = useMemo(
+    () =>
+      buildLinkedGeoNodes({
+        organizations,
+        projects: effectiveProjects,
+        projectLocations: effectiveProjectLocations,
+        locationDirectory,
+        allowedVillages,
+      }),
+    [organizations, effectiveProjects, effectiveProjectLocations, locationDirectory, allowedVillages]
+  );
 
-  const gpChoices = useMemo(() => {
-    if (hasSavedDirectory) {
-      const matched = authorizedLocationDirectory.filter(
-        (e) =>
-          (!selectedDistrict ||
-            e.districtName.toLowerCase() === selectedDistrict.toLowerCase()) &&
-          (!selectedTehsil || e.tehsilName.toLowerCase() === selectedTehsil.toLowerCase()) &&
-          (!selectedCluster || e.clusterName.toLowerCase() === selectedCluster.toLowerCase())
-      );
-      return dedupeStrings(matched.map((e) => e.gramPanchayat)).sort((a, b) =>
-        a.localeCompare(b)
-      );
-    }
-    return dedupeStrings([...projectLocations.map((l) => l.gramPanchayat), ...allGramPanchayats]);
-  }, [
-    hasSavedDirectory,
-    authorizedLocationDirectory,
-    selectedDistrict,
-    selectedTehsil,
-    selectedCluster,
-    projectLocations,
-    allGramPanchayats,
-  ]);
+  const geoSelection = useMemo<GeoHierarchyState>(
+    () => ({
+      organizationId: selectedOrgId,
+      organizationName: selectedOrgName,
+      projectId: selectedProjectId,
+      projectName: selectedProjectName,
+      stateName: selectedState,
+      districtName: selectedDistrict,
+      tehsilName: selectedTehsil,
+      blockName: selectedBlock,
+      clusterName: selectedCluster,
+      gramPanchayat: selectedGramPanchayat,
+      villageName: selectedVillage,
+    }),
+    [
+      selectedOrgId,
+      selectedOrgName,
+      selectedProjectId,
+      selectedProjectName,
+      selectedState,
+      selectedDistrict,
+      selectedTehsil,
+      selectedBlock,
+      selectedCluster,
+      selectedGramPanchayat,
+      selectedVillage,
+    ]
+  );
 
-  const villageChoices = useMemo(() => {
-    let list: string[];
-    if (hasSavedDirectory) {
-      const matched = authorizedLocationDirectory.filter(
-        (e) =>
-          (!selectedDistrict ||
-            e.districtName.toLowerCase() === selectedDistrict.toLowerCase()) &&
-          (!selectedTehsil || e.tehsilName.toLowerCase() === selectedTehsil.toLowerCase()) &&
-          (!selectedCluster || e.clusterName.toLowerCase() === selectedCluster.toLowerCase()) &&
-          (!selectedGramPanchayat ||
-            e.gramPanchayat.toLowerCase() === selectedGramPanchayat.toLowerCase())
-      );
-      list = dedupeStrings(matched.map((e) => e.villageName)).sort((a, b) =>
-        a.localeCompare(b)
-      );
-    } else {
-      list = dedupeStrings([...projectLocations.map((l) => l.village), ...allVillages]);
-    }
-    if (!profile) return list;
-    return list.filter((v) => canAccessVillage(profile.role, profile.assignedVillages, v));
-  }, [
-    hasSavedDirectory,
-    authorizedLocationDirectory,
-    selectedDistrict,
-    selectedTehsil,
-    selectedCluster,
-    selectedGramPanchayat,
-    projectLocations,
-    allVillages,
-    profile,
-  ]);
+  const cascadedGeo = useMemo(
+    () =>
+      getCascadedGeoOptions({
+        nodes: linkedGeoNodes,
+        projects: effectiveProjects,
+        locationDirectory,
+        selection: geoSelection,
+        allowedVillages,
+      }),
+    [linkedGeoNodes, effectiveProjects, locationDirectory, geoSelection, allowedVillages]
+  );
+
+  const projectChoices = useMemo(
+    () =>
+      orderedProjects.filter(
+        (p) => !selectedOrgId || p.organizationId === selectedOrgId
+      ),
+    [orderedProjects, selectedOrgId]
+  );
+
+  const districtChoices = cascadedGeo.districts;
+  const tehsilChoices = cascadedGeo.tehsils;
+  const blockChoices = cascadedGeo.blocks;
+  const clusterChoices = cascadedGeo.clusters;
+  const gpChoices = cascadedGeo.gramPanchayats;
+  const villageChoices = cascadedGeo.villages;
 
   const selectedProjectObj = useMemo(
-    () => projects.find((p) => p.id === selectedProjectId) || null,
-    [projects, selectedProjectId]
+    () => effectiveProjects.find((p) => p.id === selectedProjectId) || null,
+    [effectiveProjects, selectedProjectId]
   );
 
   const selectedOrganizationObj = useMemo(() => {
-    if (!selectedProjectObj?.organizationId) return null;
-    return organizations.find((o) => o.id === selectedProjectObj.organizationId) || null;
-  }, [organizations, selectedProjectObj]);
+    const orgId = selectedOrgId || selectedProjectObj?.organizationId;
+    if (!orgId) return null;
+    return organizations.find((o) => o.id === orgId) || null;
+  }, [organizations, selectedOrgId, selectedProjectObj]);
 
   // Dynamic dropdown options for Year / Season / Crop
   const yearOptions = useMemo(
@@ -414,47 +418,67 @@ export default function CropCuttingForm({
     return filtered.length > 0 ? filtered : beneficiaries;
   }, [beneficiaries, selectedVillage]);
 
-  // Apply a saved Location Directory entry directly
-  const applyLocationDirectoryEntry = (entry: LocationDirectoryEntry) => {
-    setSelectedDirectoryId(entry.id);
-    setSelectedState(entry.stateName || 'Madhya Pradesh');
-    setSelectedDistrict(entry.districtName || '');
-    setSelectedTehsil(entry.tehsilName || '');
-    setSelectedBlock(entry.blockName || '');
-    setSelectedCluster(entry.clusterName || '');
-    setSelectedGramPanchayat(entry.gramPanchayat || '');
-    setSelectedVillage(entry.villageName || '');
+  const applyGeoState = (next: GeoHierarchyState) => {
+    setSelectedOrgId(next.organizationId);
+    setSelectedOrgName(next.organizationName);
+    setSelectedProjectId(next.projectId);
+    setSelectedProjectName(next.projectName);
+    setSelectedState(next.stateName);
+    setSelectedDistrict(next.districtName);
+    setSelectedTehsil(next.tehsilName);
+    setSelectedBlock(next.blockName);
+    setSelectedCluster(next.clusterName);
+    setSelectedGramPanchayat(next.gramPanchayat);
+    setSelectedVillage(next.villageName);
   };
 
-  // Auto-sync matching Location Directory entry when cascading village is selected
-  const handleSelectVillage = (village: string) => {
-    setSelectedVillage(village);
-    if (!village) {
-      setSelectedDirectoryId('');
-      return;
-    }
-    const exactMatch = authorizedLocationDirectory.find(
-      (e) =>
-        e.villageName.toLowerCase() === village.toLowerCase() &&
-        (!selectedDistrict ||
-          e.districtName.toLowerCase() === selectedDistrict.toLowerCase()) &&
-        (!selectedCluster || e.clusterName.toLowerCase() === selectedCluster.toLowerCase())
-    );
-    if (exactMatch) {
-      applyLocationDirectoryEntry(exactMatch);
-    } else {
-      const projLoc = projectLocations.find(
-        (l) => l.village.toLowerCase() === village.toLowerCase()
-      );
-      if (projLoc) {
-        if (!selectedTehsil && projLoc.tehsil) setSelectedTehsil(projLoc.tehsil);
-        if (!selectedBlock && projLoc.block) setSelectedBlock(projLoc.block);
-        if (!selectedCluster && projLoc.cluster) setSelectedCluster(projLoc.cluster);
-        if (!selectedGramPanchayat && projLoc.gramPanchayat) {
-          setSelectedGramPanchayat(projLoc.gramPanchayat);
-        }
-      }
-    }
+  // Apply a saved Location Directory entry directly (preserving linked Organization/Project)
+  const applyLocationDirectoryEntry = (entry: LocationDirectoryEntry) => {
+    setSelectedDirectoryId(entry.id);
+    const resolved = applyGeoSelectionChange({
+      nodes: linkedGeoNodes,
+      organizations,
+      projects: effectiveProjects,
+      locationDirectory,
+      current: {
+        ...geoSelection,
+        stateName: entry.stateName || '',
+        districtName: entry.districtName || '',
+        tehsilName: entry.tehsilName || '',
+        blockName: entry.blockName || '',
+        clusterName: entry.clusterName || '',
+        gramPanchayat: entry.gramPanchayat || '',
+        villageName: entry.villageName || '',
+      },
+      field: 'villageName',
+      nextValue: entry.villageName || '',
+      allowedVillages,
+    });
+    applyGeoState({
+      ...resolved,
+      stateName: entry.stateName || resolved.stateName,
+      districtName: entry.districtName || resolved.districtName,
+      tehsilName: entry.tehsilName || resolved.tehsilName,
+      blockName: entry.blockName || resolved.blockName,
+      clusterName: entry.clusterName || resolved.clusterName,
+      gramPanchayat: entry.gramPanchayat || resolved.gramPanchayat,
+      villageName: entry.villageName || '',
+    });
+  };
+
+  const handleGeoFieldChange = (field: GeoHierarchyField, nextValue: string) => {
+    setSelectedDirectoryId('');
+    const next = applyGeoSelectionChange({
+      nodes: linkedGeoNodes,
+      organizations,
+      projects: effectiveProjects,
+      locationDirectory,
+      current: geoSelection,
+      field,
+      nextValue,
+      allowedVillages,
+    });
+    applyGeoState(next);
   };
 
   // Row updater keeping formulas live
@@ -571,8 +595,11 @@ export default function CropCuttingForm({
     setEditingId(null);
     if (!keepLocation) {
       setSelectedDirectoryId('');
+      setSelectedOrgId('');
+      setSelectedOrgName('');
       setSelectedProjectId('');
-      setSelectedState('Madhya Pradesh');
+      setSelectedProjectName('');
+      setSelectedState('');
       setSelectedDistrict('');
       setSelectedTehsil('');
       setSelectedBlock('');
@@ -591,8 +618,11 @@ export default function CropCuttingForm({
 
   const loadRecordForEdit = (rec: Form13CropCuttingRecord) => {
     setEditingId(rec.id);
+    setSelectedOrgId(rec.organizationId || '');
+    setSelectedOrgName(rec.organizationName || '');
     setSelectedProjectId(rec.projectId || '');
-    setSelectedState(rec.stateName || 'Madhya Pradesh');
+    setSelectedProjectName(rec.projectName || '');
+    setSelectedState(rec.stateName || '');
     setSelectedDistrict(rec.districtName || '');
     setSelectedTehsil(rec.tehsilName || '');
     setSelectedBlock(rec.blockName || '');
@@ -682,11 +712,18 @@ export default function CropCuttingForm({
 
     const recordPayload: Form13CropCuttingRecord = {
       id: editingId || `crop_cutting_${Date.now()}`,
-      organizationId: selectedOrganizationObj?.id || selectedProjectObj?.organizationId || undefined,
+      organizationId:
+        selectedOrgId ||
+        selectedOrganizationObj?.id ||
+        selectedProjectObj?.organizationId ||
+        undefined,
       organizationName:
-        selectedOrganizationObj?.name || selectedProjectObj?.organizationName || undefined,
-      projectId: selectedProjectObj?.id || undefined,
-      projectName: selectedProjectObj?.name || undefined,
+        selectedOrgName ||
+        selectedOrganizationObj?.name ||
+        selectedProjectObj?.organizationName ||
+        undefined,
+      projectId: selectedProjectObj?.id || selectedProjectId || undefined,
+      projectName: selectedProjectObj?.name || selectedProjectName || undefined,
       stateName: selectedState.trim() || 'Madhya Pradesh',
       districtName: selectedDistrict.trim() || 'Mandla',
       tehsilName: selectedTehsil.trim(),
@@ -1027,19 +1064,37 @@ export default function CropCuttingForm({
                 </div>
               )}
 
-              {/* Cascading Administrative Selectors */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+              {/* Strictly Linked 8-Level Cascading Selectors: Organization -> Project -> District -> Tehsil -> Block -> Cluster -> Gram Panchayat -> Village */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Organization
+                  </label>
+                  <select
+                    value={selectedOrgId}
+                    onChange={(e) => handleGeoFieldChange('organizationId', e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">-- Select Organization --</option>
+                    {orderedOrganizations.map((org) => (
+                      <option key={org.id} value={org.id}>
+                        {org.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     Project
                   </label>
                   <select
                     value={selectedProjectId}
-                    onChange={(e) => setSelectedProjectId(e.target.value)}
+                    onChange={(e) => handleGeoFieldChange('projectId', e.target.value)}
                     className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="">-- Optional Project --</option>
-                    {projects.map((proj) => (
+                    <option value="">-- Select Project --</option>
+                    {projectChoices.map((proj) => (
                       <option key={proj.id} value={proj.id}>
                         {proj.name}
                       </option>
@@ -1053,17 +1108,10 @@ export default function CropCuttingForm({
                   </label>
                   <select
                     value={selectedDistrict}
-                    onChange={(e) => {
-                      setSelectedDistrict(e.target.value);
-                      setSelectedTehsil('');
-                      setSelectedCluster('');
-                      setSelectedGramPanchayat('');
-                      setSelectedVillage('');
-                      setSelectedDirectoryId('');
-                    }}
+                    onChange={(e) => handleGeoFieldChange('districtName', e.target.value)}
                     className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="">All Districts</option>
+                    <option value="">-- Select District --</option>
                     {districtChoices.map((d) => (
                       <option key={d} value={d}>
                         {d}
@@ -1078,19 +1126,31 @@ export default function CropCuttingForm({
                   </label>
                   <select
                     value={selectedTehsil}
-                    onChange={(e) => {
-                      setSelectedTehsil(e.target.value);
-                      setSelectedCluster('');
-                      setSelectedGramPanchayat('');
-                      setSelectedVillage('');
-                      setSelectedDirectoryId('');
-                    }}
+                    onChange={(e) => handleGeoFieldChange('tehsilName', e.target.value)}
                     className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="">All Tehsils</option>
+                    <option value="">-- Select Tehsil --</option>
                     {tehsilChoices.map((t) => (
                       <option key={t} value={t}>
                         {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Block
+                  </label>
+                  <select
+                    value={selectedBlock}
+                    onChange={(e) => handleGeoFieldChange('blockName', e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">-- Select Block --</option>
+                    {blockChoices.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
                       </option>
                     ))}
                   </select>
@@ -1102,15 +1162,10 @@ export default function CropCuttingForm({
                   </label>
                   <select
                     value={selectedCluster}
-                    onChange={(e) => {
-                      setSelectedCluster(e.target.value);
-                      setSelectedGramPanchayat('');
-                      setSelectedVillage('');
-                      setSelectedDirectoryId('');
-                    }}
+                    onChange={(e) => handleGeoFieldChange('clusterName', e.target.value)}
                     className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="">All Clusters</option>
+                    <option value="">-- Select Cluster --</option>
                     {clusterChoices.map((c) => (
                       <option key={c} value={c}>
                         {c}
@@ -1125,14 +1180,10 @@ export default function CropCuttingForm({
                   </label>
                   <select
                     value={selectedGramPanchayat}
-                    onChange={(e) => {
-                      setSelectedGramPanchayat(e.target.value);
-                      setSelectedVillage('');
-                      setSelectedDirectoryId('');
-                    }}
+                    onChange={(e) => handleGeoFieldChange('gramPanchayat', e.target.value)}
                     className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="">All GPs</option>
+                    <option value="">-- Select Gram Panchayat --</option>
                     {gpChoices.map((g) => (
                       <option key={g} value={g}>
                         {g}
@@ -1147,7 +1198,7 @@ export default function CropCuttingForm({
                   </label>
                   <select
                     value={selectedVillage}
-                    onChange={(e) => handleSelectVillage(e.target.value)}
+                    onChange={(e) => handleGeoFieldChange('villageName', e.target.value)}
                     required
                     className="w-full px-2.5 py-2 text-xs font-semibold rounded-lg border border-blue-300 bg-blue-50/40 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >

@@ -17,6 +17,14 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
+import {
+  applyGeoSelectionChange,
+  buildLinkedGeoNodes,
+  getCascadedGeoOptions,
+  sortByEntryOrder,
+  type GeoHierarchyField,
+  type GeoHierarchyState,
+} from '../lib/geoHierarchy';
 
 export const YEAR_OPTIONS = [
   '2022-23',
@@ -272,6 +280,7 @@ export interface ProjectGeoSelection {
   tehsilName: string;
   blockName: string;
   clusterName: string;
+  gramPanchayat?: string;
   villageName: string;
 }
 
@@ -280,11 +289,12 @@ export const EMPTY_PROJECT_GEO: ProjectGeoSelection = {
   organizationName: '',
   projectId: '',
   projectName: '',
-  stateName: 'Madhya Pradesh',
-  districtName: 'Mandla',
+  stateName: '',
+  districtName: '',
   tehsilName: '',
   blockName: '',
   clusterName: '',
+  gramPanchayat: '',
   villageName: '',
 };
 
@@ -292,17 +302,19 @@ interface ProjectGeoLinkSelectorProps {
   value: ProjectGeoSelection;
   onChange: (next: ProjectGeoSelection) => void;
   showVillage?: boolean;
+  showGramPanchayat?: boolean;
   compact?: boolean;
 }
 
 /**
- * Links any form to Organization -> Project -> State -> District -> Tehsil -> Block -> Cluster (-> Village)
- * sourced from the Organization & Project Management screen.
+ * Links any form strictly in entry order across the complete hierarchy:
+ * Organization -> Project -> State -> District -> Tehsil -> Block -> Cluster -> Gram Panchayat -> Village
  */
 export function ProjectGeoLinkSelector({
   value,
   onChange,
-  showVillage = false,
+  showVillage = true,
+  showGramPanchayat = true,
   compact = false,
 }: ProjectGeoLinkSelectorProps) {
   const { profile } = useAuth();
@@ -310,22 +322,77 @@ export function ProjectGeoLinkSelector({
     organizations,
     scopedProjects,
     scopedProjectLocations,
+    locationDirectory,
     activeOrganizationId,
     activeOrganization,
     isOrganizationLocked,
     activeProjectId,
     activeProject,
     isProjectLocked,
-    allStates,
-    allDistricts,
-    allTehsils,
-    allBlocks,
-    allClusters,
-    allVillages,
   } = usePortalConfig();
 
   const isOrgScopedWorkspace = activeOrganizationId !== 'ALL' && Boolean(activeOrganization);
   const isProjectScopedWorkspace = activeProjectId !== 'ALL' && Boolean(activeProject);
+
+  const allowedVillages = useMemo(
+    () =>
+      profile?.role === 'field_worker' && profile.assignedVillages.length > 0
+        ? profile.assignedVillages
+        : null,
+    [profile]
+  );
+
+  const orderedOrganizations = useMemo(
+    () => sortByEntryOrder(organizations),
+    [organizations]
+  );
+
+  const linkedNodes = useMemo(
+    () =>
+      buildLinkedGeoNodes({
+        organizations,
+        projects: scopedProjects,
+        projectLocations: scopedProjectLocations,
+        locationDirectory,
+        allowedVillages,
+      }),
+    [organizations, scopedProjects, scopedProjectLocations, locationDirectory, allowedVillages]
+  );
+
+  const effectiveOrgId = isOrgScopedWorkspace
+    ? activeOrganizationId
+    : value.organizationId;
+
+  const effectiveProjectId = isProjectScopedWorkspace
+    ? activeProjectId
+    : value.projectId;
+
+  const currentGeoState = useMemo<GeoHierarchyState>(
+    () => ({
+      organizationId: effectiveOrgId,
+      organizationName:
+        (isOrgScopedWorkspace && activeOrganization?.name) || value.organizationName || '',
+      projectId: effectiveProjectId,
+      projectName:
+        (isProjectScopedWorkspace && activeProject?.name) || value.projectName || '',
+      stateName: value.stateName || '',
+      districtName: value.districtName || '',
+      tehsilName: value.tehsilName || '',
+      blockName: value.blockName || '',
+      clusterName: value.clusterName || '',
+      gramPanchayat: value.gramPanchayat || '',
+      villageName: value.villageName || '',
+    }),
+    [
+      effectiveOrgId,
+      effectiveProjectId,
+      isOrgScopedWorkspace,
+      isProjectScopedWorkspace,
+      activeOrganization,
+      activeProject,
+      value,
+    ]
+  );
 
   // Auto-sync form's Organization & Project selection with the active isolated workspace
   useEffect(() => {
@@ -340,57 +407,43 @@ export function ProjectGeoLinkSelector({
 
     if (!needsOrgSync && !needsProjectSync) return;
 
-    const targetOrgId = isProjectScopedWorkspace && activeProject?.organizationId
-      ? activeProject.organizationId
-      : isOrgScopedWorkspace && activeOrganization
-        ? activeOrganization.id
-        : value.organizationId;
-    const targetOrgName = isProjectScopedWorkspace && activeProject?.organizationName
-      ? activeProject.organizationName
-      : isOrgScopedWorkspace && activeOrganization
-        ? activeOrganization.name
-        : value.organizationName;
+    let synced: GeoHierarchyState = {
+      ...currentGeoState,
+      organizationId: value.organizationId,
+      organizationName: value.organizationName,
+      projectId: value.projectId,
+      projectName: value.projectName,
+    };
 
-    const currentProj = value.projectId
-      ? scopedProjects.find((p) => p.id === value.projectId)
-      : null;
-    const projectBelongsToTargetOrg =
-      Boolean(currentProj) && (!targetOrgId || currentProj!.organizationId === targetOrgId);
+    if (needsOrgSync && activeOrganization) {
+      synced = applyGeoSelectionChange({
+        nodes: linkedNodes,
+        organizations,
+        projects: scopedProjects,
+        locationDirectory,
+        current: synced,
+        field: 'organizationId',
+        nextValue: activeOrganization.id,
+        allowedVillages,
+      });
+    }
 
-    const nextProjectId = isProjectScopedWorkspace && activeProject
-      ? activeProject.id
-      : projectBelongsToTargetOrg
-        ? value.projectId
-        : '';
-    const nextProjectName = isProjectScopedWorkspace && activeProject
-      ? activeProject.name
-      : projectBelongsToTargetOrg
-        ? value.projectName
-        : '';
-
-    const projLoc = nextProjectId
-      ? scopedProjectLocations.find((l) => l.projectId === nextProjectId)
-      : undefined;
+    if (needsProjectSync && activeProject) {
+      synced = applyGeoSelectionChange({
+        nodes: linkedNodes,
+        organizations,
+        projects: scopedProjects,
+        locationDirectory,
+        current: synced,
+        field: 'projectId',
+        nextValue: activeProject.id,
+        allowedVillages,
+      });
+    }
 
     onChange({
       ...value,
-      organizationId: targetOrgId,
-      organizationName: targetOrgName,
-      projectId: nextProjectId,
-      projectName: nextProjectName,
-      stateName:
-        value.stateName ||
-        activeProject?.stateName ||
-        activeOrganization?.stateName ||
-        'Madhya Pradesh',
-      districtName:
-        value.districtName ||
-        activeProject?.districtName ||
-        activeOrganization?.districtName ||
-        'Mandla',
-      tehsilName: value.tehsilName || activeProject?.tehsil || projLoc?.tehsil || '',
-      blockName: value.blockName || activeProject?.blockName || projLoc?.block || '',
-      clusterName: value.clusterName || activeProject?.clusterName || projLoc?.cluster || '',
+      ...synced,
     });
   }, [
     isOrgScopedWorkspace,
@@ -398,117 +451,49 @@ export function ProjectGeoLinkSelector({
     activeOrganization,
     activeProject,
     value,
+    currentGeoState,
+    linkedNodes,
+    organizations,
     scopedProjects,
-    scopedProjectLocations,
+    locationDirectory,
+    allowedVillages,
     onChange,
   ]);
 
-  const effectiveOrgId = isOrgScopedWorkspace
-    ? activeOrganizationId
-    : value.organizationId;
+  const cascaded = useMemo(
+    () =>
+      getCascadedGeoOptions({
+        nodes: linkedNodes,
+        projects: scopedProjects,
+        locationDirectory,
+        selection: currentGeoState,
+        allowedVillages,
+      }),
+    [linkedNodes, scopedProjects, locationDirectory, currentGeoState, allowedVillages]
+  );
 
-  const effectiveProjectId = isProjectScopedWorkspace
-    ? activeProjectId
-    : value.projectId;
+  const handleFieldChange = (field: GeoHierarchyField, nextValue: string) => {
+    if (field === 'organizationId' && (isOrgScopedWorkspace || isOrganizationLocked)) return;
+    if (field === 'projectId' && (isProjectScopedWorkspace || isProjectLocked)) return;
 
-  const filteredProjects = useMemo(() => {
-    if (!effectiveOrgId) return scopedProjects;
-    return scopedProjects.filter((p) => p.organizationId === effectiveOrgId);
-  }, [scopedProjects, effectiveOrgId]);
-
-  const selectedProjectLocations = useMemo(() => {
-    if (effectiveProjectId) {
-      const matched = scopedProjectLocations.filter((l) => l.projectId === effectiveProjectId);
-      if (matched.length > 0) return matched;
-    }
-    if (effectiveOrgId) {
-      const allowedProjIds = new Set(filteredProjects.map((p) => p.id));
-      const orgLocs = scopedProjectLocations.filter((l) => allowedProjIds.has(l.projectId));
-      if (orgLocs.length > 0) return orgLocs;
-    }
-    return scopedProjectLocations;
-  }, [scopedProjectLocations, effectiveProjectId, effectiveOrgId, filteredProjects]);
-
-  const tehsilChoices = useMemo(() => {
-    const set = new Set<string>(allTehsils);
-    selectedProjectLocations.forEach((l) => l.tehsil && set.add(l.tehsil));
-    return Array.from(set);
-  }, [allTehsils, selectedProjectLocations]);
-
-  const blockChoices = useMemo(() => {
-    const set = new Set<string>(allBlocks);
-    selectedProjectLocations
-      .filter((l) => !value.tehsilName || l.tehsil === value.tehsilName)
-      .forEach((l) => l.block && set.add(l.block));
-    return Array.from(set);
-  }, [allBlocks, selectedProjectLocations, value.tehsilName]);
-
-  const clusterChoices = useMemo(() => {
-    const set = new Set<string>(allClusters);
-    selectedProjectLocations
-      .filter(
-        (l) =>
-          (!value.tehsilName || l.tehsil === value.tehsilName) &&
-          (!value.blockName || l.block === value.blockName)
-      )
-      .forEach((l) => l.cluster && set.add(l.cluster));
-    return Array.from(set);
-  }, [allClusters, selectedProjectLocations, value.tehsilName, value.blockName]);
-
-  const villageChoices = useMemo(() => {
-    if (profile?.role === 'field_worker' && profile.assignedVillages.length > 0) {
-      return profile.assignedVillages;
-    }
-    const set = new Set<string>(allVillages);
-    selectedProjectLocations.forEach((l) => l.village && set.add(l.village));
-    return Array.from(set);
-  }, [profile, allVillages, selectedProjectLocations]);
-
-  const handleOrgChange = (orgId: string) => {
-    if (isOrgScopedWorkspace || isOrganizationLocked) return;
-    const org = organizations.find((o) => o.id === orgId);
-    const currentProj = value.projectId
-      ? scopedProjects.find((p) => p.id === value.projectId)
-      : null;
-    const keepProject = !orgId || (currentProj && currentProj.organizationId === orgId);
+    const updated = applyGeoSelectionChange({
+      nodes: linkedNodes,
+      organizations,
+      projects: scopedProjects,
+      locationDirectory,
+      current: currentGeoState,
+      field,
+      nextValue,
+      allowedVillages,
+    });
     onChange({
       ...value,
-      organizationId: orgId,
-      organizationName: org?.name || '',
-      projectId: keepProject ? value.projectId : '',
-      projectName: keepProject ? value.projectName : '',
-      stateName: org?.stateName || value.stateName,
-      districtName: org?.districtName || value.districtName,
+      ...updated,
     });
   };
 
-  const handleProjectChange = (projId: string) => {
-    if (isProjectScopedWorkspace || isProjectLocked) return;
-    const proj = scopedProjects.find((p) => p.id === projId);
-    if (!proj) {
-      onChange({ ...value, projectId: '', projectName: '' });
-      return;
-    }
-    const locs = scopedProjectLocations.filter((l) => l.projectId === proj.id);
-    const firstLoc = locs[0];
-    const nextVillage =
-      profile?.role === 'field_worker' && profile.assignedVillages.length > 0
-        ? value.villageName || profile.assignedVillages[0]
-        : firstLoc?.village || value.villageName;
-    onChange({
-      ...value,
-      organizationId: proj.organizationId || value.organizationId,
-      organizationName: proj.organizationName || value.organizationName,
-      projectId: proj.id,
-      projectName: proj.name,
-      stateName: proj.stateName || value.stateName,
-      districtName: proj.districtName || value.districtName,
-      tehsilName: proj.tehsil || firstLoc?.tehsil || value.tehsilName,
-      blockName: proj.blockName || firstLoc?.block || value.blockName,
-      clusterName: proj.clusterName || firstLoc?.cluster || value.clusterName,
-      villageName: nextVillage,
-    });
-  };
+  const selectClass =
+    'w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed';
 
   return (
     <div
@@ -516,18 +501,18 @@ export function ProjectGeoLinkSelector({
         compact ? 'p-3' : 'p-4'
       } mb-4 bg-slate-50/90 border border-slate-200 rounded-xl space-y-3`}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
           <FolderKanban className="w-3.5 h-3.5 text-blue-600 shrink-0" />
           <span>Project &amp; Geography Selection</span>
         </div>
         <span className="text-[10px] text-slate-500">
-          Linked to Organization &amp; Project Master
+          Organization &rarr; Project &rarr; District &rarr; Tehsil &rarr; Block &rarr; Cluster &rarr; GP &rarr; Village
         </span>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {organizations.length > 0 && (
+        {orderedOrganizations.length > 0 && (
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
               <Building2 className="w-3 h-3 text-slate-500" />
@@ -541,15 +526,15 @@ export function ProjectGeoLinkSelector({
             <select
               value={effectiveOrgId}
               disabled={isOrgScopedWorkspace || isOrganizationLocked}
-              onChange={(e) => handleOrgChange(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed"
+              onChange={(e) => handleFieldChange('organizationId', e.target.value)}
+              className={selectClass}
             >
               {!isOrgScopedWorkspace && !isOrganizationLocked && (
                 <option value="">-- Select Organization --</option>
               )}
               {(isOrgScopedWorkspace && activeOrganization
                 ? [activeOrganization]
-                : organizations
+                : orderedOrganizations
               ).map((org) => (
                 <option key={org.id} value={org.id}>
                   {org.name} ({org.code})
@@ -572,15 +557,15 @@ export function ProjectGeoLinkSelector({
           <select
             value={effectiveProjectId}
             disabled={isProjectScopedWorkspace || isProjectLocked}
-            onChange={(e) => handleProjectChange(e.target.value)}
-            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed"
+            onChange={(e) => handleFieldChange('projectId', e.target.value)}
+            className={selectClass}
           >
             {!isProjectScopedWorkspace && !isProjectLocked && (
               <option value="">-- Select Project --</option>
             )}
             {(isProjectScopedWorkspace && activeProject
               ? [activeProject]
-              : filteredProjects
+              : cascaded.projects
             ).map((proj) => (
               <option key={proj.id} value={proj.id}>
                 {proj.name} {proj.code ? `(${proj.code})` : ''}
@@ -589,60 +574,134 @@ export function ProjectGeoLinkSelector({
           </select>
         </div>
 
-        <ManagedDropdown
-          fieldKey="state_name"
-          label="State"
-          value={value.stateName}
-          onChange={(v) => onChange({ ...value, stateName: v })}
-          defaultOptions={allStates}
-          placeholder="Select State"
-        />
+        <div>
+          <label className="block text-xs font-semibold text-gray-700 mb-1">
+            State
+          </label>
+          <select
+            value={currentGeoState.stateName}
+            onChange={(e) => handleFieldChange('stateName', e.target.value)}
+            className={selectClass}
+          >
+            <option value="">-- Select State --</option>
+            {cascaded.states.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        </div>
 
-        <ManagedDropdown
-          fieldKey="district_name"
-          label="District"
-          value={value.districtName}
-          onChange={(v) => onChange({ ...value, districtName: v })}
-          defaultOptions={allDistricts}
-          placeholder="Select District"
-        />
+        <div>
+          <label className="block text-xs font-semibold text-gray-700 mb-1">
+            District
+          </label>
+          <select
+            value={currentGeoState.districtName}
+            onChange={(e) => handleFieldChange('districtName', e.target.value)}
+            className={selectClass}
+          >
+            <option value="">-- Select District --</option>
+            {cascaded.districts.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        </div>
 
-        <ManagedDropdown
-          fieldKey="tehsil_name"
-          label="Tehsil"
-          value={value.tehsilName}
-          onChange={(v) => onChange({ ...value, tehsilName: v })}
-          defaultOptions={tehsilChoices}
-          placeholder="Select Tehsil"
-        />
+        <div>
+          <label className="block text-xs font-semibold text-gray-700 mb-1">
+            Tehsil
+          </label>
+          <select
+            value={currentGeoState.tehsilName}
+            onChange={(e) => handleFieldChange('tehsilName', e.target.value)}
+            className={selectClass}
+          >
+            <option value="">-- Select Tehsil --</option>
+            {cascaded.tehsils.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        </div>
 
-        <ManagedDropdown
-          fieldKey="block_name"
-          label="Block"
-          value={value.blockName}
-          onChange={(v) => onChange({ ...value, blockName: v })}
-          defaultOptions={blockChoices}
-          placeholder="Select Block"
-        />
+        <div>
+          <label className="block text-xs font-semibold text-gray-700 mb-1">
+            Block
+          </label>
+          <select
+            value={currentGeoState.blockName}
+            onChange={(e) => handleFieldChange('blockName', e.target.value)}
+            className={selectClass}
+          >
+            <option value="">-- Select Block --</option>
+            {cascaded.blocks.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        </div>
 
-        <ManagedDropdown
-          fieldKey="cluster_name"
-          label="Cluster"
-          value={value.clusterName}
-          onChange={(v) => onChange({ ...value, clusterName: v })}
-          defaultOptions={clusterChoices}
-          placeholder="Select Cluster"
-        />
+        <div>
+          <label className="block text-xs font-semibold text-gray-700 mb-1">
+            Cluster
+          </label>
+          <select
+            value={currentGeoState.clusterName}
+            onChange={(e) => handleFieldChange('clusterName', e.target.value)}
+            className={selectClass}
+          >
+            <option value="">-- Select Cluster --</option>
+            {cascaded.clusters.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {showGramPanchayat && (
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">
+              Gram Panchayat
+            </label>
+            <select
+              value={currentGeoState.gramPanchayat}
+              onChange={(e) => handleFieldChange('gramPanchayat', e.target.value)}
+              className={selectClass}
+            >
+              <option value="">-- Select Gram Panchayat --</option>
+              {cascaded.gramPanchayats.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {showVillage && (
-          <ManagedDropdown
-            fieldKey="village_name"
-            label="Village"
-            value={value.villageName}
-            onChange={(v) => onChange({ ...value, villageName: v })}
-            defaultOptions={villageChoices}
-            placeholder="Select Village"
-          />
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">
+              Village
+            </label>
+            <select
+              value={currentGeoState.villageName}
+              onChange={(e) => handleFieldChange('villageName', e.target.value)}
+              className={selectClass}
+            >
+              <option value="">-- Select Village --</option>
+              {cascaded.villages.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
       </div>
     </div>

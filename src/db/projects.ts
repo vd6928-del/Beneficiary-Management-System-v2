@@ -29,7 +29,17 @@ import {
   subscribeFirestoreDocuments,
   updateFirestoreDocument,
 } from '../services/firestoreService';
-import { isValidSecurityRole, type SecurityRole } from '../lib/roles';
+import {
+  isValidAccessMode,
+  isValidSecurityRole,
+  type AccessMode,
+  type SecurityRole,
+} from '../lib/roles';
+import {
+  sanitizeAccessMode,
+  sanitizeFormsList,
+  sanitizeThemesList,
+} from './users';
 import type {
   ProjectLocation,
   ProjectRecord,
@@ -62,6 +72,8 @@ function serializeLocation(id: string, row: Record<string, any>): ProjectLocatio
   return {
     id,
     projectId: String(row.projectId || ''),
+    stateName: row.stateName ? String(row.stateName) : '',
+    districtName: row.districtName ? String(row.districtName) : '',
     tehsil: String(row.tehsil || ''),
     block: String(row.block || ''),
     cluster: String(row.cluster || ''),
@@ -84,12 +96,26 @@ function serializeTeamMember(id: string, row: Record<string, any>): ProjectTeamM
           .map((v) => v.trim())
           .filter(Boolean)
       : [];
+  const safeRole: SecurityRole = isValidSecurityRole(row.role) ? row.role : 'field_worker';
   return {
     id,
     projectId: String(row.projectId || ''),
     memberName: String(row.memberName || ''),
     memberEmail: String(row.memberEmail || ''),
-    role: (isValidSecurityRole(row.role) ? row.role : 'field_worker') as SecurityRole,
+    role: safeRole,
+    accessMode: safeRole === 'admin' ? 'edit' : isValidAccessMode(row.accessMode) ? row.accessMode : 'edit',
+    assignedForms:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(row.assignedForms)
+          ? sanitizeFormsList(row.assignedForms)
+          : [],
+    assignedThemes:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(row.assignedThemes)
+          ? sanitizeThemesList(row.assignedThemes)
+          : [],
     assignedTehsil: String(row.assignedTehsil || ''),
     assignedBlock: String(row.assignedBlock || ''),
     assignedCluster: String(row.assignedCluster || ''),
@@ -551,6 +577,9 @@ export async function addProjectTeamMemberRecord(params: {
   memberName: string;
   memberEmail: string;
   role: SecurityRole;
+  accessMode?: AccessMode;
+  assignedForms?: string[];
+  assignedThemes?: string[];
   assignedTehsil: string;
   assignedBlock: string;
   assignedCluster: string;
@@ -576,6 +605,12 @@ export async function addProjectTeamMemberRecord(params: {
   const cleanVillageSummary = (
     cleanVillages.length > 0 ? cleanVillages.join(', ') : params.assignedVillage.trim()
   ).slice(0, 500);
+  const cleanAccessMode: AccessMode =
+    params.role === 'admin' ? 'edit' : sanitizeAccessMode(params.accessMode);
+  const cleanForms =
+    params.role === 'admin' ? [] : sanitizeFormsList(params.assignedForms ?? []);
+  const cleanThemes =
+    params.role === 'admin' ? [] : sanitizeThemesList(params.assignedThemes ?? []);
   const cleanUid = sanitizeDocId(params.assignedByUid);
   const saved = await addFirestoreDocument(
     `projects/${params.projectId}/team`,
@@ -584,6 +619,9 @@ export async function addProjectTeamMemberRecord(params: {
       memberName: params.memberName.trim().slice(0, 160),
       memberEmail: params.memberEmail.trim().toLowerCase().slice(0, 200),
       role: params.role,
+      accessMode: cleanAccessMode,
+      assignedForms: cleanForms,
+      assignedThemes: cleanThemes,
       assignedTehsil: params.assignedTehsil.trim().slice(0, 120),
       assignedBlock: cleanBlock,
       assignedCluster: params.assignedCluster.trim().slice(0, 120),
@@ -606,6 +644,9 @@ export async function updateProjectTeamMemberRecord(
   memberId: string,
   updates: {
     role?: SecurityRole;
+    accessMode?: AccessMode;
+    assignedForms?: string[];
+    assignedThemes?: string[];
     assignedTehsil?: string;
     assignedBlock?: string;
     assignedCluster?: string;
@@ -619,6 +660,7 @@ export async function updateProjectTeamMemberRecord(
   );
   if (!existing) return null;
   const current = serializeTeamMember(existing.id, existing.data);
+  const nextRole = updates.role ?? current.role;
 
   const nextVillages =
     updates.assignedVillages !== undefined
@@ -645,11 +687,33 @@ export async function updateProjectTeamMemberRecord(
         : current.assignedVillage
   ).slice(0, 500);
 
+  const nextAccessMode: AccessMode =
+    nextRole === 'admin'
+      ? 'edit'
+      : updates.accessMode !== undefined
+        ? sanitizeAccessMode(updates.accessMode)
+        : sanitizeAccessMode(current.accessMode);
+  const nextForms =
+    nextRole === 'admin'
+      ? []
+      : updates.assignedForms !== undefined
+        ? sanitizeFormsList(updates.assignedForms)
+        : current.assignedForms ?? [];
+  const nextThemes =
+    nextRole === 'admin'
+      ? []
+      : updates.assignedThemes !== undefined
+        ? sanitizeThemesList(updates.assignedThemes)
+        : current.assignedThemes ?? [];
+
   const refreshed = await updateFirestoreDocument(
     `projects/${projectId}/team`,
     memberId,
     {
-      role: updates.role ?? current.role,
+      role: nextRole,
+      accessMode: nextAccessMode,
+      assignedForms: nextForms,
+      assignedThemes: nextThemes,
       assignedTehsil:
         updates.assignedTehsil !== undefined
           ? updates.assignedTehsil.trim().slice(0, 120)

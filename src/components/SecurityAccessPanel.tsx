@@ -22,7 +22,10 @@ import {
 import {
   ROLE_HIERARCHY,
   SECURITY_ROLES,
+  canManageTargetRole,
+  getAssignableRoles,
   getRoleMetadata,
+  type AccessMode,
   type SecurityRole,
 } from '../lib/roles';
 import {
@@ -43,6 +46,10 @@ import {
   updateUserSecurityProfile,
 } from '../db/users';
 import { formatFirestoreUserMessage } from '../services/firestoreService';
+import {
+  TeamPermissionBadges,
+  TeamPermissionsFields,
+} from './TeamPermissionsFields';
 
 export default function SecurityAccessPanel() {
   const { profile, permissions, refreshProfile } = useAuth();
@@ -58,7 +65,15 @@ export default function SecurityAccessPanel() {
   const canManageUsers = Boolean(permissions?.canManageUsers);
   const canManageFieldWorkers = Boolean(permissions?.canManageFieldWorkers);
   const isPmScopedMode = profile?.role === 'project_manager';
-  const canAssignMembers = canManageUsers || canManageFieldWorkers;
+  const isStateInchargeMode = profile?.role === 'state_incharge';
+  const isActorOrgLocked = Boolean(
+    profile && profile.role !== 'admin' && profile.organizationId
+  );
+  const assignableRoles = useMemo<SecurityRole[]>(
+    () => (profile ? getAssignableRoles(profile.role) : []),
+    [profile]
+  );
+  const canAssignMembers = (canManageUsers || canManageFieldWorkers) && assignableRoles.length > 0;
   const canViewAuditLogs = Boolean(permissions?.canViewAuditLogs);
 
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -77,8 +92,11 @@ export default function SecurityAccessPanel() {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState<SecurityRole>('field_worker');
+  const [inviteAccessMode, setInviteAccessMode] = useState<AccessMode>('edit');
+  const [inviteAssignedForms, setInviteAssignedForms] = useState<string[]>([]);
+  const [inviteAssignedThemes, setInviteAssignedThemes] = useState<string[]>([]);
   const [inviteOrgId, setInviteOrgId] = useState<string>(
-    isPmScopedMode ? profile?.organizationId || '' : ''
+    isActorOrgLocked ? profile?.organizationId || '' : ''
   );
   const [inviteProjectIds, setInviteProjectIds] = useState<string[]>([]);
   const [inviteState, setInviteState] = useState(profile?.stateName || 'Madhya Pradesh');
@@ -87,9 +105,12 @@ export default function SecurityAccessPanel() {
   const [inviteCustomVillage, setInviteCustomVillage] = useState('');
   const [savingInvite, setSavingInvite] = useState(false);
 
-  // Editing existing user's project, village & organization scope
+  // Editing existing user's role, permissions, project, village & organization scope
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editRole, setEditRole] = useState<SecurityRole>('field_worker');
+  const [editAccessMode, setEditAccessMode] = useState<AccessMode>('edit');
+  const [editAssignedForms, setEditAssignedForms] = useState<string[]>([]);
+  const [editAssignedThemes, setEditAssignedThemes] = useState<string[]>([]);
   const [editOrgId, setEditOrgId] = useState<string>('');
   const [editProjectIds, setEditProjectIds] = useState<string[]>([]);
   const [editState, setEditState] = useState('Madhya Pradesh');
@@ -101,9 +122,13 @@ export default function SecurityAccessPanel() {
   useEffect(() => {
     if (isPmScopedMode) {
       setInviteRole('field_worker');
+    } else if (assignableRoles.length > 0 && !assignableRoles.includes(inviteRole)) {
+      setInviteRole(assignableRoles[assignableRoles.length - 1]);
+    }
+    if (isActorOrgLocked) {
       setInviteOrgId(profile?.organizationId || '');
     }
-  }, [isPmScopedMode, profile?.organizationId]);
+  }, [isPmScopedMode, isActorOrgLocked, profile?.organizationId, assignableRoles, inviteRole]);
 
   const fetchSecurityData = useCallback(async () => {
     if (!profile) return;
@@ -227,7 +252,15 @@ export default function SecurityAccessPanel() {
     try {
       const normalizedEmail = inviteEmail.trim().toLowerCase();
       const effectiveRole: SecurityRole = isPmScopedMode ? 'field_worker' : inviteRole;
-      const effectiveOrgId = isPmScopedMode
+      if (!canManageTargetRole(profile.role, effectiveRole)) {
+        setStatusMessage({
+          type: 'error',
+          text: `Your role cannot assign ${getRoleMetadata(effectiveRole).label} access.`,
+        });
+        setSavingInvite(false);
+        return;
+      }
+      const effectiveOrgId = isActorOrgLocked
         ? profile.organizationId || ''
         : effectiveRole === 'admin'
           ? ''
@@ -246,14 +279,17 @@ export default function SecurityAccessPanel() {
         email: normalizedEmail,
         displayName: inviteName.trim(),
         role: effectiveRole,
+        accessMode: effectiveRole === 'admin' ? 'edit' : inviteAccessMode,
+        assignedForms: effectiveRole === 'admin' ? [] : inviteAssignedForms,
+        assignedThemes: effectiveRole === 'admin' ? [] : inviteAssignedThemes,
         organizationId: selectedInviteOrg
           ? selectedInviteOrg.id
-          : isPmScopedMode
+          : isActorOrgLocked
             ? profile.organizationId || null
             : null,
         organizationName: selectedInviteOrg
           ? selectedInviteOrg.name
-          : isPmScopedMode
+          : isActorOrgLocked
             ? profile.organizationName || null
             : null,
         assignedProjectIds: effectiveProjectIds,
@@ -266,6 +302,15 @@ export default function SecurityAccessPanel() {
         invitedByUid: profile.uid,
       });
 
+      const accessSummary =
+        effectiveRole === 'admin'
+          ? 'Full Access'
+          : `${inviteAccessMode === 'view_only' ? 'View Only' : 'Data Edit'}${
+              inviteAssignedForms.length > 0 ? ` · ${inviteAssignedForms.length} Form(s)` : ''
+            }${
+              inviteAssignedThemes.length > 0 ? ` · ${inviteAssignedThemes.length} Theme(s)` : ''
+            }`;
+
       void recordAuditLog({
         actorUid: profile.uid,
         actorEmail: profile.email,
@@ -273,7 +318,7 @@ export default function SecurityAccessPanel() {
         action: 'INVITE_USER',
         resourceType: 'user_security',
         resourceId: normalizedEmail,
-        summary: `Assigned ${getRoleMetadata(effectiveRole).label} access to ${normalizedEmail}${
+        summary: `Assigned ${getRoleMetadata(effectiveRole).label} (${accessSummary}) to ${normalizedEmail}${
           selectedInviteOrg ? ` (${selectedInviteOrg.name})` : ''
         }${
           effectiveProjectIds.length > 0 ? ` · ${effectiveProjectIds.length} Project(s)` : ''
@@ -284,13 +329,16 @@ export default function SecurityAccessPanel() {
         type: 'success',
         text:
           result.kind === 'user_updated'
-            ? `Updated access for ${normalizedEmail}.`
-            : `Pre-authorized ${normalizedEmail} as ${getRoleMetadata(effectiveRole).label}.`,
+            ? `Updated team access for ${normalizedEmail} (${accessSummary}).`
+            : `Created Team Member ${normalizedEmail} as ${getRoleMetadata(effectiveRole).label} (${accessSummary}).`,
       });
       setInviteEmail('');
       setInviteName('');
       setInviteRole('field_worker');
-      if (!isPmScopedMode) setInviteOrgId('');
+      setInviteAccessMode('edit');
+      setInviteAssignedForms([]);
+      setInviteAssignedThemes([]);
+      if (!isActorOrgLocked) setInviteOrgId('');
       setInviteProjectIds([]);
       setInviteVillages([]);
       setInviteCustomVillage('');
@@ -302,7 +350,7 @@ export default function SecurityAccessPanel() {
         text:
           err?.message === 'LAST_ADMIN_GUARD'
             ? 'At least one active Admin must remain in the system.'
-            : formatFirestoreUserMessage(err, 'Failed to save security assignment.'),
+            : formatFirestoreUserMessage(err, 'Failed to save team member assignment.'),
       });
     } finally {
       setSavingInvite(false);
@@ -312,6 +360,9 @@ export default function SecurityAccessPanel() {
   const startEditingUser = (u: UserProfile) => {
     setEditingUserId(u.id);
     setEditRole(u.role);
+    setEditAccessMode(u.accessMode === 'view_only' ? 'view_only' : 'edit');
+    setEditAssignedForms(u.assignedForms || []);
+    setEditAssignedThemes(u.assignedThemes || []);
     setEditOrgId(u.organizationId || '');
     setEditProjectIds(u.assignedProjectIds || []);
     setEditState(u.stateName || 'Madhya Pradesh');
@@ -326,7 +377,15 @@ export default function SecurityAccessPanel() {
     setStatusMessage(null);
     try {
       const effectiveRole: SecurityRole = isPmScopedMode ? targetUser.role : editRole;
-      const effectiveOrgId = isPmScopedMode
+      if (!canManageTargetRole(profile.role, effectiveRole)) {
+        setStatusMessage({
+          type: 'error',
+          text: `Your role cannot assign ${getRoleMetadata(effectiveRole).label} access.`,
+        });
+        setSavingUserId(null);
+        return;
+      }
+      const effectiveOrgId = isActorOrgLocked
         ? profile.organizationId || targetUser.organizationId || ''
         : effectiveRole === 'admin'
           ? ''
@@ -339,14 +398,17 @@ export default function SecurityAccessPanel() {
 
       const updated = await updateUserSecurityProfile(targetUser.id, {
         ...(isPmScopedMode ? {} : { role: effectiveRole }),
+        accessMode: effectiveRole === 'admin' ? 'edit' : editAccessMode,
+        assignedForms: effectiveRole === 'admin' ? [] : editAssignedForms,
+        assignedThemes: effectiveRole === 'admin' ? [] : editAssignedThemes,
         organizationId: selectedEditOrg
           ? selectedEditOrg.id
-          : isPmScopedMode
+          : isActorOrgLocked
             ? profile.organizationId || null
             : null,
         organizationName: selectedEditOrg
           ? selectedEditOrg.name
-          : isPmScopedMode
+          : isActorOrgLocked
             ? profile.organizationName || null
             : null,
         assignedProjectIds: effectiveProjectIds,
@@ -367,15 +429,17 @@ export default function SecurityAccessPanel() {
         action: 'ROLE_CHANGE',
         resourceType: 'user_security',
         resourceId: updated.id,
-        summary: `Updated ${updated.email} → ${getRoleMetadata(updated.role).label} (${
-          updated.isActive ? 'Active' : 'Suspended'
-        })`,
+        summary: `Updated ${updated.email} → ${getRoleMetadata(updated.role).label} · ${
+          updated.accessMode === 'view_only' ? 'View Only' : 'Data Edit'
+        } (${updated.isActive ? 'Active' : 'Suspended'})`,
       });
 
       setEditingUserId(null);
       setStatusMessage({
         type: 'success',
-        text: `Updated ${targetUser.email} (${getRoleMetadata(effectiveRole).label}).`,
+        text: `Updated ${targetUser.email} (${getRoleMetadata(effectiveRole).label} · ${
+          updated.accessMode === 'view_only' ? 'View Only' : 'Data Edit'
+        }).`,
       });
       await fetchSecurityData();
       await refreshProfile();
@@ -459,12 +523,16 @@ export default function SecurityAccessPanel() {
             <h2 className="text-lg font-bold text-slate-900">
               {isPmScopedMode
                 ? 'Team Members & Field Workers Management'
-                : 'Security Levels & Access Control'}
+                : isStateInchargeMode
+                  ? 'State Team Members & Role Assignment'
+                  : 'Security Levels, Team Members & Access Control'}
             </h2>
             <p className="text-xs text-slate-500 mt-1">
               {isPmScopedMode
-                ? 'Create Field Workers for your assigned project(s) and assign multiple editable villages. Field Workers can view records of all project villages and edit forms only for their assigned village(s).'
-                : 'Manage 4-tier security access across Admin, State Incharge, Project Manager (multi-project), and Field Worker (multi-village) roles with strict organization & project data isolation.'}
+                ? 'Create Team Members & Field Workers for your assigned project(s) with Data Edit or View Only access, assigned Forms, Themes, and multiple editable villages.'
+                : isStateInchargeMode
+                  ? 'Create Team Members and assign State Incharge, Project Manager, or Field Worker roles with Data Edit or View Only permissions, assigned Forms, and Themes.'
+                  : 'Create Team Members and assign roles across Admin, State Incharge, Project Manager, and Field Worker with Data Edit / View Only permissions, assigned Forms, Themes, and Organization/Project isolation.'}
             </p>
           </div>
         </div>
@@ -557,12 +625,12 @@ export default function SecurityAccessPanel() {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
-                    {isPmScopedMode ? 'Create / Invite Field Worker' : 'Assign Security Level'}
+                    {isPmScopedMode ? 'Create Team Member / Field Worker' : 'Create Team Member & Assign Role'}
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     {isPmScopedMode
-                      ? 'Pre-authorize a Field Worker with multiple projects & editable villages.'
-                      : 'Pre-authorize a Google email or update an existing team member.'}
+                      ? 'Create a Field Worker / Team Member with Forms, Themes, Data Edit or View Only access, and villages.'
+                      : 'Create a new Team Member or update an existing account with Role, Forms, Themes, and Edit / View-Only access.'}
                   </p>
                 </div>
               </div>
@@ -597,25 +665,34 @@ export default function SecurityAccessPanel() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Security Level <span className="text-rose-500">*</span>
+                    Assign Role / Security Level <span className="text-rose-500">*</span>
                   </label>
                   <select
                     value={isPmScopedMode ? 'field_worker' : inviteRole}
-                    disabled={isPmScopedMode}
+                    disabled={assignableRoles.length <= 1}
                     onChange={(e) => setInviteRole(e.target.value as SecurityRole)}
                     className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-600"
                   >
-                    {(isPmScopedMode ? (['field_worker'] as SecurityRole[]) : SECURITY_ROLES).map(
-                      (r) => (
-                        <option key={r} value={r}>
-                          {ROLE_HIERARCHY[r].shortLabel} — {ROLE_HIERARCHY[r].scopeSummary}
-                        </option>
-                      )
-                    )}
+                    {assignableRoles.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_HIERARCHY[r].shortLabel} — {ROLE_HIERARCHY[r].scopeSummary}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
-                {!isPmScopedMode && inviteRole !== 'admin' && organizations.length > 0 && (
+                {(isPmScopedMode || inviteRole !== 'admin') && (
+                  <TeamPermissionsFields
+                    accessMode={inviteAccessMode}
+                    onChangeAccessMode={setInviteAccessMode}
+                    assignedForms={inviteAssignedForms}
+                    onChangeAssignedForms={setInviteAssignedForms}
+                    assignedThemes={inviteAssignedThemes}
+                    onChangeAssignedThemes={setInviteAssignedThemes}
+                  />
+                )}
+
+                {!isActorOrgLocked && inviteRole !== 'admin' && organizations.length > 0 && (
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
                       <Building2 className="w-3.5 h-3.5 text-indigo-600" />
@@ -803,10 +880,10 @@ export default function SecurityAccessPanel() {
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     {canManageUsers
-                      ? 'Update any account role, assigned projects, village boundaries, or active status.'
-                      : isPmScopedMode
-                        ? 'Manage Field Workers assigned to your organization and project(s).'
-                        : 'Read-only State Incharge oversight of registered portal accounts.'}
+                      ? 'Update any account role, Data Edit / View Only access, assigned Forms, Themes, projects, or villages.'
+                      : isStateInchargeMode
+                        ? 'Create and manage State Incharge, Project Manager, and Field Worker team members with custom forms, themes, and access mode.'
+                        : 'Manage Field Workers & Team Members assigned to your organization and project(s).'}
                   </p>
                 </div>
               </div>
@@ -816,8 +893,11 @@ export default function SecurityAccessPanel() {
                   const meta = getRoleMetadata(u.role);
                   const isEditing = editingUserId === u.id;
                   const isSelf = profile?.uid === u.uid;
-                  const canEditThisUser =
-                    canManageUsers || (isPmScopedMode && u.role === 'field_worker');
+                  const canEditThisUser = Boolean(
+                    profile &&
+                      canManageTargetRole(profile.role, u.role) &&
+                      !(isStateInchargeMode && isSelf)
+                  );
                   const assignedProjNames = (u.assignedProjectIds || [])
                     .map((pid) => projectNameMap.get(pid) || pid)
                     .filter(Boolean);
@@ -885,6 +965,14 @@ export default function SecurityAccessPanel() {
                                   : u.assignedVillages.join(', ')}
                             </span>
                           </div>
+                          <div className="pt-1">
+                            <TeamPermissionBadges
+                              role={u.role}
+                              accessMode={u.accessMode}
+                              assignedForms={u.assignedForms}
+                              assignedThemes={u.assignedThemes}
+                            />
+                          </div>
                         </div>
 
                         {canEditThisUser && !isEditing && (
@@ -915,18 +1003,15 @@ export default function SecurityAccessPanel() {
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
                               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                                Security Level
+                                Assign Role / Security Level
                               </label>
                               <select
                                 value={isPmScopedMode ? u.role : editRole}
-                                disabled={isPmScopedMode}
+                                disabled={assignableRoles.length <= 1}
                                 onChange={(e) => setEditRole(e.target.value as SecurityRole)}
                                 className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white disabled:bg-slate-100"
                               >
-                                {(isPmScopedMode
-                                  ? ([u.role] as SecurityRole[])
-                                  : SECURITY_ROLES
-                                ).map((r) => (
+                                {assignableRoles.map((r) => (
                                   <option key={r} value={r}>
                                     {ROLE_HIERARCHY[r].shortLabel}
                                   </option>
@@ -957,7 +1042,19 @@ export default function SecurityAccessPanel() {
                             </div>
                           </div>
 
-                          {!isPmScopedMode && editRole !== 'admin' && organizations.length > 0 && (
+                          {(isPmScopedMode || editRole !== 'admin') && (
+                            <TeamPermissionsFields
+                              compact
+                              accessMode={editAccessMode}
+                              onChangeAccessMode={setEditAccessMode}
+                              assignedForms={editAssignedForms}
+                              onChangeAssignedForms={setEditAssignedForms}
+                              assignedThemes={editAssignedThemes}
+                              onChangeAssignedThemes={setEditAssignedThemes}
+                            />
+                          )}
+
+                          {!isActorOrgLocked && editRole !== 'admin' && organizations.length > 0 && (
                             <div>
                               <label className="block text-[11px] font-semibold text-slate-600 mb-1 flex items-center gap-1">
                                 <Building2 className="w-3 h-3 text-indigo-600" />
@@ -1156,11 +1253,19 @@ export default function SecurityAccessPanel() {
                               ? 'All Villages'
                               : inv.assignedVillages.join(', ')}
                           </p>
+                          <div className="pt-1.5">
+                            <TeamPermissionBadges
+                              role={inv.role}
+                              accessMode={inv.accessMode}
+                              assignedForms={inv.assignedForms}
+                              assignedThemes={inv.assignedThemes}
+                            />
+                          </div>
                         </div>
-                        {(canManageUsers || (isPmScopedMode && inv.role === 'field_worker')) && (
+                        {profile && canManageTargetRole(profile.role, inv.role) && (
                           <button
                             onClick={() => handleDeleteInvitation(inv.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition shrink-0"
                             title="Remove invitation"
                           >
                             <Trash2 className="w-4 h-4" />

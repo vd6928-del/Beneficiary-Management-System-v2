@@ -1420,9 +1420,8 @@ export default function RainfallLogForm({
                       value={projectGeo}
                       onChange={(next) => {
                         setProjectGeo(next);
-                        if (next.clusterName && !cluster) {
-                          setCluster(next.clusterName);
-                        }
+                        if (next.clusterName) setCluster(next.clusterName);
+                        if (next.gramPanchayat) setGramPanchayat(next.gramPanchayat);
                       }}
                       compact
                     />

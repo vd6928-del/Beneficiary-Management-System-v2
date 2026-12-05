@@ -115,6 +115,7 @@ export default function SprinklerActivities({
   const handleProjectGeoChange = (next: ProjectGeoSelection) => {
     setProjectGeo(next);
     if (next.clusterName) setCluster(next.clusterName);
+    if (next.gramPanchayat) setGramPanchayat(next.gramPanchayat);
     if (next.villageName) setVillage(next.villageName);
   };
 

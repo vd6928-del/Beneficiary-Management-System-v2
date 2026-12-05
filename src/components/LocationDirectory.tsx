@@ -41,6 +41,7 @@ import {
 import { DropdownManagerButton } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
 import { formatFirestoreUserMessage } from '../services/firestoreForms';
+import { sortByEntryOrder } from '../lib/geoHierarchy';
 
 interface LocationDirectoryProps {
   onExportCSV: (rows: Record<string, any>[], filename: string) => void;
@@ -226,100 +227,107 @@ export default function LocationDirectory({
   const [sortKey, setSortKey] = useState<ColumnKey | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
-  // Location Directory create/edit/delete & option management restricted to Project Manager level and above
+  // Location Directory create/edit/delete & option management restricted to Project Manager level and above (and disabled for View-Only accounts)
   const isManagerOrAbove = Boolean(
     profile &&
+      permissions?.canCreateRecords &&
       (profile.role === 'admin' ||
         profile.role === 'state_incharge' ||
         profile.role === 'project_manager')
   );
 
-  // Custom options explicitly added via "+ Add Option" (no hardcoded defaults for Tehsil/Block/Cluster/GP/Village)
+  // Chronological entry order for Location Directory records and custom dropdown options
+  const orderedDirectory = useMemo(
+    () => sortByEntryOrder(locationDirectory),
+    [locationDirectory]
+  );
+
+  // Custom options explicitly added via "+ Add Option" in chronological entry order (no hardcoded defaults for Tehsil/Block/Cluster/GP/Village)
   const customStates = useMemo(
-    () => getCustomOptionsForField('state_name'),
+    () => sortByEntryOrder(getCustomOptionsForField('state_name')),
     [getCustomOptionsForField]
   );
   const customDistricts = useMemo(
-    () => getCustomOptionsForField('district_name'),
+    () => sortByEntryOrder(getCustomOptionsForField('district_name')),
     [getCustomOptionsForField]
   );
   const customTehsils = useMemo(
-    () => getCustomOptionsForField('tehsil_name'),
+    () => sortByEntryOrder(getCustomOptionsForField('tehsil_name')),
     [getCustomOptionsForField]
   );
   const customBlocks = useMemo(
-    () => getCustomOptionsForField('block_name'),
+    () => sortByEntryOrder(getCustomOptionsForField('block_name')),
     [getCustomOptionsForField]
   );
   const customClusters = useMemo(
-    () => getCustomOptionsForField('cluster_name'),
+    () => sortByEntryOrder(getCustomOptionsForField('cluster_name')),
     [getCustomOptionsForField]
   );
   const customGramPanchayats = useMemo(
-    () => getCustomOptionsForField('gram_panchayat'),
+    () => sortByEntryOrder(getCustomOptionsForField('gram_panchayat')),
     [getCustomOptionsForField]
   );
   const customVillages = useMemo(
-    () => getCustomOptionsForField('village_name'),
+    () => sortByEntryOrder(getCustomOptionsForField('village_name')),
     [getCustomOptionsForField]
   );
 
-  // State & District retain India reference lists; Tehsil, Block, Cluster, GP & Village have ZERO pre-filled defaults
+  // State & District retain India reference lists; Tehsil, Block, Cluster, GP & Village preserve exact entry order
   const stateOptions = useMemo(
     () =>
       dedupeList([
-        ...INDIA_STATES_AND_UTS,
+        ...orderedDirectory.map((e) => e.stateName),
         ...customStates.map((o) => o.value),
-        ...locationDirectory.map((e) => e.stateName),
+        ...INDIA_STATES_AND_UTS,
       ]),
-    [customStates, locationDirectory]
+    [customStates, orderedDirectory]
   );
 
   const tehsilOptions = useMemo(
     () =>
       dedupeList([
+        ...orderedDirectory.map((e) => e.tehsilName),
         ...customTehsils.map((o) => o.value),
-        ...locationDirectory.map((e) => e.tehsilName),
-      ]).sort((a, b) => a.localeCompare(b)),
-    [customTehsils, locationDirectory]
+      ]),
+    [customTehsils, orderedDirectory]
   );
 
   const blockOptions = useMemo(
     () =>
       dedupeList([
+        ...orderedDirectory.map((e) => e.blockName),
         ...customBlocks.map((o) => o.value),
-        ...locationDirectory.map((e) => e.blockName),
-      ]).sort((a, b) => a.localeCompare(b)),
-    [customBlocks, locationDirectory]
+      ]),
+    [customBlocks, orderedDirectory]
   );
 
   const clusterOptions = useMemo(
     () =>
       dedupeList([
+        ...orderedDirectory.map((e) => e.clusterName),
         ...customClusters.map((o) => o.value),
-        ...locationDirectory.map((e) => e.clusterName),
-      ]).sort((a, b) => a.localeCompare(b)),
-    [customClusters, locationDirectory]
+      ]),
+    [customClusters, orderedDirectory]
   );
 
   const gramPanchayatOptions = useMemo(
     () =>
       dedupeList([
+        ...orderedDirectory.map((e) => e.gramPanchayat),
         ...customGramPanchayats.map((o) => o.value),
-        ...locationDirectory.map((e) => e.gramPanchayat),
-      ]).sort((a, b) => a.localeCompare(b)),
-    [customGramPanchayats, locationDirectory]
+      ]),
+    [customGramPanchayats, orderedDirectory]
   );
 
   const villageOptions = useMemo(() => {
     if (profile?.role === 'field_worker' && profile.assignedVillages.length > 0) {
-      return dedupeList(profile.assignedVillages).sort((a, b) => a.localeCompare(b));
+      return dedupeList(profile.assignedVillages);
     }
     return dedupeList([
+      ...orderedDirectory.map((e) => e.villageName),
       ...customVillages.map((o) => o.value),
-      ...locationDirectory.map((e) => e.villageName),
-    ]).sort((a, b) => a.localeCompare(b));
-  }, [profile, customVillages, locationDirectory]);
+    ]);
+  }, [profile, customVillages, orderedDirectory]);
 
   const districtOptionsByState = useMemo(() => {
     const map = new Map<string, string[]>();
@@ -327,16 +335,16 @@ export default function LocationDirectory({
     const customDistrictVals = customDistricts.map((o) => o.value);
     for (const st of uniqueStates) {
       const refForState = getReferenceDistrictsForState(st);
-      const savedForState = locationDirectory
+      const savedForState = orderedDirectory
         .filter((e) => e.stateName.toLowerCase() === st.toLowerCase())
         .map((e) => e.districtName);
       map.set(
         st,
-        dedupeList([...refForState, ...customDistrictVals, ...savedForState])
+        dedupeList([...savedForState, ...customDistrictVals, ...refForState])
       );
     }
     return map;
-  }, [draftRows, locationDirectory, customDistricts]);
+  }, [draftRows, orderedDirectory, customDistricts]);
 
   const activeAddColumnMeta = useMemo(
     () => DIRECTORY_COLUMNS.find((c) => c.key === addingColumnKey) || null,
@@ -984,7 +992,7 @@ export default function LocationDirectory({
     const q = searchQuery.trim().toLowerCase();
 
     for (const col of DIRECTORY_COLUMNS) {
-      const subset = locationDirectory.filter((entry) => {
+      const subset = orderedDirectory.filter((entry) => {
         for (const other of DIRECTORY_COLUMNS) {
           if (other.key === col.key) continue;
           const fVal = columnFilters[other.key];
@@ -1016,13 +1024,13 @@ export default function LocationDirectory({
         columnFilters[col.key] && columnFilters[col.key] !== BLANK_SENTINEL
           ? columnFilters[col.key]
           : '',
-      ]).sort((a, b) => a.localeCompare(b));
+      ]);
 
       result[col.key] = { values, hasBlank };
     }
 
     return result;
-  }, [locationDirectory, columnFilters, searchQuery]);
+  }, [orderedDirectory, columnFilters, searchQuery]);
 
   // Filtered + sorted directory rows
   const filteredEntries = useMemo(() => {
@@ -1379,15 +1387,126 @@ export default function LocationDirectory({
                       ...customDistricts.map((o) => o.value),
                       row.districtName,
                     ]);
-                    const rowTehsilChoices = dedupeList([...tehsilOptions, row.tehsilName]);
-                    const rowBlockChoices = dedupeList([...blockOptions, row.blockName]);
-                    const rowClusterChoices = dedupeList([...clusterOptions, row.clusterName]);
+
+                    // Parent-linked saved entries in exact entry order + any unlinked "+ Add Option" values
+                    const dirByDistrict = orderedDirectory.filter(
+                      (e) =>
+                        (!row.stateName ||
+                          normalizeText(e.stateName) === normalizeText(row.stateName)) &&
+                        (!row.districtName ||
+                          normalizeText(e.districtName) === normalizeText(row.districtName))
+                    );
+                    const savedTehsilSet = new Set(
+                      orderedDirectory.map((e) => normalizeText(e.tehsilName)).filter(Boolean)
+                    );
+                    const rowTehsilChoices = dedupeList([
+                      ...(row.districtName
+                        ? dirByDistrict.map((e) => e.tehsilName)
+                        : tehsilOptions),
+                      ...customTehsils
+                        .map((o) => o.value)
+                        .filter((v) => !row.districtName || !savedTehsilSet.has(normalizeText(v))),
+                      row.tehsilName,
+                    ]);
+
+                    const dirByTehsil = dirByDistrict.filter(
+                      (e) =>
+                        !row.tehsilName ||
+                        normalizeText(e.tehsilName) === normalizeText(row.tehsilName)
+                    );
+                    const savedBlockSet = new Set(
+                      orderedDirectory.map((e) => normalizeText(e.blockName)).filter(Boolean)
+                    );
+                    const rowBlockChoices = dedupeList([
+                      ...(row.districtName || row.tehsilName
+                        ? dirByTehsil.map((e) => e.blockName)
+                        : blockOptions),
+                      ...customBlocks
+                        .map((o) => o.value)
+                        .filter(
+                          (v) =>
+                            !(row.districtName || row.tehsilName) ||
+                            !savedBlockSet.has(normalizeText(v))
+                        ),
+                      row.blockName,
+                    ]);
+
+                    const dirByBlock = dirByTehsil.filter(
+                      (e) =>
+                        !row.blockName ||
+                        normalizeText(e.blockName) === normalizeText(row.blockName)
+                    );
+                    const savedClusterSet = new Set(
+                      orderedDirectory.map((e) => normalizeText(e.clusterName)).filter(Boolean)
+                    );
+                    const rowClusterChoices = dedupeList([
+                      ...(row.districtName || row.tehsilName || row.blockName
+                        ? dirByBlock.map((e) => e.clusterName)
+                        : clusterOptions),
+                      ...customClusters
+                        .map((o) => o.value)
+                        .filter(
+                          (v) =>
+                            !(row.districtName || row.tehsilName || row.blockName) ||
+                            !savedClusterSet.has(normalizeText(v))
+                        ),
+                      row.clusterName,
+                    ]);
+
+                    const dirByCluster = dirByBlock.filter(
+                      (e) =>
+                        !row.clusterName ||
+                        normalizeText(e.clusterName) === normalizeText(row.clusterName)
+                    );
+                    const savedGpSet = new Set(
+                      orderedDirectory.map((e) => normalizeText(e.gramPanchayat)).filter(Boolean)
+                    );
                     const rowGpChoices = dedupeList([
-                      ...gramPanchayatOptions,
+                      ...(row.districtName || row.tehsilName || row.blockName || row.clusterName
+                        ? dirByCluster.map((e) => e.gramPanchayat)
+                        : gramPanchayatOptions),
+                      ...customGramPanchayats
+                        .map((o) => o.value)
+                        .filter(
+                          (v) =>
+                            !(
+                              row.districtName ||
+                              row.tehsilName ||
+                              row.blockName ||
+                              row.clusterName
+                            ) || !savedGpSet.has(normalizeText(v))
+                        ),
                       row.gramPanchayat,
                     ]);
+
+                    const dirByGp = dirByCluster.filter(
+                      (e) =>
+                        !row.gramPanchayat ||
+                        normalizeText(e.gramPanchayat) === normalizeText(row.gramPanchayat)
+                    );
+                    const savedVillageSet = new Set(
+                      orderedDirectory.map((e) => normalizeText(e.villageName)).filter(Boolean)
+                    );
                     const rowVillageChoices = dedupeList([
-                      ...villageOptions,
+                      ...(row.districtName ||
+                      row.tehsilName ||
+                      row.blockName ||
+                      row.clusterName ||
+                      row.gramPanchayat
+                        ? dirByGp.map((e) => e.villageName)
+                        : villageOptions),
+                      ...customVillages
+                        .map((o) => o.value)
+                        .filter(
+                          (v) =>
+                            !(
+                              row.districtName ||
+                              row.tehsilName ||
+                              row.blockName ||
+                              row.clusterName ||
+                              row.gramPanchayat
+                            ) || !savedVillageSet.has(normalizeText(v))
+                        ),
                       row.villageName,
                     ]);
 

@@ -24,6 +24,7 @@ import {
 } from '../lib/firebase';
 import { getOrCreateUser, isAppOwnerUser } from '../db/users';
 import {
+  getEffectivePermissions,
   getRoleMetadata,
   type RoleMetadata,
   type RolePermissions,
@@ -140,7 +141,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loadProfile]);
 
   const roleMeta = profile ? getRoleMetadata(profile.role) : null;
-  const permissions = roleMeta ? roleMeta.permissions : null;
+  const permissions = profile ? getEffectivePermissions(profile) : null;
 
   return (
     <AuthContext.Provider

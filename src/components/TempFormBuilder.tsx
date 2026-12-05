@@ -113,6 +113,7 @@ export default function TempFormBuilder({
     !lockedOrgId &&
     (!userAssignedProjectIds || userAssignedProjectIds.length === 0);
   const canDesign = Boolean(permissions?.canDesignTempForms);
+  const canCreateEntry = Boolean(permissions?.canCreateRecords);
   const canExport = Boolean(permissions?.canExportData);
 
   const [forms, setForms] = useState<CustomForm[]>([]);
@@ -463,6 +464,10 @@ export default function TempFormBuilder({
         const isExpired =
           Boolean(target.expiresAt) &&
           target.expiresAt! < new Date().toISOString().slice(0, 10);
+        if (!canCreateEntry) {
+          void openResponses(target);
+          return;
+        }
         if (target.isActive && !isExpired) {
           setActiveForm(target);
           setFillVillage('');
@@ -1062,6 +1067,10 @@ export default function TempFormBuilder({
   };
 
   const openFillForm = (form: CustomForm) => {
+    if (!canCreateEntry) {
+      void openResponses(form);
+      return;
+    }
     setActiveForm(form);
     setFillVillage('');
     const initial: Record<string, string | number | boolean> = {};
@@ -1076,6 +1085,10 @@ export default function TempFormBuilder({
   const handleSubmitTempFormEntry = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeForm || !profile) return;
+    if (!canCreateEntry) {
+      setNotice({ type: 'error', text: 'Your account has View-Only access and cannot submit responses.' });
+      return;
+    }
     if (!activeForm.isActive) {
       setNotice({ type: 'error', text: 'This temporary form is currently closed.' });
       return;
@@ -1542,7 +1555,7 @@ export default function TempFormBuilder({
 
                     <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        {!isArchived && (
+                        {!isArchived && canCreateEntry && (
                           <button
                             onClick={() => openFillForm(form)}
                             disabled={!canFill}

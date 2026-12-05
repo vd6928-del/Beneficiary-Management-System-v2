@@ -124,10 +124,11 @@ export default function BeneficiaryMaster({
     }
   }, [isEditing, nextSerialId]);
 
-  // Sync geo cluster/village selections into fields
+  // Sync geo cluster/gramPanchayat/village selections into fields
   const handleGeoChange = (next: ProjectGeoSelection) => {
     setGeo(next);
     if (next.clusterName) setCluster(next.clusterName);
+    if (next.gramPanchayat) setGramPanchayat(next.gramPanchayat);
     if (next.villageName) setVillage(next.villageName);
   };
 

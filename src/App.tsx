@@ -67,7 +67,12 @@ import {
   type FormSelectionKey,
   type GeoProjectFilters,
 } from './utils/analytics';
-import { canEditRecordForProfile } from './lib/roles';
+import {
+  MODULE_TO_FORM_KEY,
+  canAccessForm,
+  canEditRecordForProfile,
+  isViewOnlyProfile,
+} from './lib/roles';
 
 // Components
 import DashboardOverview from './components/DashboardOverview';
@@ -779,31 +784,73 @@ export default function App() {
     setActiveTab('allRecords');
   }, []);
 
-  const handleOpenFormTab = useCallback((tabId: string) => {
-    const predefinedIds: ActiveTab[] = [
-      'cra',
-      'trainings',
-      'nutrition',
-      'convergence',
-      'sprinkler',
-      'ffs',
-      'vdc',
-      'cropDemo',
-      'waterBudget',
-      'netPlan',
-      'rainfall',
-      'dugwell',
-      'cropCutting',
-    ];
-    if (predefinedIds.includes(tabId as ActiveTab)) {
-      setPredefinedDropdownOpen(true);
-    }
-    setActiveTab(tabId as ActiveTab);
-  }, []);
+  const handleOpenFormTab = useCallback(
+    (tabId: string) => {
+      const formGatedTabs: ActiveTab[] = [
+        'directory',
+        'locationDirectory',
+        'tempForms',
+        'cra',
+        'trainings',
+        'nutrition',
+        'convergence',
+        'sprinkler',
+        'ffs',
+        'vdc',
+        'cropDemo',
+        'waterBudget',
+        'netPlan',
+        'rainfall',
+        'dugwell',
+        'cropCutting',
+      ];
+      if (formGatedTabs.includes(tabId as ActiveTab) && !canAccessForm(profile, tabId)) {
+        showNotice(
+          'error',
+          'Access restricted: This form is not assigned to your account. Contact your Admin, State Incharge, or Project Manager.'
+        );
+        return;
+      }
+      const predefinedIds: ActiveTab[] = [
+        'cra',
+        'trainings',
+        'nutrition',
+        'convergence',
+        'sprinkler',
+        'ffs',
+        'vdc',
+        'cropDemo',
+        'waterBudget',
+        'netPlan',
+        'rainfall',
+        'dugwell',
+        'cropCutting',
+      ];
+      if (predefinedIds.includes(tabId as ActiveTab)) {
+        setPredefinedDropdownOpen(true);
+      }
+      setActiveTab(tabId as ActiveTab);
+    },
+    [profile, showNotice]
+  );
 
   const handleOpenAndEditRecord = useCallback(
     (tabId: string, record: any) => {
-      if (!canEditRecordForProfile(profile, record)) {
+      if (isViewOnlyProfile(profile)) {
+        showNotice(
+          'error',
+          'View-Only access: Your account cannot edit records.'
+        );
+        return;
+      }
+      if (!canAccessForm(profile, tabId)) {
+        showNotice(
+          'error',
+          'Access restricted: This form is not assigned to your account.'
+        );
+        return;
+      }
+      if (!canEditRecordForProfile(profile, record, tabId)) {
         showNotice(
           'error',
           'Field Workers can view records of all project villages, but can only edit forms for their own assigned village(s).'
@@ -889,15 +936,38 @@ export default function App() {
     setActiveTab('tempForms');
   };
 
-  // Redirect away from restricted tabs if user role does not allow viewing them
+  // Redirect away from restricted or unassigned tabs
   useEffect(() => {
     if (activeTab === 'security' && permissions && !permissions.canViewUsers) {
       setActiveTab('dashboard');
+      return;
     }
     if (activeTab === 'projects' && permissions && !permissions.canManageProjects) {
       setActiveTab('dashboard');
+      return;
     }
-  }, [activeTab, permissions]);
+    const formGatedTabs: ActiveTab[] = [
+      'directory',
+      'locationDirectory',
+      'tempForms',
+      'cra',
+      'trainings',
+      'nutrition',
+      'convergence',
+      'sprinkler',
+      'ffs',
+      'vdc',
+      'cropDemo',
+      'waterBudget',
+      'netPlan',
+      'rainfall',
+      'dugwell',
+      'cropCutting',
+    ];
+    if (profile && formGatedTabs.includes(activeTab) && !canAccessForm(profile, activeTab)) {
+      setActiveTab('dashboard');
+    }
+  }, [activeTab, permissions, profile]);
 
   const refreshSingleModule = useCallback(
     async <T,>(
@@ -998,6 +1068,21 @@ export default function App() {
     setter: React.Dispatch<React.SetStateAction<T[]>>
   ) => {
     if (!profile) return;
+    if (isViewOnlyProfile(profile) || !permissions?.canCreateRecords) {
+      showNotice(
+        'error',
+        'View-Only access: Your account does not have permission to add or edit data.'
+      );
+      return;
+    }
+    const formKey = MODULE_TO_FORM_KEY[module];
+    if (formKey && !canAccessForm(profile, formKey)) {
+      showNotice(
+        'error',
+        'Access restricted: This form is not assigned to your account.'
+      );
+      return;
+    }
     setSavingRecord(true);
     try {
       const scopedPayload = enrichRecordWithOrganization(
@@ -1034,6 +1119,21 @@ export default function App() {
     setter: React.Dispatch<React.SetStateAction<T[]>>
   ) => {
     if (!profile) return;
+    if (isViewOnlyProfile(profile)) {
+      showNotice(
+        'error',
+        'View-Only access: Your account cannot edit existing records.'
+      );
+      return;
+    }
+    const formKey = MODULE_TO_FORM_KEY[module];
+    if (formKey && !canAccessForm(profile, formKey)) {
+      showNotice(
+        'error',
+        'Access restricted: This form is not assigned to your account.'
+      );
+      return;
+    }
     setSavingRecord(true);
     try {
       const scopedPayload = enrichRecordWithOrganization(
@@ -1074,10 +1174,12 @@ export default function App() {
     setter: React.Dispatch<React.SetStateAction<T[]>>
   ) => {
     if (!profile) return;
-    if (!permissions?.canDeleteRecords) {
+    if (isViewOnlyProfile(profile) || !permissions?.canDeleteRecords) {
       showNotice(
         'error',
-        'Access denied: Field Workers do not have permission to delete records.'
+        isViewOnlyProfile(profile)
+          ? 'View-Only access: Your account cannot delete records.'
+          : 'Access denied: You do not have permission to delete records.'
       );
       return;
     }
@@ -1363,29 +1465,54 @@ export default function App() {
     { id: 'cropCutting', label: 'Crop Cutting Data', icon: Scissors },
   ] as const;
 
+  const isViewOnly = isViewOnlyProfile(profile);
+  const effectiveHideEntryForm = isViewOnly ? true : hideEntryForm;
+  const canOpenDirectory = canAccessForm(profile, 'directory');
+  const canOpenLocationDirectory = canAccessForm(profile, 'locationDirectory');
+  const canOpenTempForms = canAccessForm(profile, 'tempForms');
+  const visiblePredefinedTabs = tabs
+    .slice(2)
+    .map((tab, idx) => ({ tab, formNumber: idx + 1 }))
+    .filter(({ tab }) => canAccessForm(profile, tab.id));
+
   const categorizablePredefinedItems: CategorizableFormItem[] = [
-    {
-      key: 'directory',
-      label: 'Farmer Catalog',
-      icon: Users,
-      kind: 'master',
-      tabId: 'directory',
-    },
-    {
-      key: 'locationDirectory',
-      label: 'Location Directory',
-      icon: MapPinned,
-      kind: 'master',
-      tabId: 'locationDirectory',
-    },
-    ...tabs.slice(2).map((tab, idx) => ({
+    ...(canOpenDirectory
+      ? [
+          {
+            key: 'directory',
+            label: 'Farmer Catalog',
+            icon: Users,
+            kind: 'master' as const,
+            tabId: 'directory',
+          },
+        ]
+      : []),
+    ...(canOpenLocationDirectory
+      ? [
+          {
+            key: 'locationDirectory',
+            label: 'Location Directory',
+            icon: MapPinned,
+            kind: 'master' as const,
+            tabId: 'locationDirectory',
+          },
+        ]
+      : []),
+    ...visiblePredefinedTabs.map(({ tab, formNumber }) => ({
       key: tab.id,
-      label: `Form ${idx + 1}: ${tab.label}`,
+      label: `Form ${formNumber}: ${tab.label}`,
       icon: tab.icon,
       kind: 'predefined' as const,
       tabId: tab.id,
     })),
   ];
+
+  const coreSystemCount =
+    2 +
+    (canOpenDirectory ? 1 : 0) +
+    (canOpenLocationDirectory ? 1 : 0) +
+    (permissions.canManageProjects ? 1 : 0) +
+    (permissions.canViewUsers ? 1 : 0);
 
   const villageScopeLabel =
     profile.role === 'field_worker' && profile.assignedVillages.length > 0
@@ -1407,9 +1534,10 @@ export default function App() {
         activeTempFormId={selectedTempFormId}
         tempFormInitialMode={tempFormInitialMode}
         predefinedItems={categorizablePredefinedItems}
-        tempForms={activeScopedTempForms}
+        tempForms={canOpenTempForms ? activeScopedTempForms : []}
         canDesignTempForms={Boolean(permissions.canDesignTempForms)}
-        onSelectTab={(tabId) => setActiveTab(tabId as ActiveTab)}
+        allowedThemes={profile.role === 'admin' ? undefined : profile.assignedThemes}
+        onSelectTab={(tabId) => handleOpenFormTab(tabId)}
         onOpenTempForm={(formId) => openTempFormsSection('fill', formId)}
         onDesignNewTempForm={() => {
           setTempFormsDropdownOpen(true);
@@ -1450,6 +1578,12 @@ export default function App() {
               >
                 {roleMeta.shortLabel}
               </span>
+              {isViewOnly && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded border bg-amber-100 text-amber-900 border-amber-300">
+                  <Eye className="w-2.5 h-2.5" />
+                  View Only
+                </span>
+              )}
               <span
                 className="inline-flex items-center gap-1 text-[10px] text-white bg-[#5c5c5c] px-2 py-0.5 rounded border border-white/20"
                 title={
@@ -1515,7 +1649,7 @@ export default function App() {
                 </span>
                 <span className="flex items-center gap-1.5 shrink-0">
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/25 text-white">
-                    {4 + (permissions.canManageProjects ? 1 : 0) + (permissions.canViewUsers ? 1 : 0)}
+                    {coreSystemCount}
                   </span>
                   {coreSystemsDropdownOpen ? (
                     <ChevronDown className="w-3.5 h-3.5 text-white/90" />
@@ -1527,36 +1661,41 @@ export default function App() {
 
               {coreSystemsDropdownOpen && (
                 <div className="border-t border-white/20 py-1.5 space-y-0.5 bg-[#666666]">
-                  {tabs.slice(0, 2).map((tab) => {
-                    const Icon = tab.icon;
-                    const isActive = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        onClick={() => setActiveTab(tab.id)}
-                        className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
-                          isActive
-                            ? 'bg-blue-600 text-white'
-                            : 'text-white/90 hover:bg-black/20 hover:text-white'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5 shrink-0" />
-                        <span className="text-[11px] font-medium truncate">{tab.label}</span>
-                      </button>
-                    );
-                  })}
+                  {tabs
+                    .slice(0, 2)
+                    .filter((tab) => tab.id === 'dashboard' || canOpenDirectory)
+                    .map((tab) => {
+                      const Icon = tab.icon;
+                      const isActive = activeTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          onClick={() => setActiveTab(tab.id)}
+                          className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
+                            isActive
+                              ? 'bg-blue-600 text-white'
+                              : 'text-white/90 hover:bg-black/20 hover:text-white'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="text-[11px] font-medium truncate">{tab.label}</span>
+                        </button>
+                      );
+                    })}
 
-                  <button
-                    onClick={() => setActiveTab('locationDirectory')}
-                    className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
-                      activeTab === 'locationDirectory'
-                        ? 'bg-blue-600 text-white'
-                        : 'text-white/90 hover:bg-black/20 hover:text-white'
-                    }`}
-                  >
-                    <MapPinned className="w-3.5 h-3.5 shrink-0" />
-                    <span className="text-[11px] font-medium truncate">Location Directory</span>
-                  </button>
+                  {canOpenLocationDirectory && (
+                    <button
+                      onClick={() => setActiveTab('locationDirectory')}
+                      className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
+                        activeTab === 'locationDirectory'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-white/90 hover:bg-black/20 hover:text-white'
+                      }`}
+                    >
+                      <MapPinned className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-[11px] font-medium truncate">Location Directory</span>
+                    </button>
+                  )}
 
                   <button
                     onClick={() => setActiveTab('allRecords')}
@@ -1610,7 +1749,9 @@ export default function App() {
                       <span className="text-[11px] font-medium truncate">
                         {profile.role === 'project_manager'
                           ? 'Team & Field Workers'
-                          : 'Security & Access'}
+                          : profile.role === 'state_incharge'
+                            ? 'Team & Role Access'
+                            : 'Security & Team Access'}
                       </span>
                     </button>
                   )}
@@ -1620,61 +1761,64 @@ export default function App() {
           </div>
 
           {/* DROPDOWN 1: Pre-defined Data Entry Forms */}
-          <div className="px-3">
-            <div className="rounded-xl border border-white/20 bg-[#6e6e6e] overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setPredefinedDropdownOpen((prev) => !prev)}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
-                  tabs.slice(2).some((t) => t.id === activeTab)
-                    ? 'bg-black/25 text-white'
-                    : 'text-white hover:bg-black/15'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <ClipboardList className="w-4 h-4 text-white shrink-0" />
-                  <span className="text-xs font-bold truncate">Pre-defined Forms</span>
-                </span>
-                <span className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/25 text-white">
-                    {tabs.length - 2}
+          {visiblePredefinedTabs.length > 0 && (
+            <div className="px-3">
+              <div className="rounded-xl border border-white/20 bg-[#6e6e6e] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setPredefinedDropdownOpen((prev) => !prev)}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                    visiblePredefinedTabs.some(({ tab }) => tab.id === activeTab)
+                      ? 'bg-black/25 text-white'
+                      : 'text-white hover:bg-black/15'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <ClipboardList className="w-4 h-4 text-white shrink-0" />
+                    <span className="text-xs font-bold truncate">Pre-defined Forms</span>
                   </span>
-                  {predefinedDropdownOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-white/90" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-white/90" />
-                  )}
-                </span>
-              </button>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/25 text-white">
+                      {visiblePredefinedTabs.length}
+                    </span>
+                    {predefinedDropdownOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-white/90" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-white/90" />
+                    )}
+                  </span>
+                </button>
 
-              {predefinedDropdownOpen && (
-                <div className="border-t border-white/20 py-1.5 space-y-0.5 bg-[#666666]">
-                  {tabs.slice(2).map((tab, idx) => {
-                    const Icon = tab.icon;
-                    const isActive = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        onClick={() => setActiveTab(tab.id)}
-                        className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
-                          isActive
-                            ? 'bg-blue-600 text-white'
-                            : 'text-white/90 hover:bg-black/20 hover:text-white'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5 shrink-0" />
-                        <span className="text-[11px] font-medium truncate">
-                          Form {idx + 1}: {tab.label}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                {predefinedDropdownOpen && (
+                  <div className="border-t border-white/20 py-1.5 space-y-0.5 bg-[#666666]">
+                    {visiblePredefinedTabs.map(({ tab, formNumber }) => {
+                      const Icon = tab.icon;
+                      const isActive = activeTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          onClick={() => setActiveTab(tab.id)}
+                          className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
+                            isActive
+                              ? 'bg-blue-600 text-white'
+                              : 'text-white/90 hover:bg-black/20 hover:text-white'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="text-[11px] font-medium truncate">
+                            Form {formNumber}: {tab.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* DROPDOWN 2: Temporary Data Collection Forms */}
+          {canOpenTempForms && (
           <div className="px-3">
             <div className="rounded-xl border border-white/20 bg-[#6e6e6e] overflow-hidden">
               <button
@@ -1814,6 +1958,7 @@ export default function App() {
               )}
             </div>
           </div>
+          )}
         </nav>
 
         {/* Sidebar Footer */}
@@ -1861,7 +2006,9 @@ export default function App() {
               {activeTab === 'security' &&
                 (profile.role === 'project_manager'
                   ? 'Team Members & Field Workers'
-                  : 'Security Levels, Users & Audit Logs')}
+                  : profile.role === 'state_incharge'
+                    ? 'Team Members, Roles & Audit Logs'
+                    : 'Security Levels, Users & Audit Logs')}
               {activeTab === 'cra' && 'Form 1: Climate Resilient Agriculture Activities'}
               {activeTab === 'trainings' && 'Form 2: Trainings & Meetings Record'}
               {activeTab === 'nutrition' && 'Form 3: Health & Nutrition Monitoring'}
@@ -1938,73 +2085,74 @@ export default function App() {
               </>
             )}
 
-            {([
-              'directory',
-              'locationDirectory',
-              'cra',
-              'trainings',
-              'nutrition',
-              'convergence',
-              'sprinkler',
-              'ffs',
-              'vdc',
-              'cropDemo',
-              'waterBudget',
-              'netPlan',
-              'rainfall',
-              'dugwell',
-              'cropCutting',
-              'tempForms',
-            ] as ActiveTab[]).includes(activeTab) && (
-              <>
-                <span className="h-4 w-px bg-slate-200" />
-                <button
-                  type="button"
-                  onClick={toggleEntryForm}
-                  className={`px-2.5 py-1.5 rounded font-semibold transition flex items-center gap-1.5 whitespace-nowrap border ${
-                    hideEntryForm
-                      ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
-                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                  }`}
-                  title={
-                    hideEntryForm
-                      ? 'Show the data entry form'
-                      : 'Hide the data entry form to view records in full width'
-                  }
-                >
-                  {hideEntryForm ? (
-                    <Eye className="w-3.5 h-3.5" />
-                  ) : (
-                    <EyeOff className="w-3.5 h-3.5" />
-                  )}
-                  <span>{hideEntryForm ? 'Show Form' : 'Hide Form'}</span>
-                </button>
-
-                {activeTab !== 'tempForms' && (
+            {!isViewOnly &&
+              ([
+                'directory',
+                'locationDirectory',
+                'cra',
+                'trainings',
+                'nutrition',
+                'convergence',
+                'sprinkler',
+                'ffs',
+                'vdc',
+                'cropDemo',
+                'waterBudget',
+                'netPlan',
+                'rainfall',
+                'dugwell',
+                'cropCutting',
+                'tempForms',
+              ] as ActiveTab[]).includes(activeTab) && (
+                <>
+                  <span className="h-4 w-px bg-slate-200" />
                   <button
                     type="button"
-                    onClick={toggleFormSummaryTable}
+                    onClick={toggleEntryForm}
                     className={`px-2.5 py-1.5 rounded font-semibold transition flex items-center gap-1.5 whitespace-nowrap border ${
-                      hideFormSummaryTable
+                      hideEntryForm
                         ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
                         : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                     title={
-                      hideFormSummaryTable
-                        ? 'Show saved records summary table for this entry form'
-                        : 'Hide saved records summary table for distraction-free data entry'
+                      hideEntryForm
+                        ? 'Show the data entry form'
+                        : 'Hide the data entry form to view records in full width'
                     }
                   >
-                    {hideFormSummaryTable ? (
+                    {hideEntryForm ? (
                       <Eye className="w-3.5 h-3.5" />
                     ) : (
                       <EyeOff className="w-3.5 h-3.5" />
                     )}
-                    <span>{hideFormSummaryTable ? 'Show Table' : 'Hide Table'}</span>
+                    <span>{hideEntryForm ? 'Show Form' : 'Hide Form'}</span>
                   </button>
-                )}
-              </>
-            )}
+
+                  {activeTab !== 'tempForms' && (
+                    <button
+                      type="button"
+                      onClick={toggleFormSummaryTable}
+                      className={`px-2.5 py-1.5 rounded font-semibold transition flex items-center gap-1.5 whitespace-nowrap border ${
+                        hideFormSummaryTable
+                          ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                      title={
+                        hideFormSummaryTable
+                          ? 'Show saved records summary table for this entry form'
+                          : 'Hide saved records summary table for distraction-free data entry'
+                      }
+                    >
+                      {hideFormSummaryTable ? (
+                        <Eye className="w-3.5 h-3.5" />
+                      ) : (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      )}
+                      <span>{hideFormSummaryTable ? 'Show Table' : 'Hide Table'}</span>
+                    </button>
+                  )}
+                </>
+              )}
 
             <span className="h-4 w-px bg-slate-200" />
             <button
@@ -2059,7 +2207,15 @@ export default function App() {
         <div className="flex-1 flex min-h-0 overflow-hidden">
           <div className="flex-1 overflow-y-auto p-6 lg:p-8 bg-slate-50 min-w-0">
             <div className="max-w-6xl mx-auto pb-12">
-            {localScan && localScan.totalRecords > 0 && (
+            {isViewOnly && (
+              <div className="mb-4 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2.5">
+                <Eye className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  <strong>View-Only Access:</strong> Your account is configured in read-only mode. You can view and explore authorized records, while adding, editing, or deleting entries is disabled.
+                </span>
+              </div>
+            )}
+            {localScan && localScan.totalRecords > 0 && !isViewOnly && (
               <div className="mb-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-2.5">
                   <UploadCloud className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -2201,8 +2357,8 @@ export default function App() {
                 navigationKey={tempFormNavKey}
                 selectedHeaderProjectId={selectedHeaderProjectId}
                 onFormsChanged={loadSidebarTempForms}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
               />
             )}
 
@@ -2212,8 +2368,8 @@ export default function App() {
               <LocationDirectory
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
               />
             )}
 
@@ -2229,8 +2385,8 @@ export default function App() {
                   handleExportCSV(orgScopedBeneficiaries, 'Beneficiary_Master_Directory')
                 }
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'directory' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2245,8 +2401,8 @@ export default function App() {
                 onDelete={(id) => handleDeleteRecord('activities', id, setActivities)}
                 onExportCSV={() => handleExportCSV(orgScopedActivities, 'CRA_Activities_Form1')}
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'cra' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2261,8 +2417,8 @@ export default function App() {
                 onDelete={(id) => handleDeleteRecord('trainings', id, setTrainings)}
                 onExportCSV={() => handleExportCSV(orgScopedTrainings, 'Trainings_Meetings_Form2')}
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'trainings' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2279,8 +2435,8 @@ export default function App() {
                 onDelete={(id) => handleDeleteRecord('nutritionLogs', id, setNutritionLogs)}
                 onExportCSV={() => handleExportCSV(orgScopedNutritionLogs, 'Health_Nutrition_Form3')}
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'nutrition' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2295,8 +2451,8 @@ export default function App() {
                 onDelete={(id) => handleDeleteRecord('convergences', id, setConvergences)}
                 onExportCSV={() => handleExportCSV(orgScopedConvergences, 'Convergences_Form4')}
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'convergence' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2313,8 +2469,8 @@ export default function App() {
                   handleExportCSV(orgScopedSprinklers, 'Sprinkler_Interventions_Form5')
                 }
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'sprinkler' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2331,8 +2487,8 @@ export default function App() {
                   handleExportCSV(orgScopedFfsLogs, 'Farmer_Field_School_Form6')
                 }
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'ffs' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2349,8 +2505,8 @@ export default function App() {
                   handleExportCSV(orgScopedVdcMeetings, 'VDC_Meeting_Minutes_Form7')
                 }
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'vdc' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2367,8 +2523,8 @@ export default function App() {
                 onDelete={(id) => handleDeleteRecord('cropDemoRecords', id, setCropDemoRecords)}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'cropDemo' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2382,8 +2538,8 @@ export default function App() {
                 onDelete={(id) => handleDeleteRecord('waterBudgets', id, setWaterBudgets)}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'waterBudget' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2400,8 +2556,8 @@ export default function App() {
                 onDelete={(id) => handleDeleteRecord('netPlans', id, setNetPlans)}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'netPlan' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2417,8 +2573,8 @@ export default function App() {
                 onDelete={(id) => handleDeleteRecord('rainfallLogs', id, setRainfallLogs)}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'rainfall' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2434,8 +2590,8 @@ export default function App() {
                 onDelete={(id) => handleDeleteRecord('dugwellLogs', id, setDugwellLogs)}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'dugwell' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
                 onOpenLocationDirectory={() => {
@@ -2456,8 +2612,8 @@ export default function App() {
                 onDelete={(id) => handleDeleteRecord('cropCuttingLogs', id, setCropCuttingLogs)}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={hideEntryForm}
-                onShowEntryForm={showEntryForm}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'cropCutting' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
                 onOpenLocationDirectory={() => {

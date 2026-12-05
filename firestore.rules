@@ -156,8 +156,28 @@ service cloud.firestore {
         ));
     }
 
+    function canWriteData() {
+      return isBootstrappedOwner() || (
+        isActiveUser() && (
+          !('accessMode' in userDoc()) ||
+          userDoc().accessMode != 'view_only'
+        )
+      );
+    }
+
+    function canWriteForm(formKey) {
+      return isBootstrappedOwner() || (
+        canWriteData() && (
+          !('assignedForms' in userDoc()) ||
+          !(userDoc().assignedForms is list) ||
+          userDoc().assignedForms.size() == 0 ||
+          formKey in userDoc().assignedForms
+        )
+      );
+    }
+
     function canModifyDomainRecord(data) {
-      return isActiveUser() &&
+      return canWriteData() &&
         hasOrgScope(data) &&
         hasProjectScope(data) &&
         hasEditVillageScope(data.village) &&
@@ -174,8 +194,16 @@ service cloud.firestore {
       );
     }
 
+    function stateInchargeCanManagePayload(data) {
+      return isStateIncharge() &&
+        canWriteData() &&
+        data.role in ['state_incharge', 'project_manager', 'field_worker'] &&
+        hasOrgScope(data);
+    }
+
     function pmCanManageFieldWorkerPayload(data) {
       return isProjectManager() &&
+        canWriteData() &&
         data.role == 'field_worker' &&
         hasOrgScope(data) &&
         (!hasAssignedProjects() || (
@@ -188,6 +216,22 @@ service cloud.firestore {
 
     function isValidRole(r) {
       return r is string && r in ['admin', 'state_incharge', 'project_manager', 'field_worker'];
+    }
+
+    function isValidAccessMode(mode) {
+      return mode is string && mode in ['edit', 'view_only'];
+    }
+
+    function isValidFormsList(arr) {
+      return arr is list &&
+        arr.size() <= 30 &&
+        (arr.size() == 0 || isBoundedString(arr[0], 1, 60));
+    }
+
+    function isValidThemesList(arr) {
+      return arr is list &&
+        arr.size() <= 30 &&
+        (arr.size() == 0 || isBoundedString(arr[0], 1, 100));
     }
 
     function isBoundedString(val, minLen, maxLen) {
@@ -241,6 +285,17 @@ service cloud.firestore {
         get(invPath).data.email == request.auth.token.email.lower() &&
         data.role == get(invPath).data.role &&
         data.assignedVillages == get(invPath).data.assignedVillages &&
+        (!('accessMode' in get(invPath).data) ||
+          get(invPath).data.accessMode == null ||
+          (('accessMode' in data) && data.accessMode == get(invPath).data.accessMode)) &&
+        (!('assignedForms' in get(invPath).data) ||
+          get(invPath).data.assignedForms == null ||
+          get(invPath).data.assignedForms.size() == 0 ||
+          (('assignedForms' in data) && data.assignedForms == get(invPath).data.assignedForms)) &&
+        (!('assignedThemes' in get(invPath).data) ||
+          get(invPath).data.assignedThemes == null ||
+          get(invPath).data.assignedThemes.size() == 0 ||
+          (('assignedThemes' in data) && data.assignedThemes == get(invPath).data.assignedThemes)) &&
         (!('organizationId' in get(invPath).data) ||
           get(invPath).data.organizationId == null ||
           data.organizationId == get(invPath).data.organizationId) &&
@@ -261,6 +316,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'uid', 'email', 'displayName', 'photoUrl', 'role',
+          'accessMode', 'assignedForms', 'assignedThemes',
           'organizationId', 'organizationName', 'assignedProjectIds',
           'stateName', 'districtName', 'assignedVillages', 'isActive',
           'lastLoginAt', 'createdAt', 'updatedAt'
@@ -271,6 +327,9 @@ service cloud.firestore {
         isBoundedString(data.displayName, 0, 160) &&
         isOptionalBoundedString(data, 'photoUrl', 500) &&
         isValidRole(data.role) &&
+        (!('accessMode' in data) || isValidAccessMode(data.accessMode)) &&
+        (!('assignedForms' in data) || isValidFormsList(data.assignedForms)) &&
+        (!('assignedThemes' in data) || isValidThemesList(data.assignedThemes)) &&
         isOptionalBoundedString(data, 'organizationId', 128) &&
         isOptionalBoundedString(data, 'organizationName', 200) &&
         (!('assignedProjectIds' in data) || isValidProjectIdsList(data.assignedProjectIds)) &&
@@ -289,7 +348,9 @@ service cloud.firestore {
           'assignedVillages', 'invitedByUid', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'email', 'displayName', 'role', 'organizationId', 'organizationName',
+          'email', 'displayName', 'role',
+          'accessMode', 'assignedForms', 'assignedThemes',
+          'organizationId', 'organizationName',
           'assignedProjectIds', 'stateName', 'districtName', 'assignedVillages',
           'invitedByUid', 'createdAt', 'updatedAt'
         ]) &&
@@ -297,6 +358,9 @@ service cloud.firestore {
         emailToKey(data.email) == emailKey &&
         isBoundedString(data.displayName, 0, 160) &&
         isValidRole(data.role) &&
+        (!('accessMode' in data) || isValidAccessMode(data.accessMode)) &&
+        (!('assignedForms' in data) || isValidFormsList(data.assignedForms)) &&
+        (!('assignedThemes' in data) || isValidThemesList(data.assignedThemes)) &&
         isOptionalBoundedString(data, 'organizationId', 128) &&
         isOptionalBoundedString(data, 'organizationName', 200) &&
         (!('assignedProjectIds' in data) || isValidProjectIdsList(data.assignedProjectIds)) &&
@@ -915,6 +979,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'projectId', 'memberName', 'memberEmail', 'role',
+          'accessMode', 'assignedForms', 'assignedThemes',
           'assignedTehsil', 'assignedBlock', 'assignedCluster',
           'assignedVillage', 'assignedVillages', 'districtName', 'blockName', 'villageName',
           'createdByUid', 'createdByEmail', 'assignedByUid',
@@ -924,6 +989,9 @@ service cloud.firestore {
         isBoundedString(data.memberName, 1, 160) &&
         isBoundedString(data.memberEmail, 3, 200) &&
         isValidRole(data.role) &&
+        (!('accessMode' in data) || isValidAccessMode(data.accessMode)) &&
+        (!('assignedForms' in data) || isValidFormsList(data.assignedForms)) &&
+        (!('assignedThemes' in data) || isValidThemesList(data.assignedThemes)) &&
         isBoundedString(data.assignedTehsil, 0, 120) &&
         isBoundedString(data.assignedBlock, 0, 120) &&
         isBoundedString(data.assignedCluster, 0, 120) &&
@@ -1037,9 +1105,13 @@ service cloud.firestore {
         (
           (isBootstrappedOwner() && incoming().role == 'admin') ||
           hasValidInvitationForSelf(incoming()) ||
-          (incoming().role == 'field_worker' &&
+          (!exists(/databases/$(database)/documents/role_invitations/$(emailToKey(request.auth.token.email))) &&
+            incoming().role == 'field_worker' &&
             incoming().assignedVillages.size() == 0 &&
-            (!('assignedProjectIds' in incoming()) || incoming().assignedProjectIds.size() == 0))
+            (!('assignedProjectIds' in incoming()) || incoming().assignedProjectIds.size() == 0) &&
+            (!('accessMode' in incoming()) || incoming().accessMode == 'edit') &&
+            (!('assignedForms' in incoming()) || incoming().assignedForms.size() == 0) &&
+            (!('assignedThemes' in incoming()) || incoming().assignedThemes.size() == 0))
         );
       allow update: if isVerifiedUser() &&
         isValidId(userId) &&
@@ -1049,8 +1121,21 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         (
           (isAdmin() &&
+            canWriteData() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'role', 'organizationId', 'organizationName', 'assignedProjectIds',
+              'role', 'accessMode', 'assignedForms', 'assignedThemes',
+              'organizationId', 'organizationName', 'assignedProjectIds',
+              'stateName', 'districtName', 'assignedVillages',
+              'isActive', 'displayName', 'updatedAt'
+            ])) ||
+          (isStateIncharge() &&
+            canWriteData() &&
+            existing().role != 'admin' &&
+            hasOrgScope(existing()) &&
+            stateInchargeCanManagePayload(incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'accessMode', 'assignedForms', 'assignedThemes',
+              'organizationId', 'organizationName', 'assignedProjectIds',
               'stateName', 'districtName', 'assignedVillages',
               'isActive', 'displayName', 'updatedAt'
             ])) ||
@@ -1059,7 +1144,8 @@ service cloud.firestore {
             hasOrgScope(existing()) &&
             pmCanManageFieldWorkerPayload(incoming()) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'organizationId', 'organizationName', 'assignedProjectIds',
+              'displayName', 'accessMode', 'assignedForms', 'assignedThemes',
+              'organizationId', 'organizationName', 'assignedProjectIds',
               'assignedVillages', 'stateName', 'districtName', 'isActive', 'updatedAt'
             ])) ||
           (userId == request.auth.uid &&
@@ -1073,7 +1159,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 2. Role Invitations (Admin manages all; Project Manager manages field_worker invitations for their projects)
+    // 2. Role Invitations (Admin manages all; State Incharge manages non-admin; Project Manager manages field_worker)
     match /role_invitations/{emailKey} {
       allow get: if isVerifiedUser() && isValidId(emailKey) && (
         isAdminOrStateIncharge() ||
@@ -1090,28 +1176,39 @@ service cloud.firestore {
         incoming().invitedByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        (isAdmin() || pmCanManageFieldWorkerPayload(incoming()));
+        (
+          (isAdmin() && canWriteData()) ||
+          stateInchargeCanManagePayload(incoming()) ||
+          pmCanManageFieldWorkerPayload(incoming())
+        );
       allow update: if isVerifiedUser() &&
         isValidId(emailKey) &&
         isValidRoleInvitation(incoming(), emailKey) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'role', 'organizationId', 'organizationName',
+          'displayName', 'role', 'accessMode', 'assignedForms', 'assignedThemes',
+          'organizationId', 'organizationName',
           'assignedProjectIds', 'stateName', 'districtName',
           'assignedVillages', 'invitedByUid', 'updatedAt'
         ]) &&
         (
-          isAdmin() ||
+          (isAdmin() && canWriteData()) ||
+          (isStateIncharge() &&
+            canWriteData() &&
+            existing().role != 'admin' &&
+            hasOrgScope(existing()) &&
+            stateInchargeCanManagePayload(incoming())) ||
           (isProjectManager() &&
             existing().role == 'field_worker' &&
             hasOrgScope(existing()) &&
             pmCanManageFieldWorkerPayload(incoming()))
         );
       allow delete: if isVerifiedUser() && isValidId(emailKey) && (
-        isAdmin() ||
+        (isAdmin() && canWriteData()) ||
         emailToKey(request.auth.token.email) == emailKey ||
-        (isProjectManager() && existing().role == 'field_worker' && hasOrgScope(existing()))
+        (isStateIncharge() && canWriteData() && existing().role != 'admin' && hasOrgScope(existing())) ||
+        (isProjectManager() && canWriteData() && existing().role == 'field_worker' && hasOrgScope(existing()))
       );
     }
 
@@ -1132,6 +1229,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('directory') &&
         isValidBeneficiary(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1141,6 +1239,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow update: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('directory') &&
         isValidBeneficiary(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -1159,6 +1258,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow delete: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('directory') &&
         isManagerOrAbove() &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
@@ -1171,6 +1271,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('cra') &&
         isValidCRAActivity(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1180,6 +1281,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow update: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('cra') &&
         isValidCRAActivity(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -1199,6 +1301,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow delete: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('cra') &&
         isManagerOrAbove() &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
@@ -1211,6 +1314,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('trainings') &&
         isValidTraining(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1220,6 +1324,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow update: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('trainings') &&
         isValidTraining(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -1239,6 +1344,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow delete: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('trainings') &&
         isManagerOrAbove() &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
@@ -1251,6 +1357,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('nutrition') &&
         isValidNutritionLog(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1260,6 +1367,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow update: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('nutrition') &&
         isValidNutritionLog(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -1278,6 +1386,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow delete: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('nutrition') &&
         isManagerOrAbove() &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
@@ -1290,6 +1399,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('convergence') &&
         isValidConvergence(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1299,6 +1409,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow update: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('convergence') &&
         isValidConvergence(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -1322,6 +1433,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow delete: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('convergence') &&
         isManagerOrAbove() &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
@@ -1334,6 +1446,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('sprinkler') &&
         isValidSprinkler(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1343,6 +1456,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow update: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('sprinkler') &&
         isValidSprinkler(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -1363,6 +1477,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow delete: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('sprinkler') &&
         isManagerOrAbove() &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
@@ -1375,6 +1490,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('ffs') &&
         isValidFFSLog(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1384,6 +1500,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow update: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('ffs') &&
         isValidFFSLog(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -1404,6 +1521,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow delete: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('ffs') &&
         isManagerOrAbove() &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
@@ -1416,6 +1534,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('vdc') &&
         isValidVDCMeeting(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1425,6 +1544,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow update: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('vdc') &&
         isValidVDCMeeting(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -1444,6 +1564,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow delete: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('vdc') &&
         isManagerOrAbove() &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
@@ -1456,6 +1577,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('cropDemo') &&
         isValidCropDemoRecord(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1465,6 +1587,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow update: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('cropDemo') &&
         isValidCropDemoRecord(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdByEmail == existing().createdByEmail &&
@@ -1504,6 +1627,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow delete: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('cropDemo') &&
         isManagerOrAbove() &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
@@ -1516,6 +1640,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('waterBudget') &&
         isValidWaterBudget(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1525,6 +1650,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow update: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('waterBudget') &&
         isValidWaterBudget(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -1547,6 +1673,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow delete: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('waterBudget') &&
         isManagerOrAbove() &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
@@ -1559,6 +1686,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('netPlan') &&
         isValidNetPlan(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1568,6 +1696,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow update: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('netPlan') &&
         isValidNetPlan(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -1586,6 +1715,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow delete: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('netPlan') &&
         isManagerOrAbove() &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
@@ -1598,6 +1728,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('rainfall') &&
         isValidRainfallLog(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1607,6 +1738,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow update: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('rainfall') &&
         isValidRainfallLog(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -1629,6 +1761,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow delete: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('rainfall') &&
         isManagerOrAbove() &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
@@ -1641,6 +1774,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('dugwell') &&
         isValidDugwellLog(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1650,6 +1784,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow update: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('dugwell') &&
         isValidDugwellLog(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -1671,6 +1806,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow delete: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('dugwell') &&
         isManagerOrAbove() &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
@@ -1683,6 +1819,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('cropCutting') &&
         isValidCropCuttingLog(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1692,6 +1829,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow update: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('cropCutting') &&
         isValidCropCuttingLog(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -1711,6 +1849,7 @@ service cloud.firestore {
         hasEditVillageScope(incoming().village);
       allow delete: if isVerifiedUser() &&
         isValidId(recordId) &&
+        canWriteForm('cropCutting') &&
         isManagerOrAbove() &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
@@ -1731,7 +1870,8 @@ service cloud.firestore {
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        isAdmin();
+        isAdmin() &&
+        canWriteData();
       allow update: if isVerifiedUser() &&
         isValidId(orgId) &&
         isValidOrganization(incoming()) &&
@@ -1742,8 +1882,9 @@ service cloud.firestore {
           'name', 'code', 'stateName', 'districtName', 'description',
           'contactPerson', 'contactEmail', 'contactPhone', 'status', 'updatedAt'
         ]) &&
-        isAdmin();
-      allow delete: if isVerifiedUser() && isValidId(orgId) && isAdmin();
+        isAdmin() &&
+        canWriteData();
+      allow delete: if isVerifiedUser() && isValidId(orgId) && isAdmin() && canWriteData();
     }
 
     // 13d. Managed Dropdown Options (Read by active users, added/deleted by Manager+)
@@ -1756,9 +1897,10 @@ service cloud.firestore {
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
         (!('updatedAt' in incoming()) || incoming().updatedAt == request.time) &&
-        isManagerOrAbove();
+        isManagerOrAbove() &&
+        canWriteData();
       allow update: if false;
-      allow delete: if isVerifiedUser() && isValidId(optionId) && isManagerOrAbove();
+      allow delete: if isVerifiedUser() && isValidId(optionId) && isManagerOrAbove() && canWriteData();
     }
 
     // 13e. Location Directory Master (State, District, Tehsil, Block, Cluster, GP & Village)
@@ -1767,6 +1909,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser();
       allow create: if isVerifiedUser() &&
         isValidId(entryId) &&
+        canWriteForm('locationDirectory') &&
         isValidLocationDirectoryEntry(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
@@ -1774,6 +1917,7 @@ service cloud.firestore {
         isManagerOrAbove();
       allow update: if isVerifiedUser() &&
         isValidId(entryId) &&
+        canWriteForm('locationDirectory') &&
         isValidLocationDirectoryEntry(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdByEmail == existing().createdByEmail &&
@@ -1784,7 +1928,7 @@ service cloud.firestore {
           'clusterName', 'gramPanchayat', 'villageName', 'updatedAt'
         ]) &&
         isManagerOrAbove();
-      allow delete: if isVerifiedUser() && isValidId(entryId) && isManagerOrAbove();
+      allow delete: if isVerifiedUser() && isValidId(entryId) && isManagerOrAbove() && canWriteForm('locationDirectory');
     }
 
     // 14. Projects & Master-Gated Subcollections (Locations & Team)
@@ -1803,6 +1947,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         isAdminOrStateIncharge() &&
+        canWriteData() &&
         hasOrgScope(incoming());
       allow update: if isVerifiedUser() &&
         isValidId(projectId) &&
@@ -1816,11 +1961,12 @@ service cloud.firestore {
           'description', 'status', 'updatedAt'
         ]) &&
         isManagerOrAbove() &&
+        canWriteData() &&
         hasOrgScope(existing()) &&
         hasOrgScope(incoming()) &&
         isAssignedProject(projectId);
       allow delete: if isVerifiedUser() && isValidId(projectId) &&
-        isAdminOrStateIncharge() && hasOrgScope(existing());
+        isAdminOrStateIncharge() && canWriteData() && hasOrgScope(existing());
 
       // Pillar 1 Master Gate: Locations subcollection
       match /locations/{locationId} {
@@ -1842,6 +1988,7 @@ service cloud.firestore {
           incoming().createdAt == request.time &&
           (!('updatedAt' in incoming()) || incoming().updatedAt == request.time) &&
           isManagerOrAbove() &&
+          canWriteData() &&
           isAssignedProject(projectId) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
@@ -1858,11 +2005,13 @@ service cloud.firestore {
             'gramPanchayat', 'stateName', 'districtName', 'updatedAt'
           ]) &&
           isManagerOrAbove() &&
+          canWriteData() &&
           isAssignedProject(projectId) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
         allow delete: if isVerifiedUser() && isValidId(projectId) && isValidId(locationId) &&
           isManagerOrAbove() &&
+          canWriteData() &&
           isAssignedProject(projectId) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
@@ -1888,6 +2037,7 @@ service cloud.firestore {
           incoming().createdAt == request.time &&
           (!('updatedAt' in incoming()) || incoming().updatedAt == request.time) &&
           isManagerOrAbove() &&
+          canWriteData() &&
           isAssignedProject(projectId) &&
           canAssignProjectRole(incoming().role) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
@@ -1901,16 +2051,19 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'role', 'assignedTehsil', 'assignedBlock', 'assignedCluster',
+            'role', 'accessMode', 'assignedForms', 'assignedThemes',
+            'assignedTehsil', 'assignedBlock', 'assignedCluster',
             'assignedVillage', 'assignedVillages', 'updatedAt'
           ]) &&
           isManagerOrAbove() &&
+          canWriteData() &&
           isAssignedProject(projectId) &&
           canAssignProjectRole(incoming().role) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
         allow delete: if isVerifiedUser() && isValidId(projectId) && isValidId(memberId) &&
           isManagerOrAbove() &&
+          canWriteData() &&
           isAssignedProject(projectId) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
@@ -1932,6 +2085,7 @@ service cloud.firestore {
       );
       allow create: if isVerifiedUser() &&
         isValidId(formId) &&
+        canWriteForm('tempForms') &&
         isValidCustomForm(incoming()) &&
         isValidId(incoming().projectId) &&
         (!('isArchived' in incoming()) || incoming().isArchived == false) &&
@@ -1945,6 +2099,7 @@ service cloud.firestore {
         hasOrgScope(get(/databases/$(database)/documents/projects/$(incoming().projectId)).data);
       allow update: if isVerifiedUser() &&
         isValidId(formId) &&
+        canWriteForm('tempForms') &&
         isValidCustomForm(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdByEmail == existing().createdByEmail &&
@@ -1996,7 +2151,7 @@ service cloud.firestore {
             )
           )
         );
-      allow delete: if isVerifiedUser() && isValidId(formId) && isDesignerRole() &&
+      allow delete: if isVerifiedUser() && isValidId(formId) && isDesignerRole() && canWriteForm('tempForms') &&
         hasOrgScope(existing()) && isAssignedProject(existing().projectId);
 
       // Pillar 1 Master Gate: Submissions subcollection
@@ -2024,6 +2179,7 @@ service cloud.firestore {
         allow create: if isVerifiedUser() &&
           isValidId(formId) &&
           isValidId(submissionId) &&
+          canWriteForm('tempForms') &&
           isValidCustomFormSubmission(incoming(), formId) &&
           isActiveUser() &&
           hasOrgScope(incoming()) &&
@@ -2040,6 +2196,7 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isVerifiedUser() && isValidId(formId) && isValidId(submissionId) &&
           isDesignerRole() &&
+          canWriteForm('tempForms') &&
           exists(/databases/$(database)/documents/custom_forms/$(formId)) &&
           hasOrgScope(get(/databases/$(database)/documents/custom_forms/$(formId)).data) &&
           hasProjectScope(get(/databases/$(database)/documents/custom_forms/$(formId)).data);

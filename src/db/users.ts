@@ -29,8 +29,13 @@ import {
   deleteFirestoreDocument,
   fetchFirestoreDocuments,
 } from '../services/firestoreService';
-import { isValidSecurityRole, type SecurityRole } from '../lib/roles';
-import { VILLAGES, type AuditLogEntry, type RoleInvitation, type UserProfile } from '../types';
+import {
+  isValidAccessMode,
+  isValidSecurityRole,
+  type AccessMode,
+  type SecurityRole,
+} from '../lib/roles';
+import { type AuditLogEntry, type RoleInvitation, type UserProfile } from '../types';
 
 export const APP_OWNER_EMAIL = (
   import.meta.env.VITE_APP_OWNER_EMAIL || 'vd6928@gmail.com'
@@ -88,6 +93,43 @@ export function sanitizeProjectIds(input: unknown): string[] {
   return out;
 }
 
+export function sanitizeAccessMode(input: unknown): AccessMode {
+  return isValidAccessMode(input) ? input : 'edit';
+}
+
+export function sanitizeFormsList(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of input) {
+    if (typeof raw !== 'string') continue;
+    const clean = raw.trim().slice(0, 80);
+    if (!clean || !/^[a-zA-Z0-9_:-]+$/.test(clean)) continue;
+    if (seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+
+export function sanitizeThemesList(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of input) {
+    if (typeof raw !== 'string') continue;
+    const clean = raw.trim().slice(0, 120);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+
 function serializeUser(id: string, data: Record<string, any>): DbUser {
   const safeRole: SecurityRole = isValidSecurityRole(data.role)
     ? data.role
@@ -99,6 +141,19 @@ function serializeUser(id: string, data: Record<string, any>): DbUser {
     displayName: String(data.displayName || ''),
     photoUrl: typeof data.photoUrl === 'string' ? data.photoUrl : null,
     role: safeRole,
+    accessMode: safeRole === 'admin' ? 'edit' : sanitizeAccessMode(data.accessMode),
+    assignedForms:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(data.assignedForms)
+          ? sanitizeFormsList(data.assignedForms)
+          : [],
+    assignedThemes:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(data.assignedThemes)
+          ? sanitizeThemesList(data.assignedThemes)
+          : [],
     organizationId:
       typeof data.organizationId === 'string' && data.organizationId.trim()
         ? data.organizationId.trim()
@@ -122,11 +177,27 @@ function serializeUser(id: string, data: Record<string, any>): DbUser {
 }
 
 function serializeInvitation(id: string, data: Record<string, any>): RoleInvitation {
+  const safeRole: SecurityRole = isValidSecurityRole(data.role)
+    ? data.role
+    : 'field_worker';
   return {
     id,
     email: String(data.email || ''),
     displayName: String(data.displayName || ''),
-    role: (isValidSecurityRole(data.role) ? data.role : 'field_worker') as SecurityRole,
+    role: safeRole,
+    accessMode: safeRole === 'admin' ? 'edit' : sanitizeAccessMode(data.accessMode),
+    assignedForms:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(data.assignedForms)
+          ? sanitizeFormsList(data.assignedForms)
+          : [],
+    assignedThemes:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(data.assignedThemes)
+          ? sanitizeThemesList(data.assignedThemes)
+          : [],
     organizationId:
       typeof data.organizationId === 'string' && data.organizationId.trim()
         ? data.organizationId.trim()
@@ -195,6 +266,9 @@ export async function getOrCreateUser(params: {
     }
 
     let initialRole: SecurityRole = 'field_worker';
+    let accessMode: AccessMode = 'edit';
+    let assignedForms: string[] = [];
+    let assignedThemes: string[] = [];
     let organizationId: string | null = null;
     let organizationName: string | null = null;
     let assignedProjectIds: string[] = [];
@@ -205,6 +279,11 @@ export async function getOrCreateUser(params: {
 
     if (invData && String(invData.email || '').toLowerCase() === normalizedEmail) {
       initialRole = isValidSecurityRole(invData.role) ? invData.role : 'field_worker';
+      accessMode = initialRole === 'admin' ? 'edit' : sanitizeAccessMode(invData.accessMode);
+      assignedForms =
+        initialRole === 'admin' ? [] : sanitizeFormsList(invData.assignedForms);
+      assignedThemes =
+        initialRole === 'admin' ? [] : sanitizeThemesList(invData.assignedThemes);
       organizationId =
         typeof invData.organizationId === 'string' && invData.organizationId.trim()
           ? invData.organizationId.trim().slice(0, 128)
@@ -234,6 +313,9 @@ export async function getOrCreateUser(params: {
       displayName: resolvedDisplayName,
       photoUrl,
       role: initialRole,
+      accessMode,
+      assignedForms,
+      assignedThemes,
       organizationId,
       organizationName,
       assignedProjectIds,
@@ -312,8 +394,11 @@ export async function listInvitationsForActor(actor: DbUser): Promise<RoleInvita
 
   if (actor.role === 'state_incharge') {
     const all = await listRoleInvitations();
-    if (!actorOrgId) return all;
-    return all.filter((inv) => !inv.organizationId || inv.organizationId === actorOrgId);
+    return all.filter(
+      (inv) =>
+        inv.role !== 'admin' &&
+        (!actorOrgId || !inv.organizationId || inv.organizationId === actorOrgId)
+    );
   }
 
   if (actor.role === 'project_manager') {
@@ -343,6 +428,9 @@ export async function inviteOrUpdateUserRole(params: {
   email: string;
   displayName: string;
   role: SecurityRole;
+  accessMode?: AccessMode;
+  assignedForms?: string[];
+  assignedThemes?: string[];
   organizationId?: string | null;
   organizationName?: string | null;
   assignedProjectIds?: string[];
@@ -370,6 +458,12 @@ export async function inviteOrUpdateUserRole(params: {
     params.role === 'admin'
       ? []
       : sanitizeProjectIds(params.assignedProjectIds ?? []);
+  const cleanAccessMode: AccessMode =
+    params.role === 'admin' ? 'edit' : sanitizeAccessMode(params.accessMode);
+  const cleanForms =
+    params.role === 'admin' ? [] : sanitizeFormsList(params.assignedForms ?? []);
+  const cleanThemes =
+    params.role === 'admin' ? [] : sanitizeThemesList(params.assignedThemes ?? []);
 
   try {
     const existingQ = query(
@@ -396,6 +490,9 @@ export async function inviteOrUpdateUserRole(params: {
       const targetRef = doc(db, 'users', targetDoc.id);
       const updatePayload: Record<string, unknown> = {
         displayName: (params.displayName.trim() || current.displayName).slice(0, 160),
+        accessMode: cleanAccessMode,
+        assignedForms: cleanForms,
+        assignedThemes: cleanThemes,
         organizationId: cleanOrgId,
         organizationName: cleanOrgName,
         assignedProjectIds: cleanProjectIds,
@@ -426,6 +523,9 @@ export async function inviteOrUpdateUserRole(params: {
       await updateDoc(invRef, {
         displayName: params.displayName.trim().slice(0, 160),
         role: params.role,
+        accessMode: cleanAccessMode,
+        assignedForms: cleanForms,
+        assignedThemes: cleanThemes,
         organizationId: cleanOrgId,
         organizationName: cleanOrgName,
         assignedProjectIds: cleanProjectIds,
@@ -440,6 +540,9 @@ export async function inviteOrUpdateUserRole(params: {
         email: normalizedEmail,
         displayName: params.displayName.trim().slice(0, 160),
         role: params.role,
+        accessMode: cleanAccessMode,
+        assignedForms: cleanForms,
+        assignedThemes: cleanThemes,
         organizationId: cleanOrgId,
         organizationName: cleanOrgName,
         assignedProjectIds: cleanProjectIds,
@@ -473,6 +576,9 @@ export async function updateUserSecurityProfile(
   targetUserId: string,
   updates: {
     role?: SecurityRole;
+    accessMode?: AccessMode;
+    assignedForms?: string[];
+    assignedThemes?: string[];
     organizationId?: string | null;
     organizationName?: string | null;
     assignedProjectIds?: string[];
@@ -540,7 +646,31 @@ export async function updateUserSecurityProfile(
           ? sanitizeProjectIds(updates.assignedProjectIds)
           : current.assignedProjectIds ?? [];
 
+    const nextAccessMode: AccessMode =
+      nextRole === 'admin'
+        ? 'edit'
+        : updates.accessMode !== undefined
+          ? sanitizeAccessMode(updates.accessMode)
+          : sanitizeAccessMode(current.accessMode);
+
+    const nextForms =
+      nextRole === 'admin'
+        ? []
+        : updates.assignedForms !== undefined
+          ? sanitizeFormsList(updates.assignedForms)
+          : current.assignedForms ?? [];
+
+    const nextThemes =
+      nextRole === 'admin'
+        ? []
+        : updates.assignedThemes !== undefined
+          ? sanitizeThemesList(updates.assignedThemes)
+          : current.assignedThemes ?? [];
+
     const updatePayload: Record<string, unknown> = {
+      accessMode: nextAccessMode,
+      assignedForms: nextForms,
+      assignedThemes: nextThemes,
       organizationId: nextOrgId,
       organizationName: nextOrgName,
       assignedProjectIds: nextProjectIds,
@@ -577,7 +707,7 @@ export async function updateUserSecurityProfile(
 }
 
 /**
- * Merges a project assignment (and optional multi-village list for Field Workers)
+ * Merges a project assignment (and optional multi-village, accessMode, forms, and themes)
  * onto an existing user account or pre-authorized role invitation without erasing
  * their other assigned projects.
  */
@@ -585,6 +715,9 @@ export async function syncProjectAssignmentToUser(params: {
   email: string;
   displayName: string;
   role: SecurityRole;
+  accessMode?: AccessMode;
+  assignedForms?: string[];
+  assignedThemes?: string[];
   organizationId?: string | null;
   organizationName?: string | null;
   projectId: string;
@@ -629,6 +762,11 @@ export async function syncProjectAssignmentToUser(params: {
 
     const updated = await updateUserSecurityProfile(current.id, {
       role: effectiveRole,
+      accessMode: params.accessMode !== undefined ? params.accessMode : current.accessMode,
+      assignedForms:
+        params.assignedForms !== undefined ? params.assignedForms : current.assignedForms,
+      assignedThemes:
+        params.assignedThemes !== undefined ? params.assignedThemes : current.assignedThemes,
       displayName: current.displayName || params.displayName,
       organizationId: params.organizationId ?? current.organizationId ?? null,
       organizationName: params.organizationName ?? current.organizationName ?? null,
@@ -667,6 +805,9 @@ export async function syncProjectAssignmentToUser(params: {
     email: normalizedEmail,
     displayName: params.displayName || existingInv?.displayName || normalizedEmail.split('@')[0],
     role: params.role,
+    accessMode: params.accessMode ?? existingInv?.accessMode ?? 'edit',
+    assignedForms: params.assignedForms ?? existingInv?.assignedForms ?? [],
+    assignedThemes: params.assignedThemes ?? existingInv?.assignedThemes ?? [],
     organizationId: params.organizationId ?? existingInv?.organizationId ?? null,
     organizationName: params.organizationName ?? existingInv?.organizationName ?? null,
     assignedProjectIds: mergedProjectIds,

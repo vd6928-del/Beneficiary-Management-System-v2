@@ -49,6 +49,7 @@ export interface CategoryDropdownProps {
   predefinedItems: CategorizableFormItem[];
   tempForms: CustomForm[];
   canDesignTempForms: boolean;
+  allowedThemes?: string[];
   onSelectTab: (tabId: string) => void;
   onOpenTempForm: (formId: string) => void;
   onDesignNewTempForm: () => void;
@@ -65,6 +66,7 @@ export default function SidebarCategoryDropdown({
   predefinedItems,
   tempForms,
   canDesignTempForms,
+  allowedThemes,
   onSelectTab,
   onOpenTempForm,
   onDesignNewTempForm,
@@ -184,17 +186,31 @@ export default function SidebarCategoryDropdown({
 
   const hasCustomOverrides = Object.keys(customAssignments).length > 0;
 
+  const allowedCategories = useMemo(() => {
+    const cleanAllowed = Array.isArray(allowedThemes)
+      ? allowedThemes.map((t) => t.trim().toLowerCase()).filter(Boolean)
+      : [];
+    if (cleanAllowed.length === 0) return FORM_CATEGORIES;
+    return FORM_CATEGORIES.filter((cat) => {
+      const matchesTheme =
+        cleanAllowed.includes(cat.id.toLowerCase()) ||
+        cleanAllowed.includes(cat.label.toLowerCase());
+      const hasAssignedItem = (groupedByCategory.get(cat.id)?.length || 0) > 0;
+      return matchesTheme || hasAssignedItem;
+    });
+  }, [allowedThemes, groupedByCategory]);
+
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const visibleCategories = useMemo(() => {
     if (!normalizedQuery) {
-      return FORM_CATEGORIES.map((category) => ({
+      return allowedCategories.map((category) => ({
         category,
         items: groupedByCategory.get(category.id) || [],
         autoExpand: false,
       }));
     }
-    return FORM_CATEGORIES.map((category) => {
+    return allowedCategories.map((category) => {
       const items = groupedByCategory.get(category.id) || [];
       const catMatches = category.label.toLowerCase().includes(normalizedQuery);
       const matchingItems = catMatches
@@ -215,7 +231,7 @@ export default function SidebarCategoryDropdown({
         autoExpand: boolean;
       } => entry !== null
     );
-  }, [groupedByCategory, normalizedQuery]);
+  }, [allowedCategories, groupedByCategory, normalizedQuery]);
 
   // Resolve which category's forms panel is currently shown side-by-side in header mode
   const effectiveSelectedCategoryId = useMemo<FormCategoryId | null>(() => {
@@ -279,7 +295,7 @@ export default function SidebarCategoryDropdown({
             </div>
             <div className="text-xs font-semibold text-white truncate max-w-[155px] xl:max-w-[195px] mt-0.5 flex items-center gap-1">
               <span className="truncate">
-                {activeCategoryLabel || `All Categories (${FORM_CATEGORIES.length})`}
+                {activeCategoryLabel || `All Categories (${allowedCategories.length})`}
               </span>
               <ChevronDown
                 className={`w-3 h-3 text-white/85 shrink-0 transition-transform duration-150 ${
@@ -299,7 +315,7 @@ export default function SidebarCategoryDropdown({
             {/* Popover Header */}
             <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/80">
               <span className="text-xs font-semibold text-slate-700">
-                Form Categories ({FORM_CATEGORIES.length})
+                Form Categories ({allowedCategories.length})
               </span>
               <div className="flex items-center gap-2">
                 {hasCustomOverrides && organizeMode && (
@@ -567,7 +583,7 @@ export default function SidebarCategoryDropdown({
           </span>
           <span className="flex items-center gap-1.5 shrink-0">
             <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-black/25 text-white">
-              {FORM_CATEGORIES.length}
+              {allowedCategories.length}
             </span>
             {isOpen ? (
               <ChevronDown className="w-3.5 h-3.5 text-white/85" />
@@ -577,7 +593,7 @@ export default function SidebarCategoryDropdown({
           </span>
         </button>
 
-        {/* Collapsible Body with All 16 Category Groups */}
+        {/* Collapsible Body with Thematic Category Groups */}
         {isOpen && (
           <div className="border-t border-white/15 bg-[#666666]">
             {/* Compact Toolbar: Expand/Collapse All + Organize Forms */}
@@ -609,7 +625,7 @@ export default function SidebarCategoryDropdown({
                       ? 'bg-black/35 text-white'
                       : 'text-white/90 hover:text-white hover:bg-black/15'
                   }`}
-                  title="Assign or move forms into any of the 16 categories"
+                  title="Assign or move forms into any of the categories"
                 >
                   <SlidersHorizontal className="w-2.5 h-2.5" />
                   <span>{organizeMode ? 'Done' : 'Organize'}</span>
@@ -617,9 +633,9 @@ export default function SidebarCategoryDropdown({
               </div>
             </div>
 
-            {/* 16 Collapsible Thematic Category Groups */}
+            {/* Collapsible Thematic Category Groups */}
             <div className="py-1 divide-y divide-white/10">
-              {FORM_CATEGORIES.map((category) => {
+              {allowedCategories.map((category) => {
                 const items = groupedByCategory.get(category.id) || [];
                 const isCatOpen = Boolean(expandedCategories[category.id]);
                 const hasActiveChild = items.some(isItemActive);

@@ -40,6 +40,7 @@ interface PortalTopBannerProps {
   predefinedItems: CategorizableFormItem[];
   tempForms: CustomForm[];
   canDesignTempForms: boolean;
+  allowedThemes?: string[];
   onSelectTab: (tabId: string) => void;
   onOpenTempForm: (formId: string) => void;
   onDesignNewTempForm: () => void;
@@ -68,6 +69,7 @@ export default function PortalTopBanner({
   predefinedItems,
   tempForms,
   canDesignTempForms,
+  allowedThemes,
   onSelectTab,
   onOpenTempForm,
   onDesignNewTempForm,
@@ -859,6 +861,7 @@ export default function PortalTopBanner({
             predefinedItems={predefinedItems}
             tempForms={tempForms}
             canDesignTempForms={canDesignTempForms}
+            allowedThemes={allowedThemes}
             onSelectTab={onSelectTab}
             onOpenTempForm={onOpenTempForm}
             onDesignNewTempForm={onDesignNewTempForm}

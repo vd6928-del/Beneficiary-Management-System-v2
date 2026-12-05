@@ -144,6 +144,7 @@ export default function FarmerFieldSchool({
     if (next.districtName) setDist(next.districtName);
     if (next.blockName) setBlock(next.blockName);
     if (next.clusterName) setCluster(next.clusterName);
+    if (next.gramPanchayat) setGramPanchayat(next.gramPanchayat);
     if (next.villageName) setVillage(next.villageName);
   };
 

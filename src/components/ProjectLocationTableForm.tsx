@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { LocationDirectoryEntry } from '../types';
+import { dedupeInEntryOrder, sortByEntryOrder } from '../lib/geoHierarchy';
 
 export interface ProjectLocationDraftRow {
   rowId: string;
@@ -77,19 +78,8 @@ function norm(value: string): string {
   return value.trim().toLowerCase();
 }
 
-function uniqueSorted(values: string[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of values) {
-    const clean = raw.trim();
-    if (!clean) continue;
-    const key = clean.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      out.push(clean);
-    }
-  }
-  return out.sort((a, b) => a.localeCompare(b));
+function uniqueInEntryOrder(values: string[]): string[] {
+  return dedupeInEntryOrder(values);
 }
 
 export function isProjectLocationRowBlank(row: ProjectLocationDraftRow): boolean {
@@ -209,24 +199,30 @@ export default function ProjectLocationTableForm({
 }: ProjectLocationTableFormProps) {
   const [scopeToProjectGeo, setScopeToProjectGeo] = useState(true);
 
+  // Preserve exact chronological entry order of Location Directory records
+  const orderedDirectory = useMemo(
+    () => sortByEntryOrder(locationDirectory),
+    [locationDirectory]
+  );
+
   // Filter Location Directory by project's state/district when matching entries exist
   const matchingProjectGeoEntries = useMemo(() => {
     const st = norm(projectState || '');
     const dist = norm(projectDistrict || '');
-    if (!st && !dist) return locationDirectory;
-    return locationDirectory.filter(
+    if (!st && !dist) return orderedDirectory;
+    return orderedDirectory.filter(
       (entry) =>
         (!st || norm(entry.stateName) === st) &&
         (!dist || norm(entry.districtName) === dist)
     );
-  }, [locationDirectory, projectState, projectDistrict]);
+  }, [orderedDirectory, projectState, projectDistrict]);
 
   const activeDirectory = useMemo(() => {
     if (scopeToProjectGeo && matchingProjectGeoEntries.length > 0) {
       return matchingProjectGeoEntries;
     }
-    return locationDirectory;
-  }, [scopeToProjectGeo, matchingProjectGeoEntries, locationDirectory]);
+    return orderedDirectory;
+  }, [scopeToProjectGeo, matchingProjectGeoEntries, orderedDirectory]);
 
   const existingVillageSet = useMemo(
     () => new Set(existingProjectVillages.map((v) => norm(v)).filter(Boolean)),
@@ -307,7 +303,7 @@ export default function ProjectLocationTableForm({
           );
           // Auto-fill Tehsil if blank and unambiguous
           if (value && !next.tehsil) {
-            const tehsils = uniqueSorted(matched.map((e) => e.tehsilName));
+            const tehsils = uniqueInEntryOrder(matched.map((e) => e.tehsilName));
             if (tehsils.length === 1) next.tehsil = tehsils[0];
           }
           if (
@@ -338,11 +334,11 @@ export default function ProjectLocationTableForm({
           );
           if (value) {
             if (!next.tehsil) {
-              const tehsils = uniqueSorted(matched.map((e) => e.tehsilName));
+              const tehsils = uniqueInEntryOrder(matched.map((e) => e.tehsilName));
               if (tehsils.length === 1) next.tehsil = tehsils[0];
             }
             if (!next.block) {
-              const blocks = uniqueSorted(matched.map((e) => e.blockName));
+              const blocks = uniqueInEntryOrder(matched.map((e) => e.blockName));
               if (blocks.length === 1) next.block = blocks[0];
             }
           }
@@ -370,15 +366,15 @@ export default function ProjectLocationTableForm({
           );
           if (value) {
             if (!next.tehsil) {
-              const tehsils = uniqueSorted(matched.map((e) => e.tehsilName));
+              const tehsils = uniqueInEntryOrder(matched.map((e) => e.tehsilName));
               if (tehsils.length === 1) next.tehsil = tehsils[0];
             }
             if (!next.block) {
-              const blocks = uniqueSorted(matched.map((e) => e.blockName));
+              const blocks = uniqueInEntryOrder(matched.map((e) => e.blockName));
               if (blocks.length === 1) next.block = blocks[0];
             }
             if (!next.cluster) {
-              const clusters = uniqueSorted(matched.map((e) => e.clusterName));
+              const clusters = uniqueInEntryOrder(matched.map((e) => e.clusterName));
               if (clusters.length === 1) next.cluster = clusters[0];
             }
           }
@@ -487,7 +483,7 @@ export default function ProjectLocationTableForm({
 
   // Options for Tehsil column
   const tehsilBaseOptions = useMemo(
-    () => uniqueSorted(activeDirectory.map((e) => e.tehsilName)),
+    () => uniqueInEntryOrder(activeDirectory.map((e) => e.tehsilName)),
     [activeDirectory]
   );
 
@@ -638,7 +634,7 @@ export default function ProjectLocationTableForm({
                   const blockCandidates = activeDirectory.filter(
                     (e) => !row.tehsil || norm(e.tehsilName) === norm(row.tehsil)
                   );
-                  const blockOptionsBase = uniqueSorted(
+                  const blockOptionsBase = uniqueInEntryOrder(
                     blockCandidates.map((e) => e.blockName)
                   );
                   const blockOptions =
@@ -650,7 +646,7 @@ export default function ProjectLocationTableForm({
                   const clusterCandidates = blockCandidates.filter(
                     (e) => !row.block || norm(e.blockName) === norm(row.block)
                   );
-                  const clusterOptionsBase = uniqueSorted(
+                  const clusterOptionsBase = uniqueInEntryOrder(
                     clusterCandidates.map((e) => e.clusterName)
                   );
                   const clusterOptions =
@@ -663,7 +659,7 @@ export default function ProjectLocationTableForm({
                     (e) =>
                       !row.cluster || norm(e.clusterName) === norm(row.cluster)
                   );
-                  const gpOptionsBase = uniqueSorted(
+                  const gpOptionsBase = uniqueInEntryOrder(
                     gpCandidates.map((e) => e.gramPanchayat)
                   );
                   const gpOptions =
@@ -679,7 +675,7 @@ export default function ProjectLocationTableForm({
                       !row.gramPanchayat ||
                       norm(e.gramPanchayat) === norm(row.gramPanchayat)
                   );
-                  const villageOptionsBase = uniqueSorted(
+                  const villageOptionsBase = uniqueInEntryOrder(
                     villageCandidates.map((e) => e.villageName)
                   );
                   const villageOptions =

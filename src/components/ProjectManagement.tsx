@@ -24,6 +24,7 @@ import {
   ROLE_HIERARCHY,
   SECURITY_ROLES,
   getRoleMetadata,
+  type AccessMode,
   type SecurityRole,
 } from '../lib/roles';
 import {
@@ -68,6 +69,12 @@ import ProjectLocationTableForm, {
   type ProjectLocationDraftRow,
 } from './ProjectLocationTableForm';
 
+import { dedupeInEntryOrder, sortByEntryOrder } from '../lib/geoHierarchy';
+import {
+  TeamPermissionBadges,
+  TeamPermissionsFields,
+} from './TeamPermissionsFields';
+
 interface StaffSuggestion {
   displayName: string;
   email: string;
@@ -78,20 +85,9 @@ interface StaffSuggestion {
 }
 
 function uniqueSortedStrings(values: string[], includeCurrent?: string): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of values) {
-    const clean = raw.trim();
-    if (!clean) continue;
-    const key = clean.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      out.push(clean);
-    }
-  }
-  out.sort((a, b) => a.localeCompare(b));
+  const out = dedupeInEntryOrder(values);
   const cur = includeCurrent?.trim();
-  if (cur && !seen.has(cur.toLowerCase())) {
+  if (cur && !out.some((v) => v.toLowerCase() === cur.toLowerCase())) {
     out.unshift(cur);
   }
   return out;
@@ -202,20 +198,27 @@ export default function ProjectManagement() {
   );
   const [savingLocation, setSavingLocation] = useState(false);
 
-  // Add Team Member / Field Worker Form State (supports multiple villages)
+  // Add Team Member / Field Worker Form State (supports multiple villages, forms, themes, edit/view-only)
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
   const [memberRole, setMemberRole] = useState<SecurityRole>('field_worker');
+  const [memberAccessMode, setMemberAccessMode] = useState<AccessMode>('edit');
+  const [memberAssignedForms, setMemberAssignedForms] = useState<string[]>([]);
+  const [memberAssignedThemes, setMemberAssignedThemes] = useState<string[]>([]);
   const [assignedTehsil, setAssignedTehsil] = useState('');
   const [assignedBlock, setAssignedBlock] = useState('');
   const [assignedCluster, setAssignedCluster] = useState('');
+  const [assignedGramPanchayat, setAssignedGramPanchayat] = useState('');
   const [assignedVillages, setAssignedVillages] = useState<string[]>([]);
   const [customVillageInput, setCustomVillageInput] = useState('');
   const [savingTeam, setSavingTeam] = useState(false);
 
-  // Inline multi-village editor for existing team members
+  // Inline multi-village & permission editor for existing team members
   const [editingTeamMemberId, setEditingTeamMemberId] = useState<string | null>(null);
   const [editMemberVillages, setEditMemberVillages] = useState<string[]>([]);
+  const [editMemberAccessMode, setEditMemberAccessMode] = useState<AccessMode>('edit');
+  const [editMemberAssignedForms, setEditMemberAssignedForms] = useState<string[]>([]);
+  const [editMemberAssignedThemes, setEditMemberAssignedThemes] = useState<string[]>([]);
   const [editCustomVillage, setEditCustomVillage] = useState('');
   const [savingMemberVillages, setSavingMemberVillages] = useState(false);
 
@@ -375,11 +378,16 @@ export default function ProjectManagement() {
     );
   }, [selectedProjectId, selectedProject?.stateName, selectedProject?.districtName, selectedProject?.tehsil, selectedProject?.blockName, selectedProject?.clusterName]);
 
-  // Location Directory cascading options for Organization & Project creation (no "+ Add Option")
+  // Location Directory in exact chronological entry order for Organization & Project creation (no "+ Add Option")
+  const orderedLocationDirectory = useMemo(
+    () => sortByEntryOrder(locationDirectory),
+    [locationDirectory]
+  );
+
   const dirStateOptions = useMemo(() => {
-    const fromDir = locationDirectory.map((e) => e.stateName);
+    const fromDir = orderedLocationDirectory.map((e) => e.stateName);
     return uniqueSortedStrings(fromDir.length > 0 ? fromDir : allStates);
-  }, [locationDirectory, allStates]);
+  }, [orderedLocationDirectory, allStates]);
 
   const orgStateOptions = useMemo(
     () => uniqueSortedStrings(dirStateOptions, orgState),
@@ -387,17 +395,17 @@ export default function ProjectManagement() {
   );
 
   const orgDistrictOptions = useMemo(() => {
-    const matched = locationDirectory.filter(
+    const matched = orderedLocationDirectory.filter(
       (e) => !orgState || e.stateName.trim().toLowerCase() === orgState.trim().toLowerCase()
     );
     const source =
       matched.length > 0
         ? matched.map((e) => e.districtName)
-        : locationDirectory.length > 0
-          ? locationDirectory.map((e) => e.districtName)
+        : orderedLocationDirectory.length > 0
+          ? orderedLocationDirectory.map((e) => e.districtName)
           : allDistricts;
     return uniqueSortedStrings(source, orgDistrict);
-  }, [locationDirectory, orgState, orgDistrict, allDistricts]);
+  }, [orderedLocationDirectory, orgState, orgDistrict, allDistricts]);
 
   const projStateOptions = useMemo(
     () => uniqueSortedStrings(dirStateOptions, projState),
@@ -405,20 +413,20 @@ export default function ProjectManagement() {
   );
 
   const projDistrictOptions = useMemo(() => {
-    const matched = locationDirectory.filter(
+    const matched = orderedLocationDirectory.filter(
       (e) => !projState || e.stateName.trim().toLowerCase() === projState.trim().toLowerCase()
     );
     const source =
       matched.length > 0
         ? matched.map((e) => e.districtName)
-        : locationDirectory.length > 0
-          ? locationDirectory.map((e) => e.districtName)
+        : orderedLocationDirectory.length > 0
+          ? orderedLocationDirectory.map((e) => e.districtName)
           : allDistricts;
     return uniqueSortedStrings(source, projDistrict);
-  }, [locationDirectory, projState, projDistrict, allDistricts]);
+  }, [orderedLocationDirectory, projState, projDistrict, allDistricts]);
 
   const projTehsilOptions = useMemo(() => {
-    const matched = locationDirectory.filter(
+    const matched = orderedLocationDirectory.filter(
       (e) =>
         (!projState || e.stateName.trim().toLowerCase() === projState.trim().toLowerCase()) &&
         (!projDistrict ||
@@ -427,12 +435,12 @@ export default function ProjectManagement() {
     const source =
       matched.length > 0
         ? matched.map((e) => e.tehsilName)
-        : locationDirectory.map((e) => e.tehsilName);
+        : orderedLocationDirectory.map((e) => e.tehsilName);
     return uniqueSortedStrings(source, projTehsil);
-  }, [locationDirectory, projState, projDistrict, projTehsil]);
+  }, [orderedLocationDirectory, projState, projDistrict, projTehsil]);
 
   const projBlockOptions = useMemo(() => {
-    const matched = locationDirectory.filter(
+    const matched = orderedLocationDirectory.filter(
       (e) =>
         (!projState || e.stateName.trim().toLowerCase() === projState.trim().toLowerCase()) &&
         (!projDistrict ||
@@ -443,12 +451,12 @@ export default function ProjectManagement() {
     const source =
       matched.length > 0
         ? matched.map((e) => e.blockName)
-        : locationDirectory.map((e) => e.blockName);
+        : orderedLocationDirectory.map((e) => e.blockName);
     return uniqueSortedStrings(source, projBlock);
-  }, [locationDirectory, projState, projDistrict, projTehsil, projBlock]);
+  }, [orderedLocationDirectory, projState, projDistrict, projTehsil, projBlock]);
 
   const projClusterOptions = useMemo(() => {
-    const matched = locationDirectory.filter(
+    const matched = orderedLocationDirectory.filter(
       (e) =>
         (!projState || e.stateName.trim().toLowerCase() === projState.trim().toLowerCase()) &&
         (!projDistrict ||
@@ -461,9 +469,9 @@ export default function ProjectManagement() {
     const source =
       matched.length > 0
         ? matched.map((e) => e.clusterName)
-        : locationDirectory.map((e) => e.clusterName);
+        : orderedLocationDirectory.map((e) => e.clusterName);
     return uniqueSortedStrings(source, projCluster);
-  }, [locationDirectory, projState, projDistrict, projTehsil, projBlock, projCluster]);
+  }, [orderedLocationDirectory, projState, projDistrict, projTehsil, projBlock, projCluster]);
 
   const editingProjectExistingVillages = useMemo(
     () =>
@@ -496,77 +504,88 @@ export default function ProjectManagement() {
     [teamMembers, selectedProjectId]
   );
 
-  // Unique hierarchy values from current project locations for quick dropdowns
-  const uniqueTehsils = useMemo(
-    () => Array.from(new Set(projectLocations.map((l) => l.tehsil))),
+  // Strictly linked hierarchy values in chronological entry order from current project locations:
+  // Tehsil -> Block -> Cluster -> Gram Panchayat -> Village
+  const orderedProjectLocations = useMemo(
+    () => sortByEntryOrder(projectLocations),
     [projectLocations]
+  );
+
+  const uniqueTehsils = useMemo(
+    () => dedupeInEntryOrder(orderedProjectLocations.map((l) => l.tehsil)),
+    [orderedProjectLocations]
   );
   const uniqueBlocks = useMemo(
     () =>
-      Array.from(
-        new Set(
-          projectLocations
-            .filter((l) => !assignedTehsil || l.tehsil === assignedTehsil)
-            .map((l) => l.block)
-        )
+      dedupeInEntryOrder(
+        orderedProjectLocations
+          .filter((l) => !assignedTehsil || l.tehsil === assignedTehsil)
+          .map((l) => l.block)
       ),
-    [projectLocations, assignedTehsil]
+    [orderedProjectLocations, assignedTehsil]
   );
   const uniqueClusters = useMemo(
     () =>
-      Array.from(
-        new Set(
-          projectLocations
-            .filter(
-              (l) =>
-                (!assignedTehsil || l.tehsil === assignedTehsil) &&
-                (!assignedBlock || l.block === assignedBlock)
-            )
-            .map((l) => l.cluster)
-        )
+      dedupeInEntryOrder(
+        orderedProjectLocations
+          .filter(
+            (l) =>
+              (!assignedTehsil || l.tehsil === assignedTehsil) &&
+              (!assignedBlock || l.block === assignedBlock)
+          )
+          .map((l) => l.cluster)
       ),
-    [projectLocations, assignedTehsil, assignedBlock]
+    [orderedProjectLocations, assignedTehsil, assignedBlock]
+  );
+  const uniqueGramPanchayats = useMemo(
+    () =>
+      dedupeInEntryOrder(
+        orderedProjectLocations
+          .filter(
+            (l) =>
+              (!assignedTehsil || l.tehsil === assignedTehsil) &&
+              (!assignedBlock || l.block === assignedBlock) &&
+              (!assignedCluster || l.cluster === assignedCluster)
+          )
+          .map((l) => l.gramPanchayat)
+      ),
+    [orderedProjectLocations, assignedTehsil, assignedBlock, assignedCluster]
   );
   const uniqueVillages = useMemo(() => {
-    const filteredLocVillages = projectLocations
+    const filteredLocVillages = orderedProjectLocations
       .filter(
         (l) =>
           (!assignedTehsil || l.tehsil === assignedTehsil) &&
           (!assignedBlock || l.block === assignedBlock) &&
-          (!assignedCluster || l.cluster === assignedCluster)
+          (!assignedCluster || l.cluster === assignedCluster) &&
+          (!assignedGramPanchayat || l.gramPanchayat === assignedGramPanchayat)
       )
       .map((l) => l.village.trim())
       .filter(Boolean);
     const combined =
-      !assignedTehsil && !assignedBlock && !assignedCluster
-        ? [...filteredLocVillages, ...VILLAGES]
+      orderedProjectLocations.length === 0 &&
+      !assignedTehsil &&
+      !assignedBlock &&
+      !assignedCluster &&
+      !assignedGramPanchayat
+        ? [...VILLAGES]
         : filteredLocVillages;
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (const v of combined) {
-      const key = v.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        out.push(v);
-      }
-    }
-    return out;
-  }, [projectLocations, assignedTehsil, assignedBlock, assignedCluster]);
+    return dedupeInEntryOrder(combined);
+  }, [
+    orderedProjectLocations,
+    assignedTehsil,
+    assignedBlock,
+    assignedCluster,
+    assignedGramPanchayat,
+  ]);
 
   const allProjectVillageOptions = useMemo(() => {
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (const v of [...projectLocations.map((l) => l.village), ...VILLAGES]) {
-      const trimmed = v.trim();
-      if (!trimmed) continue;
-      const key = trimmed.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        out.push(trimmed);
-      }
-    }
-    return out;
-  }, [projectLocations]);
+    const source =
+      orderedProjectLocations.length > 0
+        ? orderedProjectLocations.map((l) => l.village)
+        : [...VILLAGES];
+    return dedupeInEntryOrder(source);
+  }, [orderedProjectLocations]);
 
   const eligibleProjectManagers = useMemo(() => {
     const effectiveOrg = lockedOrgId || projOrgId;
@@ -1160,6 +1179,9 @@ export default function ProjectManagement() {
         memberName: memberName.trim(),
         memberEmail: memberEmail.trim(),
         role: effectiveRole,
+        accessMode: effectiveRole === 'admin' ? 'edit' : memberAccessMode,
+        assignedForms: effectiveRole === 'admin' ? [] : memberAssignedForms,
+        assignedThemes: effectiveRole === 'admin' ? [] : memberAssignedThemes,
         assignedTehsil,
         assignedBlock,
         assignedCluster,
@@ -1170,12 +1192,15 @@ export default function ProjectManagement() {
         districtName: selectedProject?.districtName || profile.districtName,
       });
 
-      // Sync the member's project & multi-village scope onto their user profile / role invitation
+      // Sync the member's project, permissions & multi-village scope onto their user profile / role invitation
       try {
         await syncProjectAssignmentToUser({
           email: memberEmail.trim(),
           displayName: memberName.trim(),
           role: effectiveRole,
+          accessMode: effectiveRole === 'admin' ? 'edit' : memberAccessMode,
+          assignedForms: effectiveRole === 'admin' ? [] : memberAssignedForms,
+          assignedThemes: effectiveRole === 'admin' ? [] : memberAssignedThemes,
           organizationId: selectedProject?.organizationId || profile.organizationId || undefined,
           organizationName: selectedProject?.organizationName || profile.organizationName || undefined,
           projectId: selectedProjectId,
@@ -1196,7 +1221,9 @@ export default function ProjectManagement() {
         resourceType: 'project_team',
         resourceId: created.id,
         village: normalizedVillages.join(', ') || null,
-        summary: `Assigned ${created.memberName} (${getRoleMetadata(created.role).label})${
+        summary: `Assigned ${created.memberName} (${getRoleMetadata(created.role).label} · ${
+          created.accessMode === 'view_only' ? 'View Only' : 'Data Edit'
+        })${
           normalizedVillages.length > 0 ? ` — Villages: ${normalizedVillages.join(', ')}` : ''
         }`,
       });
@@ -1205,16 +1232,22 @@ export default function ProjectManagement() {
       setMemberName('');
       setMemberEmail('');
       setMemberRole('field_worker');
+      setMemberAccessMode('edit');
+      setMemberAssignedForms([]);
+      setMemberAssignedThemes([]);
       setAssignedTehsil('');
       setAssignedBlock('');
       setAssignedCluster('');
+      setAssignedGramPanchayat('');
       setAssignedVillages([]);
       setCustomVillageInput('');
       setNotice({
         type: 'success',
-        text: `Assigned ${created.memberName} as ${getRoleMetadata(created.role).label}${
+        text: `Assigned ${created.memberName} as ${getRoleMetadata(created.role).label} (${
+          created.accessMode === 'view_only' ? 'View Only' : 'Data Edit'
+        })${
           normalizedVillages.length > 0
-            ? ` with editable access to ${normalizedVillages.length} village(s)`
+            ? ` with access to ${normalizedVillages.length} village(s)`
             : ''
         } and synced portal login permissions.`,
       });
@@ -1289,6 +1322,9 @@ export default function ProjectManagement() {
               .filter(Boolean)
           : [];
     setEditMemberVillages(currentList);
+    setEditMemberAccessMode(member.accessMode === 'view_only' ? 'view_only' : 'edit');
+    setEditMemberAssignedForms(member.assignedForms || []);
+    setEditMemberAssignedThemes(member.assignedThemes || []);
     setEditCustomVillage('');
   };
 
@@ -1298,6 +1334,9 @@ export default function ProjectManagement() {
     setNotice(null);
     try {
       const updated = await updateProjectTeamMemberRecord(member.projectId, member.id, {
+        accessMode: member.role === 'admin' ? 'edit' : editMemberAccessMode,
+        assignedForms: member.role === 'admin' ? [] : editMemberAssignedForms,
+        assignedThemes: member.role === 'admin' ? [] : editMemberAssignedThemes,
         assignedVillages: editMemberVillages,
         assignedVillage: editMemberVillages.join(', '),
       });
@@ -1311,6 +1350,9 @@ export default function ProjectManagement() {
           email: member.memberEmail,
           displayName: member.memberName,
           role: member.role,
+          accessMode: member.role === 'admin' ? 'edit' : editMemberAccessMode,
+          assignedForms: member.role === 'admin' ? [] : editMemberAssignedForms,
+          assignedThemes: member.role === 'admin' ? [] : editMemberAssignedThemes,
           organizationId: selectedProject?.organizationId || profile.organizationId || undefined,
           organizationName: selectedProject?.organizationName || profile.organizationName || undefined,
           projectId: member.projectId,
@@ -1321,21 +1363,21 @@ export default function ProjectManagement() {
           assignedByUid: profile.uid,
         });
       } catch (syncErr) {
-        console.warn('Could not sync updated villages to user profile:', syncErr);
+        console.warn('Could not sync updated permissions to user profile:', syncErr);
       }
 
       setTeamMembers((prev) => prev.map((m) => (m.id === member.id ? updated : m)));
       setEditingTeamMemberId(null);
       setNotice({
         type: 'success',
-        text: `Updated assigned villages for ${member.memberName} (${
-          editMemberVillages.length > 0 ? editMemberVillages.join(', ') : 'All Villages'
+        text: `Updated access & villages for ${member.memberName} (${
+          updated.accessMode === 'view_only' ? 'View Only' : 'Data Edit'
         }).`,
       });
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to update assigned villages.'),
+        text: formatFirestoreUserMessage(err, 'Failed to update team member permissions.'),
       });
     } finally {
       setSavingMemberVillages(false);
@@ -2512,7 +2554,7 @@ export default function ProjectManagement() {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
                             Tehsil (Optional Filter)
@@ -2523,6 +2565,7 @@ export default function ProjectManagement() {
                               setAssignedTehsil(e.target.value);
                               setAssignedBlock('');
                               setAssignedCluster('');
+                              setAssignedGramPanchayat('');
                             }}
                             className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
                           >
@@ -2543,6 +2586,7 @@ export default function ProjectManagement() {
                             onChange={(e) => {
                               setAssignedBlock(e.target.value);
                               setAssignedCluster('');
+                              setAssignedGramPanchayat('');
                             }}
                             className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
                           >
@@ -2560,13 +2604,33 @@ export default function ProjectManagement() {
                           </label>
                           <select
                             value={assignedCluster}
-                            onChange={(e) => setAssignedCluster(e.target.value)}
+                            onChange={(e) => {
+                              setAssignedCluster(e.target.value);
+                              setAssignedGramPanchayat('');
+                            }}
                             className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
                           >
                             <option value="">All Clusters</option>
                             {uniqueClusters.map((c) => (
                               <option key={c} value={c}>
                                 {c}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Gram Panchayat (Optional Filter)
+                          </label>
+                          <select
+                            value={assignedGramPanchayat}
+                            onChange={(e) => setAssignedGramPanchayat(e.target.value)}
+                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
+                          >
+                            <option value="">All Gram Panchayats</option>
+                            {uniqueGramPanchayats.map((gp) => (
+                              <option key={gp} value={gp}>
+                                {gp}
                               </option>
                             ))}
                           </select>
@@ -2660,6 +2724,17 @@ export default function ProjectManagement() {
                         </div>
                       </div>
 
+                      {(isPmOnly || memberRole !== 'admin') && (
+                        <TeamPermissionsFields
+                          accessMode={memberAccessMode}
+                          onChangeAccessMode={setMemberAccessMode}
+                          assignedForms={memberAssignedForms}
+                          onChangeAssignedForms={setMemberAssignedForms}
+                          assignedThemes={memberAssignedThemes}
+                          onChangeAssignedThemes={setMemberAssignedThemes}
+                        />
+                      )}
+
                       <div className="flex justify-end">
                         <button
                           type="submit"
@@ -2726,32 +2801,40 @@ export default function ProjectManagement() {
                                       </div>
                                     </td>
                                     <td className="py-2.5 px-4">
-                                      {isPmOnly ? (
-                                        <span
-                                          className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${
-                                            getRoleMetadata(m.role).badgeColor
-                                          }`}
-                                        >
-                                          {getRoleMetadata(m.role).label}
-                                        </span>
-                                      ) : (
-                                        <select
-                                          value={m.role}
-                                          onChange={(e) =>
-                                            void handleUpdateMemberRole(
-                                              m,
-                                              e.target.value as SecurityRole
-                                            )
-                                          }
-                                          className="px-2 py-1 border border-slate-200 rounded text-xs bg-white"
-                                        >
-                                          {assignableRoles.map((r) => (
-                                            <option key={r} value={r}>
-                                              {getRoleMetadata(r).label}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      )}
+                                      <div className="space-y-1.5">
+                                        {isPmOnly ? (
+                                          <span
+                                            className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                              getRoleMetadata(m.role).badgeColor
+                                            }`}
+                                          >
+                                            {getRoleMetadata(m.role).label}
+                                          </span>
+                                        ) : (
+                                          <select
+                                            value={m.role}
+                                            onChange={(e) =>
+                                              void handleUpdateMemberRole(
+                                                m,
+                                                e.target.value as SecurityRole
+                                              )
+                                            }
+                                            className="px-2 py-1 border border-slate-200 rounded text-xs bg-white"
+                                          >
+                                            {assignableRoles.map((r) => (
+                                              <option key={r} value={r}>
+                                                {getRoleMetadata(r).label}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        )}
+                                        <TeamPermissionBadges
+                                          role={m.role}
+                                          accessMode={m.accessMode}
+                                          assignedForms={m.assignedForms}
+                                          assignedThemes={m.assignedThemes}
+                                        />
+                                      </div>
                                     </td>
                                     <td className="py-2.5 px-4 text-slate-600">
                                       <div className="flex flex-wrap items-center gap-1">
@@ -2788,9 +2871,9 @@ export default function ProjectManagement() {
                                               : startEditingMemberVillages(m)
                                           }
                                           className="px-2 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded transition"
-                                          title="Edit assigned villages"
+                                          title="Edit permissions, forms, themes & villages"
                                         >
-                                          {isEditingVillages ? 'Close' : 'Edit Villages'}
+                                          {isEditingVillages ? 'Close' : 'Edit Access'}
                                         </button>
                                       )}
                                       {canPmEditRow && (
@@ -2815,7 +2898,19 @@ export default function ProjectManagement() {
                                   {isEditingVillages && (
                                     <tr className="bg-blue-50/40">
                                       <td colSpan={4} className="p-4">
-                                        <div className="space-y-2.5">
+                                        <div className="space-y-3">
+                                          {m.role !== 'admin' && (
+                                            <TeamPermissionsFields
+                                              compact
+                                              accessMode={editMemberAccessMode}
+                                              onChangeAccessMode={setEditMemberAccessMode}
+                                              assignedForms={editMemberAssignedForms}
+                                              onChangeAssignedForms={setEditMemberAssignedForms}
+                                              assignedThemes={editMemberAssignedThemes}
+                                              onChangeAssignedThemes={setEditMemberAssignedThemes}
+                                            />
+                                          )}
+
                                           <div className="flex items-center justify-between">
                                             <span className="text-xs font-bold text-slate-800">
                                               Assign Multiple Villages for {m.memberName} ({editMemberVillages.length} selected)
@@ -2899,7 +2994,7 @@ export default function ProjectManagement() {
                                               >
                                                 {savingMemberVillages
                                                   ? 'Saving...'
-                                                  : 'Save Villages'}
+                                                  : 'Save Access & Villages'}
                                               </button>
                                             </div>
                                           </div>

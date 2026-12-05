@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { SecurityRole, RolePermissions } from './lib/roles';
+import type { AccessMode, SecurityRole, RolePermissions } from './lib/roles';
 
-export type { SecurityRole, RolePermissions };
+export type { AccessMode, SecurityRole, RolePermissions };
 
 export type VillageType = string;
 
@@ -43,6 +43,9 @@ export interface UserProfile {
   displayName: string;
   photoUrl?: string | null;
   role: SecurityRole;
+  accessMode?: AccessMode;
+  assignedForms?: string[];
+  assignedThemes?: string[];
   organizationId?: string | null;
   organizationName?: string | null;
   assignedProjectIds?: string[];
@@ -59,6 +62,9 @@ export interface RoleInvitation {
   email: string;
   displayName: string;
   role: SecurityRole;
+  accessMode?: AccessMode;
+  assignedForms?: string[];
+  assignedThemes?: string[];
   organizationId?: string | null;
   organizationName?: string | null;
   assignedProjectIds?: string[];
@@ -146,6 +152,8 @@ export interface LocationDirectoryEntry {
 export interface ProjectLocation {
   id: string;
   projectId: string;
+  stateName?: string;
+  districtName?: string;
   tehsil: string;
   block: string;
   cluster: string;
@@ -161,6 +169,9 @@ export interface ProjectTeamMember {
   memberName: string;
   memberEmail: string;
   role: SecurityRole;
+  accessMode?: AccessMode;
+  assignedForms?: string[];
+  assignedThemes?: string[];
   assignedTehsil: string;
   assignedBlock: string;
   assignedCluster: string;
