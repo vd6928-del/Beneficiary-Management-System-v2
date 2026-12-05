@@ -41,7 +41,7 @@ import {
   updateOrganizationRecord,
 } from '../db/organizations';
 import {
-  addProjectLocationRecord,
+  addProjectLocationsBatch,
   addProjectTeamMemberRecord,
   createProjectRecord,
   deleteProjectLocationRecord,
@@ -61,7 +61,12 @@ import {
   syncProjectAssignmentToUser,
 } from '../db/users';
 import { formatFirestoreUserMessage } from '../services/firestoreService';
-import { ManagedDropdown } from './FormFieldControls';
+import ProjectLocationTableForm, {
+  createEmptyProjectLocationRow,
+  createInitialProjectLocationRows,
+  evaluateProjectLocationRows,
+  type ProjectLocationDraftRow,
+} from './ProjectLocationTableForm';
 
 interface StaffSuggestion {
   displayName: string;
@@ -72,6 +77,26 @@ interface StaffSuggestion {
   assignedVillages: string[];
 }
 
+function uniqueSortedStrings(values: string[], includeCurrent?: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of values) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(clean);
+    }
+  }
+  out.sort((a, b) => a.localeCompare(b));
+  const cur = includeCurrent?.trim();
+  if (cur && !seen.has(cur.toLowerCase())) {
+    out.unshift(cur);
+  }
+  return out;
+}
+
 export default function ProjectManagement() {
   const { profile, permissions } = useAuth();
   const {
@@ -79,11 +104,9 @@ export default function ProjectManagement() {
     isOrganizationLocked,
     setActiveOrganizationId,
     userAssignedProjectIds,
+    locationDirectory,
     allStates,
     allDistricts,
-    allTehsils,
-    allBlocks,
-    allClusters,
     refreshConfig,
   } = usePortalConfig();
   const actorLevel = profile ? ROLE_HIERARCHY[profile.role].level : 1;
@@ -167,15 +190,16 @@ export default function ProjectManagement() {
   const [projManagerEmails, setProjManagerEmails] = useState<string[]>([]);
   const [quickPmName, setQuickPmName] = useState('');
   const [quickPmEmail, setQuickPmEmail] = useState('');
+  const [projVillageRows, setProjVillageRows] = useState<ProjectLocationDraftRow[]>(() =>
+    createInitialProjectLocationRows(3)
+  );
   const [savingProject, setSavingProject] = useState(false);
 
-  // Add / Edit Location Form State (Tehsil -> Block -> Cluster -> Village)
+  // Add / Edit Project Villages Table Form State (Location Directory integrated)
   const [editingLocationId, setEditingLocationId] = useState<string | null>(null);
-  const [tehsil, setTehsil] = useState('');
-  const [block, setBlock] = useState('');
-  const [cluster, setCluster] = useState('');
-  const [village, setVillage] = useState('');
-  const [gramPanchayat, setGramPanchayat] = useState('');
+  const [locDraftRows, setLocDraftRows] = useState<ProjectLocationDraftRow[]>(() =>
+    createInitialProjectLocationRows(3)
+  );
   const [savingLocation, setSavingLocation] = useState(false);
 
   // Add Team Member / Field Worker Form State (supports multiple villages)
@@ -335,6 +359,136 @@ export default function ProjectManagement() {
   const projectLocations = useMemo(
     () => locations.filter((l) => l.projectId === selectedProjectId),
     [locations, selectedProjectId]
+  );
+
+  // Reset Tab A village table form whenever selected project switches
+  useEffect(() => {
+    setEditingLocationId(null);
+    setLocDraftRows(
+      createInitialProjectLocationRows(3, {
+        stateName: selectedProject?.stateName || '',
+        districtName: selectedProject?.districtName || '',
+        tehsil: selectedProject?.tehsil || '',
+        block: selectedProject?.blockName || '',
+        cluster: selectedProject?.clusterName || '',
+      })
+    );
+  }, [selectedProjectId, selectedProject?.stateName, selectedProject?.districtName, selectedProject?.tehsil, selectedProject?.blockName, selectedProject?.clusterName]);
+
+  // Location Directory cascading options for Organization & Project creation (no "+ Add Option")
+  const dirStateOptions = useMemo(() => {
+    const fromDir = locationDirectory.map((e) => e.stateName);
+    return uniqueSortedStrings(fromDir.length > 0 ? fromDir : allStates);
+  }, [locationDirectory, allStates]);
+
+  const orgStateOptions = useMemo(
+    () => uniqueSortedStrings(dirStateOptions, orgState),
+    [dirStateOptions, orgState]
+  );
+
+  const orgDistrictOptions = useMemo(() => {
+    const matched = locationDirectory.filter(
+      (e) => !orgState || e.stateName.trim().toLowerCase() === orgState.trim().toLowerCase()
+    );
+    const source =
+      matched.length > 0
+        ? matched.map((e) => e.districtName)
+        : locationDirectory.length > 0
+          ? locationDirectory.map((e) => e.districtName)
+          : allDistricts;
+    return uniqueSortedStrings(source, orgDistrict);
+  }, [locationDirectory, orgState, orgDistrict, allDistricts]);
+
+  const projStateOptions = useMemo(
+    () => uniqueSortedStrings(dirStateOptions, projState),
+    [dirStateOptions, projState]
+  );
+
+  const projDistrictOptions = useMemo(() => {
+    const matched = locationDirectory.filter(
+      (e) => !projState || e.stateName.trim().toLowerCase() === projState.trim().toLowerCase()
+    );
+    const source =
+      matched.length > 0
+        ? matched.map((e) => e.districtName)
+        : locationDirectory.length > 0
+          ? locationDirectory.map((e) => e.districtName)
+          : allDistricts;
+    return uniqueSortedStrings(source, projDistrict);
+  }, [locationDirectory, projState, projDistrict, allDistricts]);
+
+  const projTehsilOptions = useMemo(() => {
+    const matched = locationDirectory.filter(
+      (e) =>
+        (!projState || e.stateName.trim().toLowerCase() === projState.trim().toLowerCase()) &&
+        (!projDistrict ||
+          e.districtName.trim().toLowerCase() === projDistrict.trim().toLowerCase())
+    );
+    const source =
+      matched.length > 0
+        ? matched.map((e) => e.tehsilName)
+        : locationDirectory.map((e) => e.tehsilName);
+    return uniqueSortedStrings(source, projTehsil);
+  }, [locationDirectory, projState, projDistrict, projTehsil]);
+
+  const projBlockOptions = useMemo(() => {
+    const matched = locationDirectory.filter(
+      (e) =>
+        (!projState || e.stateName.trim().toLowerCase() === projState.trim().toLowerCase()) &&
+        (!projDistrict ||
+          e.districtName.trim().toLowerCase() === projDistrict.trim().toLowerCase()) &&
+        (!projTehsil ||
+          e.tehsilName.trim().toLowerCase() === projTehsil.trim().toLowerCase())
+    );
+    const source =
+      matched.length > 0
+        ? matched.map((e) => e.blockName)
+        : locationDirectory.map((e) => e.blockName);
+    return uniqueSortedStrings(source, projBlock);
+  }, [locationDirectory, projState, projDistrict, projTehsil, projBlock]);
+
+  const projClusterOptions = useMemo(() => {
+    const matched = locationDirectory.filter(
+      (e) =>
+        (!projState || e.stateName.trim().toLowerCase() === projState.trim().toLowerCase()) &&
+        (!projDistrict ||
+          e.districtName.trim().toLowerCase() === projDistrict.trim().toLowerCase()) &&
+        (!projTehsil ||
+          e.tehsilName.trim().toLowerCase() === projTehsil.trim().toLowerCase()) &&
+        (!projBlock ||
+          e.blockName.trim().toLowerCase() === projBlock.trim().toLowerCase())
+    );
+    const source =
+      matched.length > 0
+        ? matched.map((e) => e.clusterName)
+        : locationDirectory.map((e) => e.clusterName);
+    return uniqueSortedStrings(source, projCluster);
+  }, [locationDirectory, projState, projDistrict, projTehsil, projBlock, projCluster]);
+
+  const editingProjectExistingVillages = useMemo(
+    () =>
+      editingProjectId
+        ? locations.filter((l) => l.projectId === editingProjectId).map((l) => l.village)
+        : [],
+    [editingProjectId, locations]
+  );
+
+  const tabExistingVillages = useMemo(
+    () =>
+      projectLocations
+        .filter((l) => l.id !== editingLocationId)
+        .map((l) => l.village),
+    [projectLocations, editingLocationId]
+  );
+
+  const projVillageEvaluation = useMemo(
+    () => evaluateProjectLocationRows(projVillageRows, editingProjectExistingVillages),
+    [projVillageRows, editingProjectExistingVillages]
+  );
+
+  const tabLocationEvaluation = useMemo(
+    () => evaluateProjectLocationRows(locDraftRows, tabExistingVillages),
+    [locDraftRows, tabExistingVillages]
   );
 
   const projectTeam = useMemo(
@@ -544,14 +698,16 @@ export default function ProjectManagement() {
 
   // Project Form Helpers
   const resetProjectForm = () => {
+    const defaultState = selectedOrganization?.stateName || profile?.stateName || 'Madhya Pradesh';
+    const defaultDistrict = selectedOrganization?.districtName || profile?.districtName || 'Mandla';
     setEditingProjectId(null);
     setProjOrgId(
       lockedOrgId || (selectedOrgId !== 'ALL' ? selectedOrgId : organizations[0]?.id || '')
     );
     setProjName('');
     setProjCode('');
-    setProjState(selectedOrganization?.stateName || profile?.stateName || 'Madhya Pradesh');
-    setProjDistrict(selectedOrganization?.districtName || profile?.districtName || 'Mandla');
+    setProjState(defaultState);
+    setProjDistrict(defaultDistrict);
     setProjTehsil('');
     setProjBlock('');
     setProjCluster('');
@@ -560,6 +716,12 @@ export default function ProjectManagement() {
     setProjManagerEmails([]);
     setQuickPmName('');
     setQuickPmEmail('');
+    setProjVillageRows(
+      createInitialProjectLocationRows(3, {
+        stateName: defaultState,
+        districtName: defaultDistrict,
+      })
+    );
     setShowProjectForm(false);
   };
 
@@ -602,6 +764,15 @@ export default function ProjectManagement() {
     setProjManagerEmails(Array.from(existingPms));
     setQuickPmName('');
     setQuickPmEmail('');
+    setProjVillageRows(
+      createInitialProjectLocationRows(2, {
+        stateName: p.stateName,
+        districtName: p.districtName,
+        tehsil: p.tehsil || '',
+        block: p.blockName || '',
+        cluster: p.clusterName || '',
+      })
+    );
     setShowOrgForm(false);
     setShowProjectForm(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -625,6 +796,36 @@ export default function ProjectManagement() {
       });
       return;
     }
+
+    // Strict duplicate-village & completeness validation on assigned village rows
+    const villageEval = evaluateProjectLocationRows(
+      projVillageRows,
+      editingProjectExistingVillages
+    );
+    if (villageEval.hasErrors) {
+      const reasons: string[] = [];
+      if (villageEval.duplicateInFormCount > 0) {
+        reasons.push(
+          `${villageEval.duplicateInFormCount} duplicate village row(s) in this form (same village cannot be entered twice)`
+        );
+      }
+      if (villageEval.duplicateInProjectCount > 0) {
+        reasons.push(
+          `${villageEval.duplicateInProjectCount} village(s) already assigned to this project`
+        );
+      }
+      if (villageEval.incompleteCount > 0) {
+        reasons.push(
+          `${villageEval.incompleteCount} incomplete village row(s) missing Tehsil, Block, Cluster, or Village`
+        );
+      }
+      setNotice({
+        type: 'error',
+        text: `Fix village assignment rows before saving: ${reasons.join('; ')}.`,
+      });
+      return;
+    }
+
     setSavingProject(true);
     setNotice(null);
 
@@ -731,6 +932,29 @@ export default function ProjectManagement() {
         }
       }
 
+      // Batch-assign villages selected from Location Directory table inside Project form
+      let assignedVillageCount = 0;
+      if (villageEval.readyRows.length > 0) {
+        const createdLocs = await addProjectLocationsBatch({
+          projectId: saved.id,
+          rows: villageEval.readyRows.map((row) => ({
+            tehsil: row.tehsil,
+            block: row.block,
+            cluster: row.cluster,
+            village: row.village,
+            gramPanchayat: row.gramPanchayat,
+            stateName: row.stateName || saved.stateName || profile.stateName,
+            districtName: row.districtName || saved.districtName || profile.districtName,
+          })),
+          createdByUid: profile.uid,
+          createdByEmail: profile.email,
+          defaultStateName: saved.stateName || profile.stateName,
+          defaultDistrictName: saved.districtName || profile.districtName,
+        });
+        assignedVillageCount = createdLocs.length;
+        setLocations((prev) => [...createdLocs, ...prev]);
+      }
+
       void recordAuditLog({
         actorUid: profile.uid,
         actorEmail: profile.email,
@@ -740,18 +964,21 @@ export default function ProjectManagement() {
         resourceId: saved.id,
         summary: `${editingProjectId ? 'Updated' : 'Created'} project "${saved.name}" (${saved.code})${
           assignedPmCount > 0 ? ` with ${assignedPmCount} Project Manager(s)` : ''
-        }`,
+        }${assignedVillageCount > 0 ? ` and ${assignedVillageCount} village(s)` : ''}`,
       });
 
+      const detailsParts: string[] = [];
+      if (assignedPmCount > 0) {
+        detailsParts.push(`${assignedPmCount} Project Manager(s)`);
+      }
+      if (assignedVillageCount > 0) {
+        detailsParts.push(`${assignedVillageCount} village(s) from Location Directory`);
+      }
       setNotice({
         type: 'success',
-        text: editingProjectId
-          ? `Project "${saved.name}" updated${
-              assignedPmCount > 0 ? ` and assigned to ${assignedPmCount} Project Manager(s)` : ''
-            }.`
-          : `Project "${saved.name}" created${
-              assignedPmCount > 0 ? ` and assigned to ${assignedPmCount} Project Manager(s)` : ''
-            }.`,
+        text: `${editingProjectId ? 'Updated' : 'Created'} project "${saved.name}"${
+          detailsParts.length > 0 ? ` with ${detailsParts.join(' and ')}` : ''
+        }.`,
       });
       resetProjectForm();
       await loadData();
@@ -767,41 +994,86 @@ export default function ProjectManagement() {
     }
   };
 
-  // Location Add / Update
+  // Location Bulk Table Add / Single Row Edit
   const resetLocationForm = () => {
     setEditingLocationId(null);
-    setTehsil(selectedProject?.tehsil || '');
-    setBlock(selectedProject?.blockName || '');
-    setCluster(selectedProject?.clusterName || '');
-    setVillage('');
-    setGramPanchayat('');
+    setLocDraftRows(
+      createInitialProjectLocationRows(3, {
+        stateName: selectedProject?.stateName || '',
+        districtName: selectedProject?.districtName || '',
+        tehsil: selectedProject?.tehsil || '',
+        block: selectedProject?.blockName || '',
+        cluster: selectedProject?.clusterName || '',
+      })
+    );
   };
 
   const openEditLocation = (loc: ProjectLocation) => {
     setEditingLocationId(loc.id);
-    setTehsil(loc.tehsil);
-    setBlock(loc.block);
-    setCluster(loc.cluster);
-    setVillage(loc.village);
-    setGramPanchayat(loc.gramPanchayat);
+    setLocDraftRows([
+      createEmptyProjectLocationRow({
+        stateName: selectedProject?.stateName || '',
+        districtName: selectedProject?.districtName || '',
+        tehsil: loc.tehsil,
+        block: loc.block,
+        cluster: loc.cluster,
+        gramPanchayat: loc.gramPanchayat,
+        village: loc.village,
+      }),
+    ]);
   };
 
   const handleSaveLocation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProjectId || !profile) return;
+
+    const evalResult = evaluateProjectLocationRows(locDraftRows, tabExistingVillages);
+    if (evalResult.hasErrors) {
+      const reasons: string[] = [];
+      if (evalResult.duplicateInFormCount > 0) {
+        reasons.push(
+          `${evalResult.duplicateInFormCount} duplicate village row(s) in this form`
+        );
+      }
+      if (evalResult.duplicateInProjectCount > 0) {
+        reasons.push(
+          `${evalResult.duplicateInProjectCount} village(s) already assigned to this project`
+        );
+      }
+      if (evalResult.incompleteCount > 0) {
+        reasons.push(
+          `${evalResult.incompleteCount} incomplete row(s) missing Tehsil, Block, Cluster, or Village`
+        );
+      }
+      setNotice({
+        type: 'error',
+        text: `Cannot save: ${reasons.join('; ')}.`,
+      });
+      return;
+    }
+
+    if (evalResult.readyRows.length === 0) {
+      setNotice({
+        type: 'error',
+        text: 'Select at least one village from Location Directory before saving.',
+      });
+      return;
+    }
+
     setSavingLocation(true);
     setNotice(null);
     try {
       if (editingLocationId) {
+        const targetRow = evalResult.readyRows[0];
         const updated = await updateProjectLocationRecord(
           selectedProjectId,
           editingLocationId,
           {
-            tehsil: tehsil.trim(),
-            block: block.trim(),
-            cluster: cluster.trim(),
-            village: village.trim(),
-            gramPanchayat: gramPanchayat.trim(),
+            tehsil: targetRow.tehsil.trim(),
+            block: targetRow.block.trim(),
+            cluster: targetRow.cluster.trim(),
+            village: targetRow.village.trim(),
+            gramPanchayat: targetRow.gramPanchayat.trim(),
           }
         );
         if (updated) {
@@ -813,17 +1085,21 @@ export default function ProjectManagement() {
         }
         resetLocationForm();
       } else {
-        const created = await addProjectLocationRecord({
+        const createdList = await addProjectLocationsBatch({
           projectId: selectedProjectId,
-          tehsil: tehsil.trim(),
-          block: block.trim(),
-          cluster: cluster.trim(),
-          village: village.trim(),
-          gramPanchayat: gramPanchayat.trim(),
+          rows: evalResult.readyRows.map((row) => ({
+            tehsil: row.tehsil,
+            block: row.block,
+            cluster: row.cluster,
+            village: row.village,
+            gramPanchayat: row.gramPanchayat,
+            stateName: row.stateName || selectedProject?.stateName || profile.stateName,
+            districtName: row.districtName || selectedProject?.districtName || profile.districtName,
+          })),
           createdByUid: profile.uid,
           createdByEmail: profile.email,
-          stateName: selectedProject?.stateName || profile.stateName,
-          districtName: selectedProject?.districtName || profile.districtName,
+          defaultStateName: selectedProject?.stateName || profile.stateName,
+          defaultDistrictName: selectedProject?.districtName || profile.districtName,
         });
 
         void recordAuditLog({
@@ -832,24 +1108,29 @@ export default function ProjectManagement() {
           actorRole: profile.role,
           action: 'ADD_PROJECT_LOCATION',
           resourceType: 'project_location',
-          resourceId: created.id,
-          village: created.village,
-          summary: `Added ${created.tehsil} → ${created.block} → ${created.cluster} → ${created.village}`,
+          resourceId: selectedProjectId,
+          village: createdList.map((c) => c.village).join(', ').slice(0, 120),
+          summary: `Assigned ${createdList.length} village(s) from Location Directory to ${selectedProject?.name || selectedProjectId}: ${createdList
+            .map((c) => c.village)
+            .slice(0, 6)
+            .join(', ')}`,
         });
 
-        setLocations((prev) => [created, ...prev]);
-        setVillage('');
-        setGramPanchayat('');
+        setLocations((prev) => [...createdList, ...prev]);
+        resetLocationForm();
         setNotice({
           type: 'success',
-          text: `Added ${created.village} (${created.cluster} / ${created.block} / ${created.tehsil}).`,
+          text:
+            createdList.length === 1
+              ? `Assigned ${createdList[0].village} (${createdList[0].cluster} / ${createdList[0].block} / ${createdList[0].tehsil}).`
+              : `Assigned ${createdList.length} villages from Location Directory to ${selectedProject?.name || 'project'}.`,
         });
       }
       await refreshConfig();
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to save location entry.'),
+        text: formatFirestoreUserMessage(err, 'Failed to save location entries.'),
       });
     } finally {
       setSavingLocation(false);
@@ -1315,20 +1596,56 @@ export default function ProjectManagement() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <ManagedDropdown
-                fieldKey="state_name"
-                label="Headquarters State"
-                value={orgState}
-                onChange={setOrgState}
-                defaultOptions={allStates}
-              />
-              <ManagedDropdown
-                fieldKey="district_name"
-                label="Headquarters District"
-                value={orgDistrict}
-                onChange={setOrgDistrict}
-                defaultOptions={allDistricts}
-              />
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Headquarters State
+                </label>
+                <select
+                  value={orgState}
+                  onChange={(e) => {
+                    const nextState = e.target.value;
+                    setOrgState(nextState);
+                    if (
+                      orgDistrict &&
+                      locationDirectory.length > 0 &&
+                      !locationDirectory.some(
+                        (entry) =>
+                          entry.stateName.trim().toLowerCase() ===
+                            nextState.trim().toLowerCase() &&
+                          entry.districtName.trim().toLowerCase() ===
+                            orgDistrict.trim().toLowerCase()
+                      )
+                    ) {
+                      setOrgDistrict('');
+                    }
+                  }}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="">-- Select State --</option>
+                  {orgStateOptions.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Headquarters District
+                </label>
+                <select
+                  value={orgDistrict}
+                  onChange={(e) => setOrgDistrict(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="">-- Select District --</option>
+                  {orgDistrictOptions.map((dist) => (
+                    <option key={dist} value={dist}>
+                      {dist}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Status</label>
                 <select
@@ -1483,46 +1800,127 @@ export default function ProjectManagement() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <ManagedDropdown
-                fieldKey="state_name"
-                label="State"
-                value={projState}
-                onChange={setProjState}
-                defaultOptions={allStates}
-                required
-              />
-              <ManagedDropdown
-                fieldKey="district_name"
-                label="District"
-                value={projDistrict}
-                onChange={setProjDistrict}
-                defaultOptions={allDistricts}
-                required
-              />
-              <ManagedDropdown
-                fieldKey="tehsil_name"
-                label="Tehsil"
-                value={projTehsil}
-                onChange={setProjTehsil}
-                defaultOptions={allTehsils}
-              />
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  State <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  required
+                  value={projState}
+                  onChange={(e) => {
+                    const nextState = e.target.value;
+                    setProjState(nextState);
+                    if (
+                      projDistrict &&
+                      locationDirectory.length > 0 &&
+                      !locationDirectory.some(
+                        (entry) =>
+                          entry.stateName.trim().toLowerCase() ===
+                            nextState.trim().toLowerCase() &&
+                          entry.districtName.trim().toLowerCase() ===
+                            projDistrict.trim().toLowerCase()
+                      )
+                    ) {
+                      setProjDistrict('');
+                      setProjTehsil('');
+                      setProjBlock('');
+                      setProjCluster('');
+                    }
+                  }}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">-- Select State --</option>
+                  {projStateOptions.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  District <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  required
+                  value={projDistrict}
+                  onChange={(e) => {
+                    setProjDistrict(e.target.value);
+                    setProjTehsil('');
+                    setProjBlock('');
+                    setProjCluster('');
+                  }}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">-- Select District --</option>
+                  {projDistrictOptions.map((dist) => (
+                    <option key={dist} value={dist}>
+                      {dist}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Primary Tehsil (Location Directory)
+                </label>
+                <select
+                  value={projTehsil}
+                  onChange={(e) => {
+                    setProjTehsil(e.target.value);
+                    setProjBlock('');
+                    setProjCluster('');
+                  }}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">-- Select Tehsil --</option>
+                  {projTehsilOptions.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <ManagedDropdown
-                fieldKey="block_name"
-                label="Block"
-                value={projBlock}
-                onChange={setProjBlock}
-                defaultOptions={allBlocks}
-              />
-              <ManagedDropdown
-                fieldKey="cluster_name"
-                label="Cluster"
-                value={projCluster}
-                onChange={setProjCluster}
-                defaultOptions={allClusters}
-              />
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Primary Block (Location Directory)
+                </label>
+                <select
+                  value={projBlock}
+                  onChange={(e) => {
+                    setProjBlock(e.target.value);
+                    setProjCluster('');
+                  }}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">-- Select Block --</option>
+                  {projBlockOptions.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Primary Cluster (Location Directory)
+                </label>
+                <select
+                  value={projCluster}
+                  onChange={(e) => setProjCluster(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">-- Select Cluster --</option>
+                  {projClusterOptions.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Status</label>
                 <select
@@ -1551,6 +1949,23 @@ export default function ProjectManagement() {
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
+
+            {/* Integrated Location Directory Village Assignment Table Form (No "+ Add Option") */}
+            <ProjectLocationTableForm
+              locationDirectory={locationDirectory}
+              rows={projVillageRows}
+              onChangeRows={setProjVillageRows}
+              existingProjectVillages={editingProjectExistingVillages}
+              projectState={projState}
+              projectDistrict={projDistrict}
+              compact
+              title={
+                editingProjectId
+                  ? 'Assign Additional Villages from Location Directory (Optional)'
+                  : 'Assign Project Villages from Location Directory'
+              }
+              subtitle="Add multiple rows to assign several villages to this project in one save. Options come strictly from Location Directory and duplicate villages are prevented."
+            />
 
             {canCreateOrDeleteProject && (
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
@@ -1635,15 +2050,19 @@ export default function ProjectManagement() {
               </button>
               <button
                 type="submit"
-                disabled={savingProject}
+                disabled={savingProject || projVillageEvaluation.hasErrors}
                 className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
               >
                 <Check className="w-3.5 h-3.5" />
                 {savingProject
                   ? 'Saving...'
                   : editingProjectId
-                    ? 'Update Project Details'
-                    : 'Create Project'}
+                    ? projVillageEvaluation.readyRows.length > 0
+                      ? `Update Project & Save ${projVillageEvaluation.readyRows.length} Village${projVillageEvaluation.readyRows.length === 1 ? '' : 's'}`
+                      : 'Update Project Details'
+                    : projVillageEvaluation.readyRows.length > 0
+                      ? `Create Project & Assign ${projVillageEvaluation.readyRows.length} Village${projVillageEvaluation.readyRows.length === 1 ? '' : 's'}`
+                      : 'Create Project'}
               </button>
             </div>
           </form>
@@ -1852,115 +2271,69 @@ export default function ProjectManagement() {
               {/* TAB A: TEHSIL, BLOCK, CLUSTER, VILLAGE ENTRY */}
               {detailTab === 'locations' && (
                 <div className="space-y-5">
-                  <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-                    <div className="flex items-center justify-between mb-1">
-                      <h4 className="text-sm font-bold text-slate-900">
-                        {editingLocationId
-                          ? 'Update Location Hierarchy Entry'
-                          : 'Add Location Hierarchy Entry'}
-                      </h4>
-                      {editingLocationId && (
+                  <form onSubmit={handleSaveLocation} className="space-y-3">
+                    <ProjectLocationTableForm
+                      locationDirectory={locationDirectory}
+                      rows={locDraftRows}
+                      onChangeRows={setLocDraftRows}
+                      existingProjectVillages={tabExistingVillages}
+                      projectState={selectedProject.stateName}
+                      projectDistrict={selectedProject.districtName}
+                      isEditingSingle={Boolean(editingLocationId)}
+                      title={
+                        editingLocationId
+                          ? 'Update Assigned Village (Location Directory)'
+                          : `Assign Villages to ${selectedProject.name}`
+                      }
+                      subtitle={
+                        editingLocationId
+                          ? 'Select the updated Tehsil, Block, Cluster, Gram Panchayat, and Village from Location Directory. Duplicate villages in this project are blocked.'
+                          : 'Select villages from Location Directory across multiple rows and save them all together. Duplicate villages within this form or already assigned to this project are automatically blocked.'
+                      }
+                    />
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {editingLocationId ? (
                         <button
                           type="button"
                           onClick={resetLocationForm}
-                          className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                          className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
                         >
                           Cancel Edit
                         </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={resetLocationForm}
+                          className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
+                        >
+                          Clear Rows
+                        </button>
                       )}
+                      <button
+                        type="submit"
+                        disabled={
+                          savingLocation ||
+                          locationDirectory.length === 0 ||
+                          tabLocationEvaluation.hasErrors ||
+                          tabLocationEvaluation.readyRows.length === 0
+                        }
+                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        {editingLocationId ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <Plus className="w-3.5 h-3.5" />
+                        )}
+                        {savingLocation
+                          ? 'Saving...'
+                          : editingLocationId
+                            ? 'Update Village Assignment'
+                            : tabLocationEvaluation.readyRows.length > 0
+                              ? `Save ${tabLocationEvaluation.readyRows.length} Village${tabLocationEvaluation.readyRows.length === 1 ? '' : 's'} to Project`
+                              : 'Save Villages to Project'}
+                      </button>
                     </div>
-                    <p className="text-[11px] text-slate-500 mb-4">
-                      Register Tehsil, Block, Cluster, Gram Panchayat, and Village under{' '}
-                      <strong>{selectedProject.name}</strong>. All entries automatically appear as
-                      selectable options in every form.
-                    </p>
-                    <form onSubmit={handleSaveLocation} className="space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Tehsil <span className="text-rose-500">*</span>
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={tehsil}
-                            onChange={(e) => setTehsil(e.target.value)}
-                            placeholder="e.g., Ghughri"
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Block <span className="text-rose-500">*</span>
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={block}
-                            onChange={(e) => setBlock(e.target.value)}
-                            placeholder="e.g., Ghughri Block"
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Cluster <span className="text-rose-500">*</span>
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={cluster}
-                            onChange={(e) => setCluster(e.target.value)}
-                            placeholder="e.g., Cluster-A"
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Village <span className="text-rose-500">*</span>
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={village}
-                            onChange={(e) => setVillage(e.target.value)}
-                            placeholder="e.g., Sukhram"
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Gram Panchayat (Optional)
-                          </label>
-                          <input
-                            type="text"
-                            value={gramPanchayat}
-                            onChange={(e) => setGramPanchayat(e.target.value)}
-                            placeholder="e.g., Sukhram GP"
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                        </div>
-                        <div className="flex items-end">
-                          <button
-                            type="submit"
-                            disabled={savingLocation}
-                            className="w-full py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5"
-                          >
-                            {editingLocationId ? (
-                              <Check className="w-3.5 h-3.5" />
-                            ) : (
-                              <Plus className="w-3.5 h-3.5" />
-                            )}
-                            {savingLocation
-                              ? 'Saving...'
-                              : editingLocationId
-                                ? 'Update Location'
-                                : 'Add Location'}
-                          </button>
-                        </div>
-                      </div>
-                    </form>
-                  </div>
+                  </form>
 
                   {/* Locations Table */}
                   <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">

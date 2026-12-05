@@ -775,6 +775,7 @@ export function DropdownManagerButton({
 }: DropdownManagerButtonProps) {
   const {
     canManageDropdowns,
+    locationDirectory,
     getCustomOptionsForField,
     addDropdownOption,
     removeDropdownOption,
@@ -783,19 +784,54 @@ export function DropdownManagerButton({
   const [open, setOpen] = useState(false);
   const [selectedFieldKey, setSelectedFieldKey] = useState(fields[0]?.fieldKey || '');
   const [newVal, setNewVal] = useState('');
+  const [dupError, setDupError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   if (!canManageDropdowns || fields.length === 0) return null;
 
   const activeFieldKey = selectedFieldKey || fields[0].fieldKey;
+  const activeFieldLabel =
+    fields.find((f) => f.fieldKey === activeFieldKey)?.label || activeFieldKey;
   const customItems = getCustomOptionsForField(activeFieldKey);
+
+  const existingNormalizedSet = new Set<string>(
+    customItems.map((item) => item.value.trim().replace(/\s+/g, ' ').toLowerCase())
+  );
+  const dirKeyMap: Record<
+    string,
+    'stateName' | 'districtName' | 'tehsilName' | 'blockName' | 'clusterName' | 'gramPanchayat' | 'villageName'
+  > = {
+    state_name: 'stateName',
+    district_name: 'districtName',
+    tehsil_name: 'tehsilName',
+    block_name: 'blockName',
+    cluster_name: 'clusterName',
+    gram_panchayat: 'gramPanchayat',
+    village_name: 'villageName',
+  };
+  const mappedDirProp = dirKeyMap[activeFieldKey];
+  if (mappedDirProp) {
+    for (const entry of locationDirectory) {
+      const val = String(entry[mappedDirProp] || '')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .toLowerCase();
+      if (val) existingNormalizedSet.add(val);
+    }
+  }
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newVal.trim() || saving) return;
+    const cleaned = newVal.trim().replace(/\s+/g, ' ');
+    if (!cleaned || saving) return;
+    if (existingNormalizedSet.has(cleaned.toLowerCase())) {
+      setDupError(`Duplicate ${activeFieldLabel}: "${cleaned}" already exists.`);
+      return;
+    }
+    setDupError(null);
     setSaving(true);
     try {
-      await addDropdownOption(activeFieldKey, newVal.trim());
+      await addDropdownOption(activeFieldKey, cleaned);
       setNewVal('');
     } finally {
       setSaving(false);
@@ -806,7 +842,10 @@ export function DropdownManagerButton({
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setDupError(null);
+          setOpen(true);
+        }}
         className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition shrink-0"
         title="Add or manage dropdown selection options for this form (Admin / Project Manager / State Incharge)"
       >
@@ -840,7 +879,10 @@ export function DropdownManagerButton({
                 </label>
                 <select
                   value={activeFieldKey}
-                  onChange={(e) => setSelectedFieldKey(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedFieldKey(e.target.value);
+                    setDupError(null);
+                  }}
                   className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   {fields.map((f) => (
@@ -851,22 +893,34 @@ export function DropdownManagerButton({
                 </select>
               </div>
 
-              <form onSubmit={handleAdd} className="flex gap-2">
-                <input
-                  type="text"
-                  value={newVal}
-                  onChange={(e) => setNewVal(e.target.value)}
-                  placeholder="Enter new dropdown value..."
-                  className="flex-1 px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-                <button
-                  type="submit"
-                  disabled={saving || !newVal.trim()}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>{saving ? 'Adding...' : 'Add Value'}</span>
-                </button>
+              <form onSubmit={handleAdd} className="space-y-1.5">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newVal}
+                    onChange={(e) => {
+                      setNewVal(e.target.value);
+                      if (dupError) setDupError(null);
+                    }}
+                    placeholder="Enter new dropdown value..."
+                    className={`flex-1 px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 ${
+                      dupError
+                        ? 'border-rose-400 focus:ring-rose-500'
+                        : 'border-slate-200 focus:ring-blue-500'
+                    }`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={saving || !newVal.trim()}
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{saving ? 'Adding...' : 'Add Value'}</span>
+                  </button>
+                </div>
+                {dupError && (
+                  <p className="text-xs font-semibold text-rose-600">{dupError}</p>
+                )}
               </form>
 
               <div>

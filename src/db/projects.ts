@@ -9,6 +9,7 @@ import {
   doc,
   getDocs,
   query,
+  serverTimestamp,
   where,
   writeBatch,
   type Unsubscribe,
@@ -406,6 +407,82 @@ export async function addProjectLocationRecord(params: {
     { includeUpdatedAt: true }
   );
   return serializeLocation(saved.id, saved.data);
+}
+
+export interface CreateProjectLocationInput {
+  tehsil: string;
+  block: string;
+  cluster: string;
+  village: string;
+  gramPanchayat: string;
+  stateName?: string;
+  districtName?: string;
+}
+
+/**
+ * Atomically assigns multiple village locations from Location Directory to a project
+ * using Firestore writeBatch (chunked under 500 ops).
+ */
+export async function addProjectLocationsBatch(params: {
+  projectId: string;
+  rows: CreateProjectLocationInput[];
+  createdByUid: string;
+  createdByEmail?: string;
+  defaultStateName?: string;
+  defaultDistrictName?: string;
+}): Promise<ProjectLocation[]> {
+  if (params.rows.length === 0) return [];
+  const path = `projects/${params.projectId}/locations`;
+  const created: ProjectLocation[] = [];
+  const nowIso = new Date().toISOString();
+  const colRef = collection(db, path);
+  const cleanUid = sanitizeDocId(params.createdByUid);
+  const cleanEmail = (params.createdByEmail?.trim().toLowerCase() || '').slice(0, 200);
+  const fallbackState = (params.defaultStateName?.trim() || 'Madhya Pradesh').slice(0, 120);
+  const fallbackDistrict = (params.defaultDistrictName?.trim() || 'Mandla').slice(0, 120);
+
+  const CHUNK_SIZE = 450;
+  try {
+    for (let i = 0; i < params.rows.length; i += CHUNK_SIZE) {
+      const chunk = params.rows.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const row of chunk) {
+        const ref = doc(colRef);
+        const cleanBlock = row.block.trim().slice(0, 120);
+        const cleanVillage = row.village.trim().slice(0, 120);
+        const payload = {
+          projectId: params.projectId,
+          tehsil: row.tehsil.trim().slice(0, 120),
+          block: cleanBlock,
+          blockName: cleanBlock,
+          cluster: row.cluster.trim().slice(0, 120),
+          village: cleanVillage,
+          villageName: cleanVillage,
+          gramPanchayat: row.gramPanchayat.trim().slice(0, 120),
+          stateName: (row.stateName?.trim() || fallbackState).slice(0, 120),
+          districtName: (row.districtName?.trim() || fallbackDistrict).slice(0, 120),
+          createdByUid: cleanUid,
+          createdByEmail: cleanEmail,
+        };
+        batch.set(ref, {
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        created.push(
+          serializeLocation(ref.id, {
+            ...payload,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          })
+        );
+      }
+      await batch.commit();
+    }
+    return created;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
 }
 
 export async function updateProjectLocationRecord(

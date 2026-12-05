@@ -1771,7 +1771,7 @@ service cloud.firestore {
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        isActiveUser();
+        isManagerOrAbove();
       allow update: if isVerifiedUser() &&
         isValidId(entryId) &&
         isValidLocationDirectoryEntry(incoming()) &&
@@ -1783,7 +1783,7 @@ service cloud.firestore {
           'stateName', 'districtName', 'tehsilName', 'blockName',
           'clusterName', 'gramPanchayat', 'villageName', 'updatedAt'
         ]) &&
-        (isManagerOrAbove() || existing().createdByUid == request.auth.uid);
+        isManagerOrAbove();
       allow delete: if isVerifiedUser() && isValidId(entryId) && isManagerOrAbove();
     }
 

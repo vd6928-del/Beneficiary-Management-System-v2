@@ -122,11 +122,18 @@ function createInitialDraftRows(): LocationDraftRow[] {
   return [createDraftRow(), createDraftRow(), createDraftRow()];
 }
 
+function normalizeText(value: string | undefined | null): string {
+  return String(value || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
 function dedupeList(values: Array<string | undefined | null>): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of values) {
-    const clean = String(raw || '').trim();
+    const clean = String(raw || '').trim().replace(/\s+/g, ' ');
     if (!clean) continue;
     const key = clean.toLowerCase();
     if (seen.has(key)) continue;
@@ -154,7 +161,17 @@ function buildLocationSignature(loc: {
     loc.gramPanchayat,
     loc.villageName,
   ]
-    .map((v) => v.trim().toLowerCase())
+    .map((v) => normalizeText(v))
+    .join('|');
+}
+
+function buildVillageScopeSignature(loc: {
+  stateName: string;
+  districtName: string;
+  villageName: string;
+}): string {
+  return [loc.stateName, loc.districtName, loc.villageName]
+    .map((v) => normalizeText(v))
     .join('|');
 }
 
@@ -199,6 +216,7 @@ export default function LocationDirectory({
   // Per-column inline "+ Add Option" header state
   const [addingColumnKey, setAddingColumnKey] = useState<ColumnKey | null>(null);
   const [newColumnOptionValue, setNewColumnOptionValue] = useState('');
+  const [columnOptionError, setColumnOptionError] = useState<string | null>(null);
   const [savingColumnOption, setSavingColumnOption] = useState(false);
 
   // Saved directory table search, per-column filters, and sorting
@@ -208,6 +226,7 @@ export default function LocationDirectory({
   const [sortKey, setSortKey] = useState<ColumnKey | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
+  // Location Directory create/edit/delete & option management restricted to Project Manager level and above
   const isManagerOrAbove = Boolean(
     profile &&
       (profile.role === 'admin' ||
@@ -329,14 +348,127 @@ export default function LocationDirectory({
     [activeAddColumnMeta, getCustomOptionsForField]
   );
 
+  // Normalized existing value set per column (State -> Village) to prevent any duplicate option entry
+  const existingColumnValueSets = useMemo<Record<ColumnKey, Set<string>>>(() => {
+    const activeStates = dedupeList([
+      ...draftRows.map((r) => r.stateName),
+      ...locationDirectory.map((e) => e.stateName),
+    ]);
+    const refDistricts = activeStates.flatMap((st) => getReferenceDistrictsForState(st));
+
+    return {
+      stateName: new Set(
+        [
+          ...INDIA_STATES_AND_UTS,
+          ...customStates.map((o) => o.value),
+          ...locationDirectory.map((e) => e.stateName),
+        ]
+          .map(normalizeText)
+          .filter(Boolean)
+      ),
+      districtName: new Set(
+        [
+          ...refDistricts,
+          ...customDistricts.map((o) => o.value),
+          ...locationDirectory.map((e) => e.districtName),
+        ]
+          .map(normalizeText)
+          .filter(Boolean)
+      ),
+      tehsilName: new Set(
+        [
+          ...customTehsils.map((o) => o.value),
+          ...locationDirectory.map((e) => e.tehsilName),
+        ]
+          .map(normalizeText)
+          .filter(Boolean)
+      ),
+      blockName: new Set(
+        [
+          ...customBlocks.map((o) => o.value),
+          ...locationDirectory.map((e) => e.blockName),
+        ]
+          .map(normalizeText)
+          .filter(Boolean)
+      ),
+      clusterName: new Set(
+        [
+          ...customClusters.map((o) => o.value),
+          ...locationDirectory.map((e) => e.clusterName),
+        ]
+          .map(normalizeText)
+          .filter(Boolean)
+      ),
+      gramPanchayat: new Set(
+        [
+          ...customGramPanchayats.map((o) => o.value),
+          ...locationDirectory.map((e) => e.gramPanchayat),
+        ]
+          .map(normalizeText)
+          .filter(Boolean)
+      ),
+      villageName: new Set(
+        [
+          ...customVillages.map((o) => o.value),
+          ...locationDirectory.map((e) => e.villageName),
+        ]
+          .map(normalizeText)
+          .filter(Boolean)
+      ),
+    };
+  }, [
+    draftRows,
+    locationDirectory,
+    customStates,
+    customDistricts,
+    customTehsils,
+    customBlocks,
+    customClusters,
+    customGramPanchayats,
+    customVillages,
+  ]);
+
   const handleSaveHeaderOption = async () => {
-    if (!activeAddColumnMeta || savingColumnOption) return;
+    if (!isManagerOrAbove || !activeAddColumnMeta || savingColumnOption) return;
     const parts = newColumnOptionValue
       .split(',')
-      .map((s) => s.trim())
+      .map((s) => s.trim().replace(/\s+/g, ' '))
       .filter(Boolean);
     if (parts.length === 0) return;
 
+    const existingSet = existingColumnValueSets[activeAddColumnMeta.key];
+    const seenInput = new Set<string>();
+    const alreadyExisting: string[] = [];
+    const repeatedInInput: string[] = [];
+
+    for (const val of parts) {
+      const key = normalizeText(val);
+      if (existingSet.has(key)) {
+        alreadyExisting.push(val);
+      } else if (seenInput.has(key)) {
+        repeatedInInput.push(val);
+      } else {
+        seenInput.add(key);
+      }
+    }
+
+    if (alreadyExisting.length > 0 || repeatedInInput.length > 0) {
+      const errors: string[] = [];
+      if (alreadyExisting.length > 0) {
+        errors.push(
+          `"${alreadyExisting.join('", "')}" already exists in ${activeAddColumnMeta.label}`
+        );
+      }
+      if (repeatedInInput.length > 0) {
+        errors.push(`"${repeatedInInput.join('", "')}" entered more than once`);
+      }
+      setColumnOptionError(
+        `Duplicate ${activeAddColumnMeta.label} not allowed: ${errors.join('; ')}.`
+      );
+      return;
+    }
+
+    setColumnOptionError(null);
     setSavingColumnOption(true);
     try {
       for (const val of parts) {
@@ -359,18 +491,18 @@ export default function LocationDirectory({
   };
 
   const handleRemoveHeaderOption = async (optionId: string, optionValue: string) => {
-    if (!activeAddColumnMeta) return;
+    if (!isManagerOrAbove || !activeAddColumnMeta) return;
     await removeDropdownOption(optionId);
     const colKey = activeAddColumnMeta.key;
-    const normVal = optionValue.trim().toLowerCase();
+    const normVal = normalizeText(optionValue);
     setDraftRows((prev) =>
       prev.map((r) =>
-        r[colKey].trim().toLowerCase() === normVal ? { ...r, [colKey]: '' } : r
+        normalizeText(r[colKey]) === normVal ? { ...r, [colKey]: '' } : r
       )
     );
   };
 
-  // Existing signatures set for instant duplicate detection
+  // Existing signatures sets for instant duplicate detection (full 7-column & State+District+Village)
   const existingSignatures = useMemo(() => {
     const set = new Set<string>();
     for (const entry of locationDirectory) {
@@ -380,22 +512,48 @@ export default function LocationDirectory({
     return set;
   }, [locationDirectory, editingId]);
 
-  // Row-level live validation state
+  const existingVillageScopeSignatures = useMemo(() => {
+    const set = new Set<string>();
+    for (const entry of locationDirectory) {
+      if (editingId && entry.id === editingId) continue;
+      if (!entry.villageName.trim()) continue;
+      set.add(buildVillageScopeSignature(entry));
+    }
+    return set;
+  }, [locationDirectory, editingId]);
+
+  // Map each State+District+Village selection across draft rows -> row numbers for live dropdown disabling
+  const draftVillageScopeRowMap = useMemo(() => {
+    const map = new Map<string, Array<{ rowKey: string; rowNum: number }>>();
+    draftRows.forEach((row, index) => {
+      if (!row.stateName.trim() || !row.districtName.trim() || !row.villageName.trim()) {
+        return;
+      }
+      const key = buildVillageScopeSignature(row);
+      const list = map.get(key) || [];
+      list.push({ rowKey: row.rowKey, rowNum: index + 1 });
+      map.set(key, list);
+    });
+    return map;
+  }, [draftRows]);
+
+  // Row-level live validation state (blocks exact full-hierarchy duplicates AND duplicate villages in same State+District)
   const rowDiagnostics = useMemo(() => {
-    const seenBatchSigs = new Set<string>();
+    const seenBatchFullSigs = new Map<string, number>();
+    const seenBatchVillageSigs = new Map<string, number>();
     const map = new Map<
       string,
       { status: 'ready' | 'blank' | 'incomplete' | 'duplicate'; message?: string }
     >();
 
-    for (const row of draftRows) {
+    draftRows.forEach((row, index) => {
       const hasState = Boolean(row.stateName.trim());
       const hasDistrict = Boolean(row.districtName.trim());
       const hasVillage = Boolean(row.villageName.trim());
 
       if (!editingId && !isRowTouched(row)) {
         map.set(row.rowKey, { status: 'blank' });
-        continue;
+        return;
       }
 
       if (!hasState || !hasDistrict || !hasVillage) {
@@ -407,33 +565,67 @@ export default function LocationDirectory({
           status: 'incomplete',
           message: `Missing ${missing.join(', ')}`,
         });
-        continue;
+        return;
       }
 
-      const sig = buildLocationSignature(row);
-      if (existingSignatures.has(sig)) {
+      const fullSig = buildLocationSignature(row);
+      const villageScopeSig = buildVillageScopeSignature(row);
+
+      if (existingSignatures.has(fullSig)) {
         map.set(row.rowKey, {
           status: 'duplicate',
-          message: 'Already exists in directory',
+          message: 'Exact location entry already exists in directory',
         });
-        continue;
+        return;
       }
-      if (seenBatchSigs.has(sig)) {
+      if (existingVillageScopeSignatures.has(villageScopeSig)) {
         map.set(row.rowKey, {
           status: 'duplicate',
-          message: 'Duplicate row in this table',
+          message: `"${row.villageName.trim()}" is already saved under ${row.districtName.trim()}, ${row.stateName.trim()}`,
         });
-        continue;
+        return;
       }
-      seenBatchSigs.add(sig);
+
+      const dupFullRow = seenBatchFullSigs.get(fullSig);
+      if (dupFullRow !== undefined) {
+        map.set(row.rowKey, {
+          status: 'duplicate',
+          message: `Duplicate of Row #${dupFullRow}`,
+        });
+        return;
+      }
+
+      const dupVillageRow = seenBatchVillageSigs.get(villageScopeSig);
+      if (dupVillageRow !== undefined) {
+        map.set(row.rowKey, {
+          status: 'duplicate',
+          message: `Duplicate village — already entered in Row #${dupVillageRow}`,
+        });
+        return;
+      }
+
+      seenBatchFullSigs.set(fullSig, index + 1);
+      seenBatchVillageSigs.set(villageScopeSig, index + 1);
       map.set(row.rowKey, { status: 'ready' });
-    }
+    });
     return map;
-  }, [draftRows, editingId, existingSignatures]);
+  }, [draftRows, editingId, existingSignatures, existingVillageScopeSignatures]);
 
   const readyRowsCount = useMemo(
     () =>
       draftRows.filter((r) => rowDiagnostics.get(r.rowKey)?.status === 'ready').length,
+    [draftRows, rowDiagnostics]
+  );
+
+  const duplicateRowsCount = useMemo(
+    () =>
+      draftRows.filter((r) => rowDiagnostics.get(r.rowKey)?.status === 'duplicate').length,
+    [draftRows, rowDiagnostics]
+  );
+
+  const incompleteRowsCount = useMemo(
+    () =>
+      draftRows.filter((r) => rowDiagnostics.get(r.rowKey)?.status === 'incomplete').length,
     [draftRows, rowDiagnostics]
   );
 
@@ -542,6 +734,14 @@ export default function LocationDirectory({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || saving) return;
+    if (!isManagerOrAbove) {
+      setNotice({
+        type: 'error',
+        message:
+          'Location Directory entry and editing is restricted to Project Manager level and above.',
+      });
+      return;
+    }
 
     // Single-record Edit Mode
     if (editingId) {
@@ -686,6 +886,14 @@ export default function LocationDirectory({
   };
 
   const handleStartEdit = (entry: LocationDirectoryEntry) => {
+    if (!isManagerOrAbove) {
+      setNotice({
+        type: 'error',
+        message:
+          'Only Project Manager, State Incharge, or Admin can edit Location Directory records.',
+      });
+      return;
+    }
     setEditingId(entry.id);
     setDraftRows([
       createDraftRow({
@@ -897,8 +1105,8 @@ export default function LocationDirectory({
     onExportCSV(rows, 'Location_Directory_Master');
   };
 
-  const canEditEntry = (entry: LocationDirectoryEntry) =>
-    Boolean(profile && (isManagerOrAbove || entry.createdByUid === profile.uid));
+  // Location Directory edit/manage permission strictly limited to Project Manager level and above
+  const canEditEntry = (_entry: LocationDirectoryEntry) => isManagerOrAbove;
 
   return (
     <div className="space-y-6">
@@ -930,8 +1138,20 @@ export default function LocationDirectory({
         </div>
       )}
 
-      {/* Multi-Row Tabular Entry Form */}
-      {!hideEntryForm && (
+      {/* Read-only role notice for Field Workers (Location Directory entry restricted to Project Manager level & above) */}
+      {!hideEntryForm && !isManagerOrAbove && (
+        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 flex items-center gap-2.5">
+          <AlertCircle className="w-4 h-4 text-slate-500 shrink-0" />
+          <span>
+            Location Directory management (adding, editing, or removing entries) is restricted to{' '}
+            <strong>Project Manager level and above</strong> (Admin, State Incharge, Project Manager).
+            You can browse and filter the saved directory below.
+          </span>
+        </div>
+      )}
+
+      {/* Multi-Row Tabular Entry Form (Project Manager level and above only) */}
+      {!hideEntryForm && isManagerOrAbove && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
             <div className="flex items-center gap-3 min-w-0">
@@ -1019,6 +1239,7 @@ export default function LocationDirectory({
                                   prev === col.key ? null : col.key
                                 );
                                 setNewColumnOptionValue('');
+                                setColumnOptionError(null);
                               }}
                               className={`text-[11px] font-semibold inline-flex items-center gap-1 px-2 py-1 rounded-md border transition whitespace-nowrap ${
                                 isOpen
@@ -1051,14 +1272,17 @@ export default function LocationDirectory({
                               Add Option for {activeAddColumnMeta.label}
                             </span>
                             <span className="text-[11px] text-blue-700">
-                              Tip: Separate multiple names with commas (e.g., Name 1, Name 2) to add several at once.
+                              Duplicate entries are blocked automatically · Separate multiple names with commas
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
                             <input
                               type="text"
                               value={newColumnOptionValue}
-                              onChange={(e) => setNewColumnOptionValue(e.target.value)}
+                              onChange={(e) => {
+                                setNewColumnOptionValue(e.target.value);
+                                if (columnOptionError) setColumnOptionError(null);
+                              }}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter') {
                                   e.preventDefault();
@@ -1066,7 +1290,11 @@ export default function LocationDirectory({
                                 }
                               }}
                               placeholder={`Enter new ${activeAddColumnMeta.label} value(s)...`}
-                              className="flex-1 min-w-[220px] max-w-md px-3 py-1.5 text-xs bg-white border border-blue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              className={`flex-1 min-w-[220px] max-w-md px-3 py-1.5 text-xs bg-white border rounded-lg focus:outline-none focus:ring-2 ${
+                                columnOptionError
+                                  ? 'border-rose-400 focus:ring-rose-500'
+                                  : 'border-blue-200 focus:ring-blue-500'
+                              }`}
                               autoFocus
                             />
                             <button
@@ -1083,12 +1311,19 @@ export default function LocationDirectory({
                               onClick={() => {
                                 setAddingColumnKey(null);
                                 setNewColumnOptionValue('');
+                                setColumnOptionError(null);
                               }}
                               className="px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 rounded-lg text-xs font-semibold transition"
                             >
                               Done
                             </button>
                           </div>
+                          {columnOptionError && (
+                            <p className="text-xs font-semibold text-rose-600 flex items-center gap-1.5">
+                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                              <span>{columnOptionError}</span>
+                            </p>
+                          )}
 
                           {activeAddCustomOptions.length > 0 && (
                             <div className="pt-2 border-t border-blue-200/70">
@@ -1281,18 +1516,47 @@ export default function LocationDirectory({
                             aria-label={`Row ${idx + 1} Village`}
                             className={`w-full px-2.5 py-1.5 text-xs bg-white border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${
                               diag?.status === 'duplicate'
-                                ? 'border-rose-400 text-rose-900'
+                                ? 'border-rose-400 text-rose-900 font-semibold'
                                 : diag?.status === 'incomplete'
                                   ? 'border-amber-400'
                                   : 'border-slate-200'
                             }`}
                           >
                             <option value="">-- Select Village --</option>
-                            {rowVillageChoices.map((opt) => (
-                              <option key={opt} value={opt}>
-                                {opt}
-                              </option>
-                            ))}
+                            {rowVillageChoices.map((opt) => {
+                              const scopeSig =
+                                row.stateName.trim() && row.districtName.trim()
+                                  ? buildVillageScopeSignature({
+                                      stateName: row.stateName,
+                                      districtName: row.districtName,
+                                      villageName: opt,
+                                    })
+                                  : '';
+                              const isCurrent =
+                                normalizeText(row.villageName) === normalizeText(opt);
+                              const alreadySaved =
+                                Boolean(scopeSig) &&
+                                existingVillageScopeSignatures.has(scopeSig);
+                              const usedInOtherRow = scopeSig
+                                ? (draftVillageScopeRowMap.get(scopeSig) || []).find(
+                                    (item) => item.rowKey !== row.rowKey
+                                  )
+                                : undefined;
+                              const disabled =
+                                !isCurrent &&
+                                (alreadySaved || Boolean(usedInOtherRow));
+                              const suffix = alreadySaved
+                                ? ' (Already in Directory)'
+                                : usedInOtherRow
+                                  ? ` (Selected in Row #${usedInOtherRow.rowNum})`
+                                  : '';
+                              return (
+                                <option key={opt} value={opt} disabled={disabled}>
+                                  {opt}
+                                  {suffix}
+                                </option>
+                              );
+                            })}
                           </select>
                           {diag?.message && (
                             <p
@@ -1354,7 +1618,9 @@ export default function LocationDirectory({
                 <span className="font-mono tabular-nums text-[11px] text-slate-600">
                   {editingId
                     ? 'Editing 1 record'
-                    : `${draftRows.length} rows in table · ${readyRowsCount} ready to save`}
+                    : `${draftRows.length} rows in table · ${readyRowsCount} ready to save${
+                        duplicateRowsCount > 0 ? ` · ${duplicateRowsCount} duplicate` : ''
+                      }${incompleteRowsCount > 0 ? ` · ${incompleteRowsCount} incomplete` : ''}`}
                 </span>
               </div>
 
@@ -1381,7 +1647,7 @@ export default function LocationDirectory({
 
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || duplicateRowsCount > 0 || incompleteRowsCount > 0}
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
                 >
                   <Save className="w-3.5 h-3.5" />
@@ -1483,7 +1749,7 @@ export default function LocationDirectory({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {hideEntryForm && onShowEntryForm && (
+              {hideEntryForm && onShowEntryForm && isManagerOrAbove && (
                 <button
                   type="button"
                   onClick={onShowEntryForm}
