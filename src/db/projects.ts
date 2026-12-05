@@ -49,6 +49,7 @@ import type {
 function serializeProject(id: string, row: Record<string, any>): ProjectRecord {
   return {
     id,
+    ownerAdminUid: row.ownerAdminUid ? String(row.ownerAdminUid) : '',
     organizationId: row.organizationId ? String(row.organizationId) : '',
     organizationName: row.organizationName ? String(row.organizationName) : '',
     name: String(row.name || ''),
@@ -129,29 +130,42 @@ function serializeTeamMember(id: string, row: Record<string, any>): ProjectTeamM
 export async function listProjectsBundle(
   includeTeam: boolean,
   organizationId?: string | null,
-  assignedProjectIds?: string[] | null
+  assignedProjectIds?: string[] | null,
+  ownerAdminUid?: string | null
 ): Promise<{
   projects: ProjectRecord[];
   locations: ProjectLocation[];
   teamMembers: ProjectTeamMember[];
 }> {
   const cleanOrgId = organizationId && organizationId.trim() ? organizationId.trim() : null;
+  const cleanTenantUid =
+    ownerAdminUid && ownerAdminUid.trim() ? sanitizeDocId(ownerAdminUid) : null;
   const allowedProjectSet =
     Array.isArray(assignedProjectIds) && assignedProjectIds.length > 0
       ? new Set(assignedProjectIds.filter(Boolean))
       : null;
 
+  if (!cleanOrgId && !cleanTenantUid) {
+    return { projects: [], locations: [], teamMembers: [] };
+  }
+
   const projectDocs = await fetchFirestoreDocuments('projects', {
     filters: cleanOrgId
       ? [{ field: 'organizationId', op: '==', value: cleanOrgId }]
-      : [{ field: 'status', op: 'in', value: ['Active', 'Completed', 'On Hold'] }],
+      : [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid! }],
     orderByField: 'createdAt',
     orderDirection: 'desc',
   });
   const allProjects = projectDocs.map((d) => serializeProject(d.id, d.data));
-  const projects = allowedProjectSet
-    ? allProjects.filter((p) => allowedProjectSet.has(p.id))
-    : allProjects;
+  const projects = allProjects.filter((p) => {
+    if (cleanTenantUid && p.ownerAdminUid && p.ownerAdminUid !== cleanTenantUid) {
+      return false;
+    }
+    if (allowedProjectSet && !allowedProjectSet.has(p.id)) {
+      return false;
+    }
+    return true;
+  });
 
   const [locationArrays, teamArrays] = await Promise.all([
     Promise.all(
@@ -200,30 +214,44 @@ export function subscribeProjects(
   onData: (projects: ProjectRecord[]) => void,
   onError?: (error: unknown) => void,
   organizationId?: string | null,
-  assignedProjectIds?: string[] | null
+  assignedProjectIds?: string[] | null,
+  ownerAdminUid?: string | null
 ): Unsubscribe {
   const cleanOrgId = organizationId && organizationId.trim() ? organizationId.trim() : null;
+  const cleanTenantUid =
+    ownerAdminUid && ownerAdminUid.trim() ? sanitizeDocId(ownerAdminUid) : null;
   const allowedProjectSet =
     Array.isArray(assignedProjectIds) && assignedProjectIds.length > 0
       ? new Set(assignedProjectIds.filter(Boolean))
       : null;
+
+  if (!cleanOrgId && !cleanTenantUid) {
+    onData([]);
+    return () => {};
+  }
 
   return subscribeFirestoreDocuments(
     'projects',
     {
       filters: cleanOrgId
         ? [{ field: 'organizationId', op: '==', value: cleanOrgId }]
-        : [{ field: 'status', op: 'in', value: ['Active', 'Completed', 'On Hold'] }],
+        : [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid! }],
       orderByField: 'createdAt',
       orderDirection: 'desc',
     },
     (docs) => {
-      const serialized = docs.map((d) => serializeProject(d.id, d.data));
-      onData(
-        allowedProjectSet
-          ? serialized.filter((p) => allowedProjectSet.has(p.id))
-          : serialized
-      );
+      const serialized = docs
+        .map((d) => serializeProject(d.id, d.data))
+        .filter((p) => {
+          if (cleanTenantUid && p.ownerAdminUid && p.ownerAdminUid !== cleanTenantUid) {
+            return false;
+          }
+          if (allowedProjectSet && !allowedProjectSet.has(p.id)) {
+            return false;
+          }
+          return true;
+        });
+      onData(serialized);
     },
     onError
   );
@@ -264,6 +292,7 @@ export function subscribeProjectTeam(
 }
 
 export async function createProjectRecord(params: {
+  ownerAdminUid?: string;
   organizationId?: string;
   organizationName?: string;
   name: string;
@@ -286,6 +315,7 @@ export async function createProjectRecord(params: {
     .slice(0, 60);
 
   const saved = await addFirestoreDocument('projects', {
+    ownerAdminUid: sanitizeDocId(params.ownerAdminUid || params.createdByUid),
     organizationId: (params.organizationId?.trim() || '').slice(0, 128),
     organizationName: (params.organizationName?.trim() || '').slice(0, 200),
     name: params.name.trim().slice(0, 200),

@@ -10,6 +10,7 @@ import {
   limit,
   query,
   serverTimestamp,
+  where,
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -35,7 +36,7 @@ import {
   updateFormDocument,
 } from '../services/firestoreForms';
 import type { ModuleKey } from '../types';
-import type { DbUser } from './users';
+import { resolveTenantAdminUid, type DbUser } from './users';
 import {
   canAccessProject,
   canAccessVillage,
@@ -150,11 +151,26 @@ function getProjectFilter(user: DbUser): string[] | null {
   return user.assignedProjectIds.slice(0, 30);
 }
 
-function filterRecordsByOrg(records: any[], orgFilter: string | null): any[] {
-  if (!orgFilter) return records;
-  return records.filter(
-    (r) => !r.organizationId || String(r.organizationId).trim() === orgFilter
+function filterRecordsByScope(
+  records: any[],
+  tenantAdminUid: string,
+  orgFilter: string | null,
+  projectFilter: string[] | null,
+  villageFilter: string[] | null
+): any[] {
+  let out = records.filter(
+    (r) => !r.ownerAdminUid || String(r.ownerAdminUid).trim() === tenantAdminUid
   );
+  if (projectFilter && orgFilter) {
+    out = out.filter(
+      (r) => !r.organizationId || String(r.organizationId).trim() === orgFilter
+    );
+  }
+  if (!projectFilter && !orgFilter && villageFilter && villageFilter.length > 0) {
+    const allowed = new Set(villageFilter.map((v) => v.toLowerCase()));
+    out = out.filter((r) => allowed.has(String(r.village || '').trim().toLowerCase()));
+  }
+  return out;
 }
 
 function buildMutableFields(
@@ -622,35 +638,49 @@ function buildMutableFields(
   }
 }
 
+function buildRecordQueryFilters(
+  user: DbUser,
+  tenantAdminUid: string,
+  projectFilter: string[] | null,
+  orgFilter: string | null
+) {
+  if (user.role === 'admin') {
+    return [{ field: 'ownerAdminUid', op: '==' as const, value: tenantAdminUid }];
+  }
+  if (projectFilter) {
+    return [{ field: 'projectId', op: 'in' as const, value: projectFilter }];
+  }
+  if (orgFilter) {
+    return [{ field: 'organizationId', op: '==' as const, value: orgFilter }];
+  }
+  return [{ field: 'ownerAdminUid', op: '==' as const, value: tenantAdminUid }];
+}
+
 async function fetchModuleList(
   module: ModuleKey,
+  user: DbUser,
+  tenantAdminUid: string,
   projectFilter: string[] | null,
   orgFilter: string | null,
   villageFilter: string[] | null
 ) {
   const colName = getCollectionName(module);
-  const filters = projectFilter
-    ? [{ field: 'projectId', op: 'in' as const, value: projectFilter }]
-    : orgFilter
-      ? [{ field: 'organizationId', op: '==' as const, value: orgFilter }]
-      : villageFilter
-        ? [{ field: 'village', op: 'in' as const, value: villageFilter }]
-        : [];
+  const filters = buildRecordQueryFilters(user, tenantAdminUid, projectFilter, orgFilter);
   const docs = await fetchFormDocuments(colName, {
     filters,
     orderByField: 'createdAt',
     orderDirection: 'desc',
   });
   const rows = docs.map((d) => serializeDoc(d.id, d.data));
-  // When scoped to project(s) or organization, Field Workers can read records across all villages of that project
-  return projectFilter ? filterRecordsByOrg(rows, orgFilter) : rows;
+  return filterRecordsByScope(rows, tenantAdminUid, orgFilter, projectFilter, villageFilter);
 }
 
 export async function fetchModuleRecords(module: ModuleKey, user: DbUser) {
+  const tenantAdminUid = resolveTenantAdminUid(user);
   const projectFilter = getProjectFilter(user);
   const orgFilter = getOrganizationFilter(user);
   const villageFilter = getVillageFilter(user);
-  return fetchModuleList(module, projectFilter, orgFilter, villageFilter);
+  return fetchModuleList(module, user, tenantAdminUid, projectFilter, orgFilter, villageFilter);
 }
 
 export function subscribeModuleRecords(
@@ -660,16 +690,11 @@ export function subscribeModuleRecords(
   onError?: (error: unknown) => void
 ): Unsubscribe {
   const colName = getCollectionName(module);
+  const tenantAdminUid = resolveTenantAdminUid(user);
   const projectFilter = getProjectFilter(user);
   const orgFilter = getOrganizationFilter(user);
   const villageFilter = getVillageFilter(user);
-  const filters = projectFilter
-    ? [{ field: 'projectId', op: 'in' as const, value: projectFilter }]
-    : orgFilter
-      ? [{ field: 'organizationId', op: '==' as const, value: orgFilter }]
-      : villageFilter
-        ? [{ field: 'village', op: 'in' as const, value: villageFilter }]
-        : [];
+  const filters = buildRecordQueryFilters(user, tenantAdminUid, projectFilter, orgFilter);
   return subscribeFormDocuments(
     colName,
     {
@@ -679,7 +704,7 @@ export function subscribeModuleRecords(
     },
     (docs) => {
       const rows = docs.map((d) => serializeDoc(d.id, d.data));
-      onData(projectFilter ? filterRecordsByOrg(rows, orgFilter) : rows);
+      onData(filterRecordsByScope(rows, tenantAdminUid, orgFilter, projectFilter, villageFilter));
     },
     onError
   );
@@ -731,6 +756,7 @@ export function subscribeAllModuleDataForUser(
 }
 
 export async function getAllModuleDataForUser(user: DbUser) {
+  const tenantAdminUid = resolveTenantAdminUid(user);
   const projectFilter = getProjectFilter(user);
   const orgFilter = getOrganizationFilter(user);
   const villageFilter = getVillageFilter(user);
@@ -753,7 +779,9 @@ export async function getAllModuleDataForUser(user: DbUser) {
   ];
 
   const settled = await Promise.allSettled(
-    keys.map((key) => fetchModuleList(key, projectFilter, orgFilter, villageFilter))
+    keys.map((key) =>
+      fetchModuleList(key, user, tenantAdminUid, projectFilter, orgFilter, villageFilter)
+    )
   );
 
   const result: Record<ModuleKey, any[]> = {
@@ -846,6 +874,10 @@ export async function updateModuleRecord(
     throw new Error('Record not found.');
   }
   const existing = existingDoc.data;
+  const actorTenantUid = resolveTenantAdminUid(actor);
+  if (existing.ownerAdminUid && String(existing.ownerAdminUid) !== actorTenantUid) {
+    throw new Error('Access denied. This record belongs to another administrator workspace.');
+  }
 
   const actorOrgId = getOrganizationFilter(actor);
   if (actorOrgId && String(existing.organizationId || '') !== actorOrgId) {
@@ -929,6 +961,11 @@ export async function deleteModuleRecord(
   const existingDoc = await getFormDocumentById(colName, docId);
   if (!existingDoc) return false;
 
+  const actorTenantUid = resolveTenantAdminUid(actor);
+  if (existingDoc.data.ownerAdminUid && String(existingDoc.data.ownerAdminUid) !== actorTenantUid) {
+    throw new Error('Access denied. This record belongs to another administrator workspace.');
+  }
+
   const actorOrgId = getOrganizationFilter(actor);
   if (actorOrgId && String(existingDoc.data.organizationId || '') !== actorOrgId) {
     throw new Error('Access denied. This record belongs to another organization.');
@@ -963,7 +1000,14 @@ export async function seedAllModuleData(
   }
 
   try {
-    const existingCheck = await getDocs(query(collection(db, 'beneficiaries'), limit(1)));
+    const tenantUid = resolveTenantAdminUid(actor);
+    const existingCheck = await getDocs(
+      query(
+        collection(db, 'beneficiaries'),
+        where('ownerAdminUid', '==', tenantUid),
+        limit(1)
+      )
+    );
     if (!existingCheck.empty) {
       throw new Error('Demo data can only be populated when the catalog is empty.');
     }

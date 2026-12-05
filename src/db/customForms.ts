@@ -93,6 +93,7 @@ function serializeForm(
 ): CustomForm {
   return {
     id,
+    ownerAdminUid: row.ownerAdminUid ? String(row.ownerAdminUid) : '',
     organizationId:
       typeof row.organizationId === 'string' && row.organizationId ? row.organizationId : null,
     organizationName:
@@ -149,27 +150,35 @@ export async function listCustomFormsWithCounts(
   includeInactive: boolean,
   onlySubmittedByUid?: string,
   organizationId?: string | null,
-  assignedProjectIds?: string[] | null
+  assignedProjectIds?: string[] | null,
+  ownerAdminUid?: string | null
 ): Promise<CustomForm[]> {
   const cleanOrgId = organizationId && organizationId.trim() ? organizationId.trim() : null;
+  const cleanTenantUid =
+    ownerAdminUid && ownerAdminUid.trim() ? sanitizeDocId(ownerAdminUid) : null;
   const cleanProjectIds =
     Array.isArray(assignedProjectIds) && assignedProjectIds.length > 0
       ? assignedProjectIds.filter(Boolean).slice(0, 30)
       : null;
+
+  if (!cleanProjectIds && !cleanOrgId && !cleanTenantUid) {
+    return [];
+  }
 
   const formDocs = await fetchFirestoreDocuments('custom_forms', {
     filters: cleanProjectIds
       ? [{ field: 'projectId', op: 'in', value: cleanProjectIds }]
       : cleanOrgId
         ? [{ field: 'organizationId', op: '==', value: cleanOrgId }]
-        : includeInactive
-          ? []
-          : [{ field: 'isActive', op: '==', value: true }],
+        : [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid! }],
     orderByField: 'createdAt',
     orderDirection: 'desc',
   });
 
   const filteredDocs = formDocs.filter((d) => {
+    if (cleanTenantUid && d.data.ownerAdminUid && String(d.data.ownerAdminUid) !== cleanTenantUid) {
+      return false;
+    }
     if (cleanOrgId && d.data.organizationId && String(d.data.organizationId) !== cleanOrgId) {
       return false;
     }
@@ -209,13 +218,21 @@ export function subscribeCustomForms(
   onData: (forms: CustomForm[]) => void,
   onError?: (error: unknown) => void,
   organizationId?: string | null,
-  assignedProjectIds?: string[] | null
+  assignedProjectIds?: string[] | null,
+  ownerAdminUid?: string | null
 ): Unsubscribe {
   const cleanOrgId = organizationId && organizationId.trim() ? organizationId.trim() : null;
+  const cleanTenantUid =
+    ownerAdminUid && ownerAdminUid.trim() ? sanitizeDocId(ownerAdminUid) : null;
   const cleanProjectIds =
     Array.isArray(assignedProjectIds) && assignedProjectIds.length > 0
       ? assignedProjectIds.filter(Boolean).slice(0, 30)
       : null;
+
+  if (!cleanProjectIds && !cleanOrgId && !cleanTenantUid) {
+    onData([]);
+    return () => {};
+  }
 
   return subscribeFirestoreDocuments(
     'custom_forms',
@@ -224,14 +241,15 @@ export function subscribeCustomForms(
         ? [{ field: 'projectId', op: 'in', value: cleanProjectIds }]
         : cleanOrgId
           ? [{ field: 'organizationId', op: '==', value: cleanOrgId }]
-          : includeInactive
-            ? []
-            : [{ field: 'isActive', op: '==', value: true }],
+          : [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid! }],
       orderByField: 'createdAt',
       orderDirection: 'desc',
     },
     (docs) => {
       const visible = docs.filter((d) => {
+        if (cleanTenantUid && d.data.ownerAdminUid && String(d.data.ownerAdminUid) !== cleanTenantUid) {
+          return false;
+        }
         if (cleanOrgId && d.data.organizationId && String(d.data.organizationId) !== cleanOrgId) {
           return false;
         }
@@ -252,6 +270,7 @@ export async function getCustomFormById(id: string): Promise<CustomForm | null> 
 }
 
 export async function createCustomFormRecord(params: {
+  ownerAdminUid?: string;
   organizationId?: string | null;
   organizationName?: string | null;
   projectId: string;
@@ -282,6 +301,7 @@ export async function createCustomFormRecord(params: {
   }
 
   const saved = await addFirestoreDocument('custom_forms', {
+    ownerAdminUid: sanitizeDocId(params.ownerAdminUid || params.createdByUid),
     organizationId:
       params.organizationId && params.organizationId.trim()
         ? params.organizationId.trim().slice(0, 128)

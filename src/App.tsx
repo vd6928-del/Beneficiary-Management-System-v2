@@ -49,7 +49,7 @@ import {
 } from './db/records';
 import { listCustomFormsWithCounts, subscribeCustomForms } from './db/customForms';
 import { listProjectsBundle } from './db/projects';
-import { recordAuditLog } from './db/users';
+import { recordAuditLog, resolveTenantAdminUid } from './db/users';
 import { formatFirestoreUserMessage } from './services/firestoreForms';
 import {
   buildFullFirestoreBackup,
@@ -207,6 +207,7 @@ export default function App() {
     profile && profile.role !== 'admin' && profile.organizationId
       ? profile.organizationId
       : null;
+  const tenantAdminUid = profile ? resolveTenantAdminUid(profile) : '';
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
 
@@ -471,13 +472,14 @@ export default function App() {
         includeInactive,
         onlyOwnUid,
         lockedOrgId,
-        userAssignedProjectIds
+        userAssignedProjectIds,
+        tenantAdminUid
       );
       setSidebarTempForms(Array.isArray(list) ? list : []);
     } catch {
       // Non-blocking sidebar list refresh
     }
-  }, [profile, lockedOrgId, userAssignedProjectIds]);
+  }, [profile, lockedOrgId, userAssignedProjectIds, tenantAdminUid]);
 
   const loadProjectsAndLocations = useCallback(async () => {
     if (!profile) {
@@ -494,7 +496,8 @@ export default function App() {
       const bundle = await listProjectsBundle(
         includeTeam,
         lockedOrgId,
-        userAssignedProjectIds
+        userAssignedProjectIds,
+        tenantAdminUid
       );
       setProjects(Array.isArray(bundle.projects) ? bundle.projects : []);
       setProjectLocations(Array.isArray(bundle.locations) ? bundle.locations : []);
@@ -502,7 +505,7 @@ export default function App() {
     } catch {
       // Non-blocking project filter metadata load
     }
-  }, [profile, lockedOrgId, userAssignedProjectIds]);
+  }, [profile, lockedOrgId, userAssignedProjectIds, tenantAdminUid]);
 
   useEffect(() => {
     if (!profile) {
@@ -611,7 +614,8 @@ export default function App() {
         // Non-blocking sidebar listener error
       },
       lockedOrgId,
-      userAssignedProjectIds
+      userAssignedProjectIds,
+      tenantAdminUid
     );
 
     const detected = detectUnsyncedLocalStorageEntries();
@@ -621,7 +625,7 @@ export default function App() {
       unsubModules();
       unsubTempForms();
     };
-  }, [profile, lockedOrgId, userAssignedProjectIds, applyServerPayload, loadProjectsAndLocations]);
+  }, [profile, lockedOrgId, userAssignedProjectIds, tenantAdminUid, applyServerPayload, loadProjectsAndLocations]);
 
   // Strict Organization & Project Isolation Context: keeps every organization and project's records completely separate
   const orgMatchCtx = useMemo(
@@ -1113,6 +1117,7 @@ export default function App() {
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'CREATE',
         resourceType: module,
         resourceId: String((created as any).id || ''),
@@ -1164,6 +1169,7 @@ export default function App() {
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'UPDATE',
         resourceType: module,
         resourceId: updated.id,
@@ -1212,6 +1218,7 @@ export default function App() {
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'DELETE',
         resourceType: module,
         resourceId: id,
@@ -1278,6 +1285,7 @@ export default function App() {
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'SEED_DATA',
         resourceType: 'system',
         summary: 'Populated demo dataset across all modules',

@@ -66,7 +66,7 @@ import {
   updateCustomFormRecord,
 } from '../db/customForms';
 import { listProjectsBundle } from '../db/projects';
-import { recordAuditLog } from '../db/users';
+import { recordAuditLog, resolveTenantAdminUid } from '../db/users';
 import { formatFirestoreUserMessage } from '../services/firestoreService';
 
 const FIELD_TYPE_LABELS: Record<CustomFieldType, string> = {
@@ -108,6 +108,7 @@ export default function TempFormBuilder({
     profile && profile.role !== 'admin' && profile.organizationId
       ? profile.organizationId
       : null;
+  const tenantAdminUid = profile ? resolveTenantAdminUid(profile) : '';
   const restrictSubsToOwnUid =
     profile?.role === 'field_worker' &&
     !lockedOrgId &&
@@ -196,8 +197,19 @@ export default function TempFormBuilder({
       const onlyOwnUid = restrictSubsToOwnUid ? profile.uid : undefined;
 
       const [fData, pData] = await Promise.all([
-        listCustomFormsWithCounts(includeInactive, onlyOwnUid, lockedOrgId, userAssignedProjectIds),
-        listProjectsBundle(includeInactive, lockedOrgId, userAssignedProjectIds),
+        listCustomFormsWithCounts(
+          includeInactive,
+          onlyOwnUid,
+          lockedOrgId,
+          userAssignedProjectIds,
+          tenantAdminUid
+        ),
+        listProjectsBundle(
+          includeInactive,
+          lockedOrgId,
+          userAssignedProjectIds,
+          tenantAdminUid
+        ),
       ]);
       setForms(Array.isArray(fData) ? fData : []);
       setProjects(Array.isArray(pData.projects) ? pData.projects : []);
@@ -212,7 +224,7 @@ export default function TempFormBuilder({
     } finally {
       setLoading(false);
     }
-  }, [profile, lockedOrgId, userAssignedProjectIds, restrictSubsToOwnUid]);
+  }, [profile, lockedOrgId, userAssignedProjectIds, restrictSubsToOwnUid, tenantAdminUid]);
 
   useEffect(() => {
     loadWorkspace();
@@ -220,7 +232,7 @@ export default function TempFormBuilder({
 
   // Real-time Firestore onSnapshot sync for temporary form definitions
   useEffect(() => {
-    if (!profile) return;
+    if (!profile || !tenantAdminUid) return;
     const includeInactive =
       profile.role === 'admin' ||
       profile.role === 'project_manager' ||
@@ -240,10 +252,11 @@ export default function TempFormBuilder({
         console.error('Live temporary forms subscription error:', err);
       },
       lockedOrgId,
-      userAssignedProjectIds
+      userAssignedProjectIds,
+      tenantAdminUid
     );
     return () => unsub();
-  }, [profile, lockedOrgId, userAssignedProjectIds]);
+  }, [profile, tenantAdminUid, lockedOrgId, userAssignedProjectIds]);
 
   // Real-time Firestore onSnapshot sync for active form submissions when viewing responses
   useEffect(() => {
@@ -761,6 +774,7 @@ export default function TempFormBuilder({
             fields,
           })
         : await createCustomFormRecord({
+            ownerAdminUid: tenantAdminUid,
             title: formTitle.trim(),
             description: formDescription.trim(),
             projectId: formProjectId,
@@ -788,6 +802,7 @@ export default function TempFormBuilder({
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: editingFormId ? 'UPDATE_TEMP_FORM' : 'CREATE_TEMP_FORM',
         resourceType: 'custom_form',
         resourceId: saved.id,
@@ -822,6 +837,7 @@ export default function TempFormBuilder({
             actorUid: profile.uid,
             actorEmail: profile.email,
             actorRole: profile.role,
+            ownerAdminUid: tenantAdminUid,
             action: 'BULK_IMPORT_TEMP_FORM',
             resourceType: 'custom_form_submission',
             resourceId: saved.id,
@@ -879,6 +895,7 @@ export default function TempFormBuilder({
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'UPDATE_TEMP_FORM',
         resourceType: 'custom_form',
         resourceId: form.id,
@@ -928,6 +945,7 @@ export default function TempFormBuilder({
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'ARCHIVE_TEMP_FORM',
         resourceType: 'custom_form',
         resourceId: archiveFormTarget.id,
@@ -989,6 +1007,7 @@ export default function TempFormBuilder({
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'RESTORE_TEMP_FORM',
         resourceType: 'custom_form',
         resourceId: form.id,
@@ -1019,6 +1038,7 @@ export default function TempFormBuilder({
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'DELETE_TEMP_FORM',
         resourceType: 'custom_form',
         resourceId: deleteFormTarget.id,
@@ -1142,6 +1162,7 @@ export default function TempFormBuilder({
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'SUBMIT_TEMP_FORM',
         resourceType: 'custom_form_submission',
         resourceId: created.id,
@@ -1199,6 +1220,7 @@ export default function TempFormBuilder({
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'DELETE_TEMP_FORM_SUBMISSION',
         resourceType: 'custom_form_submission',
         resourceId: submissionId,

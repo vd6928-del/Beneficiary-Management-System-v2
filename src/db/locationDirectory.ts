@@ -30,6 +30,7 @@ function serializeLocationEntry(
 ): LocationDirectoryEntry {
   return {
     id,
+    ownerAdminUid: row.ownerAdminUid ? String(row.ownerAdminUid) : '',
     stateName: String(row.stateName || ''),
     districtName: String(row.districtName || ''),
     tehsilName: String(row.tehsilName || ''),
@@ -44,8 +45,13 @@ function serializeLocationEntry(
   };
 }
 
-export async function listLocationDirectory(): Promise<LocationDirectoryEntry[]> {
+export async function listLocationDirectory(
+  ownerAdminUid: string
+): Promise<LocationDirectoryEntry[]> {
+  const cleanTenantUid = ownerAdminUid?.trim() ? sanitizeDocId(ownerAdminUid) : '';
+  if (!cleanTenantUid) return [];
   const docs = await fetchFirestoreDocuments(COLLECTION_NAME, {
+    filters: [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid }],
     orderByField: 'createdAt',
     orderDirection: 'desc',
   });
@@ -53,12 +59,19 @@ export async function listLocationDirectory(): Promise<LocationDirectoryEntry[]>
 }
 
 export function subscribeLocationDirectory(
+  ownerAdminUid: string,
   onData: (entries: LocationDirectoryEntry[]) => void,
   onError?: (error: unknown) => void
 ): Unsubscribe {
+  const cleanTenantUid = ownerAdminUid?.trim() ? sanitizeDocId(ownerAdminUid) : '';
+  if (!cleanTenantUid) {
+    onData([]);
+    return () => {};
+  }
   return subscribeFirestoreDocuments(
     COLLECTION_NAME,
     {
+      filters: [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid }],
       orderByField: 'createdAt',
       orderDirection: 'desc',
     },
@@ -68,6 +81,7 @@ export function subscribeLocationDirectory(
 }
 
 export interface CreateLocationDirectoryInput {
+  ownerAdminUid?: string;
   stateName: string;
   districtName: string;
   tehsilName: string;
@@ -83,6 +97,7 @@ export async function createLocationDirectoryEntry(
   params: CreateLocationDirectoryInput
 ): Promise<LocationDirectoryEntry> {
   const saved = await addFirestoreDocument(COLLECTION_NAME, {
+    ownerAdminUid: sanitizeDocId(params.ownerAdminUid || params.createdByUid),
     stateName: params.stateName.trim().slice(0, 120),
     districtName: params.districtName.trim().slice(0, 120),
     tehsilName: params.tehsilName.trim().slice(0, 120),
@@ -116,6 +131,7 @@ export async function createLocationDirectoryEntriesBatch(
       for (const item of slice) {
         const docRef = doc(colRef);
         const sanitized = {
+          ownerAdminUid: sanitizeDocId(item.ownerAdminUid || item.createdByUid),
           stateName: item.stateName.trim().slice(0, 120),
           districtName: item.districtName.trim().slice(0, 120),
           tehsilName: item.tehsilName.trim().slice(0, 120),
@@ -131,6 +147,7 @@ export async function createLocationDirectoryEntriesBatch(
         batch.set(docRef, sanitized);
         created.push({
           id: docRef.id,
+          ownerAdminUid: sanitized.ownerAdminUid,
           stateName: sanitized.stateName,
           districtName: sanitized.districtName,
           tehsilName: sanitized.tehsilName,

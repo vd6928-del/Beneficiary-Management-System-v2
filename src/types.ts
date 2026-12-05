@@ -57,6 +57,7 @@ export interface UserProfile {
   assignedVillages: string[];
   hasOwnAdminAccount?: boolean;
   activeAccountMode?: AccountMode;
+  ownerAdminUid?: string;
   isActive: boolean;
   lastLoginAt: string;
   createdAt: string;
@@ -76,6 +77,7 @@ export interface RoleInvitation {
   stateName: string;
   districtName: string;
   assignedVillages: string[];
+  ownerAdminUid?: string;
   invitedByUid: string;
   createdAt: string;
 }
@@ -85,6 +87,7 @@ export interface AuditLogEntry {
   actorUid: string;
   actorEmail: string;
   actorRole: SecurityRole;
+  ownerAdminUid?: string;
   action: string;
   resourceType: string;
   resourceId?: string | null;
@@ -104,6 +107,7 @@ export interface OrganizationRecord {
   contactEmail?: string;
   contactPhone?: string;
   status: 'Active' | 'Inactive';
+  ownerAdminUid?: string;
   createdByUid: string;
   createdByEmail: string;
   createdAt: string;
@@ -123,6 +127,7 @@ export interface ProjectRecord {
   clusterName?: string;
   description: string;
   status: 'Active' | 'Completed' | 'On Hold';
+  ownerAdminUid?: string;
   createdByUid: string;
   createdByEmail: string;
   createdAt: string;
@@ -133,6 +138,7 @@ export interface DropdownOptionRecord {
   id: string;
   fieldKey: string;
   value: string;
+  ownerAdminUid?: string;
   createdByUid: string;
   createdByEmail: string;
   createdByRole: SecurityRole;
@@ -148,6 +154,7 @@ export interface LocationDirectoryEntry {
   clusterName: string;
   gramPanchayat: string;
   villageName: string;
+  ownerAdminUid?: string;
   createdByUid: string;
   createdByEmail: string;
   createdAt: string;
@@ -218,6 +225,7 @@ export interface CustomForm {
   archivedByUid?: string | null;
   archivedByEmail?: string | null;
   expiresAt?: string | null;
+  ownerAdminUid?: string;
   createdByUid: string;
   createdByEmail: string;
   createdByRole: SecurityRole;

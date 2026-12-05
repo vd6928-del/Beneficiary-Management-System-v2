@@ -59,6 +59,7 @@ import {
 import {
   listUsersForActor,
   recordAuditLog,
+  resolveTenantAdminUid,
   syncProjectAssignmentToUser,
 } from '../db/users';
 import { formatFirestoreUserMessage } from '../services/firestoreService';
@@ -114,6 +115,7 @@ export default function ProjectManagement() {
     profile && profile.role !== 'admin' && profile.organizationId
       ? profile.organizationId
       : null;
+  const tenantAdminUid = profile ? resolveTenantAdminUid(profile) : '';
 
   const assignableRoles = useMemo<SecurityRole[]>(
     () =>
@@ -231,11 +233,15 @@ export default function ProjectManagement() {
   } | null>(null);
 
   const loadData = useCallback(async () => {
+    if (!profile || !tenantAdminUid) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [orgsList, bundle, actorUsers] = await Promise.all([
-        listOrganizations().catch(() => [] as OrganizationRecord[]),
-        listProjectsBundle(true, lockedOrgId, userAssignedProjectIds),
+        listOrganizations(tenantAdminUid).catch(() => [] as OrganizationRecord[]),
+        listProjectsBundle(true, lockedOrgId, userAssignedProjectIds, tenantAdminUid),
         profile ? listUsersForActor(profile).catch(() => []) : Promise.resolve([]),
       ]);
       const scopedOrgs = lockedOrgId
@@ -275,7 +281,7 @@ export default function ProjectManagement() {
     } finally {
       setLoading(false);
     }
-  }, [lockedOrgId, userAssignedProjectIds, profile]);
+  }, [lockedOrgId, userAssignedProjectIds, profile, tenantAdminUid]);
 
   useEffect(() => {
     void loadData();
@@ -283,8 +289,9 @@ export default function ProjectManagement() {
 
   // Real-time Firestore onSnapshot sync for Organizations & Projects
   useEffect(() => {
-    if (!profile) return;
+    if (!profile || !tenantAdminUid) return;
     const unsubOrgs = subscribeOrganizations(
+      tenantAdminUid,
       (liveOrgs) =>
         setOrganizations(
           lockedOrgId ? liveOrgs.filter((o) => o.id === lockedOrgId) : liveOrgs
@@ -303,13 +310,14 @@ export default function ProjectManagement() {
         console.error('Live projects subscription error:', err);
       },
       lockedOrgId,
-      userAssignedProjectIds
+      userAssignedProjectIds,
+      tenantAdminUid
     );
     return () => {
       unsubOrgs();
       unsubProjects();
     };
-  }, [profile, lockedOrgId, userAssignedProjectIds]);
+  }, [profile, tenantAdminUid, lockedOrgId, userAssignedProjectIds]);
 
   // Real-time Firestore onSnapshot sync for selected project's Locations & Team
   useEffect(() => {
@@ -667,6 +675,7 @@ export default function ProjectManagement() {
             description: orgDesc.trim(),
           })
         : await createOrganizationRecord({
+            ownerAdminUid: tenantAdminUid,
             name: orgName.trim(),
             code: orgCode.trim(),
             stateName: orgState.trim(),
@@ -689,6 +698,7 @@ export default function ProjectManagement() {
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: editingOrgId ? 'UPDATE_ORGANIZATION' : 'CREATE_ORGANIZATION',
         resourceType: 'organization',
         resourceId: saved.id,
@@ -857,6 +867,7 @@ export default function ProjectManagement() {
             description: projDesc.trim(),
           })
         : await createProjectRecord({
+            ownerAdminUid: tenantAdminUid,
             organizationId: effectiveOrgId,
             organizationName: linkedOrg?.name || '',
             name: projName.trim(),
@@ -913,6 +924,7 @@ export default function ProjectManagement() {
               stateName: saved.stateName || profile.stateName,
               districtName: saved.districtName || profile.districtName,
               assignedByUid: profile.uid,
+              ownerAdminUid: tenantAdminUid,
             });
             const alreadyInTeam = teamMembers.some(
               (m) =>
@@ -969,6 +981,7 @@ export default function ProjectManagement() {
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: editingProjectId ? 'UPDATE_PROJECT' : 'CREATE_PROJECT',
         resourceType: 'project',
         resourceId: saved.id,
@@ -1116,6 +1129,7 @@ export default function ProjectManagement() {
           actorUid: profile.uid,
           actorEmail: profile.email,
           actorRole: profile.role,
+          ownerAdminUid: tenantAdminUid,
           action: 'ADD_PROJECT_LOCATION',
           resourceType: 'project_location',
           resourceId: selectedProjectId,
@@ -1199,6 +1213,7 @@ export default function ProjectManagement() {
           stateName: selectedProject?.stateName || profile.stateName,
           districtName: selectedProject?.districtName || profile.districtName,
           assignedByUid: profile.uid,
+          ownerAdminUid: tenantAdminUid,
         });
       } catch (syncErr) {
         console.warn('User security profile sync warning:', syncErr);
@@ -1208,6 +1223,7 @@ export default function ProjectManagement() {
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'ASSIGN_PROJECT_TEAM',
         resourceType: 'project_team',
         resourceId: created.id,
@@ -1282,6 +1298,7 @@ export default function ProjectManagement() {
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'UPDATE_PROJECT_TEAM',
         resourceType: 'project_team',
         resourceId: updated.id,
@@ -1352,6 +1369,7 @@ export default function ProjectManagement() {
           stateName: selectedProject?.stateName || profile.stateName,
           districtName: selectedProject?.districtName || profile.districtName,
           assignedByUid: profile.uid,
+          ownerAdminUid: tenantAdminUid,
         });
       } catch (syncErr) {
         console.warn('Could not sync updated permissions to user profile:', syncErr);
@@ -1385,6 +1403,7 @@ export default function ProjectManagement() {
           actorUid: profile.uid,
           actorEmail: profile.email,
           actorRole: profile.role,
+          ownerAdminUid: tenantAdminUid,
           action: 'DELETE_ORGANIZATION',
           resourceType: 'organization',
           resourceId: deleteTarget.id,
@@ -1399,6 +1418,7 @@ export default function ProjectManagement() {
           actorUid: profile.uid,
           actorEmail: profile.email,
           actorRole: profile.role,
+          ownerAdminUid: tenantAdminUid,
           action: 'DELETE_PROJECT',
           resourceType: 'project',
           resourceId: deleteTarget.id,

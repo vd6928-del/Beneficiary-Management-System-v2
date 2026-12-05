@@ -34,6 +34,7 @@ import {
   isAppOwnerUser,
   touchUserLogin,
 } from '../db/users';
+import { backfillLegacyTenantOwnership } from '../db/tenantMigration';
 import {
   getEffectivePermissions,
   getRoleMetadata,
@@ -210,6 +211,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           photoUrl: user.photoURL,
         });
         const finalProfile = touched || existingProfile;
+        if (finalProfile.role === 'admin') {
+          void backfillLegacyTenantOwnership(finalProfile);
+        }
         setPendingRoleChoice(null);
         setProfile(finalProfile);
         setIsAppOwner(isAppOwnerUser(finalProfile));
@@ -228,6 +232,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         photoUrl: user.photoURL,
       });
 
+      void backfillLegacyTenantOwnership(createdAdmin);
       setPendingRoleChoice(null);
       setProfile(createdAdmin);
       setIsAppOwner(isAppOwnerUser(createdAdmin));
@@ -412,6 +417,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setPendingRoleChoice(null);
         setProfile(updated);
         setIsAppOwner(isAppOwnerUser(updated));
+        void backfillLegacyTenantOwnership(updated);
       } catch (err: unknown) {
         console.error('Failed to create/activate own Admin account:', err);
         setAuthError(
@@ -446,6 +452,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           });
           setProfile(updated);
           setIsAppOwner(isAppOwnerUser(updated));
+          void backfillLegacyTenantOwnership(updated);
           return;
         }
 

@@ -56,6 +56,67 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
+    // Strict Per-Admin Multi-Tenant Isolation Helpers
+    function userTenantAdminUid() {
+      return (userDocExists() &&
+          'ownerAdminUid' in userDoc() &&
+          userDoc().ownerAdminUid is string &&
+          userDoc().ownerAdminUid.size() > 0)
+        ? userDoc().ownerAdminUid
+        : request.auth.uid;
+    }
+
+    function hasTenantScope(data) {
+      return (('ownerAdminUid' in data) && data.ownerAdminUid == userTenantAdminUid()) ||
+        (!('ownerAdminUid' in data) && ('createdByUid' in data) && data.createdByUid == userTenantAdminUid());
+    }
+
+    function hasTenantListScope(data) {
+      return (('ownerAdminUid' in data) && data.ownerAdminUid == userTenantAdminUid()) ||
+        (('createdByUid' in data) && data.createdByUid == request.auth.uid);
+    }
+
+    function hasTenantCreateScope(data) {
+      return ('ownerAdminUid' in data) &&
+        isValidId(data.ownerAdminUid) &&
+        data.ownerAdminUid == userTenantAdminUid();
+    }
+
+    function preservesTenantScope() {
+      return (('ownerAdminUid' in existing()) &&
+          ('ownerAdminUid' in incoming()) &&
+          incoming().ownerAdminUid == existing().ownerAdminUid) ||
+        (!('ownerAdminUid' in existing()) && (
+          !('ownerAdminUid' in incoming()) ||
+          incoming().ownerAdminUid == userTenantAdminUid()
+        ));
+    }
+
+    function hasTenantUserScope(data) {
+      return data.uid == request.auth.uid ||
+        (('ownerAdminUid' in data) && data.ownerAdminUid == userTenantAdminUid());
+    }
+
+    function hasTenantInvitationScope(data) {
+      return (('ownerAdminUid' in data) && data.ownerAdminUid == userTenantAdminUid()) ||
+        (!('ownerAdminUid' in data) && ('invitedByUid' in data) && data.invitedByUid == userTenantAdminUid());
+    }
+
+    function hasTenantInvitationListScope(data) {
+      return (('ownerAdminUid' in data) && data.ownerAdminUid == userTenantAdminUid()) ||
+        (('invitedByUid' in data) && data.invitedByUid == request.auth.uid);
+    }
+
+    function hasAuditTenantScope(data) {
+      return (('ownerAdminUid' in data) && data.ownerAdminUid == userTenantAdminUid()) ||
+        (!('ownerAdminUid' in data) && data.actorUid == userTenantAdminUid());
+    }
+
+    function hasAuditTenantListScope(data) {
+      return (('ownerAdminUid' in data) && data.ownerAdminUid == userTenantAdminUid()) ||
+        data.actorUid == request.auth.uid;
+    }
+
     function isActiveUser() {
       return isBootstrappedOwner() ||
         (isVerifiedUser() && userDocExists() && userDoc().isActive == true);
@@ -137,29 +198,25 @@ service cloud.firestore {
     }
 
     function canReadDomainRecord(data) {
-      return isAdmin() || (
-        isActiveUser() &&
-        hasOrgScope(data) &&
-        hasProjectScope(data) && (
-          hasAssignedProjects() ||
-          hasAssignedOrg() ||
-          isManagerOrAbove() ||
-          userDoc().assignedVillages.size() == 0 ||
-          data.village in userDoc().assignedVillages
-        )
-      );
+      return isActiveUser() &&
+        hasTenantScope(data) && (
+          isAdmin() || (
+            hasOrgScope(data) &&
+            hasProjectScope(data) && (
+              hasAssignedProjects() ||
+              hasAssignedOrg() ||
+              isManagerOrAbove() ||
+              userDoc().assignedVillages.size() == 0 ||
+              data.village in userDoc().assignedVillages
+            )
+          )
+        );
     }
 
     function canListDomainRecord(data) {
-      return isAdmin() ||
-        (hasAssignedProjects() && ('projectId' in data) && data.projectId in userDoc().assignedProjectIds) ||
-        (!hasAssignedProjects() && hasAssignedOrg() && ('organizationId' in data) && data.organizationId == userDoc().organizationId) ||
-        (!hasAssignedProjects() && !hasAssignedOrg() && (
-          isManagerOrAbove() ||
-          userDoc().assignedVillages.size() == 0 ||
-          data.village in userDoc().assignedVillages ||
-          data.createdByUid == request.auth.uid
-        ));
+      return hasTenantListScope(data) ||
+        (!isAdmin() && hasAssignedProjects() && ('projectId' in data) && data.projectId in userDoc().assignedProjectIds) ||
+        (!isAdmin() && !hasAssignedProjects() && hasAssignedOrg() && ('organizationId' in data) && data.organizationId == userDoc().organizationId);
     }
 
     function canWriteData() {
@@ -184,6 +241,7 @@ service cloud.firestore {
 
     function canModifyDomainRecord(data) {
       return canWriteData() &&
+        hasTenantScope(data) &&
         hasOrgScope(data) &&
         hasProjectScope(data) &&
         hasEditVillageScope(data.village) &&
@@ -242,7 +300,8 @@ service cloud.firestore {
         (!('assignedForms' in data) || data.assignedForms.size() == 0) &&
         (!('assignedThemes' in data) || data.assignedThemes.size() == 0) &&
         (!('hasOwnAdminAccount' in data) || data.hasOwnAdminAccount == true) &&
-        (!('activeAccountMode' in data) || data.activeAccountMode == 'own_admin');
+        (!('activeAccountMode' in data) || data.activeAccountMode == 'own_admin') &&
+        (!('ownerAdminUid' in data) || data.ownerAdminUid == request.auth.uid);
     }
 
     function isValidFormsList(arr) {
@@ -285,6 +344,7 @@ service cloud.firestore {
       return isValidId(data.createdByUid) &&
         isBoundedString(data.createdByEmail, 3, 200) &&
         (!('role' in data) || isValidRole(data.role)) &&
+        isOptionalBoundedString(data, 'ownerAdminUid', 128) &&
         isOptionalBoundedString(data, 'organizationId', 128) &&
         isOptionalBoundedString(data, 'organizationName', 200) &&
         isOptionalBoundedString(data, 'projectId', 128) &&
@@ -308,6 +368,9 @@ service cloud.firestore {
         get(invPath).data.email == request.auth.token.email.lower() &&
         data.role == get(invPath).data.role &&
         data.assignedVillages == get(invPath).data.assignedVillages &&
+        (!('ownerAdminUid' in data) ||
+          (('ownerAdminUid' in get(invPath).data) && get(invPath).data.ownerAdminUid != null && data.ownerAdminUid == get(invPath).data.ownerAdminUid) ||
+          ((!('ownerAdminUid' in get(invPath).data) || get(invPath).data.ownerAdminUid == null) && data.ownerAdminUid == get(invPath).data.invitedByUid)) &&
         (!('accessMode' in get(invPath).data) ||
           get(invPath).data.accessMode == null ||
           (('accessMode' in data) && data.accessMode == get(invPath).data.accessMode)) &&
@@ -350,7 +413,7 @@ service cloud.firestore {
           'accessMode', 'assignedForms', 'assignedThemes',
           'organizationId', 'organizationName', 'assignedProjectIds',
           'stateName', 'districtName', 'assignedVillages',
-          'hasOwnAdminAccount', 'activeAccountMode',
+          'hasOwnAdminAccount', 'activeAccountMode', 'ownerAdminUid',
           'isActive', 'lastLoginAt', 'createdAt', 'updatedAt'
         ]) &&
         data.uid == userId &&
@@ -371,6 +434,7 @@ service cloud.firestore {
         isValidVillagesList(data.assignedVillages) &&
         (!('hasOwnAdminAccount' in data) || data.hasOwnAdminAccount is bool) &&
         (!('activeAccountMode' in data) || isValidAccountMode(data.activeAccountMode)) &&
+        isOptionalBoundedString(data, 'ownerAdminUid', 128) &&
         data.isActive is bool &&
         data.lastLoginAt is timestamp &&
         data.createdAt is timestamp &&
@@ -387,7 +451,7 @@ service cloud.firestore {
           'accessMode', 'assignedForms', 'assignedThemes',
           'organizationId', 'organizationName',
           'assignedProjectIds', 'stateName', 'districtName', 'assignedVillages',
-          'invitedByUid', 'createdAt', 'updatedAt'
+          'invitedByUid', 'ownerAdminUid', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.email, 3, 200) &&
         emailToKey(data.email) == emailKey &&
@@ -403,6 +467,7 @@ service cloud.firestore {
         isBoundedString(data.districtName, 0, 120) &&
         isValidVillagesList(data.assignedVillages) &&
         isValidId(data.invitedByUid) &&
+        isOptionalBoundedString(data, 'ownerAdminUid', 128) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -414,7 +479,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'actorUid', 'actorEmail', 'actorRole', 'action',
-          'resourceType', 'resourceId', 'village', 'summary', 'createdAt'
+          'resourceType', 'resourceId', 'village', 'summary',
+          'ownerAdminUid', 'createdAt'
         ]) &&
         data.actorUid == request.auth.uid &&
         isBoundedString(data.actorEmail, 3, 200) &&
@@ -424,6 +490,7 @@ service cloud.firestore {
         isOptionalBoundedString(data, 'resourceId', 200) &&
         isOptionalBoundedString(data, 'village', 120) &&
         isBoundedString(data.summary, 1, 500) &&
+        isOptionalBoundedString(data, 'ownerAdminUid', 128) &&
         data.createdAt == request.time;
     }
 
@@ -439,7 +506,7 @@ service cloud.firestore {
           'headOfHH', 'role', 'organizationId', 'organizationName', 'projectId',
           'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
           'clusterName', 'villageName', 'month', 'entryDate', 'assignedVillages',
-          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'ownerAdminUid', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.uniqueId, 1, 120) &&
         isBoundedString(data.name, 1, 160) &&
@@ -469,7 +536,7 @@ service cloud.firestore {
           'unit3Value', 'remark', 'role', 'organizationId', 'organizationName',
           'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
           'blockName', 'clusterName', 'villageName', 'month', 'entryDate',
-          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'assignedVillages', 'ownerAdminUid', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.cluster, 0, 120) &&
@@ -505,7 +572,7 @@ service cloud.firestore {
           'dateOfTrainingMeeting', 'year', 'beneficiaryType', 'agenda', 'remarks',
           'role', 'organizationId', 'organizationName', 'projectId', 'projectName',
           'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
-          'villageName', 'month', 'entryDate', 'assignedVillages', 'createdByUid',
+          'villageName', 'month', 'entryDate', 'assignedVillages', 'ownerAdminUid', 'createdByUid',
           'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
@@ -538,7 +605,7 @@ service cloud.firestore {
           'areaHa', 'remark', 'role', 'organizationId', 'organizationName',
           'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
           'blockName', 'clusterName', 'villageName', 'month', 'entryDate',
-          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'assignedVillages', 'ownerAdminUid', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.cluster, 0, 120) &&
@@ -575,7 +642,7 @@ service cloud.firestore {
           'evidenceProceedings', 'evidenceLetter', 'role', 'organizationId',
           'organizationName', 'projectId', 'projectName', 'stateName', 'districtName',
           'tehsilName', 'blockName', 'clusterName', 'villageName', 'month', 'entryDate',
-          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'assignedVillages', 'ownerAdminUid', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.nameOfBeneficiary, 0, 160) &&
@@ -599,7 +666,7 @@ service cloud.firestore {
           'areaCoveredHac', 'photo1', 'photo2', 'relatedDocuments',
           'role', 'organizationId', 'organizationName', 'projectId', 'projectName',
           'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
-          'villageName', 'month', 'entryDate', 'assignedVillages', 'createdByUid',
+          'villageName', 'month', 'entryDate', 'assignedVillages', 'ownerAdminUid', 'createdByUid',
           'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
@@ -626,7 +693,7 @@ service cloud.firestore {
           'nameOfCrop', 'topicOfFFS', 'role', 'organizationId', 'organizationName',
           'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
           'blockName', 'clusterName', 'villageName', 'month', 'entryDate',
-          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'assignedVillages', 'ownerAdminUid', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.nameOfFarmer, 0, 160) &&
@@ -648,7 +715,7 @@ service cloud.firestore {
           'agenda', 'decisionTaken', 'activityImplementation',
           'role', 'organizationId', 'organizationName', 'projectId', 'projectName',
           'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
-          'villageName', 'month', 'entryDate', 'assignedVillages', 'createdByUid',
+          'villageName', 'month', 'entryDate', 'assignedVillages', 'ownerAdminUid', 'createdByUid',
           'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
@@ -695,7 +762,7 @@ service cloud.firestore {
           'sellValue', 'netProfit', 'photo1', 'photo2', 'relatedDocuments',
           'role', 'organizationId', 'organizationName', 'projectId', 'projectName',
           'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
-          'villageName', 'month', 'entryDate', 'assignedVillages', 'createdByUid',
+          'villageName', 'month', 'entryDate', 'assignedVillages', 'ownerAdminUid', 'createdByUid',
           'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
@@ -724,7 +791,7 @@ service cloud.firestore {
           'finalWaterBalance', 'rabiWaterIndex', 'status', 'budgetData',
           'role', 'organizationId', 'organizationName', 'projectId', 'projectName',
           'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
-          'villageName', 'month', 'entryDate', 'assignedVillages', 'createdByUid',
+          'villageName', 'month', 'entryDate', 'assignedVillages', 'ownerAdminUid', 'createdByUid',
           'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
@@ -751,7 +818,7 @@ service cloud.firestore {
           'netPlanData', 'role', 'organizationId', 'organizationName', 'projectId',
           'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
           'clusterName', 'villageName', 'month', 'entryDate', 'assignedVillages',
-          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'ownerAdminUid', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
         isBoundedString(data.farmerName, 1, 160) &&
@@ -783,7 +850,7 @@ service cloud.firestore {
           'rainfallData', 'role', 'organizationId', 'organizationName',
           'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
           'blockName', 'clusterName', 'villageName', 'entryDate',
-          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt',
+          'assignedVillages', 'ownerAdminUid', 'createdByUid', 'createdByEmail', 'createdAt',
           'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
@@ -831,7 +898,7 @@ service cloud.firestore {
           'dugwellData', 'role', 'organizationId', 'organizationName',
           'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
           'blockName', 'clusterName', 'villageName', 'month', 'entryDate',
-          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt',
+          'assignedVillages', 'ownerAdminUid', 'createdByUid', 'createdByEmail', 'createdAt',
           'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
@@ -866,7 +933,7 @@ service cloud.firestore {
           'cropCuttingData', 'role', 'organizationId', 'organizationName',
           'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
           'blockName', 'clusterName', 'villageName', 'month', 'entryDate',
-          'assignedVillages', 'createdByUid', 'createdByEmail', 'createdAt',
+          'assignedVillages', 'ownerAdminUid', 'createdByUid', 'createdByEmail', 'createdAt',
           'updatedAt'
         ]) &&
         isBoundedString(data.village, 1, 120) &&
@@ -892,7 +959,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'name', 'code', 'stateName', 'districtName', 'description',
           'contactPerson', 'contactEmail', 'contactPhone', 'status',
-          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'ownerAdminUid', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.name, 1, 200) &&
         isBoundedString(data.code, 1, 60) &&
@@ -903,6 +970,7 @@ service cloud.firestore {
         isOptionalBoundedString(data, 'contactEmail', 200) &&
         isOptionalBoundedString(data, 'contactPhone', 30) &&
         data.status in ['Active', 'Inactive'] &&
+        isOptionalBoundedString(data, 'ownerAdminUid', 128) &&
         isValidId(data.createdByUid) &&
         isBoundedString(data.createdByEmail, 3, 200) &&
         data.createdAt is timestamp &&
@@ -915,11 +983,12 @@ service cloud.firestore {
           'createdByRole', 'createdAt'
         ]) &&
         data.keys().hasOnly([
-          'fieldKey', 'value', 'createdByUid', 'createdByEmail',
+          'fieldKey', 'value', 'ownerAdminUid', 'createdByUid', 'createdByEmail',
           'createdByRole', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.fieldKey, 1, 120) &&
         isBoundedString(data.value, 1, 200) &&
+        isOptionalBoundedString(data, 'ownerAdminUid', 128) &&
         isValidId(data.createdByUid) &&
         isBoundedString(data.createdByEmail, 3, 200) &&
         isValidRole(data.createdByRole) &&
@@ -936,7 +1005,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'stateName', 'districtName', 'tehsilName', 'blockName',
           'clusterName', 'gramPanchayat', 'villageName',
-          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'ownerAdminUid', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.stateName, 1, 120) &&
         isBoundedString(data.districtName, 1, 120) &&
@@ -945,6 +1014,7 @@ service cloud.firestore {
         isBoundedString(data.clusterName, 0, 120) &&
         isBoundedString(data.gramPanchayat, 0, 120) &&
         isBoundedString(data.villageName, 1, 120) &&
+        isOptionalBoundedString(data, 'ownerAdminUid', 128) &&
         isValidId(data.createdByUid) &&
         isBoundedString(data.createdByEmail, 3, 200) &&
         data.createdAt is timestamp &&
@@ -959,7 +1029,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'organizationId', 'organizationName', 'name', 'code', 'stateName',
           'districtName', 'tehsil', 'blockName', 'clusterName', 'villageName',
-          'description', 'status', 'createdByUid', 'createdByEmail',
+          'description', 'status', 'ownerAdminUid', 'createdByUid', 'createdByEmail',
           'createdAt', 'updatedAt'
         ]) &&
         isOptionalBoundedString(data, 'organizationId', 128) &&
@@ -974,6 +1044,7 @@ service cloud.firestore {
         isOptionalBoundedString(data, 'villageName', 120) &&
         isBoundedString(data.description, 0, 1500) &&
         data.status in ['Active', 'Completed', 'On Hold'] &&
+        isOptionalBoundedString(data, 'ownerAdminUid', 128) &&
         isValidId(data.createdByUid) &&
         isBoundedString(data.createdByEmail, 3, 200) &&
         data.createdAt is timestamp &&
@@ -1054,7 +1125,7 @@ service cloud.firestore {
           'isActive', 'isArchived', 'archivedAt', 'archivedByUid',
           'archivedByEmail', 'expiresAt',
           'stateName', 'districtName', 'blockName', 'villageName',
-          'createdByUid', 'createdByEmail', 'createdByRole',
+          'ownerAdminUid', 'createdByUid', 'createdByEmail', 'createdByRole',
           'createdAt', 'updatedAt'
         ]) &&
         isOptionalBoundedString(data, 'organizationId', 128) &&
@@ -1076,6 +1147,7 @@ service cloud.firestore {
         isOptionalBoundedString(data, 'districtName', 120) &&
         isOptionalBoundedString(data, 'blockName', 120) &&
         isOptionalBoundedString(data, 'villageName', 120) &&
+        isOptionalBoundedString(data, 'ownerAdminUid', 128) &&
         isValidId(data.createdByUid) &&
         isBoundedString(data.createdByEmail, 3, 200) &&
         isValidRole(data.createdByRole) &&
@@ -1120,13 +1192,14 @@ service cloud.firestore {
     // Collection Rules
     // -------------------------------------------------------------------------
 
-    // 1. Users & RBAC Profiles (Pillar 6: PII Isolated to Self or Privileged Staff)
+    // 1. Users & RBAC Profiles (Pillar 6: PII Isolated to Self or Own-Admin Tenant Staff)
     match /users/{userId} {
       allow get: if isVerifiedUser() && isValidId(userId) && (
-        userId == request.auth.uid || isManagerOrAbove()
+        userId == request.auth.uid || (isManagerOrAbove() && hasTenantUserScope(existing()))
       );
       allow list: if isVerifiedUser() && (
-        isManagerOrAbove() || resource.data.uid == request.auth.uid
+        resource.data.uid == request.auth.uid ||
+        (isManagerOrAbove() && ('ownerAdminUid' in resource.data) && resource.data.ownerAdminUid == userTenantAdminUid())
       );
       allow create: if isVerifiedUser() &&
         isValidId(userId) &&
@@ -1138,7 +1211,7 @@ service cloud.firestore {
         incoming().email == request.auth.token.email.lower() &&
         incoming().isActive == true &&
         (
-          (isBootstrappedOwner() && incoming().role == 'admin') ||
+          (isBootstrappedOwner() && incoming().role == 'admin' && (!('ownerAdminUid' in incoming()) || incoming().ownerAdminUid == request.auth.uid)) ||
           (hasValidInvitationForSelf(incoming()) &&
             (!('activeAccountMode' in incoming()) || incoming().activeAccountMode == 'assigned_role')) ||
           isOwnAdminPayload(incoming())
@@ -1152,39 +1225,58 @@ service cloud.firestore {
         (
           (isAdmin() &&
             canWriteData() &&
+            hasTenantUserScope(existing()) &&
+            ('ownerAdminUid' in incoming()) &&
+            incoming().ownerAdminUid == userTenantAdminUid() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'role', 'accessMode', 'assignedForms', 'assignedThemes',
               'organizationId', 'organizationName', 'assignedProjectIds',
               'stateName', 'districtName', 'assignedVillages',
-              'isActive', 'displayName', 'mobileNo', 'activeAccountMode', 'updatedAt'
+              'isActive', 'displayName', 'mobileNo', 'activeAccountMode',
+              'ownerAdminUid', 'updatedAt'
             ])) ||
           (isStateIncharge() &&
             canWriteData() &&
+            hasTenantUserScope(existing()) &&
             existing().role != 'admin' &&
             hasOrgScope(existing()) &&
             stateInchargeCanManagePayload(incoming()) &&
+            ('ownerAdminUid' in incoming()) &&
+            incoming().ownerAdminUid == userTenantAdminUid() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'role', 'accessMode', 'assignedForms', 'assignedThemes',
               'organizationId', 'organizationName', 'assignedProjectIds',
               'stateName', 'districtName', 'assignedVillages',
-              'isActive', 'displayName', 'activeAccountMode', 'updatedAt'
+              'isActive', 'displayName', 'activeAccountMode',
+              'ownerAdminUid', 'updatedAt'
             ])) ||
           (isProjectManager() &&
+            hasTenantUserScope(existing()) &&
             existing().role == 'field_worker' &&
             hasOrgScope(existing()) &&
             pmCanManageFieldWorkerPayload(incoming()) &&
+            ('ownerAdminUid' in incoming()) &&
+            incoming().ownerAdminUid == userTenantAdminUid() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'accessMode', 'assignedForms', 'assignedThemes',
               'organizationId', 'organizationName', 'assignedProjectIds',
-              'assignedVillages', 'stateName', 'districtName', 'isActive', 'activeAccountMode', 'updatedAt'
+              'assignedVillages', 'stateName', 'districtName', 'isActive',
+              'activeAccountMode', 'ownerAdminUid', 'updatedAt'
             ])) ||
           (userId == request.auth.uid &&
             existing().isActive == true &&
             incoming().isActive == true &&
             incoming().role == existing().role &&
             incoming().assignedVillages == existing().assignedVillages &&
+            (
+              (!('ownerAdminUid' in incoming()) && !('ownerAdminUid' in existing())) ||
+              (('ownerAdminUid' in existing()) && incoming().ownerAdminUid == existing().ownerAdminUid) ||
+              (!('ownerAdminUid' in existing()) && existing().role == 'admin' && incoming().ownerAdminUid == request.auth.uid) ||
+              (!('ownerAdminUid' in existing()) && hasValidInvitationForSelf(incoming()))
+            ) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'email', 'displayName', 'mobileNo', 'stateName', 'photoUrl', 'lastLoginAt', 'updatedAt'
+              'email', 'displayName', 'mobileNo', 'stateName', 'photoUrl',
+              'ownerAdminUid', 'lastLoginAt', 'updatedAt'
             ])) ||
           (userId == request.auth.uid &&
             existing().isActive == true &&
@@ -1195,7 +1287,7 @@ service cloud.firestore {
               'role', 'accessMode', 'assignedForms', 'assignedThemes',
               'organizationId', 'organizationName', 'assignedProjectIds',
               'assignedVillages', 'hasOwnAdminAccount', 'activeAccountMode',
-              'lastLoginAt', 'updatedAt'
+              'ownerAdminUid', 'lastLoginAt', 'updatedAt'
             ]) &&
             (
               isOwnAdminPayload(incoming()) ||
@@ -1208,21 +1300,22 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 2. Role Invitations (Admin manages all; State Incharge manages non-admin; Project Manager manages field_worker)
+    // 2. Role Invitations (Strictly Isolated per Admin Tenant)
     match /role_invitations/{emailKey} {
       allow get: if isVerifiedUser() && isValidId(emailKey) && (
-        isAdminOrStateIncharge() ||
         emailToKey(request.auth.token.email) == emailKey ||
-        (isProjectManager() && existing().role == 'field_worker' && hasOrgScope(existing()))
+        (isAdminOrStateIncharge() && hasTenantInvitationScope(existing())) ||
+        (isProjectManager() && hasTenantInvitationScope(existing()) && existing().role == 'field_worker' && hasOrgScope(existing()))
       );
       allow list: if isVerifiedUser() && (
-        isAdminOrStateIncharge() ||
-        (isProjectManager() && resource.data.role == 'field_worker')
+        (isAdminOrStateIncharge() && hasTenantInvitationListScope(resource.data)) ||
+        (isProjectManager() && hasTenantInvitationListScope(resource.data) && resource.data.role == 'field_worker')
       );
       allow create: if isVerifiedUser() &&
         isValidId(emailKey) &&
         isValidRoleInvitation(incoming(), emailKey) &&
         incoming().invitedByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
@@ -1233,13 +1326,15 @@ service cloud.firestore {
       allow update: if isVerifiedUser() &&
         isValidId(emailKey) &&
         isValidRoleInvitation(incoming(), emailKey) &&
+        hasTenantInvitationScope(existing()) &&
+        preservesTenantScope() &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName', 'role', 'accessMode', 'assignedForms', 'assignedThemes',
           'organizationId', 'organizationName',
           'assignedProjectIds', 'stateName', 'districtName',
-          'assignedVillages', 'invitedByUid', 'updatedAt'
+          'assignedVillages', 'invitedByUid', 'ownerAdminUid', 'updatedAt'
         ]) &&
         (
           (isAdmin() && canWriteData()) ||
@@ -1254,20 +1349,21 @@ service cloud.firestore {
             pmCanManageFieldWorkerPayload(incoming()))
         );
       allow delete: if isVerifiedUser() && isValidId(emailKey) && (
-        (isAdmin() && canWriteData()) ||
         emailToKey(request.auth.token.email) == emailKey ||
-        (isStateIncharge() && canWriteData() && existing().role != 'admin' && hasOrgScope(existing())) ||
-        (isProjectManager() && canWriteData() && existing().role == 'field_worker' && hasOrgScope(existing()))
+        (isAdmin() && canWriteData() && hasTenantInvitationScope(existing())) ||
+        (isStateIncharge() && canWriteData() && hasTenantInvitationScope(existing()) && existing().role != 'admin' && hasOrgScope(existing())) ||
+        (isProjectManager() && canWriteData() && hasTenantInvitationScope(existing()) && existing().role == 'field_worker' && hasOrgScope(existing()))
       );
     }
 
-    // 3. Immutable Audit Logs (Create-only, Admin/State Incharge read)
+    // 3. Immutable Audit Logs (Create-only, Admin/State Incharge read within own Admin Tenant)
     match /audit_logs/{logId} {
-      allow get: if isVerifiedUser() && isValidId(logId) && isAdminOrStateIncharge();
-      allow list: if isVerifiedUser() && isAdminOrStateIncharge();
+      allow get: if isVerifiedUser() && isValidId(logId) && isAdminOrStateIncharge() && hasAuditTenantScope(existing());
+      allow list: if isVerifiedUser() && isAdminOrStateIncharge() && hasAuditTenantListScope(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(logId) &&
         isValidAuditLog(incoming()) &&
+        hasTenantCreateScope(incoming()) &&
         isActiveUser();
       allow update, delete: if false;
     }
@@ -1281,6 +1377,7 @@ service cloud.firestore {
         canWriteForm('directory') &&
         isValidBeneficiary(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         hasOrgScope(incoming()) &&
@@ -1298,9 +1395,10 @@ service cloud.firestore {
           'cluster', 'gramPanchayat', 'samagraId', 'mobileNo', 'hamletTola',
           'headOfHH', 'organizationId', 'organizationName', 'projectId', 'projectName',
           'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
-          'villageName', 'month', 'entryDate', 'updatedAt'
+          'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
+        preservesTenantScope() &&
         preservesScopeForFieldWorker() &&
         hasOrgScope(incoming()) &&
         hasProjectScope(incoming()) &&
@@ -1309,6 +1407,7 @@ service cloud.firestore {
         isValidId(recordId) &&
         canWriteForm('directory') &&
         isManagerOrAbove() &&
+        hasTenantScope(existing()) &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
         hasEditVillageScope(existing().village);
@@ -1323,6 +1422,7 @@ service cloud.firestore {
         canWriteForm('cra') &&
         isValidCRAActivity(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         hasOrgScope(incoming()) &&
@@ -1341,9 +1441,10 @@ service cloud.firestore {
           'unit1Name', 'unit1Value', 'unit2Name', 'unit2Value', 'unit3Name',
           'unit3Value', 'remark', 'organizationId', 'organizationName', 'projectId',
           'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
-          'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
+          'clusterName', 'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
+        preservesTenantScope() &&
         preservesScopeForFieldWorker() &&
         hasOrgScope(incoming()) &&
         hasProjectScope(incoming()) &&
@@ -1352,6 +1453,7 @@ service cloud.firestore {
         isValidId(recordId) &&
         canWriteForm('cra') &&
         isManagerOrAbove() &&
+        hasTenantScope(existing()) &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
         hasEditVillageScope(existing().village);
@@ -1366,6 +1468,7 @@ service cloud.firestore {
         canWriteForm('trainings') &&
         isValidTraining(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         hasOrgScope(incoming()) &&
@@ -1384,9 +1487,10 @@ service cloud.firestore {
           'dateOfTrainingMeeting', 'year', 'beneficiaryType', 'agenda', 'remarks',
           'organizationId', 'organizationName', 'projectId', 'projectName',
           'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
-          'villageName', 'month', 'entryDate', 'updatedAt'
+          'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
+        preservesTenantScope() &&
         preservesScopeForFieldWorker() &&
         hasOrgScope(incoming()) &&
         hasProjectScope(incoming()) &&
@@ -1395,6 +1499,7 @@ service cloud.firestore {
         isValidId(recordId) &&
         canWriteForm('trainings') &&
         isManagerOrAbove() &&
+        hasTenantScope(existing()) &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
         hasEditVillageScope(existing().village);
@@ -1409,6 +1514,7 @@ service cloud.firestore {
         canWriteForm('nutrition') &&
         isValidNutritionLog(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         hasOrgScope(incoming()) &&
@@ -1426,9 +1532,10 @@ service cloud.firestore {
           'gender', 'beneficiaryType', 'year', 'season', 'theme', 'activityName',
           'areaHa', 'remark', 'organizationId', 'organizationName', 'projectId',
           'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
-          'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
+          'clusterName', 'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
+        preservesTenantScope() &&
         preservesScopeForFieldWorker() &&
         hasOrgScope(incoming()) &&
         hasProjectScope(incoming()) &&
@@ -1437,6 +1544,7 @@ service cloud.firestore {
         isValidId(recordId) &&
         canWriteForm('nutrition') &&
         isManagerOrAbove() &&
+        hasTenantScope(existing()) &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
         hasEditVillageScope(existing().village);
@@ -1451,6 +1559,7 @@ service cloud.firestore {
         canWriteForm('convergence') &&
         isValidConvergence(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         hasOrgScope(incoming()) &&
@@ -1473,9 +1582,10 @@ service cloud.firestore {
           'workCompletionDate', 'completionYear', 'actualExpenses', 'evidencePhoto',
           'evidenceProceedings', 'evidenceLetter', 'organizationId', 'organizationName',
           'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
-          'blockName', 'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
+          'blockName', 'clusterName', 'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
+        preservesTenantScope() &&
         preservesScopeForFieldWorker() &&
         hasOrgScope(incoming()) &&
         hasProjectScope(incoming()) &&
@@ -1484,6 +1594,7 @@ service cloud.firestore {
         isValidId(recordId) &&
         canWriteForm('convergence') &&
         isManagerOrAbove() &&
+        hasTenantScope(existing()) &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
         hasEditVillageScope(existing().village);
@@ -1498,6 +1609,7 @@ service cloud.firestore {
         canWriteForm('sprinkler') &&
         isValidSprinkler(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         hasOrgScope(incoming()) &&
@@ -1517,9 +1629,10 @@ service cloud.firestore {
           'areaCoveredHac', 'photo1', 'photo2', 'relatedDocuments',
           'organizationId', 'organizationName', 'projectId', 'projectName',
           'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
-          'villageName', 'month', 'entryDate', 'updatedAt'
+          'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
+        preservesTenantScope() &&
         preservesScopeForFieldWorker() &&
         hasOrgScope(incoming()) &&
         hasProjectScope(incoming()) &&
@@ -1528,6 +1641,7 @@ service cloud.firestore {
         isValidId(recordId) &&
         canWriteForm('sprinkler') &&
         isManagerOrAbove() &&
+        hasTenantScope(existing()) &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
         hasEditVillageScope(existing().village);
@@ -1542,6 +1656,7 @@ service cloud.firestore {
         canWriteForm('ffs') &&
         isValidFFSLog(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         hasOrgScope(incoming()) &&
@@ -1561,9 +1676,10 @@ service cloud.firestore {
           'totalPresenceIncludingPrevious', 'totalPresenceInExposureVisit',
           'nameOfCrop', 'topicOfFFS', 'organizationId', 'organizationName',
           'projectId', 'projectName', 'stateName', 'districtName', 'tehsilName',
-          'blockName', 'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
+          'blockName', 'clusterName', 'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
+        preservesTenantScope() &&
         preservesScopeForFieldWorker() &&
         hasOrgScope(incoming()) &&
         hasProjectScope(incoming()) &&
@@ -1572,6 +1688,7 @@ service cloud.firestore {
         isValidId(recordId) &&
         canWriteForm('ffs') &&
         isManagerOrAbove() &&
+        hasTenantScope(existing()) &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
         hasEditVillageScope(existing().village);
@@ -1586,6 +1703,7 @@ service cloud.firestore {
         canWriteForm('vdc') &&
         isValidVDCMeeting(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         hasOrgScope(incoming()) &&
@@ -1604,9 +1722,10 @@ service cloud.firestore {
           'agenda', 'decisionTaken', 'activityImplementation',
           'organizationId', 'organizationName', 'projectId', 'projectName',
           'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
-          'villageName', 'month', 'entryDate', 'updatedAt'
+          'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
+        preservesTenantScope() &&
         preservesScopeForFieldWorker() &&
         hasOrgScope(incoming()) &&
         hasProjectScope(incoming()) &&
@@ -1615,6 +1734,7 @@ service cloud.firestore {
         isValidId(recordId) &&
         canWriteForm('vdc') &&
         isManagerOrAbove() &&
+        hasTenantScope(existing()) &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
         hasEditVillageScope(existing().village);
@@ -1629,6 +1749,7 @@ service cloud.firestore {
         canWriteForm('cropDemo') &&
         isValidCropDemoRecord(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         hasOrgScope(incoming()) &&
@@ -1667,9 +1788,10 @@ service cloud.firestore {
           'sellValue', 'netProfit', 'photo1', 'photo2', 'relatedDocuments',
           'organizationId', 'organizationName', 'projectId', 'projectName',
           'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
-          'villageName', 'month', 'entryDate', 'updatedAt'
+          'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
+        preservesTenantScope() &&
         preservesScopeForFieldWorker() &&
         hasOrgScope(incoming()) &&
         hasProjectScope(incoming()) &&
@@ -1678,6 +1800,7 @@ service cloud.firestore {
         isValidId(recordId) &&
         canWriteForm('cropDemo') &&
         isManagerOrAbove() &&
+        hasTenantScope(existing()) &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
         hasEditVillageScope(existing().village);
@@ -1692,6 +1815,7 @@ service cloud.firestore {
         canWriteForm('waterBudget') &&
         isValidWaterBudget(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         hasOrgScope(incoming()) &&
@@ -1713,9 +1837,10 @@ service cloud.firestore {
           'finalWaterBalance', 'rabiWaterIndex', 'status', 'budgetData',
           'organizationId', 'organizationName', 'projectId', 'projectName',
           'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
-          'villageName', 'month', 'entryDate', 'updatedAt'
+          'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
+        preservesTenantScope() &&
         preservesScopeForFieldWorker() &&
         hasOrgScope(incoming()) &&
         hasProjectScope(incoming()) &&
@@ -1724,6 +1849,7 @@ service cloud.firestore {
         isValidId(recordId) &&
         canWriteForm('waterBudget') &&
         isManagerOrAbove() &&
+        hasTenantScope(existing()) &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
         hasEditVillageScope(existing().village);
@@ -1738,6 +1864,7 @@ service cloud.firestore {
         canWriteForm('netPlan') &&
         isValidNetPlan(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         hasOrgScope(incoming()) &&
@@ -1755,9 +1882,10 @@ service cloud.firestore {
           'totalAreaHa', 'irrigatedLandHa', 'unirrigatedLandHa', 'wastelandHa',
           'netPlanData', 'organizationId', 'organizationName', 'projectId',
           'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
-          'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
+          'clusterName', 'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
+        preservesTenantScope() &&
         preservesScopeForFieldWorker() &&
         hasOrgScope(incoming()) &&
         hasProjectScope(incoming()) &&
@@ -1766,6 +1894,7 @@ service cloud.firestore {
         isValidId(recordId) &&
         canWriteForm('netPlan') &&
         isManagerOrAbove() &&
+        hasTenantScope(existing()) &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
         hasEditVillageScope(existing().village);
@@ -1780,6 +1909,7 @@ service cloud.firestore {
         canWriteForm('rainfall') &&
         isValidRainfallLog(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         hasOrgScope(incoming()) &&
@@ -1801,9 +1931,10 @@ service cloud.firestore {
           'departureFromNormalPct', 'observerSignatureDate', 'verifiedByDate',
           'rainfallData', 'organizationId', 'organizationName', 'projectId',
           'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
-          'clusterName', 'villageName', 'entryDate', 'updatedAt'
+          'clusterName', 'villageName', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
+        preservesTenantScope() &&
         preservesScopeForFieldWorker() &&
         hasOrgScope(incoming()) &&
         hasProjectScope(incoming()) &&
@@ -1812,6 +1943,7 @@ service cloud.firestore {
         isValidId(recordId) &&
         canWriteForm('rainfall') &&
         isManagerOrAbove() &&
+        hasTenantScope(existing()) &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
         hasEditVillageScope(existing().village);
@@ -1826,6 +1958,7 @@ service cloud.firestore {
         canWriteForm('dugwell') &&
         isValidDugwellLog(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         hasOrgScope(incoming()) &&
@@ -1846,9 +1979,10 @@ service cloud.firestore {
           'totalDrySiltedWells', 'observerSignature', 'verifiedBy',
           'dugwellData', 'organizationId', 'organizationName', 'projectId',
           'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
-          'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
+          'clusterName', 'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
+        preservesTenantScope() &&
         preservesScopeForFieldWorker() &&
         hasOrgScope(incoming()) &&
         hasProjectScope(incoming()) &&
@@ -1857,6 +1991,7 @@ service cloud.firestore {
         isValidId(recordId) &&
         canWriteForm('dugwell') &&
         isManagerOrAbove() &&
+        hasTenantScope(existing()) &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
         hasEditVillageScope(existing().village);
@@ -1871,6 +2006,7 @@ service cloud.firestore {
         canWriteForm('cropCutting') &&
         isValidCropCuttingLog(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         hasOrgScope(incoming()) &&
@@ -1889,9 +2025,10 @@ service cloud.firestore {
           'avgControlProductivityKgHa', 'productivityGainPct', 'observerName',
           'cropCuttingData', 'organizationId', 'organizationName', 'projectId',
           'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
-          'clusterName', 'villageName', 'month', 'entryDate', 'updatedAt'
+          'clusterName', 'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&
         canModifyDomainRecord(existing()) &&
+        preservesTenantScope() &&
         preservesScopeForFieldWorker() &&
         hasOrgScope(incoming()) &&
         hasProjectScope(incoming()) &&
@@ -1900,23 +2037,26 @@ service cloud.firestore {
         isValidId(recordId) &&
         canWriteForm('cropCutting') &&
         isManagerOrAbove() &&
+        hasTenantScope(existing()) &&
         hasOrgScope(existing()) &&
         hasProjectScope(existing()) &&
         hasEditVillageScope(existing().village);
     }
 
-    // 13c. Implementing Organizations (Read by active users, created/updated/deleted strictly by Admin)
+    // 13c. Implementing Organizations (Strictly Isolated per Admin Tenant)
     match /organizations/{orgId} {
-      allow get: if isVerifiedUser() && isValidId(orgId) && isActiveUser() && (
-        isAdmin() || !hasAssignedOrg() || orgId == userDoc().organizationId
-      );
+      allow get: if isVerifiedUser() && isValidId(orgId) && isActiveUser() &&
+        hasTenantScope(existing()) && (
+          isAdmin() || !hasAssignedOrg() || orgId == userDoc().organizationId
+        );
       allow list: if isVerifiedUser() && isActiveUser() && (
-        isManagerOrAbove() || resource.data.status in ['Active', 'Inactive']
+        hasTenantListScope(resource.data)
       );
       allow create: if isVerifiedUser() &&
         isValidId(orgId) &&
         isValidOrganization(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         isAdmin() &&
@@ -1924,43 +2064,57 @@ service cloud.firestore {
       allow update: if isVerifiedUser() &&
         isValidId(orgId) &&
         isValidOrganization(incoming()) &&
+        hasTenantScope(existing()) &&
+        preservesTenantScope() &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'code', 'stateName', 'districtName', 'description',
-          'contactPerson', 'contactEmail', 'contactPhone', 'status', 'updatedAt'
+          'contactPerson', 'contactEmail', 'contactPhone', 'status',
+          'ownerAdminUid', 'updatedAt'
         ]) &&
         isAdmin() &&
         canWriteData();
-      allow delete: if isVerifiedUser() && isValidId(orgId) && isAdmin() && canWriteData();
+      allow delete: if isVerifiedUser() && isValidId(orgId) &&
+        isAdmin() && canWriteData() && hasTenantScope(existing());
     }
 
-    // 13d. Managed Dropdown Options (Read by active users, added/deleted by Manager+)
+    // 13d. Managed Dropdown Options (Strictly Isolated per Admin Tenant)
     match /dropdown_options/{optionId} {
-      allow get: if isVerifiedUser() && isValidId(optionId) && isActiveUser();
-      allow list: if isVerifiedUser() && isActiveUser();
+      allow get: if isVerifiedUser() && isValidId(optionId) && isActiveUser() && hasTenantScope(existing());
+      allow list: if isVerifiedUser() && isActiveUser() && hasTenantListScope(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(optionId) &&
         isValidDropdownOption(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         (!('updatedAt' in incoming()) || incoming().updatedAt == request.time) &&
         isManagerOrAbove() &&
         canWriteData();
-      allow update: if false;
-      allow delete: if isVerifiedUser() && isValidId(optionId) && isManagerOrAbove() && canWriteData();
+      allow update: if isVerifiedUser() &&
+        isValidId(optionId) &&
+        isValidDropdownOption(incoming()) &&
+        !('ownerAdminUid' in existing()) &&
+        existing().createdByUid == request.auth.uid &&
+        incoming().ownerAdminUid == userTenantAdminUid() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['ownerAdminUid', 'updatedAt']) &&
+        (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+      allow delete: if isVerifiedUser() && isValidId(optionId) &&
+        isManagerOrAbove() && canWriteData() && hasTenantScope(existing());
     }
 
-    // 13e. Location Directory Master (State, District, Tehsil, Block, Cluster, GP & Village)
+    // 13e. Location Directory Master (Strictly Isolated per Admin Tenant)
     match /location_directory/{entryId} {
-      allow get: if isVerifiedUser() && isValidId(entryId) && isActiveUser();
-      allow list: if isVerifiedUser() && isActiveUser();
+      allow get: if isVerifiedUser() && isValidId(entryId) && isActiveUser() && hasTenantScope(existing());
+      allow list: if isVerifiedUser() && isActiveUser() && hasTenantListScope(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(entryId) &&
         canWriteForm('locationDirectory') &&
         isValidLocationDirectoryEntry(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         isManagerOrAbove();
@@ -1968,46 +2122,60 @@ service cloud.firestore {
         isValidId(entryId) &&
         canWriteForm('locationDirectory') &&
         isValidLocationDirectoryEntry(incoming()) &&
+        hasTenantScope(existing()) &&
+        preservesTenantScope() &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdByEmail == existing().createdByEmail &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'stateName', 'districtName', 'tehsilName', 'blockName',
-          'clusterName', 'gramPanchayat', 'villageName', 'updatedAt'
+          'clusterName', 'gramPanchayat', 'villageName', 'ownerAdminUid', 'updatedAt'
         ]) &&
         isManagerOrAbove();
-      allow delete: if isVerifiedUser() && isValidId(entryId) && isManagerOrAbove() && canWriteForm('locationDirectory');
+      allow delete: if isVerifiedUser() && isValidId(entryId) &&
+        isManagerOrAbove() && canWriteForm('locationDirectory') && hasTenantScope(existing());
     }
 
-    // 14. Projects & Master-Gated Subcollections (Locations & Team)
+    // 14. Projects & Master-Gated Subcollections (Strictly Isolated per Admin Tenant)
     match /projects/{projectId} {
       allow get: if isVerifiedUser() && isValidId(projectId) && isActiveUser() &&
-        hasOrgScope(existing()) && isAssignedProject(projectId);
+        hasTenantScope(existing()) && hasOrgScope(existing()) && isAssignedProject(projectId);
       allow list: if isVerifiedUser() && isActiveUser() && (
-        isAdmin() ||
-        (hasAssignedOrg() && ('organizationId' in resource.data) && resource.data.organizationId == userDoc().organizationId) ||
-        (!hasAssignedOrg() && (isManagerOrAbove() || resource.data.status in ['Active', 'Completed', 'On Hold']))
+        hasTenantListScope(resource.data) ||
+        (!isAdmin() && hasAssignedOrg() && ('organizationId' in resource.data) && resource.data.organizationId == userDoc().organizationId)
       );
       allow create: if isVerifiedUser() &&
         isValidId(projectId) &&
         isValidProject(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         isAdminOrStateIncharge() &&
         canWriteData() &&
-        hasOrgScope(incoming());
+        hasOrgScope(incoming()) &&
+        (
+          !('organizationId' in incoming()) ||
+          incoming().organizationId == null ||
+          incoming().organizationId == '' ||
+          (
+            exists(/databases/$(database)/documents/organizations/$(incoming().organizationId)) &&
+            hasTenantScope(get(/databases/$(database)/documents/organizations/$(incoming().organizationId)).data)
+          )
+        );
       allow update: if isVerifiedUser() &&
         isValidId(projectId) &&
         isValidProject(incoming()) &&
+        hasTenantScope(existing()) &&
+        preservesTenantScope() &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'organizationId', 'organizationName', 'name', 'code', 'stateName',
           'districtName', 'tehsil', 'blockName', 'clusterName', 'villageName',
-          'description', 'status', 'updatedAt'
+          'description', 'status', 'ownerAdminUid', 'updatedAt'
         ]) &&
         isManagerOrAbove() &&
         canWriteData() &&
@@ -2015,7 +2183,7 @@ service cloud.firestore {
         hasOrgScope(incoming()) &&
         isAssignedProject(projectId);
       allow delete: if isVerifiedUser() && isValidId(projectId) &&
-        isAdminOrStateIncharge() && canWriteData() && hasOrgScope(existing());
+        isAdminOrStateIncharge() && canWriteData() && hasTenantScope(existing()) && hasOrgScope(existing());
 
       // Pillar 1 Master Gate: Locations subcollection
       match /locations/{locationId} {
@@ -2023,11 +2191,13 @@ service cloud.firestore {
           isActiveUser() &&
           isAssignedProject(projectId) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          hasTenantScope(get(/databases/$(database)/documents/projects/$(projectId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
         allow list: if isVerifiedUser() && isValidId(projectId) && isActiveUser() &&
           resource.data.projectId == projectId &&
           isAssignedProject(projectId) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          hasTenantScope(get(/databases/$(database)/documents/projects/$(projectId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
         allow create: if isVerifiedUser() &&
           isValidId(projectId) &&
@@ -2040,6 +2210,7 @@ service cloud.firestore {
           canWriteData() &&
           isAssignedProject(projectId) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          hasTenantScope(get(/databases/$(database)/documents/projects/$(projectId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
         allow update: if isVerifiedUser() &&
           isValidId(projectId) &&
@@ -2057,26 +2228,30 @@ service cloud.firestore {
           canWriteData() &&
           isAssignedProject(projectId) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          hasTenantScope(get(/databases/$(database)/documents/projects/$(projectId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
         allow delete: if isVerifiedUser() && isValidId(projectId) && isValidId(locationId) &&
           isManagerOrAbove() &&
           canWriteData() &&
           isAssignedProject(projectId) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          hasTenantScope(get(/databases/$(database)/documents/projects/$(projectId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
       }
 
-      // Pillar 1 Master Gate: Team subcollection (contains staff emails -> restricted to Manager+)
+      // Pillar 1 Master Gate: Team subcollection (contains staff emails -> restricted to Manager+ in own tenant)
       match /team/{memberId} {
         allow get: if isVerifiedUser() && isValidId(projectId) && isValidId(memberId) &&
           isManagerOrAbove() &&
           isAssignedProject(projectId) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          hasTenantScope(get(/databases/$(database)/documents/projects/$(projectId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
         allow list: if isVerifiedUser() && isValidId(projectId) && isManagerOrAbove() &&
           resource.data.projectId == projectId &&
           isAssignedProject(projectId) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          hasTenantScope(get(/databases/$(database)/documents/projects/$(projectId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
         allow create: if isVerifiedUser() &&
           isValidId(projectId) &&
@@ -2090,6 +2265,7 @@ service cloud.firestore {
           isAssignedProject(projectId) &&
           canAssignProjectRole(incoming().role) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          hasTenantScope(get(/databases/$(database)/documents/projects/$(projectId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
         allow update: if isVerifiedUser() &&
           isValidId(projectId) &&
@@ -2109,28 +2285,29 @@ service cloud.firestore {
           isAssignedProject(projectId) &&
           canAssignProjectRole(incoming().role) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          hasTenantScope(get(/databases/$(database)/documents/projects/$(projectId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
         allow delete: if isVerifiedUser() && isValidId(projectId) && isValidId(memberId) &&
           isManagerOrAbove() &&
           canWriteData() &&
           isAssignedProject(projectId) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
+          hasTenantScope(get(/databases/$(database)/documents/projects/$(projectId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
       }
     }
 
-    // 15. Temporary Data Collection Forms & Master-Gated Submissions
+    // 15. Temporary Data Collection Forms & Master-Gated Submissions (Strictly Isolated per Admin Tenant)
     match /custom_forms/{formId} {
       allow get: if isVerifiedUser() && isValidId(formId) && isActiveUser() &&
-        hasOrgScope(existing()) && hasProjectScope(existing()) && (
+        hasTenantScope(existing()) && hasOrgScope(existing()) && hasProjectScope(existing()) && (
           isManagerOrAbove() ||
           (existing().isActive == true && (!('isArchived' in existing()) || existing().isArchived == false))
         );
       allow list: if isVerifiedUser() && isActiveUser() && (
-        isAdmin() ||
-        (hasAssignedProjects() && ('projectId' in resource.data) && resource.data.projectId in userDoc().assignedProjectIds) ||
-        (!hasAssignedProjects() && hasAssignedOrg() && ('organizationId' in resource.data) && resource.data.organizationId == userDoc().organizationId) ||
-        (!hasAssignedProjects() && !hasAssignedOrg() && (isManagerOrAbove() || resource.data.isActive == true))
+        hasTenantListScope(resource.data) ||
+        (!isAdmin() && hasAssignedProjects() && ('projectId' in resource.data) && resource.data.projectId in userDoc().assignedProjectIds) ||
+        (!isAdmin() && !hasAssignedProjects() && hasAssignedOrg() && ('organizationId' in resource.data) && resource.data.organizationId == userDoc().organizationId)
       );
       allow create: if isVerifiedUser() &&
         isValidId(formId) &&
@@ -2139,17 +2316,21 @@ service cloud.firestore {
         isValidId(incoming().projectId) &&
         (!('isArchived' in incoming()) || incoming().isArchived == false) &&
         incoming().createdByUid == request.auth.uid &&
+        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         isDesignerRole() &&
         hasOrgScope(incoming()) &&
         isAssignedProject(incoming().projectId) &&
         exists(/databases/$(database)/documents/projects/$(incoming().projectId)) &&
+        hasTenantScope(get(/databases/$(database)/documents/projects/$(incoming().projectId)).data) &&
         hasOrgScope(get(/databases/$(database)/documents/projects/$(incoming().projectId)).data);
       allow update: if isVerifiedUser() &&
         isValidId(formId) &&
         canWriteForm('tempForms') &&
         isValidCustomForm(incoming()) &&
+        hasTenantScope(existing()) &&
+        preservesTenantScope() &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdByEmail == existing().createdByEmail &&
         incoming().createdByRole == existing().createdByRole &&
@@ -2166,7 +2347,7 @@ service cloud.firestore {
             incoming().projectId == existing().projectId &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'isArchived', 'isActive', 'archivedAt', 'archivedByUid',
-              'archivedByEmail', 'updatedAt'
+              'archivedByEmail', 'ownerAdminUid', 'updatedAt'
             ]) &&
             (
               (
@@ -2188,26 +2369,35 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'organizationId', 'organizationName',
               'projectId', 'projectName', 'title', 'description', 'fields',
-              'isActive', 'expiresAt', 'updatedAt'
+              'isActive', 'expiresAt', 'ownerAdminUid', 'updatedAt'
             ]) &&
             (
               incoming().projectId == existing().projectId ||
               (
                 (existing().projectId == null || existing().projectId == '') &&
                 isValidId(incoming().projectId) &&
-                exists(/databases/$(database)/documents/projects/$(incoming().projectId))
+                exists(/databases/$(database)/documents/projects/$(incoming().projectId)) &&
+                hasTenantScope(get(/databases/$(database)/documents/projects/$(incoming().projectId)).data)
               )
             )
+          ) ||
+          // Action 3: Legacy tenant ownership backfill
+          (
+            !('ownerAdminUid' in existing()) &&
+            existing().createdByUid == request.auth.uid &&
+            incoming().ownerAdminUid == userTenantAdminUid() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['ownerAdminUid', 'updatedAt'])
           )
         );
       allow delete: if isVerifiedUser() && isValidId(formId) && isDesignerRole() && canWriteForm('tempForms') &&
-        hasOrgScope(existing()) && isAssignedProject(existing().projectId);
+        hasTenantScope(existing()) && hasOrgScope(existing()) && isAssignedProject(existing().projectId);
 
       // Pillar 1 Master Gate: Submissions subcollection
       match /submissions/{submissionId} {
         allow get: if isVerifiedUser() && isValidId(formId) && isValidId(submissionId) &&
           isActiveUser() &&
           exists(/databases/$(database)/documents/custom_forms/$(formId)) &&
+          hasTenantScope(get(/databases/$(database)/documents/custom_forms/$(formId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/custom_forms/$(formId)).data) &&
           hasProjectScope(get(/databases/$(database)/documents/custom_forms/$(formId)).data) && (
             isManagerOrAbove() ||
@@ -2218,6 +2408,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && isValidId(formId) && isActiveUser() &&
           resource.data.formId == formId &&
           exists(/databases/$(database)/documents/custom_forms/$(formId)) &&
+          hasTenantScope(get(/databases/$(database)/documents/custom_forms/$(formId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/custom_forms/$(formId)).data) &&
           hasProjectScope(get(/databases/$(database)/documents/custom_forms/$(formId)).data) && (
             isManagerOrAbove() ||
@@ -2235,6 +2426,7 @@ service cloud.firestore {
           hasProjectScope(incoming()) &&
           hasEditVillageScope(incoming().village) &&
           exists(/databases/$(database)/documents/custom_forms/$(formId)) &&
+          hasTenantScope(get(/databases/$(database)/documents/custom_forms/$(formId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/custom_forms/$(formId)).data) &&
           hasProjectScope(get(/databases/$(database)/documents/custom_forms/$(formId)).data) &&
           get(/databases/$(database)/documents/custom_forms/$(formId)).data.isActive == true &&
@@ -2247,6 +2439,7 @@ service cloud.firestore {
           isDesignerRole() &&
           canWriteForm('tempForms') &&
           exists(/databases/$(database)/documents/custom_forms/$(formId)) &&
+          hasTenantScope(get(/databases/$(database)/documents/custom_forms/$(formId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/custom_forms/$(formId)).data) &&
           hasProjectScope(get(/databases/$(database)/documents/custom_forms/$(formId)).data);
       }

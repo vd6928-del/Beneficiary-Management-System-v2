@@ -43,6 +43,7 @@ import {
   listInvitationsForActor,
   listUsersForActor,
   recordAuditLog,
+  resolveTenantAdminUid,
   updateUserSecurityProfile,
 } from '../db/users';
 import { formatFirestoreUserMessage } from '../services/firestoreService';
@@ -75,6 +76,7 @@ export default function SecurityAccessPanel() {
   );
   const canAssignMembers = (canManageUsers || canManageFieldWorkers) && assignableRoles.length > 0;
   const canViewAuditLogs = Boolean(permissions?.canViewAuditLogs);
+  const tenantAdminUid = profile ? resolveTenantAdminUid(profile) : '';
 
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [invitations, setInvitations] = useState<RoleInvitation[]>([]);
@@ -131,13 +133,15 @@ export default function SecurityAccessPanel() {
   }, [isPmScopedMode, isActorOrgLocked, profile?.organizationId, assignableRoles, inviteRole]);
 
   const fetchSecurityData = useCallback(async () => {
-    if (!profile) return;
+    if (!profile || !tenantAdminUid) return;
     setLoading(true);
     try {
       const [userList, invitationList, logsList] = await Promise.all([
         listUsersForActor(profile),
         listInvitationsForActor(profile),
-        canViewAuditLogs ? listAuditLogs(100) : Promise.resolve([] as AuditLogEntry[]),
+        canViewAuditLogs
+          ? listAuditLogs(tenantAdminUid, 100)
+          : Promise.resolve([] as AuditLogEntry[]),
       ]);
       setUsers(userList);
       setInvitations(invitationList);
@@ -154,7 +158,7 @@ export default function SecurityAccessPanel() {
     } finally {
       setLoading(false);
     }
-  }, [profile, canViewAuditLogs]);
+  }, [profile, tenantAdminUid, canViewAuditLogs]);
 
   useEffect(() => {
     fetchSecurityData();
@@ -300,6 +304,7 @@ export default function SecurityAccessPanel() {
             ? []
             : inviteVillages,
         invitedByUid: profile.uid,
+        ownerAdminUid: tenantAdminUid,
       });
 
       const accessSummary =
@@ -315,6 +320,7 @@ export default function SecurityAccessPanel() {
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'INVITE_USER',
         resourceType: 'user_security',
         resourceId: normalizedEmail,
@@ -428,6 +434,7 @@ export default function SecurityAccessPanel() {
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'ROLE_CHANGE',
         resourceType: 'user_security',
         resourceId: updated.id,
@@ -475,6 +482,7 @@ export default function SecurityAccessPanel() {
         actorUid: profile.uid,
         actorEmail: profile.email,
         actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
         action: 'ROLE_CHANGE',
         resourceType: 'user_security',
         resourceId: updated.id,

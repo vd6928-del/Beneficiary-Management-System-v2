@@ -55,6 +55,7 @@ export interface AuditGeoActor {
   uid: string;
   email: string;
   role: SecurityRole;
+  ownerAdminUid?: string | null;
   organizationId?: string | null;
   organizationName?: string | null;
   stateName?: string | null;
@@ -63,6 +64,7 @@ export interface AuditGeoActor {
 }
 
 export interface RecordAuditGeoPayload {
+  ownerAdminUid: string;
   createdByUid: string;
   createdByEmail: string;
   role: SecurityRole;
@@ -190,7 +192,14 @@ export function buildAuditGeoMetadata(
         .slice(0, 20)
     : [];
 
+  const ownerAdminUid = sanitizeDocId(
+    typeof actor.ownerAdminUid === 'string' && actor.ownerAdminUid.trim()
+      ? actor.ownerAdminUid.trim()
+      : actor.uid
+  );
+
   return {
+    ownerAdminUid,
     createdByUid: sanitizeDocId(actor.uid),
     createdByEmail: actor.email.trim().toLowerCase().slice(0, 200),
     role: actor.role,

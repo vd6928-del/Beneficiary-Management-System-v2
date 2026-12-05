@@ -18,6 +18,7 @@ import type { OrganizationRecord } from '../types';
 function serializeOrganization(id: string, row: Record<string, any>): OrganizationRecord {
   return {
     id,
+    ownerAdminUid: row.ownerAdminUid ? String(row.ownerAdminUid) : '',
     name: String(row.name || ''),
     code: String(row.code || ''),
     description: String(row.description || ''),
@@ -34,9 +35,13 @@ function serializeOrganization(id: string, row: Record<string, any>): Organizati
   };
 }
 
-export async function listOrganizations(): Promise<OrganizationRecord[]> {
+export async function listOrganizations(
+  ownerAdminUid: string
+): Promise<OrganizationRecord[]> {
+  const cleanTenantUid = ownerAdminUid?.trim() ? sanitizeDocId(ownerAdminUid) : '';
+  if (!cleanTenantUid) return [];
   const docs = await fetchFirestoreDocuments('organizations', {
-    filters: [{ field: 'status', op: 'in', value: ['Active', 'Inactive'] }],
+    filters: [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid }],
     orderByField: 'createdAt',
     orderDirection: 'desc',
   });
@@ -44,13 +49,19 @@ export async function listOrganizations(): Promise<OrganizationRecord[]> {
 }
 
 export function subscribeOrganizations(
+  ownerAdminUid: string,
   onData: (orgs: OrganizationRecord[]) => void,
   onError?: (error: unknown) => void
 ): Unsubscribe {
+  const cleanTenantUid = ownerAdminUid?.trim() ? sanitizeDocId(ownerAdminUid) : '';
+  if (!cleanTenantUid) {
+    onData([]);
+    return () => {};
+  }
   return subscribeFirestoreDocuments(
     'organizations',
     {
-      filters: [{ field: 'status', op: 'in', value: ['Active', 'Inactive'] }],
+      filters: [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid }],
       orderByField: 'createdAt',
       orderDirection: 'desc',
     },
@@ -60,6 +71,7 @@ export function subscribeOrganizations(
 }
 
 export async function createOrganizationRecord(params: {
+  ownerAdminUid?: string;
   name: string;
   code: string;
   stateName: string;
@@ -79,6 +91,7 @@ export async function createOrganizationRecord(params: {
     .slice(0, 60);
 
   const saved = await addFirestoreDocument('organizations', {
+    ownerAdminUid: sanitizeDocId(params.ownerAdminUid || params.createdByUid),
     name: params.name.trim().slice(0, 200),
     code: cleanCode,
     stateName: (params.stateName.trim() || 'Madhya Pradesh').slice(0, 120),

@@ -34,6 +34,7 @@ import {
   deleteLocationDirectoryEntry,
   updateLocationDirectoryEntry,
 } from '../db/locationDirectory';
+import { resolveTenantAdminUid } from '../db/users';
 import {
   INDIA_STATES_AND_UTS,
   getReferenceDistrictsForState,
@@ -843,8 +844,10 @@ export default function LocationDirectory({
     setSaving(true);
     setNotice(null);
     try {
+      const tenantAdminUid = resolveTenantAdminUid(profile);
       await createLocationDirectoryEntriesBatch(
         rowsToSave.map((r) => ({
+          ownerAdminUid: tenantAdminUid,
           stateName: r.stateName.trim(),
           districtName: r.districtName.trim(),
           tehsilName: r.tehsilName.trim(),

@@ -46,6 +46,22 @@ const INITIAL_ADMIN_EMAIL = APP_OWNER_EMAIL;
 
 export type DbUser = UserProfile;
 
+export function resolveTenantAdminUid(
+  user:
+    | { uid?: string | null; ownerAdminUid?: string | null }
+    | null
+    | undefined
+): string {
+  if (!user) return '';
+  if (typeof user.ownerAdminUid === 'string' && user.ownerAdminUid.trim()) {
+    return sanitizeDocId(user.ownerAdminUid.trim());
+  }
+  if (typeof user.uid === 'string' && user.uid.trim()) {
+    return sanitizeDocId(user.uid.trim());
+  }
+  return '';
+}
+
 export function isAppOwnerUser(
   user:
     | { email?: string | null; role?: SecurityRole | string | null; isActive?: boolean }
@@ -183,6 +199,12 @@ function serializeUser(id: string, data: Record<string, any>): DbUser {
       : [],
     hasOwnAdminAccount,
     activeAccountMode,
+    ownerAdminUid:
+      typeof data.ownerAdminUid === 'string' && data.ownerAdminUid.trim()
+        ? data.ownerAdminUid.trim()
+        : safeRole === 'admin' && activeAccountMode === 'own_admin'
+          ? String(data.uid || id)
+          : undefined,
     isActive: data.isActive !== false,
     lastLoginAt: toIsoString(data.lastLoginAt),
     createdAt: toIsoString(data.createdAt),
@@ -228,6 +250,10 @@ function serializeInvitation(id: string, data: Record<string, any>): RoleInvitat
       ? sanitizeVillages(data.assignedVillages)
       : [],
     invitedByUid: String(data.invitedByUid || ''),
+    ownerAdminUid:
+      typeof data.ownerAdminUid === 'string' && data.ownerAdminUid.trim()
+        ? data.ownerAdminUid.trim()
+        : String(data.invitedByUid || ''),
     createdAt: toIsoString(data.createdAt),
   };
 }
@@ -285,13 +311,29 @@ export async function touchUserLogin(params: {
     if (existingData.isActive === false) {
       return serializeUser(snap.id, existingData);
     }
-    await updateDoc(userRef, {
+    const loginUpdate: Record<string, unknown> = {
       email: normalizedEmail,
       displayName: existingData.displayName || fallbackName,
       photoUrl: photoUrl ?? existingData.photoUrl ?? null,
       lastLoginAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+
+    if (!existingData.ownerAdminUid) {
+      if (existingData.role === 'admin' && existingData.activeAccountMode !== 'assigned_role') {
+        loginUpdate.ownerAdminUid = uid;
+      } else {
+        const inv = await getRoleInvitationForEmail(normalizedEmail);
+        if (inv) {
+          const derivedOwner = inv.ownerAdminUid || inv.invitedByUid;
+          if (derivedOwner) {
+            loginUpdate.ownerAdminUid = sanitizeDocId(derivedOwner);
+          }
+        }
+      }
+    }
+
+    await updateDoc(userRef, loginUpdate);
     const refreshed = await getDoc(userRef);
     return serializeUser(refreshed.id, refreshed.data() || existingData);
   } catch (error) {
@@ -354,6 +396,7 @@ export async function createOrActivateOwnAdminAccount(params: {
         assignedVillages: [],
         hasOwnAdminAccount: true,
         activeAccountMode: 'own_admin',
+        ownerAdminUid: uid,
         lastLoginAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -380,6 +423,7 @@ export async function createOrActivateOwnAdminAccount(params: {
       assignedVillages: [],
       hasOwnAdminAccount: true,
       activeAccountMode: 'own_admin',
+      ownerAdminUid: uid,
       isActive: true,
       lastLoginAt: serverTimestamp(),
       createdAt: serverTimestamp(),
@@ -447,6 +491,9 @@ export async function createOrActivateAssignedRoleAccount(params: {
           ? existingData.hasOwnAdminAccount
           : existingData.role === 'admin' && existingData.activeAccountMode !== 'assigned_role';
 
+      const resolvedOwnerAdminUid = sanitizeDocId(
+        inv.ownerAdminUid || inv.invitedByUid || uid
+      );
       const updatePayload: Record<string, unknown> = {
         displayName: existingData.displayName || resolvedDisplayName,
         mobileNo:
@@ -463,6 +510,7 @@ export async function createOrActivateAssignedRoleAccount(params: {
         assignedProjectIds,
         assignedVillages,
         activeAccountMode: 'assigned_role',
+        ownerAdminUid: resolvedOwnerAdminUid,
         lastLoginAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -478,6 +526,9 @@ export async function createOrActivateAssignedRoleAccount(params: {
       return serializeUser(refreshed.id, refreshed.data() || existingData);
     }
 
+    const resolvedOwnerAdminUid = sanitizeDocId(
+      inv.ownerAdminUid || inv.invitedByUid || uid
+    );
     await setDoc(userRef, {
       uid,
       email: normalizedEmail,
@@ -496,6 +547,7 @@ export async function createOrActivateAssignedRoleAccount(params: {
       assignedVillages,
       hasOwnAdminAccount: Boolean(params.preserveOwnAdminFlag),
       activeAccountMode: 'assigned_role',
+      ownerAdminUid: resolvedOwnerAdminUid,
       isActive: true,
       lastLoginAt: serverTimestamp(),
       createdAt: serverTimestamp(),
@@ -540,8 +592,10 @@ export async function getOrCreateUser(params: {
   });
 }
 
-export async function listAllUsers(): Promise<DbUser[]> {
+export async function listUsersForTenant(ownerAdminUid: string): Promise<DbUser[]> {
+  const tenantUid = sanitizeDocId(ownerAdminUid);
   const docs = await fetchFirestoreDocuments('users', {
+    filters: [{ field: 'ownerAdminUid', op: '==', value: tenantUid }],
     orderByField: 'createdAt',
     orderDirection: 'desc',
   });
@@ -549,19 +603,23 @@ export async function listAllUsers(): Promise<DbUser[]> {
 }
 
 export async function listUsersForActor(actor: DbUser): Promise<DbUser[]> {
-  const all = await listAllUsers();
-  if (actor.role === 'admin') return all;
+  const tenantUid = resolveTenantAdminUid(actor);
+  const all = await listUsersForTenant(tenantUid);
+  const hasSelf = all.some((u) => u.uid === actor.uid);
+  const tenantUsers = hasSelf ? all : [actor, ...all];
+
+  if (actor.role === 'admin') return tenantUsers;
 
   const actorOrgId = actor.organizationId?.trim() || null;
   const actorProjectIds = actor.assignedProjectIds || [];
 
   if (actor.role === 'state_incharge') {
-    if (!actorOrgId) return all;
-    return all.filter((u) => !u.organizationId || u.organizationId === actorOrgId);
+    if (!actorOrgId) return tenantUsers;
+    return tenantUsers.filter((u) => !u.organizationId || u.organizationId === actorOrgId);
   }
 
   if (actor.role === 'project_manager') {
-    return all.filter((u) => {
+    return tenantUsers.filter((u) => {
       if (u.role !== 'field_worker') return false;
       if (actorOrgId && u.organizationId && u.organizationId !== actorOrgId) return false;
       if (actorProjectIds.length > 0 && u.assignedProjectIds && u.assignedProjectIds.length > 0) {
@@ -571,11 +629,13 @@ export async function listUsersForActor(actor: DbUser): Promise<DbUser[]> {
     });
   }
 
-  return all.filter((u) => u.uid === actor.uid);
+  return tenantUsers.filter((u) => u.uid === actor.uid);
 }
 
-export async function listRoleInvitations(): Promise<RoleInvitation[]> {
+export async function listRoleInvitations(ownerAdminUid: string): Promise<RoleInvitation[]> {
+  const tenantUid = sanitizeDocId(ownerAdminUid);
   const docs = await fetchFirestoreDocuments('role_invitations', {
+    filters: [{ field: 'ownerAdminUid', op: '==', value: tenantUid }],
     orderByField: 'createdAt',
     orderDirection: 'desc',
   });
@@ -583,14 +643,15 @@ export async function listRoleInvitations(): Promise<RoleInvitation[]> {
 }
 
 export async function listInvitationsForActor(actor: DbUser): Promise<RoleInvitation[]> {
+  const tenantUid = resolveTenantAdminUid(actor);
   if (actor.role === 'admin') {
-    return listRoleInvitations();
+    return listRoleInvitations(tenantUid);
   }
   const actorOrgId = actor.organizationId?.trim() || null;
   const actorProjectIds = actor.assignedProjectIds || [];
 
   if (actor.role === 'state_incharge') {
-    const all = await listRoleInvitations();
+    const all = await listRoleInvitations(tenantUid);
     return all.filter(
       (inv) =>
         inv.role !== 'admin' &&
@@ -600,7 +661,10 @@ export async function listInvitationsForActor(actor: DbUser): Promise<RoleInvita
 
   if (actor.role === 'project_manager') {
     const docs = await fetchFirestoreDocuments('role_invitations', {
-      filters: [{ field: 'role', op: '==', value: 'field_worker' }],
+      filters: [
+        { field: 'ownerAdminUid', op: '==', value: tenantUid },
+        { field: 'role', op: '==', value: 'field_worker' },
+      ],
       orderByField: 'createdAt',
       orderDirection: 'desc',
     });
@@ -621,6 +685,23 @@ export async function listInvitationsForActor(actor: DbUser): Promise<RoleInvita
   return [];
 }
 
+async function findTenantUserByEmail(
+  ownerAdminUid: string,
+  normalizedEmail: string
+): Promise<DbUser | null> {
+  const tenantUid = sanitizeDocId(ownerAdminUid);
+  const q = query(
+    collection(db, 'users'),
+    where('ownerAdminUid', '==', tenantUid),
+    where('email', '==', normalizedEmail),
+    limit(1)
+  );
+  const snap = await getDocs(q);
+  if (snap.empty) return null;
+  const d = snap.docs[0];
+  return serializeUser(d.id, d.data());
+}
+
 export async function inviteOrUpdateUserRole(params: {
   email: string;
   displayName: string;
@@ -635,8 +716,10 @@ export async function inviteOrUpdateUserRole(params: {
   districtName: string;
   assignedVillages: string[];
   invitedByUid: string;
+  ownerAdminUid?: string;
 }) {
   const normalizedEmail = params.email.trim().toLowerCase();
+  const tenantUid = sanitizeDocId(params.ownerAdminUid || params.invitedByUid);
   const cleanVillages =
     params.role === 'field_worker'
       ? sanitizeVillages(params.assignedVillages)
@@ -663,18 +746,24 @@ export async function inviteOrUpdateUserRole(params: {
     params.role === 'admin' ? [] : sanitizeThemesList(params.assignedThemes ?? []);
 
   try {
-    const existingQ = query(
-      collection(db, 'users'),
-      where('email', '==', normalizedEmail),
-      limit(1)
-    );
-    const existingSnap = await getDocs(existingQ);
+    const existingUser = await findTenantUserByEmail(tenantUid, normalizedEmail);
 
     // Always persist/update role_invitations so users can switch between
     // their Own Admin Account and their Assigned Role anytime.
     const emailKey = emailToDocId(normalizedEmail);
     const invRef = doc(db, 'role_invitations', emailKey);
-    const invSnap = await getDoc(invRef);
+    let invExists = false;
+    try {
+      const invSnap = await getDoc(invRef);
+      invExists = invSnap.exists();
+    } catch (invErr: any) {
+      if (invErr?.code === 'permission-denied') {
+        throw new Error(
+          'This email address already has an active role assignment under another Administrator workspace.'
+        );
+      }
+      throw invErr;
+    }
 
     const invCommon = {
       displayName: params.displayName.trim().slice(0, 160),
@@ -689,10 +778,11 @@ export async function inviteOrUpdateUserRole(params: {
       districtName: (params.districtName.trim() || '').slice(0, 120),
       assignedVillages: cleanVillages,
       invitedByUid: sanitizeDocId(params.invitedByUid),
+      ownerAdminUid: tenantUid,
       updatedAt: serverTimestamp(),
     };
 
-    if (invSnap.exists()) {
+    if (invExists) {
       await updateDoc(invRef, invCommon);
     } else {
       await setDoc(invRef, {
@@ -702,9 +792,8 @@ export async function inviteOrUpdateUserRole(params: {
       });
     }
 
-    if (!existingSnap.empty) {
-      const targetDoc = existingSnap.docs[0];
-      const current = serializeUser(targetDoc.id, targetDoc.data());
+    if (existingUser) {
+      const current = existingUser;
 
       // If this user currently holds their own Admin account and is being assigned a
       // non-admin role, keep their own Admin account intact while letting them switch
@@ -718,7 +807,7 @@ export async function inviteOrUpdateUserRole(params: {
       }
 
       if (current.role === 'admin' && current.isActive && params.role !== 'admin') {
-        const all = await listAllUsers();
+        const all = await listUsersForTenant(tenantUid);
         const otherActiveAdmins = all.filter(
           (u) => u.id !== current.id && u.role === 'admin' && u.isActive
         );
@@ -727,7 +816,7 @@ export async function inviteOrUpdateUserRole(params: {
         }
       }
 
-      const targetRef = doc(db, 'users', targetDoc.id);
+      const targetRef = doc(db, 'users', current.id);
       const updatePayload: Record<string, unknown> = {
         displayName: (params.displayName.trim() || current.displayName).slice(0, 160),
         accessMode: cleanAccessMode,
@@ -740,6 +829,7 @@ export async function inviteOrUpdateUserRole(params: {
         districtName: (params.districtName.trim() || current.districtName || '').slice(0, 120),
         assignedVillages: cleanVillages,
         activeAccountMode: 'assigned_role',
+        ownerAdminUid: tenantUid,
         isActive: true,
         updatedAt: serverTimestamp(),
       };
@@ -762,7 +852,10 @@ export async function inviteOrUpdateUserRole(params: {
       invitation: serializeInvitation(saved.id, saved.data() || {}),
     };
   } catch (error: any) {
-    if (error?.message === 'LAST_ADMIN_GUARD') {
+    if (
+      error?.message === 'LAST_ADMIN_GUARD' ||
+      String(error?.message || '').includes('another Administrator workspace')
+    ) {
       throw error;
     }
     handleFirestoreError(error, OperationType.WRITE, 'role_invitations');
@@ -798,13 +891,14 @@ export async function updateUserSecurityProfile(
     const current = serializeUser(snap.id, snap.data());
     const nextRole = updates.role ?? current.role;
     const nextActive = updates.isActive ?? current.isActive;
+    const tenantUid = resolveTenantAdminUid(current);
 
     if (
       current.role === 'admin' &&
       current.isActive &&
       (nextRole !== 'admin' || !nextActive)
     ) {
-      const allUsers = await listAllUsers();
+      const allUsers = await listUsersForTenant(tenantUid);
       const otherActiveAdmins = allUsers.filter(
         (u) => u.id !== targetUserId && u.role === 'admin' && u.isActive
       );
@@ -884,6 +978,7 @@ export async function updateUserSecurityProfile(
           ? updates.districtName.trim().slice(0, 120)
           : current.districtName,
       assignedVillages: nextVillages,
+      ownerAdminUid: tenantUid,
       isActive: nextActive,
       displayName:
         updates.displayName !== undefined
@@ -926,22 +1021,18 @@ export async function syncProjectAssignmentToUser(params: {
   stateName?: string;
   districtName?: string;
   assignedByUid: string;
+  ownerAdminUid?: string;
   replaceVillages?: boolean;
 }) {
   const normalizedEmail = params.email.trim().toLowerCase();
   const cleanProjectId = params.projectId.trim();
   const incomingVillages = sanitizeVillages(params.assignedVillages ?? []);
+  const tenantUid = sanitizeDocId(params.ownerAdminUid || params.assignedByUid);
 
-  const existingQ = query(
-    collection(db, 'users'),
-    where('email', '==', normalizedEmail),
-    limit(1)
-  );
-  const existingSnap = await getDocs(existingQ);
+  const existingUser = await findTenantUserByEmail(tenantUid, normalizedEmail);
 
-  if (!existingSnap.empty) {
-    const targetDoc = existingSnap.docs[0];
-    const current = serializeUser(targetDoc.id, targetDoc.data());
+  if (existingUser) {
+    const current = existingUser;
 
     // If this user owns an independent Admin account and is being assigned a
     // project role, keep their Own Admin account intact and record the project
@@ -992,7 +1083,7 @@ export async function syncProjectAssignmentToUser(params: {
       existingInv = serializeInvitation(invSnap.id, invSnap.data());
     }
   } catch {
-    // Invitation may not exist or not readable
+    // Invitation may not exist or belong to another tenant
   }
 
   const mergedProjectIds = sanitizeProjectIds([
@@ -1020,6 +1111,7 @@ export async function syncProjectAssignmentToUser(params: {
     districtName: params.districtName || existingInv?.districtName || 'Mandla',
     assignedVillages: mergedVillages,
     invitedByUid: params.assignedByUid,
+    ownerAdminUid: tenantUid,
   });
 }
 
@@ -1032,8 +1124,10 @@ export async function recordAuditLog(params: {
   resourceId?: string | null;
   village?: string | null;
   summary: string;
+  ownerAdminUid?: string;
 }) {
   try {
+    const tenantUid = sanitizeDocId(params.ownerAdminUid || params.actorUid);
     await addFirestoreDocument(
       'audit_logs',
       {
@@ -1045,6 +1139,7 @@ export async function recordAuditLog(params: {
         resourceId: params.resourceId ? String(params.resourceId).slice(0, 200) : null,
         village: params.village ? String(params.village).slice(0, 120) : null,
         summary: params.summary.trim().slice(0, 500),
+        ownerAdminUid: tenantUid,
       },
       { includeUpdatedAt: false }
     );
@@ -1054,8 +1149,13 @@ export async function recordAuditLog(params: {
   }
 }
 
-export async function listAuditLogs(limitCount = 100): Promise<AuditLogEntry[]> {
+export async function listAuditLogs(
+  ownerAdminUid: string,
+  limitCount = 100
+): Promise<AuditLogEntry[]> {
+  const tenantUid = sanitizeDocId(ownerAdminUid);
   const docs = await fetchFirestoreDocuments('audit_logs', {
+    filters: [{ field: 'ownerAdminUid', op: '==', value: tenantUid }],
     orderByField: 'createdAt',
     orderDirection: 'desc',
     maxResults: limitCount,
@@ -1072,6 +1172,7 @@ export async function listAuditLogs(limitCount = 100): Promise<AuditLogEntry[]> 
     resourceId: typeof row.resourceId === 'string' ? row.resourceId : null,
     village: typeof row.village === 'string' ? row.village : null,
     summary: String(row.summary || ''),
+    ownerAdminUid: typeof row.ownerAdminUid === 'string' ? row.ownerAdminUid : undefined,
     createdAt: toIsoString(row.createdAt),
   }));
 }

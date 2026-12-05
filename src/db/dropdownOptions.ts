@@ -20,6 +20,7 @@ function serializeDropdownOption(
 ): DropdownOptionRecord {
   return {
     id,
+    ownerAdminUid: row.ownerAdminUid ? String(row.ownerAdminUid) : '',
     fieldKey: String(row.fieldKey || ''),
     value: String(row.value || ''),
     createdByUid: String(row.createdByUid || ''),
@@ -31,9 +32,13 @@ function serializeDropdownOption(
   };
 }
 
-export async function listDropdownOptions(): Promise<DropdownOptionRecord[]> {
+export async function listDropdownOptions(
+  ownerAdminUid: string
+): Promise<DropdownOptionRecord[]> {
+  const cleanTenantUid = ownerAdminUid?.trim() ? sanitizeDocId(ownerAdminUid) : '';
+  if (!cleanTenantUid) return [];
   const docs = await fetchFirestoreDocuments('dropdown_options', {
-    filters: [{ field: 'fieldKey', op: '!=', value: '' }],
+    filters: [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid }],
     orderByField: 'createdAt',
     orderDirection: 'asc',
   });
@@ -41,13 +46,19 @@ export async function listDropdownOptions(): Promise<DropdownOptionRecord[]> {
 }
 
 export function subscribeDropdownOptions(
+  ownerAdminUid: string,
   onData: (options: DropdownOptionRecord[]) => void,
   onError?: (error: unknown) => void
 ): Unsubscribe {
+  const cleanTenantUid = ownerAdminUid?.trim() ? sanitizeDocId(ownerAdminUid) : '';
+  if (!cleanTenantUid) {
+    onData([]);
+    return () => {};
+  }
   return subscribeFirestoreDocuments(
     'dropdown_options',
     {
-      filters: [{ field: 'fieldKey', op: '!=', value: '' }],
+      filters: [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid }],
       orderByField: 'createdAt',
       orderDirection: 'asc',
     },
@@ -57,6 +68,7 @@ export function subscribeDropdownOptions(
 }
 
 export async function addDropdownOptionRecord(params: {
+  ownerAdminUid?: string;
   fieldKey: string;
   value: string;
   createdByUid: string;
@@ -64,6 +76,7 @@ export async function addDropdownOptionRecord(params: {
   createdByRole: SecurityRole;
 }): Promise<DropdownOptionRecord> {
   const saved = await addFirestoreDocument('dropdown_options', {
+    ownerAdminUid: sanitizeDocId(params.ownerAdminUid || params.createdByUid),
     fieldKey: params.fieldKey.trim().slice(0, 120),
     value: params.value.trim().slice(0, 200),
     createdByUid: sanitizeDocId(params.createdByUid),

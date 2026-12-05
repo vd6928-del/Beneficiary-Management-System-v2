@@ -31,6 +31,7 @@ import {
   subscribeDropdownOptions,
 } from '../db/dropdownOptions';
 import { subscribeLocationDirectory } from '../db/locationDirectory';
+import { resolveTenantAdminUid } from '../db/users';
 
 const LOCAL_DROPDOWN_FALLBACK_KEY = 'cra_portal_custom_dropdown_options_v1';
 const ACTIVE_ORG_STORAGE_KEY = 'cra_active_organization_id_v1';
@@ -38,35 +39,48 @@ const ACTIVE_PROJECT_STORAGE_KEY = 'cra_active_project_id_v1';
 const STALE_CLUSTER_CLEANUP_KEY = 'cra_cleanup_cluster_indore_ratlam_v1';
 const STALE_CLUSTER_VALUES = new Set(['indore', 'ratlam']);
 
-function loadStoredActiveOrgId(): string {
+function scopedStorageKey(base: string, tenantAdminUid: string): string {
+  return tenantAdminUid ? `${base}_${tenantAdminUid}` : base;
+}
+
+function loadStoredActiveOrgId(tenantAdminUid: string): string {
+  if (!tenantAdminUid) return 'ALL';
   try {
-    const val = localStorage.getItem(ACTIVE_ORG_STORAGE_KEY);
+    const val = localStorage.getItem(scopedStorageKey(ACTIVE_ORG_STORAGE_KEY, tenantAdminUid));
     return val && val.trim() ? val.trim() : 'ALL';
   } catch {
     return 'ALL';
   }
 }
 
-function saveStoredActiveOrgId(orgId: string): void {
+function saveStoredActiveOrgId(tenantAdminUid: string, orgId: string): void {
+  if (!tenantAdminUid) return;
   try {
-    localStorage.setItem(ACTIVE_ORG_STORAGE_KEY, orgId);
+    localStorage.setItem(scopedStorageKey(ACTIVE_ORG_STORAGE_KEY, tenantAdminUid), orgId);
   } catch {
     // Ignore storage errors
   }
 }
 
-function loadStoredActiveProjectId(): string {
+function loadStoredActiveProjectId(tenantAdminUid: string): string {
+  if (!tenantAdminUid) return 'ALL';
   try {
-    const val = localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY);
+    const val = localStorage.getItem(
+      scopedStorageKey(ACTIVE_PROJECT_STORAGE_KEY, tenantAdminUid)
+    );
     return val && val.trim() ? val.trim() : 'ALL';
   } catch {
     return 'ALL';
   }
 }
 
-function saveStoredActiveProjectId(projectId: string): void {
+function saveStoredActiveProjectId(tenantAdminUid: string, projectId: string): void {
+  if (!tenantAdminUid) return;
   try {
-    localStorage.setItem(ACTIVE_PROJECT_STORAGE_KEY, projectId);
+    localStorage.setItem(
+      scopedStorageKey(ACTIVE_PROJECT_STORAGE_KEY, tenantAdminUid),
+      projectId
+    );
   } catch {
     // Ignore storage errors
   }
@@ -129,9 +143,12 @@ interface PortalConfigContextValue {
 
 const PortalConfigContext = createContext<PortalConfigContextValue | null>(null);
 
-function loadLocalDropdownFallback(): DropdownOptionRecord[] {
+function loadLocalDropdownFallback(tenantAdminUid: string): DropdownOptionRecord[] {
+  if (!tenantAdminUid) return [];
   try {
-    const raw = localStorage.getItem(LOCAL_DROPDOWN_FALLBACK_KEY);
+    const raw = localStorage.getItem(
+      scopedStorageKey(LOCAL_DROPDOWN_FALLBACK_KEY, tenantAdminUid)
+    );
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -144,9 +161,13 @@ function loadLocalDropdownFallback(): DropdownOptionRecord[] {
   }
 }
 
-function saveLocalDropdownFallback(list: DropdownOptionRecord[]) {
+function saveLocalDropdownFallback(tenantAdminUid: string, list: DropdownOptionRecord[]) {
+  if (!tenantAdminUid) return;
   try {
-    localStorage.setItem(LOCAL_DROPDOWN_FALLBACK_KEY, JSON.stringify(list));
+    localStorage.setItem(
+      scopedStorageKey(LOCAL_DROPDOWN_FALLBACK_KEY, tenantAdminUid),
+      JSON.stringify(list)
+    );
   } catch {
     // Ignore storage errors
   }
@@ -168,19 +189,17 @@ function dedupeStrings(items: Array<string | undefined | null>): string[] {
 
 export function PortalConfigProvider({ children }: { children: React.ReactNode }) {
   const { profile } = useAuth();
+  const tenantAdminUid = useMemo(
+    () => (profile ? resolveTenantAdminUid(profile) : ''),
+    [profile]
+  );
   const [rawOrganizations, setRawOrganizations] = useState<OrganizationRecord[]>([]);
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [projectLocations, setProjectLocations] = useState<ProjectLocation[]>([]);
   const [locationDirectory, setLocationDirectory] = useState<LocationDirectoryEntry[]>([]);
-  const [dropdownOptions, setDropdownOptions] = useState<DropdownOptionRecord[]>(() =>
-    loadLocalDropdownFallback()
-  );
-  const [selectedOrgIdState, setSelectedOrgIdState] = useState<string>(() =>
-    loadStoredActiveOrgId()
-  );
-  const [selectedProjectIdState, setSelectedProjectIdState] = useState<string>(() =>
-    loadStoredActiveProjectId()
-  );
+  const [dropdownOptions, setDropdownOptions] = useState<DropdownOptionRecord[]>([]);
+  const [selectedOrgIdState, setSelectedOrgIdState] = useState<string>('ALL');
+  const [selectedProjectIdState, setSelectedProjectIdState] = useState<string>('ALL');
 
   const lockedOrganizationId = useMemo(() => {
     if (!profile || profile.role === 'admin') return null;
@@ -242,12 +261,12 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       }
       const clean = nextOrgId && nextOrgId.trim() ? nextOrgId.trim() : 'ALL';
       setSelectedOrgIdState(clean);
-      saveStoredActiveOrgId(clean);
+      saveStoredActiveOrgId(tenantAdminUid, clean);
       // Reset project selection when switching organizations so records never bleed across orgs
       setSelectedProjectIdState('ALL');
-      saveStoredActiveProjectId('ALL');
+      saveStoredActiveProjectId(tenantAdminUid, 'ALL');
     },
-    [lockedOrganizationId]
+    [lockedOrganizationId, tenantAdminUid]
   );
 
   const scopedProjects = useMemo(() => {
@@ -291,9 +310,9 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       }
       const clean = nextProjectId && nextProjectId.trim() ? nextProjectId.trim() : 'ALL';
       setSelectedProjectIdState(clean);
-      saveStoredActiveProjectId(clean);
+      saveStoredActiveProjectId(tenantAdminUid, clean);
     },
-    [lockedSingleProjectId]
+    [lockedSingleProjectId, tenantAdminUid]
   );
 
   const scopedProjectLocations = useMemo(() => {
@@ -315,7 +334,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
   );
 
   const refreshConfig = useCallback(async () => {
-    if (!profile) {
+    if (!profile || !tenantAdminUid) {
       setRawOrganizations([]);
       setProjects([]);
       setProjectLocations([]);
@@ -326,27 +345,41 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       const bundle = await listProjectsBundle(
         false,
         lockedOrganizationId,
-        userAssignedProjectIds
+        userAssignedProjectIds,
+        tenantAdminUid
       );
       setProjects(Array.isArray(bundle.projects) ? bundle.projects : []);
       setProjectLocations(Array.isArray(bundle.locations) ? bundle.locations : []);
     } catch {
       // Non-blocking refresh
     }
-  }, [profile, lockedOrganizationId, userAssignedProjectIds]);
+  }, [profile, tenantAdminUid, lockedOrganizationId, userAssignedProjectIds]);
 
   useEffect(() => {
-    if (!profile) {
+    if (!profile || !tenantAdminUid) {
       setRawOrganizations([]);
       setProjects([]);
       setProjectLocations([]);
       setLocationDirectory([]);
+      setDropdownOptions([]);
+      setSelectedOrgIdState('ALL');
+      setSelectedProjectIdState('ALL');
       return;
     }
+
+    // Reset tenant-scoped state immediately on account/tenant switch so no data leaks across Admins
+    setRawOrganizations([]);
+    setProjects([]);
+    setProjectLocations([]);
+    setLocationDirectory([]);
+    setDropdownOptions(loadLocalDropdownFallback(tenantAdminUid));
+    setSelectedOrgIdState(loadStoredActiveOrgId(tenantAdminUid));
+    setSelectedProjectIdState(loadStoredActiveProjectId(tenantAdminUid));
 
     void refreshConfig();
 
     const unsubOrgs = subscribeOrganizations(
+      tenantAdminUid,
       (orgs) => setRawOrganizations(orgs),
       () => {
         // Non-blocking if organizations collection rules not yet updated on default DB
@@ -357,22 +390,29 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       (projs) => {
         setProjects(projs);
         // Also refresh locations when project list updates
-        void listProjectsBundle(false, lockedOrganizationId, userAssignedProjectIds)
+        void listProjectsBundle(
+          false,
+          lockedOrganizationId,
+          userAssignedProjectIds,
+          tenantAdminUid
+        )
           .then((b) => setProjectLocations(Array.isArray(b.locations) ? b.locations : []))
           .catch(() => {});
       },
       () => {},
       lockedOrganizationId,
-      userAssignedProjectIds
+      userAssignedProjectIds,
+      tenantAdminUid
     );
 
     const unsubDropdowns = subscribeDropdownOptions(
+      tenantAdminUid,
       (opts) => {
         if (!isStaleClusterCleanupDone()) {
           const stale = opts.filter(isStaleClusterOption);
           const cleaned = opts.filter((o) => !isStaleClusterOption(o));
           setDropdownOptions(cleaned);
-          saveLocalDropdownFallback(cleaned);
+          saveLocalDropdownFallback(tenantAdminUid, cleaned);
 
           if (stale.length === 0) {
             markStaleClusterCleanupDone();
@@ -390,7 +430,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
           return;
         }
         setDropdownOptions(opts);
-        saveLocalDropdownFallback(opts);
+        saveLocalDropdownFallback(tenantAdminUid, opts);
       },
       () => {
         // Keep local fallback options available if Firestore rules are pending deployment
@@ -398,6 +438,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
     );
 
     const unsubLocationDirectory = subscribeLocationDirectory(
+      tenantAdminUid,
       (entries) => setLocationDirectory(entries),
       () => {
         // Non-blocking if location_directory rules are pending deployment
@@ -410,7 +451,14 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       unsubDropdowns();
       unsubLocationDirectory();
     };
-  }, [profile, canManageDropdowns, refreshConfig, lockedOrganizationId, userAssignedProjectIds]);
+  }, [
+    profile,
+    tenantAdminUid,
+    canManageDropdowns,
+    refreshConfig,
+    lockedOrganizationId,
+    userAssignedProjectIds,
+  ]);
 
   const getCustomOptionsForField = useCallback(
     (fieldKey: string) =>
@@ -430,7 +478,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
 
   const addDropdownOption = useCallback(
     async (fieldKey: string, rawValue: string): Promise<boolean> => {
-      if (!profile || !canManageDropdowns) return false;
+      if (!profile || !tenantAdminUid || !canManageDropdowns) return false;
       const clean = rawValue.trim();
       if (!clean) return false;
 
@@ -443,6 +491,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
 
       try {
         const created = await addDropdownOptionRecord({
+          ownerAdminUid: tenantAdminUid,
           fieldKey,
           value: clean,
           createdByUid: profile.uid,
@@ -453,7 +502,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
           const next = prev.some((x) => x.id === created.id)
             ? prev
             : [...prev, created];
-          saveLocalDropdownFallback(next);
+          saveLocalDropdownFallback(tenantAdminUid, next);
           return next;
         });
         return true;
@@ -461,6 +510,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
         // Graceful local fallback if rules deployment on (default) DB is pending
         const localRecord: DropdownOptionRecord = {
           id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          ownerAdminUid: tenantAdminUid,
           fieldKey,
           value: clean,
           createdByUid: profile.uid,
@@ -470,18 +520,18 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
         };
         setDropdownOptions((prev) => {
           const next = [...prev, localRecord];
-          saveLocalDropdownFallback(next);
+          saveLocalDropdownFallback(tenantAdminUid, next);
           return next;
         });
         return true;
       }
     },
-    [profile, canManageDropdowns, dropdownOptions]
+    [profile, tenantAdminUid, canManageDropdowns, dropdownOptions]
   );
 
   const removeDropdownOption = useCallback(
     async (id: string): Promise<boolean> => {
-      if (!profile || !canManageDropdowns) return false;
+      if (!profile || !tenantAdminUid || !canManageDropdowns) return false;
       try {
         if (!id.startsWith('local_')) {
           await deleteDropdownOptionRecord(id);
@@ -491,12 +541,12 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       }
       setDropdownOptions((prev) => {
         const next = prev.filter((o) => o.id !== id);
-        saveLocalDropdownFallback(next);
+        saveLocalDropdownFallback(tenantAdminUid, next);
         return next;
       });
       return true;
     },
-    [profile, canManageDropdowns]
+    [profile, tenantAdminUid, canManageDropdowns]
   );
 
   const allStates = useMemo(
