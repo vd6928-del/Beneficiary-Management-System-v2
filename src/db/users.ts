@@ -5,7 +5,6 @@
 
 import {
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -133,12 +132,24 @@ export function sanitizeThemesList(input: unknown): string[] {
 function serializeUser(id: string, data: Record<string, any>): DbUser {
   const safeRole: SecurityRole = isValidSecurityRole(data.role)
     ? data.role
-    : 'field_worker';
+    : 'admin';
+  const rawMode = data.activeAccountMode;
+  const activeAccountMode: 'own_admin' | 'assigned_role' =
+    rawMode === 'own_admin' || rawMode === 'assigned_role'
+      ? rawMode
+      : safeRole === 'admin' && !data.organizationId
+        ? 'own_admin'
+        : 'assigned_role';
+  const hasOwnAdminAccount =
+    typeof data.hasOwnAdminAccount === 'boolean'
+      ? data.hasOwnAdminAccount
+      : safeRole === 'admin' && activeAccountMode === 'own_admin';
   return {
     id,
     uid: String(data.uid || id),
     email: String(data.email || ''),
     displayName: String(data.displayName || ''),
+    mobileNo: typeof data.mobileNo === 'string' ? data.mobileNo : '',
     photoUrl: typeof data.photoUrl === 'string' ? data.photoUrl : null,
     role: safeRole,
     accessMode: safeRole === 'admin' ? 'edit' : sanitizeAccessMode(data.accessMode),
@@ -165,11 +176,13 @@ function serializeUser(id: string, data: Record<string, any>): DbUser {
     assignedProjectIds: Array.isArray(data.assignedProjectIds)
       ? sanitizeProjectIds(data.assignedProjectIds)
       : [],
-    stateName: String(data.stateName || 'Madhya Pradesh'),
-    districtName: String(data.districtName || 'Mandla'),
+    stateName: typeof data.stateName === 'string' ? data.stateName : '',
+    districtName: typeof data.districtName === 'string' ? data.districtName : '',
     assignedVillages: Array.isArray(data.assignedVillages)
       ? sanitizeVillages(data.assignedVillages)
       : [],
+    hasOwnAdminAccount,
+    activeAccountMode,
     isActive: data.isActive !== false,
     lastLoginAt: toIsoString(data.lastLoginAt),
     createdAt: toIsoString(data.createdAt),
@@ -219,17 +232,88 @@ function serializeInvitation(id: string, data: Record<string, any>): RoleInvitat
   };
 }
 
-export async function getOrCreateUser(params: {
+export async function getUserProfileByUid(uidInput: string): Promise<DbUser | null> {
+  const uid = sanitizeDocId(uidInput);
+  const userRef = doc(db, 'users', uid);
+  try {
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) return null;
+    return serializeUser(snap.id, snap.data());
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `users/${uid}`);
+  }
+}
+
+export async function getRoleInvitationForEmail(
+  email: string
+): Promise<RoleInvitation | null> {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) return null;
+  const emailKey = emailToDocId(normalizedEmail);
+  const invRef = doc(db, 'role_invitations', emailKey);
+  try {
+    const invSnap = await getDoc(invRef);
+    if (!invSnap.exists()) return null;
+    const invData = invSnap.data();
+    if (String(invData.email || '').trim().toLowerCase() !== normalizedEmail) {
+      return null;
+    }
+    return serializeInvitation(invSnap.id, invData);
+  } catch {
+    return null;
+  }
+}
+
+export async function touchUserLogin(params: {
   uid: string;
   email: string;
   displayName?: string | null;
   photoUrl?: string | null;
+}): Promise<DbUser | null> {
+  const uid = sanitizeDocId(params.uid);
+  const normalizedEmail = params.email.trim().toLowerCase();
+  const fallbackName = (params.displayName || normalizedEmail.split('@')[0] || 'User')
+    .trim()
+    .slice(0, 160);
+  const photoUrl = params.photoUrl ? String(params.photoUrl).slice(0, 500) : null;
+  const userRef = doc(db, 'users', uid);
+
+  try {
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) return null;
+    const existingData = snap.data();
+    if (existingData.isActive === false) {
+      return serializeUser(snap.id, existingData);
+    }
+    await updateDoc(userRef, {
+      email: normalizedEmail,
+      displayName: existingData.displayName || fallbackName,
+      photoUrl: photoUrl ?? existingData.photoUrl ?? null,
+      lastLoginAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const refreshed = await getDoc(userRef);
+    return serializeUser(refreshed.id, refreshed.data() || existingData);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
+export async function createOrActivateOwnAdminAccount(params: {
+  uid: string;
+  email: string;
+  displayName?: string | null;
+  mobileNo?: string | null;
+  stateName?: string | null;
+  photoUrl?: string | null;
 }): Promise<DbUser> {
   const uid = sanitizeDocId(params.uid);
   const normalizedEmail = params.email.trim().toLowerCase();
-  const displayName = (params.displayName || normalizedEmail.split('@')[0] || 'User')
+  const cleanName = (params.displayName || normalizedEmail.split('@')[0] || 'Admin')
     .trim()
     .slice(0, 160);
+  const cleanMobile = (params.mobileNo || '').trim().slice(0, 30);
+  const cleanState = (params.stateName || '').trim().slice(0, 120);
   const photoUrl = params.photoUrl ? String(params.photoUrl).slice(0, 500) : null;
   const userRef = doc(db, 'users', uid);
 
@@ -241,106 +325,219 @@ export async function getOrCreateUser(params: {
       if (existingData.isActive === false) {
         return serializeUser(existingSnap.id, existingData);
       }
+
+      const nextDisplayName =
+        params.displayName && params.displayName.trim()
+          ? cleanName
+          : String(existingData.displayName || cleanName).slice(0, 160);
+      const nextMobile =
+        params.mobileNo && params.mobileNo.trim()
+          ? cleanMobile
+          : String(existingData.mobileNo || '').slice(0, 30);
+      const nextState =
+        params.stateName && params.stateName.trim()
+          ? cleanState
+          : String(existingData.stateName || '').slice(0, 120);
+
       await updateDoc(userRef, {
-        email: normalizedEmail,
-        displayName: existingData.displayName || displayName,
-        photoUrl: photoUrl ?? existingData.photoUrl ?? null,
+        displayName: nextDisplayName,
+        mobileNo: nextMobile,
+        stateName: nextState,
+        districtName: String(existingData.districtName || '').slice(0, 120),
+        role: 'admin',
+        accessMode: 'edit',
+        assignedForms: [],
+        assignedThemes: [],
+        organizationId: null,
+        organizationName: null,
+        assignedProjectIds: [],
+        assignedVillages: [],
+        hasOwnAdminAccount: true,
+        activeAccountMode: 'own_admin',
         lastLoginAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+
       const refreshed = await getDoc(userRef);
       return serializeUser(refreshed.id, refreshed.data() || existingData);
-    }
-
-    // Check pre-authorized invitation keyed by normalized email
-    const emailKey = emailToDocId(normalizedEmail);
-    const invRef = doc(db, 'role_invitations', emailKey);
-    let invData: Record<string, any> | null = null;
-    try {
-      const invSnap = await getDoc(invRef);
-      if (invSnap.exists()) {
-        invData = invSnap.data();
-      }
-    } catch {
-      // No readable invitation found; proceed with default role
-    }
-
-    let initialRole: SecurityRole = 'field_worker';
-    let accessMode: AccessMode = 'edit';
-    let assignedForms: string[] = [];
-    let assignedThemes: string[] = [];
-    let organizationId: string | null = null;
-    let organizationName: string | null = null;
-    let assignedProjectIds: string[] = [];
-    let stateName = 'Madhya Pradesh';
-    let districtName = 'Mandla';
-    let assignedVillages: string[] = [];
-    let resolvedDisplayName = displayName;
-
-    if (invData && String(invData.email || '').toLowerCase() === normalizedEmail) {
-      initialRole = isValidSecurityRole(invData.role) ? invData.role : 'field_worker';
-      accessMode = initialRole === 'admin' ? 'edit' : sanitizeAccessMode(invData.accessMode);
-      assignedForms =
-        initialRole === 'admin' ? [] : sanitizeFormsList(invData.assignedForms);
-      assignedThemes =
-        initialRole === 'admin' ? [] : sanitizeThemesList(invData.assignedThemes);
-      organizationId =
-        typeof invData.organizationId === 'string' && invData.organizationId.trim()
-          ? invData.organizationId.trim().slice(0, 128)
-          : null;
-      organizationName =
-        typeof invData.organizationName === 'string' && invData.organizationName.trim()
-          ? invData.organizationName.trim().slice(0, 200)
-          : null;
-      assignedProjectIds = Array.isArray(invData.assignedProjectIds)
-        ? sanitizeProjectIds(invData.assignedProjectIds)
-        : [];
-      stateName = String(invData.stateName || stateName).slice(0, 120);
-      districtName = String(invData.districtName || districtName).slice(0, 120);
-      assignedVillages = Array.isArray(invData.assignedVillages)
-        ? sanitizeVillages(invData.assignedVillages)
-        : [];
-      if (invData.displayName) {
-        resolvedDisplayName = String(invData.displayName).slice(0, 160);
-      }
-    } else if (normalizedEmail === INITIAL_ADMIN_EMAIL) {
-      initialRole = 'admin';
     }
 
     await setDoc(userRef, {
       uid,
       email: normalizedEmail,
-      displayName: resolvedDisplayName,
+      displayName: cleanName,
+      mobileNo: cleanMobile,
       photoUrl,
-      role: initialRole,
-      accessMode,
-      assignedForms,
-      assignedThemes,
-      organizationId,
-      organizationName,
-      assignedProjectIds,
-      stateName,
-      districtName,
-      assignedVillages,
+      role: 'admin',
+      accessMode: 'edit',
+      assignedForms: [],
+      assignedThemes: [],
+      organizationId: null,
+      organizationName: null,
+      assignedProjectIds: [],
+      stateName: cleanState,
+      districtName: '',
+      assignedVillages: [],
+      hasOwnAdminAccount: true,
+      activeAccountMode: 'own_admin',
       isActive: true,
       lastLoginAt: serverTimestamp(),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
 
-    if (invData) {
-      try {
-        await deleteDoc(invRef);
-      } catch {
-        // Non-blocking cleanup
+    const createdSnap = await getDoc(userRef);
+    return serializeUser(createdSnap.id, createdSnap.data() || {});
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
+  }
+}
+
+export async function createOrActivateAssignedRoleAccount(params: {
+  uid: string;
+  email: string;
+  invitation: RoleInvitation;
+  displayName?: string | null;
+  mobileNo?: string | null;
+  stateName?: string | null;
+  photoUrl?: string | null;
+  preserveOwnAdminFlag?: boolean;
+}): Promise<DbUser> {
+  const uid = sanitizeDocId(params.uid);
+  const normalizedEmail = params.email.trim().toLowerCase();
+  const inv = params.invitation;
+  const role: SecurityRole = isValidSecurityRole(inv.role) ? inv.role : 'field_worker';
+  const accessMode: AccessMode =
+    role === 'admin' ? 'edit' : sanitizeAccessMode(inv.accessMode);
+  const assignedForms = role === 'admin' ? [] : sanitizeFormsList(inv.assignedForms ?? []);
+  const assignedThemes = role === 'admin' ? [] : sanitizeThemesList(inv.assignedThemes ?? []);
+  const organizationId =
+    typeof inv.organizationId === 'string' && inv.organizationId.trim()
+      ? inv.organizationId.trim().slice(0, 128)
+      : null;
+  const organizationName =
+    organizationId && typeof inv.organizationName === 'string' && inv.organizationName.trim()
+      ? inv.organizationName.trim().slice(0, 200)
+      : null;
+  const assignedProjectIds = sanitizeProjectIds(inv.assignedProjectIds ?? []);
+  const assignedVillages = sanitizeVillages(inv.assignedVillages ?? []);
+  const resolvedDisplayName = (
+    params.displayName?.trim() ||
+    inv.displayName?.trim() ||
+    normalizedEmail.split('@')[0] ||
+    'User'
+  ).slice(0, 160);
+  const cleanMobile = (params.mobileNo || '').trim().slice(0, 30);
+  const resolvedState = (params.stateName?.trim() || inv.stateName || '').slice(0, 120);
+  const resolvedDistrict = (inv.districtName || '').slice(0, 120);
+  const photoUrl = params.photoUrl ? String(params.photoUrl).slice(0, 500) : null;
+  const userRef = doc(db, 'users', uid);
+
+  try {
+    const existingSnap = await getDoc(userRef);
+
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data();
+      if (existingData.isActive === false) {
+        return serializeUser(existingSnap.id, existingData);
       }
+
+      const existingHasOwn =
+        typeof existingData.hasOwnAdminAccount === 'boolean'
+          ? existingData.hasOwnAdminAccount
+          : existingData.role === 'admin' && existingData.activeAccountMode !== 'assigned_role';
+
+      const updatePayload: Record<string, unknown> = {
+        displayName: existingData.displayName || resolvedDisplayName,
+        mobileNo:
+          cleanMobile ||
+          (typeof existingData.mobileNo === 'string' ? existingData.mobileNo.slice(0, 30) : ''),
+        stateName: resolvedState || String(existingData.stateName || '').slice(0, 120),
+        districtName: resolvedDistrict || String(existingData.districtName || '').slice(0, 120),
+        role,
+        accessMode,
+        assignedForms,
+        assignedThemes,
+        organizationId,
+        organizationName,
+        assignedProjectIds,
+        assignedVillages,
+        activeAccountMode: 'assigned_role',
+        lastLoginAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      if (typeof existingData.hasOwnAdminAccount === 'boolean') {
+        updatePayload.hasOwnAdminAccount = existingData.hasOwnAdminAccount;
+      } else {
+        updatePayload.hasOwnAdminAccount = existingHasOwn;
+      }
+
+      await updateDoc(userRef, updatePayload);
+      const refreshed = await getDoc(userRef);
+      return serializeUser(refreshed.id, refreshed.data() || existingData);
     }
+
+    await setDoc(userRef, {
+      uid,
+      email: normalizedEmail,
+      displayName: resolvedDisplayName,
+      mobileNo: cleanMobile,
+      photoUrl,
+      role,
+      accessMode,
+      assignedForms,
+      assignedThemes,
+      organizationId,
+      organizationName,
+      assignedProjectIds,
+      stateName: resolvedState,
+      districtName: resolvedDistrict,
+      assignedVillages,
+      hasOwnAdminAccount: Boolean(params.preserveOwnAdminFlag),
+      activeAccountMode: 'assigned_role',
+      isActive: true,
+      lastLoginAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
 
     const createdSnap = await getDoc(userRef);
     return serializeUser(createdSnap.id, createdSnap.data() || {});
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
   }
+}
+
+export async function getOrCreateUser(params: {
+  uid: string;
+  email: string;
+  displayName?: string | null;
+  photoUrl?: string | null;
+}): Promise<DbUser> {
+  const existing = await touchUserLogin(params);
+  if (existing) {
+    return existing;
+  }
+
+  const invitation = await getRoleInvitationForEmail(params.email);
+  if (invitation && params.email.trim().toLowerCase() !== INITIAL_ADMIN_EMAIL) {
+    return createOrActivateAssignedRoleAccount({
+      uid: params.uid,
+      email: params.email,
+      invitation,
+      displayName: params.displayName,
+      photoUrl: params.photoUrl,
+      preserveOwnAdminFlag: false,
+    });
+  }
+
+  return createOrActivateOwnAdminAccount({
+    uid: params.uid,
+    email: params.email,
+    displayName: params.displayName,
+    photoUrl: params.photoUrl,
+  });
 }
 
 export async function listAllUsers(): Promise<DbUser[]> {
@@ -473,9 +670,52 @@ export async function inviteOrUpdateUserRole(params: {
     );
     const existingSnap = await getDocs(existingQ);
 
+    // Always persist/update role_invitations so users can switch between
+    // their Own Admin Account and their Assigned Role anytime.
+    const emailKey = emailToDocId(normalizedEmail);
+    const invRef = doc(db, 'role_invitations', emailKey);
+    const invSnap = await getDoc(invRef);
+
+    const invCommon = {
+      displayName: params.displayName.trim().slice(0, 160),
+      role: params.role,
+      accessMode: cleanAccessMode,
+      assignedForms: cleanForms,
+      assignedThemes: cleanThemes,
+      organizationId: cleanOrgId,
+      organizationName: cleanOrgName,
+      assignedProjectIds: cleanProjectIds,
+      stateName: (params.stateName.trim() || '').slice(0, 120),
+      districtName: (params.districtName.trim() || '').slice(0, 120),
+      assignedVillages: cleanVillages,
+      invitedByUid: sanitizeDocId(params.invitedByUid),
+      updatedAt: serverTimestamp(),
+    };
+
+    if (invSnap.exists()) {
+      await updateDoc(invRef, invCommon);
+    } else {
+      await setDoc(invRef, {
+        email: normalizedEmail,
+        ...invCommon,
+        createdAt: serverTimestamp(),
+      });
+    }
+
     if (!existingSnap.empty) {
       const targetDoc = existingSnap.docs[0];
       const current = serializeUser(targetDoc.id, targetDoc.data());
+
+      // If this user currently holds their own Admin account and is being assigned a
+      // non-admin role, keep their own Admin account intact while letting them switch
+      // to their newly assigned role from the invitation record.
+      if (current.role === 'admin' && current.hasOwnAdminAccount && params.role !== 'admin') {
+        const saved = await getDoc(invRef);
+        return {
+          kind: 'invitation_saved' as const,
+          invitation: serializeInvitation(saved.id, saved.data() || {}),
+        };
+      }
 
       if (current.role === 'admin' && current.isActive && params.role !== 'admin') {
         const all = await listAllUsers();
@@ -496,9 +736,10 @@ export async function inviteOrUpdateUserRole(params: {
         organizationId: cleanOrgId,
         organizationName: cleanOrgName,
         assignedProjectIds: cleanProjectIds,
-        stateName: (params.stateName.trim() || 'Madhya Pradesh').slice(0, 120),
-        districtName: (params.districtName.trim() || 'Mandla').slice(0, 120),
+        stateName: (params.stateName.trim() || current.stateName || '').slice(0, 120),
+        districtName: (params.districtName.trim() || current.districtName || '').slice(0, 120),
         assignedVillages: cleanVillages,
+        activeAccountMode: 'assigned_role',
         isActive: true,
         updatedAt: serverTimestamp(),
       };
@@ -513,46 +754,6 @@ export async function inviteOrUpdateUserRole(params: {
         kind: 'user_updated' as const,
         user: serializeUser(refreshed.id, refreshed.data() || {}),
       };
-    }
-
-    const emailKey = emailToDocId(normalizedEmail);
-    const invRef = doc(db, 'role_invitations', emailKey);
-    const invSnap = await getDoc(invRef);
-
-    if (invSnap.exists()) {
-      await updateDoc(invRef, {
-        displayName: params.displayName.trim().slice(0, 160),
-        role: params.role,
-        accessMode: cleanAccessMode,
-        assignedForms: cleanForms,
-        assignedThemes: cleanThemes,
-        organizationId: cleanOrgId,
-        organizationName: cleanOrgName,
-        assignedProjectIds: cleanProjectIds,
-        stateName: (params.stateName.trim() || 'Madhya Pradesh').slice(0, 120),
-        districtName: (params.districtName.trim() || 'Mandla').slice(0, 120),
-        assignedVillages: cleanVillages,
-        invitedByUid: sanitizeDocId(params.invitedByUid),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(invRef, {
-        email: normalizedEmail,
-        displayName: params.displayName.trim().slice(0, 160),
-        role: params.role,
-        accessMode: cleanAccessMode,
-        assignedForms: cleanForms,
-        assignedThemes: cleanThemes,
-        organizationId: cleanOrgId,
-        organizationName: cleanOrgName,
-        assignedProjectIds: cleanProjectIds,
-        stateName: (params.stateName.trim() || 'Madhya Pradesh').slice(0, 120),
-        districtName: (params.districtName.trim() || 'Mandla').slice(0, 120),
-        assignedVillages: cleanVillages,
-        invitedByUid: sanitizeDocId(params.invitedByUid),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
     }
 
     const saved = await getDoc(invRef);
@@ -742,40 +943,44 @@ export async function syncProjectAssignmentToUser(params: {
     const targetDoc = existingSnap.docs[0];
     const current = serializeUser(targetDoc.id, targetDoc.data());
 
-    // Never downgrade an existing admin or state_incharge via project team assignment
-    const effectiveRole: SecurityRole =
-      current.role === 'admin' || current.role === 'state_incharge'
-        ? current.role
-        : params.role;
+    // If this user owns an independent Admin account and is being assigned a
+    // project role, keep their Own Admin account intact and record the project
+    // assignment in role_invitations so they can switch between both modes.
+    if (!(current.role === 'admin' && current.hasOwnAdminAccount && params.role !== 'admin')) {
+      const effectiveRole: SecurityRole =
+        current.role === 'admin' || current.role === 'state_incharge'
+          ? current.role
+          : params.role;
 
-    const mergedProjectIds =
-      effectiveRole === 'admin'
-        ? []
-        : sanitizeProjectIds([...(current.assignedProjectIds || []), cleanProjectId]);
+      const mergedProjectIds =
+        effectiveRole === 'admin'
+          ? []
+          : sanitizeProjectIds([...(current.assignedProjectIds || []), cleanProjectId]);
 
-    const mergedVillages =
-      effectiveRole === 'field_worker'
-        ? params.replaceVillages
-          ? incomingVillages
-          : sanitizeVillages([...(current.assignedVillages || []), ...incomingVillages])
-        : [];
+      const mergedVillages =
+        effectiveRole === 'field_worker'
+          ? params.replaceVillages
+            ? incomingVillages
+            : sanitizeVillages([...(current.assignedVillages || []), ...incomingVillages])
+          : [];
 
-    const updated = await updateUserSecurityProfile(current.id, {
-      role: effectiveRole,
-      accessMode: params.accessMode !== undefined ? params.accessMode : current.accessMode,
-      assignedForms:
-        params.assignedForms !== undefined ? params.assignedForms : current.assignedForms,
-      assignedThemes:
-        params.assignedThemes !== undefined ? params.assignedThemes : current.assignedThemes,
-      displayName: current.displayName || params.displayName,
-      organizationId: params.organizationId ?? current.organizationId ?? null,
-      organizationName: params.organizationName ?? current.organizationName ?? null,
-      assignedProjectIds: mergedProjectIds,
-      assignedVillages: mergedVillages,
-      stateName: params.stateName || current.stateName || 'Madhya Pradesh',
-      districtName: params.districtName || current.districtName || 'Mandla',
-    });
-    return { kind: 'user_updated' as const, user: updated };
+      const updated = await updateUserSecurityProfile(current.id, {
+        role: effectiveRole,
+        accessMode: params.accessMode !== undefined ? params.accessMode : current.accessMode,
+        assignedForms:
+          params.assignedForms !== undefined ? params.assignedForms : current.assignedForms,
+        assignedThemes:
+          params.assignedThemes !== undefined ? params.assignedThemes : current.assignedThemes,
+        displayName: current.displayName || params.displayName,
+        organizationId: params.organizationId ?? current.organizationId ?? null,
+        organizationName: params.organizationName ?? current.organizationName ?? null,
+        assignedProjectIds: mergedProjectIds,
+        assignedVillages: mergedVillages,
+        stateName: params.stateName || current.stateName || '',
+        districtName: params.districtName || current.districtName || '',
+      });
+      return { kind: 'user_updated' as const, user: updated };
+    }
   }
 
   const emailKey = emailToDocId(normalizedEmail);

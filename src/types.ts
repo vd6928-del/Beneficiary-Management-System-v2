@@ -36,11 +36,14 @@ export type ModuleKey =
   | 'dugwellLogs'
   | 'cropCuttingLogs';
 
+export type AccountMode = 'own_admin' | 'assigned_role';
+
 export interface UserProfile {
   id: string;
   uid: string;
   email: string;
   displayName: string;
+  mobileNo?: string;
   photoUrl?: string | null;
   role: SecurityRole;
   accessMode?: AccessMode;
@@ -52,6 +55,8 @@ export interface UserProfile {
   stateName: string;
   districtName: string;
   assignedVillages: string[];
+  hasOwnAdminAccount?: boolean;
+  activeAccountMode?: AccountMode;
   isActive: boolean;
   lastLoginAt: string;
   createdAt: string;

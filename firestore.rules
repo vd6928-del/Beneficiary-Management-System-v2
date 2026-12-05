@@ -30,11 +30,17 @@ service cloud.firestore {
       return isSignedIn() &&
         request.auth.token.email is string &&
         request.auth.token.email.size() > 0 &&
-        request.auth.token.email_verified == true;
+        (
+          request.auth.token.email_verified == true ||
+          request.auth.token.firebase.sign_in_provider == 'password'
+        );
     }
 
     function isBootstrappedOwner() {
-      return isVerifiedUser() &&
+      return isSignedIn() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.size() > 0 &&
+        request.auth.token.email_verified == true &&
         request.auth.token.email.lower() == 'vd6928@gmail.com';
     }
 
@@ -222,6 +228,23 @@ service cloud.firestore {
       return mode is string && mode in ['edit', 'view_only'];
     }
 
+    function isValidAccountMode(mode) {
+      return mode is string && mode in ['own_admin', 'assigned_role'];
+    }
+
+    function isOwnAdminPayload(data) {
+      return data.role == 'admin' &&
+        data.assignedVillages.size() == 0 &&
+        (!('organizationId' in data) || data.organizationId == null) &&
+        (!('organizationName' in data) || data.organizationName == null) &&
+        (!('assignedProjectIds' in data) || data.assignedProjectIds.size() == 0) &&
+        (!('accessMode' in data) || data.accessMode == 'edit') &&
+        (!('assignedForms' in data) || data.assignedForms.size() == 0) &&
+        (!('assignedThemes' in data) || data.assignedThemes.size() == 0) &&
+        (!('hasOwnAdminAccount' in data) || data.hasOwnAdminAccount == true) &&
+        (!('activeAccountMode' in data) || data.activeAccountMode == 'own_admin');
+    }
+
     function isValidFormsList(arr) {
       return arr is list &&
         arr.size() <= 30 &&
@@ -296,13 +319,21 @@ service cloud.firestore {
           get(invPath).data.assignedThemes == null ||
           get(invPath).data.assignedThemes.size() == 0 ||
           (('assignedThemes' in data) && data.assignedThemes == get(invPath).data.assignedThemes)) &&
-        (!('organizationId' in get(invPath).data) ||
-          get(invPath).data.organizationId == null ||
-          data.organizationId == get(invPath).data.organizationId) &&
-        (!('assignedProjectIds' in get(invPath).data) ||
+        (((!('organizationId' in get(invPath).data) || get(invPath).data.organizationId == null) &&
+          (!('organizationId' in data) || data.organizationId == null)) ||
+          (('organizationId' in get(invPath).data) &&
+            get(invPath).data.organizationId != null &&
+            ('organizationId' in data) &&
+            data.organizationId == get(invPath).data.organizationId)) &&
+        (((!('assignedProjectIds' in get(invPath).data) ||
           get(invPath).data.assignedProjectIds == null ||
-          get(invPath).data.assignedProjectIds.size() == 0 ||
-          (('assignedProjectIds' in data) && data.assignedProjectIds == get(invPath).data.assignedProjectIds));
+          get(invPath).data.assignedProjectIds.size() == 0) &&
+          (!('assignedProjectIds' in data) || data.assignedProjectIds.size() == 0)) ||
+          (('assignedProjectIds' in get(invPath).data) &&
+            get(invPath).data.assignedProjectIds != null &&
+            get(invPath).data.assignedProjectIds.size() > 0 &&
+            ('assignedProjectIds' in data) &&
+            data.assignedProjectIds == get(invPath).data.assignedProjectIds));
     }
 
     // -------------------------------------------------------------------------
@@ -315,16 +346,18 @@ service cloud.firestore {
           'lastLoginAt', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'uid', 'email', 'displayName', 'photoUrl', 'role',
+          'uid', 'email', 'displayName', 'mobileNo', 'photoUrl', 'role',
           'accessMode', 'assignedForms', 'assignedThemes',
           'organizationId', 'organizationName', 'assignedProjectIds',
-          'stateName', 'districtName', 'assignedVillages', 'isActive',
-          'lastLoginAt', 'createdAt', 'updatedAt'
+          'stateName', 'districtName', 'assignedVillages',
+          'hasOwnAdminAccount', 'activeAccountMode',
+          'isActive', 'lastLoginAt', 'createdAt', 'updatedAt'
         ]) &&
         data.uid == userId &&
         isValidId(data.uid) &&
         isBoundedString(data.email, 3, 200) &&
         isBoundedString(data.displayName, 0, 160) &&
+        isOptionalBoundedString(data, 'mobileNo', 30) &&
         isOptionalBoundedString(data, 'photoUrl', 500) &&
         isValidRole(data.role) &&
         (!('accessMode' in data) || isValidAccessMode(data.accessMode)) &&
@@ -336,6 +369,8 @@ service cloud.firestore {
         isBoundedString(data.stateName, 0, 120) &&
         isBoundedString(data.districtName, 0, 120) &&
         isValidVillagesList(data.assignedVillages) &&
+        (!('hasOwnAdminAccount' in data) || data.hasOwnAdminAccount is bool) &&
+        (!('activeAccountMode' in data) || isValidAccountMode(data.activeAccountMode)) &&
         data.isActive is bool &&
         data.lastLoginAt is timestamp &&
         data.createdAt is timestamp &&
@@ -1104,14 +1139,9 @@ service cloud.firestore {
         incoming().isActive == true &&
         (
           (isBootstrappedOwner() && incoming().role == 'admin') ||
-          hasValidInvitationForSelf(incoming()) ||
-          (!exists(/databases/$(database)/documents/role_invitations/$(emailToKey(request.auth.token.email))) &&
-            incoming().role == 'field_worker' &&
-            incoming().assignedVillages.size() == 0 &&
-            (!('assignedProjectIds' in incoming()) || incoming().assignedProjectIds.size() == 0) &&
-            (!('accessMode' in incoming()) || incoming().accessMode == 'edit') &&
-            (!('assignedForms' in incoming()) || incoming().assignedForms.size() == 0) &&
-            (!('assignedThemes' in incoming()) || incoming().assignedThemes.size() == 0))
+          (hasValidInvitationForSelf(incoming()) &&
+            (!('activeAccountMode' in incoming()) || incoming().activeAccountMode == 'assigned_role')) ||
+          isOwnAdminPayload(incoming())
         );
       allow update: if isVerifiedUser() &&
         isValidId(userId) &&
@@ -1126,7 +1156,7 @@ service cloud.firestore {
               'role', 'accessMode', 'assignedForms', 'assignedThemes',
               'organizationId', 'organizationName', 'assignedProjectIds',
               'stateName', 'districtName', 'assignedVillages',
-              'isActive', 'displayName', 'updatedAt'
+              'isActive', 'displayName', 'mobileNo', 'activeAccountMode', 'updatedAt'
             ])) ||
           (isStateIncharge() &&
             canWriteData() &&
@@ -1137,7 +1167,7 @@ service cloud.firestore {
               'role', 'accessMode', 'assignedForms', 'assignedThemes',
               'organizationId', 'organizationName', 'assignedProjectIds',
               'stateName', 'districtName', 'assignedVillages',
-              'isActive', 'displayName', 'updatedAt'
+              'isActive', 'displayName', 'activeAccountMode', 'updatedAt'
             ])) ||
           (isProjectManager() &&
             existing().role == 'field_worker' &&
@@ -1146,15 +1176,34 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'accessMode', 'assignedForms', 'assignedThemes',
               'organizationId', 'organizationName', 'assignedProjectIds',
-              'assignedVillages', 'stateName', 'districtName', 'isActive', 'updatedAt'
+              'assignedVillages', 'stateName', 'districtName', 'isActive', 'activeAccountMode', 'updatedAt'
             ])) ||
           (userId == request.auth.uid &&
+            existing().isActive == true &&
+            incoming().isActive == true &&
             incoming().role == existing().role &&
-            incoming().isActive == existing().isActive &&
             incoming().assignedVillages == existing().assignedVillages &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'email', 'displayName', 'photoUrl', 'lastLoginAt', 'updatedAt'
-            ]))
+              'email', 'displayName', 'mobileNo', 'stateName', 'photoUrl', 'lastLoginAt', 'updatedAt'
+            ])) ||
+          (userId == request.auth.uid &&
+            existing().isActive == true &&
+            incoming().isActive == true &&
+            incoming().email == existing().email &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'mobileNo', 'stateName', 'districtName',
+              'role', 'accessMode', 'assignedForms', 'assignedThemes',
+              'organizationId', 'organizationName', 'assignedProjectIds',
+              'assignedVillages', 'hasOwnAdminAccount', 'activeAccountMode',
+              'lastLoginAt', 'updatedAt'
+            ]) &&
+            (
+              isOwnAdminPayload(incoming()) ||
+              (hasValidInvitationForSelf(incoming()) &&
+                incoming().activeAccountMode == 'assigned_role' &&
+                (!('hasOwnAdminAccount' in existing()) ||
+                  incoming().hasOwnAdminAccount == existing().hasOwnAdminAccount))
+            ))
         );
       allow delete: if false;
     }

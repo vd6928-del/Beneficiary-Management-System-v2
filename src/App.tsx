@@ -71,6 +71,7 @@ import {
   MODULE_TO_FORM_KEY,
   canAccessForm,
   canEditRecordForProfile,
+  getRoleMetadata,
   isViewOnlyProfile,
 } from './lib/roles';
 
@@ -142,6 +143,8 @@ import {
   Scissors,
   Archive,
   Building2,
+  ArrowLeftRight,
+  UserPlus,
 } from 'lucide-react';
 
 type ActiveTab =
@@ -173,9 +176,18 @@ export default function App() {
     roleMeta,
     permissions,
     isAppOwner,
+    assignedInvitation,
+    pendingRoleChoice,
+    switchingAccountMode,
     loading: authLoading,
     authError,
+    clearAuthError,
     signInWithGoogle,
+    signInWithEmailPassword,
+    registerWithEmailPassword,
+    chooseAssignedRole,
+    chooseOwnAdminAccount,
+    switchAccountMode,
     logout,
   } = useAuth();
   const {
@@ -222,6 +234,10 @@ export default function App() {
   const [localScan, setLocalScan] = useState<LocalStorageScanResult | null>(null);
   const [syncingLocal, setSyncingLocal] = useState<boolean>(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [ownAdminModalOpen, setOwnAdminModalOpen] = useState(false);
+  const [ownAdminFullName, setOwnAdminFullName] = useState('');
+  const [ownAdminMobileNo, setOwnAdminMobileNo] = useState('');
+  const [ownAdminStateName, setOwnAdminStateName] = useState('');
 
   // Sidebar Navigation Dropdown States
   const [coreSystemsDropdownOpen, setCoreSystemsDropdownOpen] = useState<boolean>(false);
@@ -1435,17 +1451,96 @@ export default function App() {
     );
   }
 
-  if (!firebaseUser || !profile || !roleMeta || !permissions) {
+  if (!firebaseUser || !profile || !roleMeta || !permissions || pendingRoleChoice) {
     return (
       <LoginScreen
-        onSignIn={signInWithGoogle}
+        onSignInGoogle={signInWithGoogle}
+        onSignInEmailPassword={signInWithEmailPassword}
+        onRegisterEmailPassword={registerWithEmailPassword}
+        onChooseAssignedRole={chooseAssignedRole}
+        onChooseOwnAdminAccount={chooseOwnAdminAccount}
         onSignOut={firebaseUser ? logout : undefined}
+        onClearError={clearAuthError}
         error={authError}
-        isSignedInButBlocked={Boolean(firebaseUser && !profile)}
+        isSignedInButBlocked={Boolean(firebaseUser && !profile && !pendingRoleChoice)}
         userEmail={firebaseUser?.email}
+        pendingRoleChoice={pendingRoleChoice}
+        switchingAccountMode={switchingAccountMode}
       />
     );
   }
+
+  const assignedRoleMeta = assignedInvitation
+    ? getRoleMetadata(assignedInvitation.role)
+    : null;
+  const isInOwnAdminMode =
+    profile.activeAccountMode === 'own_admin' ||
+    (profile.role === 'admin' && !profile.organizationId && !assignedInvitation);
+
+  const handleWorkspaceModeSwitch = async (targetMode: 'own_admin' | 'assigned_role') => {
+    if (switchingAccountMode) return;
+    if (targetMode === 'own_admin' && !profile.hasOwnAdminAccount) {
+      setOwnAdminFullName(profile.displayName || '');
+      setOwnAdminMobileNo(profile.mobileNo || '');
+      setOwnAdminStateName(profile.stateName || '');
+      setOwnAdminModalOpen(true);
+      return;
+    }
+    try {
+      await switchAccountMode(targetMode);
+      setActiveTab('dashboard');
+      setToast({
+        type: 'success',
+        message:
+          targetMode === 'own_admin'
+            ? 'Switched to your Own Account (Admin · Full Access).'
+            : `Switched to your Assigned Role (${assignedRoleMeta?.label || 'Assigned'}).`,
+      });
+    } catch (err) {
+      setToast({
+        type: 'error',
+        message: formatFirestoreUserMessage(err, 'Unable to switch workspace mode right now.'),
+      });
+    }
+  };
+
+  const handleConfirmCreateOwnAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = ownAdminFullName.trim();
+    const cleanMobile = ownAdminMobileNo.trim();
+    const cleanState = ownAdminStateName.trim();
+    if (!cleanName || !cleanState) {
+      setToast({ type: 'error', message: 'Please enter your Full Name and State.' });
+      return;
+    }
+    const digits = cleanMobile.replace(/\D/g, '');
+    if (digits.length < 10 || digits.length > 15) {
+      setToast({
+        type: 'error',
+        message: 'Please enter a valid Mobile No. (10 to 15 digits).',
+      });
+      return;
+    }
+    try {
+      await switchAccountMode('own_admin', {
+        fullName: cleanName,
+        mobileNo: cleanMobile,
+        stateName: cleanState,
+      });
+      setOwnAdminModalOpen(false);
+      setActiveTab('dashboard');
+      setToast({
+        type: 'success',
+        message:
+          'Your Own Admin Account (Full Access) is ready! You can switch back to your assigned role anytime.',
+      });
+    } catch (err) {
+      setToast({
+        type: 'error',
+        message: formatFirestoreUserMessage(err, 'Could not create your Own Admin Account.'),
+      });
+    }
+  };
 
   const tabs = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -1619,6 +1714,48 @@ export default function App() {
                 </span>
               )}
             </div>
+
+            {/* Dual Workspace Mode Switcher: Own Admin Account <-> Assigned Role */}
+            {assignedInvitation && assignedRoleMeta && !isAppOwner && (
+              <div className="pt-2 mt-2 border-t border-white/15 space-y-1.5">
+                <div className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-white/75">
+                  <ArrowLeftRight className="w-2.5 h-2.5" />
+                  <span>Workspace Mode</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    disabled={switchingAccountMode || isInOwnAdminMode}
+                    onClick={() => void handleWorkspaceModeSwitch('own_admin')}
+                    className={`px-2 py-1.5 rounded text-[10px] font-bold transition truncate ${
+                      isInOwnAdminMode
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'bg-black/25 text-white/85 hover:bg-black/40'
+                    }`}
+                    title={
+                      profile.hasOwnAdminAccount
+                        ? 'Switch to your Own Account (Admin · Full Access)'
+                        : 'Create your Own Account (Admin · Full Access)'
+                    }
+                  >
+                    {profile.hasOwnAdminAccount ? 'Own Admin' : '+ Own Admin'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={switchingAccountMode || !isInOwnAdminMode}
+                    onClick={() => void handleWorkspaceModeSwitch('assigned_role')}
+                    className={`px-2 py-1.5 rounded text-[10px] font-bold transition truncate ${
+                      !isInOwnAdminMode
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'bg-black/25 text-white/85 hover:bg-black/40'
+                    }`}
+                    title={`Switch to Assigned Role: ${assignedRoleMeta.label}`}
+                  >
+                    {assignedRoleMeta.shortLabel}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -2638,6 +2775,94 @@ export default function App() {
         </div>
       </main>
       </div>
+
+      {/* Create Own Admin Account Modal (for users currently working in Assigned Role) */}
+      {ownAdminModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <UserPlus className="w-5 h-5 text-emerald-400" />
+                <div>
+                  <h3 className="text-sm font-bold">Create Your Own Admin Account</h3>
+                  <p className="text-[11px] text-slate-300">
+                    Full access with Admin role · Switch back to your assigned role anytime
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOwnAdminModalOpen(false)}
+                className="p-1 rounded-lg hover:bg-white/10 text-slate-300"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmCreateOwnAdmin} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  value={ownAdminFullName}
+                  onChange={(e) => setOwnAdminFullName(e.target.value)}
+                  placeholder="Enter your full name"
+                  required
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Mobile No. *
+                </label>
+                <input
+                  type="tel"
+                  value={ownAdminMobileNo}
+                  onChange={(e) => setOwnAdminMobileNo(e.target.value)}
+                  placeholder="Enter 10-digit mobile number"
+                  required
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  State *
+                </label>
+                <input
+                  type="text"
+                  value={ownAdminStateName}
+                  onChange={(e) => setOwnAdminStateName(e.target.value)}
+                  placeholder="Enter your state"
+                  required
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setOwnAdminModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={switchingAccountMode}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold shadow-sm"
+                >
+                  {switchingAccountMode ? 'Creating...' : 'Create & Open Admin Account'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
