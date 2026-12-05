@@ -327,10 +327,10 @@ export default function WaterBudgetForm({
 }: WaterBudgetFormProps) {
   const { allVillages } = usePortalConfig();
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
-  const [village, setVillage] = useState<VillageType>('Sukhram');
-  const [budgetYear, setBudgetYear] = useState<string>(String(new Date().getFullYear()));
-  const [budgetMonth, setBudgetMonth] = useState<string>(MONTH_OPTIONS[new Date().getMonth()] || 'January');
-  const [entryDate, setEntryDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [village, setVillage] = useState<VillageType>('');
+  const [budgetYear, setBudgetYear] = useState<string>('');
+  const [budgetMonth, setBudgetMonth] = useState<string>('');
+  const [entryDate, setEntryDate] = useState<string>('');
   const [villageAreaHa, setVillageAreaHa] = useState('');
   const [rainfallMm, setRainfallMm] = useState('');
   const [budget, setBudget] = useState<WaterBudgetData>(() => createBlankBudgetData());
@@ -576,10 +576,10 @@ export default function WaterBudgetForm({
 
   const resetForm = () => {
     setProjectGeo(EMPTY_PROJECT_GEO);
-    setVillage('Sukhram');
-    setBudgetYear(String(new Date().getFullYear()));
-    setBudgetMonth(MONTH_OPTIONS[new Date().getMonth()] || 'January');
-    setEntryDate(new Date().toISOString().slice(0, 10));
+    setVillage('');
+    setBudgetYear('');
+    setBudgetMonth('');
+    setEntryDate('');
     setVillageAreaHa('');
     setRainfallMm('');
     setBudget(createBlankBudgetData());
@@ -608,11 +608,11 @@ export default function WaterBudgetForm({
     const matchedMonth =
       rec.month ||
       MONTH_OPTIONS.find((m) => (rec.monthYear || '').toLowerCase().includes(m.toLowerCase().slice(0, 3))) ||
-      MONTH_OPTIONS[new Date().getMonth()];
+      '';
     const yearMatch = (rec.monthYear || '').match(/\d{4}(?:-\d{2})?/);
     setBudgetMonth(matchedMonth);
-    setBudgetYear(yearMatch ? yearMatch[0] : String(new Date().getFullYear()));
-    setEntryDate(rec.entryDate || new Date().toISOString().slice(0, 10));
+    setBudgetYear(yearMatch ? yearMatch[0] : '');
+    setEntryDate(rec.entryDate || '');
     setVillageAreaHa(rec.villageAreaHa ? String(rec.villageAreaHa) : '');
     setRainfallMm(rec.rainfallMm ? String(rec.rainfallMm) : '');
     if (rec.budgetData && typeof rec.budgetData === 'object') {
@@ -634,6 +634,10 @@ export default function WaterBudgetForm({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!village.trim()) {
+      setFormError('कृपया गाँव का नाम (Village) चुनें।');
+      return;
+    }
     if (!budgetYear.trim() || !budgetMonth.trim() || !villageAreaHa.trim() || !rainfallMm.trim()) {
       setFormError(
         'कृपया महीना और साल (Month & Year), गाँव का क्षेत्रफल (हेक्टेयर), और वर्षा (मिमी) दर्ज करें।'

@@ -76,8 +76,8 @@ function getDefaultHydrologicalYear(): string {
 }
 
 function createInitialBaselineWells(count = 6): DugwellBaselineRow[] {
-  return Array.from({ length: count }, (_, idx) => ({
-    wellCode: `W-${String(idx + 1).padStart(2, '0')}`,
+  return Array.from({ length: count }, () => ({
+    wellCode: '',
     ownerName: '',
     gpsCoordinates: '',
     yearOfConst: '',
@@ -194,11 +194,11 @@ export default function DugwellMonitoringForm({
   // Section 1: Administrative & Monitoring Cluster Details
   const [villageCode, setVillageCode] = useState('');
   const [watershedName, setWatershedName] = useState('');
-  const [hydrologicalYear, setHydrologicalYear] = useState(getDefaultHydrologicalYear);
+  const [hydrologicalYear, setHydrologicalYear] = useState('');
   const [monitoringFrequency, setMonitoringFrequency] = useState<
     'Monthly' | 'Pre & Post Monsoon'
   >('Monthly');
-  const [observerName, setObserverName] = useState(profile?.displayName || '');
+  const [observerName, setObserverName] = useState('');
 
   // Section 2: Observation Dugwell Baseline Inventory
   const [baselineWells, setBaselineWells] = useState<DugwellBaselineRow[]>(() =>
@@ -523,9 +523,9 @@ export default function DugwellMonitoringForm({
     setEditingId(null);
     setVillageCode('');
     setWatershedName('');
-    setHydrologicalYear(getDefaultHydrologicalYear());
+    setHydrologicalYear('');
     setMonitoringFrequency('Monthly');
-    setObserverName(profile?.displayName || '');
+    setObserverName('');
     setBaselineWells(createInitialBaselineWells(6));
     setMeasurementLogs(createInitialMeasurementRows(18));
     setPreMonsoonOverride('');
@@ -582,7 +582,7 @@ export default function DugwellMonitoringForm({
     setBaselineWells((prev) => [
       ...prev,
       {
-        wellCode: `W-${String(prev.length + 1).padStart(2, '0')}`,
+        wellCode: '',
         ownerName: '',
         gpsCoordinates: '',
         yearOfConst: '',
@@ -770,8 +770,8 @@ export default function DugwellMonitoringForm({
       organizationName: selectedOrgName || undefined,
       projectId: selectedProjectId || undefined,
       projectName: selectedProjectName || undefined,
-      stateName: selectedState.trim() || 'Madhya Pradesh',
-      districtName: selectedDistrict.trim() || 'Mandla',
+      stateName: selectedState.trim(),
+      districtName: selectedDistrict.trim(),
       tehsilName: selectedTehsil.trim(),
       blockName: selectedBlock.trim(),
       clusterName: selectedCluster.trim(),
@@ -1273,8 +1273,9 @@ export default function DugwellMonitoringForm({
                         </label>
                         <input
                           type="text"
-                          value={selectedState || 'Madhya Pradesh'}
+                          value={selectedState}
                           onChange={(e) => setSelectedState(e.target.value)}
+                          placeholder="State"
                           className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         />
                       </div>

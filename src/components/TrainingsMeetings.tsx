@@ -93,18 +93,18 @@ export default function TrainingsMeetings({
   // Form Fields
   const [cluster, setCluster] = useState('');
   const [gramPanchayat, setGramPanchayat] = useState('');
-  const [village, setVillage] = useState<VillageType>('Sukhram');
+  const [village, setVillage] = useState<VillageType>('');
   const [uniqueId, setUniqueId] = useState('');
   const [nameOfParticipant, setNameOfParticipant] = useState('');
   const [fatherHusbandName, setFatherHusbandName] = useState('');
-  const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
+  const [gender, setGender] = useState<'Male' | 'Female' | 'Other' | ''>('');
   const [mobileNo, setMobileNo] = useState('');
-  const [theme, setTheme] = useState('General Capacity Building');
+  const [theme, setTheme] = useState('');
   const [activityName, setActivityName] = useState('');
   const [dateOfTrainingMeeting, setDateOfTrainingMeeting] = useState('');
-  const [year, setYear] = useState('2025-26');
+  const [year, setYear] = useState('');
   const [month, setMonth] = useState('');
-  const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect'>('Direct');
+  const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect' | ''>('');
   const [agenda, setAgenda] = useState('');
   const [remarks, setRemarks] = useState('');
 
@@ -149,7 +149,7 @@ export default function TrainingsMeetings({
     setUniqueId('');
     setNameOfParticipant('');
     setFatherHusbandName('');
-    setGender('Male');
+    setGender('');
     setMobileNo('');
   };
 
@@ -178,8 +178,8 @@ export default function TrainingsMeetings({
       organizationName: t.organizationName || '',
       projectId: t.projectId || '',
       projectName: t.projectName || '',
-      stateName: t.stateName || 'Madhya Pradesh',
-      districtName: t.districtName || 'Mandla',
+      stateName: t.stateName || '',
+      districtName: t.districtName || '',
       tehsilName: t.tehsilName || '',
       blockName: t.blockName || '',
       clusterName: t.clusterName || t.cluster || '',
@@ -203,18 +203,18 @@ export default function TrainingsMeetings({
     setProjectGeo(EMPTY_PROJECT_GEO);
     setCluster('');
     setGramPanchayat('');
-    setVillage('Sukhram');
+    setVillage('');
     setUniqueId('');
     setNameOfParticipant('');
     setFatherHusbandName('');
-    setGender('Male');
+    setGender('');
     setMobileNo('');
-    setTheme('General Capacity Building');
+    setTheme('');
     setActivityName('');
     setDateOfTrainingMeeting('');
-    setYear('2025-26');
+    setYear('');
     setMonth('');
-    setBeneficiaryType('Direct');
+    setBeneficiaryType('');
     setAgenda('');
     setRemarks('');
   };
@@ -223,6 +223,18 @@ export default function TrainingsMeetings({
     e.preventDefault();
     if (!uniqueId.trim() || !nameOfParticipant.trim()) {
       setFormError('Please select a Participant strictly from the Beneficiary Master list.');
+      return;
+    }
+    if (!village) {
+      setFormError('Please select a Village before submitting.');
+      return;
+    }
+    if (!gender) {
+      setFormError('Selected participant must have a valid Gender.');
+      return;
+    }
+    if (!beneficiaryType) {
+      setFormError('Please select Beneficiary Type (Direct or Indirect).');
       return;
     }
     if (!activityName.trim() || !dateOfTrainingMeeting) {
@@ -241,16 +253,16 @@ export default function TrainingsMeetings({
       districtName: projectGeo.districtName || undefined,
       tehsilName: projectGeo.tehsilName || undefined,
       blockName: projectGeo.blockName || undefined,
-      clusterName: projectGeo.clusterName || cluster.trim() || `${village} Cluster`,
-      cluster: cluster.trim() || projectGeo.clusterName || `${village} Cluster`,
-      gramPanchayat: gramPanchayat.trim() || `${village} GP`,
+      clusterName: projectGeo.clusterName || cluster.trim() || undefined,
+      cluster: cluster.trim() || projectGeo.clusterName || '',
+      gramPanchayat: gramPanchayat.trim(),
       village,
       uniqueId: uniqueId.trim(),
       nameOfParticipant: nameOfParticipant.trim(),
       fatherHusbandName: fatherHusbandName.trim(),
       gender,
       mobileNo: mobileNo.trim(),
-      theme: theme.trim() || 'General Capacity Building',
+      theme: theme.trim(),
       activityName: activityName.trim(),
       dateOfTrainingMeeting,
       entryDate: dateOfTrainingMeeting,

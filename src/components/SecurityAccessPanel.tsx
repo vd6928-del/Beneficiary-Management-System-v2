@@ -99,8 +99,8 @@ export default function SecurityAccessPanel() {
     isActorOrgLocked ? profile?.organizationId || '' : ''
   );
   const [inviteProjectIds, setInviteProjectIds] = useState<string[]>([]);
-  const [inviteState, setInviteState] = useState(profile?.stateName || 'Madhya Pradesh');
-  const [inviteDistrict, setInviteDistrict] = useState(profile?.districtName || 'Mandla');
+  const [inviteState, setInviteState] = useState('');
+  const [inviteDistrict, setInviteDistrict] = useState('');
   const [inviteVillages, setInviteVillages] = useState<string[]>([]);
   const [inviteCustomVillage, setInviteCustomVillage] = useState('');
   const [savingInvite, setSavingInvite] = useState(false);
@@ -113,8 +113,8 @@ export default function SecurityAccessPanel() {
   const [editAssignedThemes, setEditAssignedThemes] = useState<string[]>([]);
   const [editOrgId, setEditOrgId] = useState<string>('');
   const [editProjectIds, setEditProjectIds] = useState<string[]>([]);
-  const [editState, setEditState] = useState('Madhya Pradesh');
-  const [editDistrict, setEditDistrict] = useState('Mandla');
+  const [editState, setEditState] = useState('');
+  const [editDistrict, setEditDistrict] = useState('');
   const [editVillages, setEditVillages] = useState<string[]>([]);
   const [editCustomVillage, setEditCustomVillage] = useState('');
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
@@ -293,8 +293,8 @@ export default function SecurityAccessPanel() {
             ? profile.organizationName || null
             : null,
         assignedProjectIds: effectiveProjectIds,
-        stateName: inviteState.trim() || 'Madhya Pradesh',
-        districtName: inviteDistrict.trim() || 'Mandla',
+        stateName: inviteState.trim(),
+        districtName: inviteDistrict.trim(),
         assignedVillages:
           effectiveRole === 'admin' || effectiveRole === 'state_incharge'
             ? []
@@ -340,6 +340,8 @@ export default function SecurityAccessPanel() {
       setInviteAssignedThemes([]);
       if (!isActorOrgLocked) setInviteOrgId('');
       setInviteProjectIds([]);
+      setInviteState('');
+      setInviteDistrict('');
       setInviteVillages([]);
       setInviteCustomVillage('');
       await fetchSecurityData();
@@ -365,8 +367,8 @@ export default function SecurityAccessPanel() {
     setEditAssignedThemes(u.assignedThemes || []);
     setEditOrgId(u.organizationId || '');
     setEditProjectIds(u.assignedProjectIds || []);
-    setEditState(u.stateName || 'Madhya Pradesh');
-    setEditDistrict(u.districtName || 'Mandla');
+    setEditState(u.stateName || '');
+    setEditDistrict(u.districtName || '');
     setEditVillages(u.assignedVillages || []);
     setEditCustomVillage('');
   };

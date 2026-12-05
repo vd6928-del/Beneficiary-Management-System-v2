@@ -89,17 +89,17 @@ export default function HealthNutrition({
 
   // Form Fields
   const [cluster, setCluster] = useState('');
-  const [village, setVillage] = useState<VillageType>('Sukhram');
+  const [village, setVillage] = useState<VillageType>('');
   const [uniqueId, setUniqueId] = useState('');
   const [nameOfFarmer, setNameOfFarmer] = useState('');
   const [fatherHusbandName, setFatherHusbandName] = useState('');
-  const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
-  const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect'>('Direct');
-  const [year, setYear] = useState('2025-26');
+  const [gender, setGender] = useState<'Male' | 'Female' | 'Other' | ''>('');
+  const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect' | ''>('');
+  const [year, setYear] = useState('');
   const [month, setMonth] = useState('');
   const [entryDate, setEntryDate] = useState('');
-  const [season, setSeason] = useState('Whole Year');
-  const [theme, setTheme] = useState('Nutri-Kitchen Garden');
+  const [season, setSeason] = useState('');
+  const [theme, setTheme] = useState('');
   const [activityName, setActivityName] = useState('');
   const [areaHa, setAreaHa] = useState<number | ''>('');
   const [remark, setRemark] = useState('');
@@ -142,7 +142,7 @@ export default function HealthNutrition({
     setUniqueId('');
     setNameOfFarmer('');
     setFatherHusbandName('');
-    setGender('Male');
+    setGender('');
   };
 
   const handleEdit = (hn: Form3HealthNutrition) => {
@@ -169,8 +169,8 @@ export default function HealthNutrition({
       organizationName: hn.organizationName || '',
       projectId: hn.projectId || '',
       projectName: hn.projectName || '',
-      stateName: hn.stateName || 'Madhya Pradesh',
-      districtName: hn.districtName || 'Mandla',
+      stateName: hn.stateName || '',
+      districtName: hn.districtName || '',
       tehsilName: hn.tehsilName || '',
       blockName: hn.blockName || '',
       clusterName: hn.clusterName || hn.cluster || '',
@@ -193,17 +193,17 @@ export default function HealthNutrition({
     setFormError(null);
     setProjectGeo(EMPTY_PROJECT_GEO);
     setCluster('');
-    setVillage('Sukhram');
+    setVillage('');
     setUniqueId('');
     setNameOfFarmer('');
     setFatherHusbandName('');
-    setGender('Male');
-    setBeneficiaryType('Direct');
-    setYear('2025-26');
+    setGender('');
+    setBeneficiaryType('');
+    setYear('');
     setMonth('');
     setEntryDate('');
-    setSeason('Whole Year');
-    setTheme('Nutri-Kitchen Garden');
+    setSeason('');
+    setTheme('');
     setActivityName('');
     setAreaHa('');
     setRemark('');
@@ -213,6 +213,18 @@ export default function HealthNutrition({
     e.preventDefault();
     if (!uniqueId.trim() || !nameOfFarmer.trim()) {
       setFormError('Please select a Farmer strictly from the Beneficiary Master list.');
+      return;
+    }
+    if (!village) {
+      setFormError('Please select a Village before submitting.');
+      return;
+    }
+    if (!gender) {
+      setFormError('Selected beneficiary must have a valid Gender.');
+      return;
+    }
+    if (!beneficiaryType) {
+      setFormError('Please select User Group Type (Direct or Indirect).');
       return;
     }
     if (!activityName.trim() || areaHa === '') {
@@ -231,8 +243,8 @@ export default function HealthNutrition({
       districtName: projectGeo.districtName || undefined,
       tehsilName: projectGeo.tehsilName || undefined,
       blockName: projectGeo.blockName || undefined,
-      clusterName: projectGeo.clusterName || cluster.trim() || `${village} Cluster`,
-      cluster: cluster.trim() || projectGeo.clusterName || `${village} Cluster`,
+      clusterName: projectGeo.clusterName || cluster.trim() || undefined,
+      cluster: cluster.trim() || projectGeo.clusterName || '',
       village,
       uniqueId: uniqueId.trim(),
       nameOfFarmer: nameOfFarmer.trim(),

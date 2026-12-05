@@ -79,13 +79,13 @@ export default function VDCMeeting({
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
 
   // Form Fields
-  const [village, setVillage] = useState<VillageType>('Sukhram');
+  const [village, setVillage] = useState<VillageType>('');
   const [placeOfMeeting, setPlaceOfMeeting] = useState('');
-  const [year, setYear] = useState('2025-26');
+  const [year, setYear] = useState('');
   const [month, setMonth] = useState('');
   const [date, setDate] = useState('');
   const [nameOfParticipant, setNameOfParticipant] = useState('');
-  const [headOfHH, setHeadOfHH] = useState<'Yes' | 'No'>('Yes');
+  const [headOfHH, setHeadOfHH] = useState<'Yes' | 'No' | ''>('');
   const [hamletTola, setHamletTola] = useState('');
   const [samagraIdNo, setSamagraIdNo] = useState('');
   const [mobileNo, setMobileNo] = useState('');
@@ -106,7 +106,7 @@ export default function VDCMeeting({
     setSelectedMasterUniqueId(b.uniqueId);
     setNameOfParticipant(b.name);
     setVillage(b.village);
-    setHeadOfHH(b.headOfHH || 'Yes');
+    setHeadOfHH(b.headOfHH || '');
     if (b.hamletTola) setHamletTola(b.hamletTola);
     setSamagraIdNo(b.samagraId || b.uniqueId);
     if (b.mobileNo) setMobileNo(b.mobileNo);
@@ -131,6 +131,7 @@ export default function VDCMeeting({
   const clearSelectedBeneficiary = () => {
     setSelectedMasterUniqueId('');
     setNameOfParticipant('');
+    setHeadOfHH('');
     setSamagraIdNo('');
     setHamletTola('');
     setMobileNo('');
@@ -166,8 +167,8 @@ export default function VDCMeeting({
       organizationName: v.organizationName || '',
       projectId: v.projectId || '',
       projectName: v.projectName || '',
-      stateName: v.stateName || 'Madhya Pradesh',
-      districtName: v.districtName || 'Mandla',
+      stateName: v.stateName || '',
+      districtName: v.districtName || '',
       tehsilName: v.tehsilName || '',
       blockName: v.blockName || '',
       clusterName: v.clusterName || '',
@@ -190,13 +191,13 @@ export default function VDCMeeting({
     setFormError(null);
     setSelectedMasterUniqueId('');
     setProjectGeo(EMPTY_PROJECT_GEO);
-    setVillage('Sukhram');
+    setVillage('');
     setPlaceOfMeeting('');
-    setYear('2025-26');
+    setYear('');
     setMonth('');
     setDate('');
     setNameOfParticipant('');
-    setHeadOfHH('Yes');
+    setHeadOfHH('');
     setHamletTola('');
     setSamagraIdNo('');
     setMobileNo('');
@@ -210,6 +211,14 @@ export default function VDCMeeting({
     e.preventDefault();
     if (!nameOfParticipant.trim()) {
       setFormError('Please select a Participant strictly from the Beneficiary Master list.');
+      return;
+    }
+    if (!village) {
+      setFormError('Please select a Village before submitting.');
+      return;
+    }
+    if (!headOfHH) {
+      setFormError('Please select Head of Household (Yes or No).');
       return;
     }
     if (!placeOfMeeting.trim() || !agenda.trim() || !date) {
@@ -237,10 +246,10 @@ export default function VDCMeeting({
       entryDate: date,
       nameOfParticipant: nameOfParticipant.trim(),
       headOfHH,
-      hamletTola: hamletTola.trim() || 'Main Hamlet',
-      samagraIdNo: samagraIdNo.trim() || selectedMasterUniqueId || 'N/A',
-      mobileNo: mobileNo.trim() || 'N/A',
-      meetingsAttended: Number(meetingsAttended) || 1,
+      hamletTola: hamletTola.trim(),
+      samagraIdNo: samagraIdNo.trim() || selectedMasterUniqueId || '',
+      mobileNo: mobileNo.trim(),
+      meetingsAttended: Number(meetingsAttended) || 0,
       agenda: agenda.trim(),
       decisionTaken: decisionTaken.trim(),
       activityImplementation: activityImplementation.trim(),

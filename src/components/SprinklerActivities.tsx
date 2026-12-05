@@ -89,24 +89,24 @@ export default function SprinklerActivities({
   // Form Fields
   const [cluster, setCluster] = useState('');
   const [gramPanchayat, setGramPanchayat] = useState('');
-  const [village, setVillage] = useState<VillageType>('Sukhram');
-  const [year, setYear] = useState('2025-26');
+  const [village, setVillage] = useState<VillageType>('');
+  const [year, setYear] = useState('');
   const [month, setMonth] = useState('');
   const [entryDate, setEntryDate] = useState('');
   const [nameOfFarmer, setNameOfFarmer] = useState('');
   const [fatherHusbandName, setFatherHusbandName] = useState('');
-  const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
-  const [theme, setTheme] = useState('Micro Irrigation');
+  const [gender, setGender] = useState<'Male' | 'Female' | 'Other' | ''>('');
+  const [theme, setTheme] = useState('');
   const [activity, setActivity] = useState('');
-  const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect'>('Direct');
+  const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect' | ''>('');
   const [khasraNo, setKhasraNo] = useState('');
   const [contributionAmount, setContributionAmount] = useState<number | ''>('');
   const [receiptNo, setReceiptNo] = useState('');
   const [uniqueId, setUniqueId] = useState('');
   const [mobileNo, setMobileNo] = useState('');
   const [areaCoveredHac, setAreaCoveredHac] = useState<number | ''>('');
-  const [photo1, setPhoto1] = useState('Available');
-  const [photo2, setPhoto2] = useState('Available');
+  const [photo1, setPhoto1] = useState('');
+  const [photo2, setPhoto2] = useState('');
   const [relatedDocuments, setRelatedDocuments] = useState('');
 
   // Table Search
@@ -150,7 +150,7 @@ export default function SprinklerActivities({
     setUniqueId('');
     setNameOfFarmer('');
     setFatherHusbandName('');
-    setGender('Male');
+    setGender('');
     setMobileNo('');
   };
 
@@ -176,16 +176,16 @@ export default function SprinklerActivities({
     setUniqueId(s.uniqueId);
     setMobileNo(s.mobileNo);
     setAreaCoveredHac(s.areaCoveredHac);
-    setPhoto1(s.photo1 || 'Available');
-    setPhoto2(s.photo2 || 'Available');
+    setPhoto1(s.photo1 || '');
+    setPhoto2(s.photo2 || '');
     setRelatedDocuments(s.relatedDocuments || '');
     setProjectGeo({
       organizationId: s.organizationId || '',
       organizationName: s.organizationName || '',
       projectId: s.projectId || '',
       projectName: s.projectName || '',
-      stateName: s.stateName || 'Madhya Pradesh',
-      districtName: s.districtName || 'Mandla',
+      stateName: s.stateName || '',
+      districtName: s.districtName || '',
       tehsilName: s.tehsilName || '',
       blockName: s.blockName || '',
       clusterName: s.clusterName || s.cluster || '',
@@ -209,24 +209,24 @@ export default function SprinklerActivities({
     setProjectGeo(EMPTY_PROJECT_GEO);
     setCluster('');
     setGramPanchayat('');
-    setVillage('Sukhram');
-    setYear('2025-26');
+    setVillage('');
+    setYear('');
     setMonth('');
     setEntryDate('');
     setNameOfFarmer('');
     setFatherHusbandName('');
-    setGender('Male');
-    setTheme('Micro Irrigation');
+    setGender('');
+    setTheme('');
     setActivity('');
-    setBeneficiaryType('Direct');
+    setBeneficiaryType('');
     setKhasraNo('');
     setContributionAmount('');
     setReceiptNo('');
     setUniqueId('');
     setMobileNo('');
     setAreaCoveredHac('');
-    setPhoto1('Available');
-    setPhoto2('Available');
+    setPhoto1('');
+    setPhoto2('');
     setRelatedDocuments('');
   };
 
@@ -234,6 +234,18 @@ export default function SprinklerActivities({
     e.preventDefault();
     if (!uniqueId.trim() || !nameOfFarmer.trim()) {
       setFormError('Please select a Farmer strictly from the Beneficiary Master list.');
+      return;
+    }
+    if (!village) {
+      setFormError('Please select a Village before submitting.');
+      return;
+    }
+    if (!gender) {
+      setFormError('Selected beneficiary must have a valid Gender.');
+      return;
+    }
+    if (!beneficiaryType) {
+      setFormError('Please select Beneficiary Type (Direct or Indirect).');
       return;
     }
     if (!activity.trim() || contributionAmount === '' || areaCoveredHac === '') {
@@ -252,9 +264,9 @@ export default function SprinklerActivities({
       districtName: projectGeo.districtName || undefined,
       tehsilName: projectGeo.tehsilName || undefined,
       blockName: projectGeo.blockName || undefined,
-      clusterName: projectGeo.clusterName || cluster.trim() || `${village} Cluster`,
-      cluster: cluster.trim() || projectGeo.clusterName || `${village} Cluster`,
-      gramPanchayat: gramPanchayat.trim() || `${village} GP`,
+      clusterName: projectGeo.clusterName || cluster.trim() || undefined,
+      cluster: cluster.trim() || projectGeo.clusterName || '',
+      gramPanchayat: gramPanchayat.trim(),
       village,
       year,
       month: month || undefined,
@@ -267,7 +279,7 @@ export default function SprinklerActivities({
       beneficiaryType,
       khasraNo: khasraNo.trim(),
       contributionAmount: Number(contributionAmount),
-      receiptNo: receiptNo.trim() || 'N/A',
+      receiptNo: receiptNo.trim(),
       uniqueId: uniqueId.trim(),
       mobileNo: mobileNo.trim(),
       areaCoveredHac: Number(areaCoveredHac),
@@ -572,6 +584,7 @@ export default function SprinklerActivities({
                   onChange={(e) => setPhoto1(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
                 >
+                  <option value="">-- Select --</option>
                   <option value="Available">Available</option>
                   <option value="Pending">Pending</option>
                   <option value="N/A">N/A</option>
@@ -587,6 +600,7 @@ export default function SprinklerActivities({
                   onChange={(e) => setPhoto2(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
                 >
+                  <option value="">-- Select --</option>
                   <option value="Available">Available</option>
                   <option value="Pending">Pending</option>
                   <option value="N/A">N/A</option>

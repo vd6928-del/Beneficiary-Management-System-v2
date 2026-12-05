@@ -71,16 +71,16 @@ interface FormState {
   farmerIdSamagra: string;
   nameOfFarmer: string;
   fatherHusbandName: string;
-  gender: 'Male' | 'Female' | 'Other';
-  beneficiaryType: 'Direct' | 'Indirect';
+  gender: 'Male' | 'Female' | 'Other' | '';
+  beneficiaryType: 'Direct' | 'Indirect' | '';
   totalAreaHa: string;
   cultivableLandHa: string;
   fallowLandHa: string;
   areaInKharifHa: string;
   areaInRabiHa: string;
   demoAreaHa: string;
-  isSriSciDemoFarmer: YesNo;
-  farmPreciseAppUser: YesNo;
+  isSriSciDemoFarmer: YesNo | '';
+  farmPreciseAppUser: YesNo | '';
   mobileNo: string;
 
   // 3. Crop details
@@ -91,7 +91,7 @@ interface FormState {
   plantSpaceDetails: string;
 
   // 4. Land management
-  soilTesting: YesNo;
+  soilTesting: YesNo | '';
   cropRotationHa: string;
   mixedCroppingHa: string;
   interCroppingHa: string;
@@ -108,20 +108,20 @@ interface FormState {
 
   // 6. Nutrient management
   greenManureCultivationHa: string;
-  useOfFym: YesNo;
-  compostingPitsFym: YesNo;
-  tetraVermiBed: YesNo;
-  lowCostVermiBed: YesNo;
-  nadep: YesNo;
-  amrutKhadPits: YesNo;
-  seedRootTreatment: YesNo;
-  useOfWasteDecomposer: YesNo;
+  useOfFym: YesNo | '';
+  compostingPitsFym: YesNo | '';
+  tetraVermiBed: YesNo | '';
+  lowCostVermiBed: YesNo | '';
+  nadep: YesNo | '';
+  amrutKhadPits: YesNo | '';
+  seedRootTreatment: YesNo | '';
+  useOfWasteDecomposer: YesNo | '';
   jeevamrutLitre: string;
   amrutPaniLitre: string;
   vermiWashLitre: string;
 
   // 7. Soil moisture conservation
-  cropResidueMulching: YesNo;
+  cropResidueMulching: YesNo | '';
   bbfAreaHa: string;
   dripAreaHa: string;
   sprinklerAreaHa: string;
@@ -141,10 +141,10 @@ interface FormState {
   cultivationOfMilletsAreaHa: string;
 
   // 10. Capacity building
-  beneficiaryFarmersExposure: YesNo;
-  beneficiaryFfs: YesNo;
-  beneficiaryAgroMetAdvisory: YesNo;
-  beneficiaryBrc: YesNo;
+  beneficiaryFarmersExposure: YesNo | '';
+  beneficiaryFfs: YesNo | '';
+  beneficiaryAgroMetAdvisory: YesNo | '';
+  beneficiaryBrc: YesNo | '';
 
   // 11. Expense details
   expOnSeed: string;
@@ -170,29 +170,29 @@ interface FormState {
 const INITIAL_FORM_STATE: FormState = {
   sn: '',
   nameOfProject: '',
-  dist: 'Mandla',
+  dist: '',
   block: '',
   cluster: '',
   gramPanchayat: '',
-  village: 'Sukhram',
-  theme: 'Climate Resilient Agriculture',
+  village: '',
+  theme: '',
   activityName: '',
-  year: '2025-26',
-  season: 'Kharif',
+  year: '',
+  season: '',
 
   farmerIdSamagra: '',
   nameOfFarmer: '',
   fatherHusbandName: '',
-  gender: 'Male',
-  beneficiaryType: 'Direct',
+  gender: '',
+  beneficiaryType: '',
   totalAreaHa: '',
   cultivableLandHa: '',
   fallowLandHa: '',
   areaInKharifHa: '',
   areaInRabiHa: '',
   demoAreaHa: '',
-  isSriSciDemoFarmer: 'No',
-  farmPreciseAppUser: 'No',
+  isSriSciDemoFarmer: '',
+  farmPreciseAppUser: '',
   mobileNo: '',
 
   mainCrop: '',
@@ -201,7 +201,7 @@ const INITIAL_FORM_STATE: FormState = {
   nameOfIntercrop: '',
   plantSpaceDetails: '',
 
-  soilTesting: 'No',
+  soilTesting: '',
   cropRotationHa: '',
   mixedCroppingHa: '',
   interCroppingHa: '',
@@ -216,19 +216,19 @@ const INITIAL_FORM_STATE: FormState = {
   yellowTrapNo: '',
 
   greenManureCultivationHa: '',
-  useOfFym: 'No',
-  compostingPitsFym: 'No',
-  tetraVermiBed: 'No',
-  lowCostVermiBed: 'No',
-  nadep: 'No',
-  amrutKhadPits: 'No',
-  seedRootTreatment: 'No',
-  useOfWasteDecomposer: 'No',
+  useOfFym: '',
+  compostingPitsFym: '',
+  tetraVermiBed: '',
+  lowCostVermiBed: '',
+  nadep: '',
+  amrutKhadPits: '',
+  seedRootTreatment: '',
+  useOfWasteDecomposer: '',
   jeevamrutLitre: '',
   amrutPaniLitre: '',
   vermiWashLitre: '',
 
-  cropResidueMulching: 'No',
+  cropResidueMulching: '',
   bbfAreaHa: '',
   dripAreaHa: '',
   sprinklerAreaHa: '',
@@ -245,10 +245,10 @@ const INITIAL_FORM_STATE: FormState = {
   multiLayerFarmingAreaHa: '',
   cultivationOfMilletsAreaHa: '',
 
-  beneficiaryFarmersExposure: 'No',
-  beneficiaryFfs: 'No',
-  beneficiaryAgroMetAdvisory: 'No',
-  beneficiaryBrc: 'No',
+  beneficiaryFarmersExposure: '',
+  beneficiaryFfs: '',
+  beneficiaryAgroMetAdvisory: '',
+  beneficiaryBrc: '',
 
   expOnSeed: '',
   expOnSowing: '',
@@ -377,6 +377,7 @@ export default function CropDemoRegister({
       ...prev,
       nameOfFarmer: '',
       fatherHusbandName: '',
+      gender: '',
       farmerIdSamagra: '',
       mobileNo: '',
     }));
@@ -423,17 +424,17 @@ export default function CropDemoRegister({
       block: r.block || '',
       cluster: r.cluster || '',
       gramPanchayat: r.gramPanchayat || '',
-      village: r.village || 'Sukhram',
+      village: r.village || '',
       theme: r.theme || '',
       activityName: r.activityName || '',
       year: r.year || '',
-      season: r.season || 'Kharif',
+      season: r.season || '',
 
       farmerIdSamagra: r.farmerIdSamagra || '',
       nameOfFarmer: r.nameOfFarmer || '',
       fatherHusbandName: r.fatherHusbandName || '',
-      gender: r.gender || 'Male',
-      beneficiaryType: r.beneficiaryType || 'Direct',
+      gender: r.gender || '',
+      beneficiaryType: r.beneficiaryType || '',
       totalAreaHa: numToStr(r.totalAreaHa),
       cultivableLandHa: numToStr(r.cultivableLandHa),
       fallowLandHa: numToStr(r.fallowLandHa),
@@ -534,12 +535,29 @@ export default function CropDemoRegister({
       setActiveSection('project');
       return;
     }
+    if (!form.village) {
+      setFormError('Village is required. Please select a Village in Section 1.');
+      setActiveSection('project');
+      return;
+    }
     if (!selectedMasterUniqueId || !form.nameOfFarmer.trim()) {
       setFormError('Please strictly select a registered farmer from the Beneficiary Master catalog in Section 2.');
       setActiveSection('farmer');
       return;
     }
+    if (!form.gender) {
+      setFormError('Selected farmer must have a valid Gender in Section 2.');
+      setActiveSection('farmer');
+      return;
+    }
+    if (!form.beneficiaryType) {
+      setFormError('Please select Beneficiary Type (Direct or Indirect) in Section 2.');
+      setActiveSection('farmer');
+      return;
+    }
     setFormError(null);
+
+    const toYesNo = (v: YesNo | ''): YesNo => (v === 'Yes' ? 'Yes' : 'No');
 
     const record: Form8CropDemoRecord = {
       id: isEditing && editId ? editId : generateId(),
@@ -558,7 +576,7 @@ export default function CropDemoRegister({
       nameOfProject: form.nameOfProject.trim(),
       dist: form.dist.trim(),
       block: form.block.trim(),
-      cluster: form.cluster.trim() || `${form.village} Cluster`,
+      cluster: form.cluster.trim(),
       gramPanchayat: form.gramPanchayat.trim(),
       village: form.village,
       theme: form.theme.trim(),
@@ -577,8 +595,8 @@ export default function CropDemoRegister({
       areaInKharifHa: parseNum(form.areaInKharifHa),
       areaInRabiHa: parseNum(form.areaInRabiHa),
       demoAreaHa: parseNum(form.demoAreaHa),
-      isSriSciDemoFarmer: form.isSriSciDemoFarmer,
-      farmPreciseAppUser: form.farmPreciseAppUser,
+      isSriSciDemoFarmer: toYesNo(form.isSriSciDemoFarmer),
+      farmPreciseAppUser: toYesNo(form.farmPreciseAppUser),
       mobileNo: form.mobileNo.trim(),
 
       mainCrop: form.mainCrop.trim(),
@@ -587,7 +605,7 @@ export default function CropDemoRegister({
       nameOfIntercrop: form.nameOfIntercrop.trim() || undefined,
       plantSpaceDetails: form.plantSpaceDetails.trim() || undefined,
 
-      soilTesting: form.soilTesting,
+      soilTesting: toYesNo(form.soilTesting),
       cropRotationHa: parseNum(form.cropRotationHa),
       mixedCroppingHa: parseNum(form.mixedCroppingHa),
       interCroppingHa: parseNum(form.interCroppingHa),
@@ -602,19 +620,19 @@ export default function CropDemoRegister({
       yellowTrapNo: parseNum(form.yellowTrapNo),
 
       greenManureCultivationHa: parseNum(form.greenManureCultivationHa),
-      useOfFym: form.useOfFym,
-      compostingPitsFym: form.compostingPitsFym,
-      tetraVermiBed: form.tetraVermiBed,
-      lowCostVermiBed: form.lowCostVermiBed,
-      nadep: form.nadep,
-      amrutKhadPits: form.amrutKhadPits,
-      seedRootTreatment: form.seedRootTreatment,
-      useOfWasteDecomposer: form.useOfWasteDecomposer,
+      useOfFym: toYesNo(form.useOfFym),
+      compostingPitsFym: toYesNo(form.compostingPitsFym),
+      tetraVermiBed: toYesNo(form.tetraVermiBed),
+      lowCostVermiBed: toYesNo(form.lowCostVermiBed),
+      nadep: toYesNo(form.nadep),
+      amrutKhadPits: toYesNo(form.amrutKhadPits),
+      seedRootTreatment: toYesNo(form.seedRootTreatment),
+      useOfWasteDecomposer: toYesNo(form.useOfWasteDecomposer),
       jeevamrutLitre: parseNum(form.jeevamrutLitre),
       amrutPaniLitre: parseNum(form.amrutPaniLitre),
       vermiWashLitre: parseNum(form.vermiWashLitre),
 
-      cropResidueMulching: form.cropResidueMulching,
+      cropResidueMulching: toYesNo(form.cropResidueMulching),
       bbfAreaHa: parseNum(form.bbfAreaHa),
       dripAreaHa: parseNum(form.dripAreaHa),
       sprinklerAreaHa: parseNum(form.sprinklerAreaHa),
@@ -631,10 +649,10 @@ export default function CropDemoRegister({
       multiLayerFarmingAreaHa: parseNum(form.multiLayerFarmingAreaHa),
       cultivationOfMilletsAreaHa: parseNum(form.cultivationOfMilletsAreaHa),
 
-      beneficiaryFarmersExposure: form.beneficiaryFarmersExposure,
-      beneficiaryFfs: form.beneficiaryFfs,
-      beneficiaryAgroMetAdvisory: form.beneficiaryAgroMetAdvisory,
-      beneficiaryBrc: form.beneficiaryBrc,
+      beneficiaryFarmersExposure: toYesNo(form.beneficiaryFarmersExposure),
+      beneficiaryFfs: toYesNo(form.beneficiaryFfs),
+      beneficiaryAgroMetAdvisory: toYesNo(form.beneficiaryAgroMetAdvisory),
+      beneficiaryBrc: toYesNo(form.beneficiaryBrc),
 
       expOnSeed: parseNum(form.expOnSeed),
       expOnSowing: parseNum(form.expOnSowing),
@@ -803,6 +821,7 @@ export default function CropDemoRegister({
         onChange={(e) => setField(key, e.target.value as any)}
         className={inputCls}
       >
+        <option value="">-- Select --</option>
         <option value="No">No</option>
         <option value="Yes">Yes</option>
       </select>
@@ -1102,14 +1121,18 @@ export default function CropDemoRegister({
                   />
                 </div>
                 <div>
-                  <label className={labelCls}>Beneficiary type (User group)</label>
+                  <label className={labelCls}>
+                    Beneficiary type (User group) <span className="text-rose-500">*</span>
+                  </label>
                   <select
                     value={form.beneficiaryType}
                     onChange={(e) =>
-                      setField('beneficiaryType', e.target.value as 'Direct' | 'Indirect')
+                      setField('beneficiaryType', e.target.value as 'Direct' | 'Indirect' | '')
                     }
+                    required
                     className={inputCls}
                   >
+                    <option value="">-- Select --</option>
                     <option value="Direct">Direct</option>
                     <option value="Indirect">Indirect</option>
                   </select>

@@ -131,13 +131,13 @@ export default function Convergence({
 
   // Form Fields
   const [cluster, setCluster] = useState('');
-  const [village, setVillage] = useState<VillageType>('Sukhram');
+  const [village, setVillage] = useState<VillageType>('');
   const [samagraId, setSamagraId] = useState('');
   const [nameOfBeneficiary, setNameOfBeneficiary] = useState('');
   const [fatherHusbandName, setFatherHusbandName] = useState('');
-  const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
-  const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect'>('Direct');
-  const [theme, setTheme] = useState('Water Security & Soil Conservation');
+  const [gender, setGender] = useState<'Male' | 'Female' | 'Other' | ''>('');
+  const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect' | ''>('');
+  const [theme, setTheme] = useState('');
   const [khasraNo, setKhasraNo] = useState('');
   const [areaPlannedHa, setAreaPlannedHa] = useState<number | ''>('');
   const [nameOfDepartment, setNameOfDepartment] = useState('');
@@ -145,7 +145,7 @@ export default function Convergence({
   const [activityName, setActivityName] = useState('');
 
   // Period Metadata
-  const [entryYear, setEntryYear] = useState('2025-26');
+  const [entryYear, setEntryYear] = useState('');
   const [month, setMonth] = useState('');
   const [entryDate, setEntryDate] = useState('');
 
@@ -161,8 +161,8 @@ export default function Convergence({
   const [long, setLong] = useState<number | ''>('');
 
   // Implementation / Schemes
-  const [implementationBy, setImplementationBy] = useState('Gram Panchayat');
-  const [scheme, setScheme] = useState('MGNREGA');
+  const [implementationBy, setImplementationBy] = useState('');
+  const [scheme, setScheme] = useState('');
   const [estimatedAmount, setEstimatedAmount] = useState<number | ''>('');
   const [planSubmittedDate, setPlanSubmittedDate] = useState('');
   const [sanctionDate, setSanctionDate] = useState('');
@@ -170,7 +170,7 @@ export default function Convergence({
 
   // Progress
   const [areaCoveredHa, setAreaCoveredHa] = useState<number | ''>('');
-  const [workStatus, setWorkStatus] = useState<Form4Convergence['workStatus']>('Planned');
+  const [workStatus, setWorkStatus] = useState<Form4Convergence['workStatus'] | ''>('');
   const [workStartingDate, setWorkStartingDate] = useState('');
   const [workCompletionDate, setWorkCompletionDate] = useState('');
   const [completionYear, setCompletionYear] = useState('');
@@ -230,7 +230,7 @@ export default function Convergence({
     setSelectedMasterUniqueId('');
     setNameOfBeneficiary('');
     setFatherHusbandName('');
-    setGender('Male');
+    setGender('');
     setSamagraId('');
   };
 
@@ -259,7 +259,7 @@ export default function Convergence({
     setTypesOfActivitiesWork(c.typesOfActivitiesWork);
     setActivityName(c.activityName);
 
-    setEntryYear(c.completionYear || '2025-26');
+    setEntryYear(c.completionYear || '');
     setMonth(c.month || '');
     setEntryDate(c.entryDate || c.planSubmittedDate || '');
 
@@ -295,8 +295,8 @@ export default function Convergence({
       organizationName: c.organizationName || '',
       projectId: c.projectId || '',
       projectName: c.projectName || '',
-      stateName: c.stateName || 'Madhya Pradesh',
-      districtName: c.districtName || 'Mandla',
+      stateName: c.stateName || '',
+      districtName: c.districtName || '',
       tehsilName: c.tehsilName || '',
       blockName: c.blockName || '',
       clusterName: c.clusterName || c.cluster || '',
@@ -321,19 +321,19 @@ export default function Convergence({
     setSelectedMasterUniqueId('');
     setProjectGeo(EMPTY_PROJECT_GEO);
     setCluster('');
-    setVillage('Sukhram');
+    setVillage('');
     setSamagraId('');
     setNameOfBeneficiary('');
     setFatherHusbandName('');
-    setGender('Male');
-    setBeneficiaryType('Direct');
-    setTheme('Water Security & Soil Conservation');
+    setGender('');
+    setBeneficiaryType('');
+    setTheme('');
     setKhasraNo('');
     setAreaPlannedHa('');
     setNameOfDepartment('');
     setTypesOfActivitiesWork('');
     setActivityName('');
-    setEntryYear('2025-26');
+    setEntryYear('');
     setMonth('');
     setEntryDate('');
     setLength('');
@@ -343,14 +343,14 @@ export default function Convergence({
     setCapacityCrLiter('');
     setLat('');
     setLong('');
-    setImplementationBy('Gram Panchayat');
-    setScheme('MGNREGA');
+    setImplementationBy('');
+    setScheme('');
     setEstimatedAmount('');
     setPlanSubmittedDate('');
     setSanctionDate('');
     setTsAs('');
     setAreaCoveredHa('');
-    setWorkStatus('Planned');
+    setWorkStatus('');
     setWorkStartingDate('');
     setWorkCompletionDate('');
     setCompletionYear('');
@@ -364,6 +364,22 @@ export default function Convergence({
     e.preventDefault();
     if (!nameOfBeneficiary.trim() || !samagraId.trim()) {
       setFormError('Please select a Beneficiary strictly from the Beneficiary Master list.');
+      return;
+    }
+    if (!village) {
+      setFormError('Please select a Village before submitting.');
+      return;
+    }
+    if (!gender) {
+      setFormError('Selected beneficiary must have a valid Gender.');
+      return;
+    }
+    if (!beneficiaryType) {
+      setFormError('Please select Beneficiary Type (Direct or Indirect).');
+      return;
+    }
+    if (!workStatus) {
+      setFormError('Please select Work Status before submitting.');
       return;
     }
     if (!activityName.trim() || estimatedAmount === '') {
@@ -382,15 +398,15 @@ export default function Convergence({
       districtName: projectGeo.districtName || undefined,
       tehsilName: projectGeo.tehsilName || undefined,
       blockName: projectGeo.blockName || undefined,
-      clusterName: projectGeo.clusterName || cluster.trim() || `${village} Cluster`,
-      cluster: cluster.trim() || projectGeo.clusterName || `${village} Cluster`,
+      clusterName: projectGeo.clusterName || cluster.trim() || undefined,
+      cluster: cluster.trim() || projectGeo.clusterName || '',
       village,
       samagraId: samagraId.trim(),
       nameOfBeneficiary: nameOfBeneficiary.trim(),
       fatherHusbandName: fatherHusbandName.trim(),
       gender,
       beneficiaryType,
-      theme: theme.trim() || 'Convergence Infrastructure',
+      theme: theme.trim(),
       khasraNo: khasraNo.trim(),
       areaPlannedHa: Number(areaPlannedHa) || 0,
       nameOfDepartment: nameOfDepartment.trim(),
@@ -409,8 +425,8 @@ export default function Convergence({
       lat: lat !== '' ? Number(lat) : undefined,
       long: long !== '' ? Number(long) : undefined,
 
-      implementationBy: implementationBy.trim() || 'Gram Panchayat',
-      scheme: scheme.trim() || 'Convergence Scheme',
+      implementationBy: implementationBy.trim(),
+      scheme: scheme.trim(),
       estimatedAmount: Number(estimatedAmount),
       planSubmittedDate: planSubmittedDate || undefined,
       sanctionDate: sanctionDate || undefined,
@@ -903,15 +919,17 @@ export default function Convergence({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-gray-700 mb-1">
-                    Work Status
+                    Work Status <span className="text-red-500">*</span>
                   </label>
                   <select
                     value={workStatus}
                     onChange={(e) =>
-                      setWorkStatus(e.target.value as Form4Convergence['workStatus'])
+                      setWorkStatus(e.target.value as Form4Convergence['workStatus'] | '')
                     }
+                    required
                     className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-500"
                   >
+                    <option value="">-- Select Work Status --</option>
                     <option value="Planned">Planned</option>
                     <option value="In Progress">In Progress</option>
                     <option value="Completed">Completed</option>

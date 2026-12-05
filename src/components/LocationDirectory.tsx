@@ -109,8 +109,8 @@ function nextRowKey(): string {
 function createDraftRow(seed?: Partial<LocationDraftRow>): LocationDraftRow {
   return {
     rowKey: nextRowKey(),
-    stateName: seed?.stateName ?? 'Madhya Pradesh',
-    districtName: seed?.districtName ?? 'Mandla',
+    stateName: seed?.stateName ?? '',
+    districtName: seed?.districtName ?? '',
     tehsilName: seed?.tehsilName ?? '',
     blockName: seed?.blockName ?? '',
     clusterName: seed?.clusterName ?? '',

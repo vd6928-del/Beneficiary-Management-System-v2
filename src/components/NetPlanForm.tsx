@@ -109,10 +109,10 @@ const emptyLandCol = (): NetPlanLandCapabilityColumn => ({
   erosionStatus: '',
 });
 
-const createCultivationRow = (season = 'खरीफ'): NetPlanCultivationRow => ({
+const createCultivationRow = (season = ''): NetPlanCultivationRow => ({
   id: generateId(),
   season,
-  irrigationType: 'असिंचित',
+  irrigationType: '',
   cropType: '',
   areaHa: '',
   grainProduction: '',
@@ -140,7 +140,7 @@ const createNalaWorkRow = (): NetPlanNalaWorkRow => ({
 
 const createCultivableWorkRow = (): NetPlanCultivableWorkRow => ({
   id: generateId(),
-  irrigationType: 'असिंचित',
+  irrigationType: '',
   treatmentType: '',
   bundNo: '',
   proposedLength: '',
@@ -151,7 +151,7 @@ const createCultivableWorkRow = (): NetPlanCultivableWorkRow => ({
 });
 
 const createDefaultNetPlanData = (): NetPlanData => ({
-  cultivationRows: [createCultivationRow('खरीफ'), createCultivationRow('रबी')],
+  cultivationRows: [createCultivationRow(), createCultivationRow()],
   wastelandBreakdown: {
     grazingLandHa: '',
     bushesLandHa: '',
@@ -263,13 +263,13 @@ export default function NetPlanForm({
 
   // Header / Land Summary fields
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
-  const [village, setVillage] = useState<VillageType>(VILLAGES[0]);
+  const [village, setVillage] = useState<VillageType>('');
   const [farmerName, setFarmerName] = useState<string>('');
   const [uniqueId, setUniqueId] = useState<string>('');
   const [khasraNo, setKhasraNo] = useState<string>('');
-  const [planDate, setPlanDate] = useState<string>(todayStr);
-  const [planYear, setPlanYear] = useState<string>(initialPeriod.year || String(new Date().getFullYear()));
-  const [planMonth, setPlanMonth] = useState<string>(initialPeriod.month || '');
+  const [planDate, setPlanDate] = useState<string>('');
+  const [planYear, setPlanYear] = useState<string>('');
+  const [planMonth, setPlanMonth] = useState<string>('');
   const [irrigatedLandHa, setIrrigatedLandHa] = useState<string>('');
   const [unirrigatedLandHa, setUnirrigatedLandHa] = useState<string>('');
   const [wastelandHa, setWastelandHa] = useState<string>('');
@@ -337,14 +337,13 @@ export default function NetPlanForm({
     setFormError(null);
     setActivePage(1);
     setProjectGeo(EMPTY_PROJECT_GEO);
-    setVillage(VILLAGES[0]);
+    setVillage('');
     setFarmerName('');
     setUniqueId('');
     setKhasraNo('');
-    setPlanDate(todayStr);
-    const p = deriveYearMonthFromDate(todayStr);
-    setPlanYear(p.year || String(new Date().getFullYear()));
-    setPlanMonth(p.month || '');
+    setPlanDate('');
+    setPlanYear('');
+    setPlanMonth('');
     setIrrigatedLandHa('');
     setUnirrigatedLandHa('');
     setWastelandHa('');
@@ -389,7 +388,7 @@ export default function NetPlanForm({
   const addCultivationRow = () => {
     setNetPlanData((prev) => ({
       ...prev,
-      cultivationRows: [...prev.cultivationRows, createCultivationRow('खरीफ')],
+      cultivationRows: [...prev.cultivationRows, createCultivationRow()],
     }));
   };
 
@@ -533,6 +532,12 @@ export default function NetPlanForm({
       return;
     }
 
+    if (!village.trim()) {
+      setFormError('कृपया गाँव (Village) का चयन करें।');
+      setActivePage(1);
+      return;
+    }
+
     const existing = editingId ? netPlans.find((r) => r.id === editingId) : null;
 
     const payload: Form10NetPlanRecord = {
@@ -547,12 +552,12 @@ export default function NetPlanForm({
       blockName: projectGeo.blockName || undefined,
       clusterName: projectGeo.clusterName || undefined,
       month: planMonth || undefined,
-      entryDate: planDate || todayStr,
+      entryDate: planDate || undefined,
       village,
       farmerName: farmerName.trim(),
       uniqueId: uniqueId.trim(),
       khasraNo: khasraNo.trim(),
-      planDate: planDate || todayStr,
+      planDate: planDate || '',
       totalAreaHa: effectiveTotalAreaHa,
       irrigatedLandHa: Number(toNum(irrigatedLandHa).toFixed(3)),
       unirrigatedLandHa: Number(toNum(unirrigatedLandHa).toFixed(3)),
@@ -586,14 +591,14 @@ export default function NetPlanForm({
       clusterName: record.clusterName || '',
       villageName: record.village || '',
     });
-    setVillage(record.village || VILLAGES[0]);
+    setVillage(record.village || '');
     setFarmerName(record.farmerName || '');
     setUniqueId(record.uniqueId || '');
     setKhasraNo(record.khasraNo || '');
-    const pDate = record.planDate || record.entryDate || todayStr;
+    const pDate = record.planDate || record.entryDate || '';
     setPlanDate(pDate);
     const derived = deriveYearMonthFromDate(pDate);
-    setPlanYear(derived.year || String(new Date().getFullYear()));
+    setPlanYear(derived.year || '');
     setPlanMonth(record.month || derived.month || '');
     setIrrigatedLandHa(record.irrigatedLandHa ? String(record.irrigatedLandHa) : '');
     setUnirrigatedLandHa(record.unirrigatedLandHa ? String(record.unirrigatedLandHa) : '');

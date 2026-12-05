@@ -422,22 +422,7 @@ export default function TempFormBuilder({
       setImportExcelRowsOnPublish(false);
       setEditingFieldId(null);
       if (excelInputRef.current) excelInputRef.current.value = '';
-      setFields([
-        {
-          id: 'respondent_name',
-          label: 'Respondent / Farmer Name',
-          type: 'text',
-          required: true,
-          placeholder: 'Enter full name',
-        },
-        {
-          id: 'mobile_number',
-          label: 'Mobile Number',
-          type: 'text',
-          required: false,
-          placeholder: '10-digit mobile number',
-        },
-      ]);
+      setFields([]);
       setNotice(null);
       setMode('design');
       return;
@@ -543,22 +528,7 @@ export default function TempFormBuilder({
     setFormExpiresAt('');
     setFormIsActive(true);
     clearExcelUpload();
-    setFields([
-      {
-        id: 'respondent_name',
-        label: 'Respondent / Farmer Name',
-        type: 'text',
-        required: true,
-        placeholder: 'Enter full name',
-      },
-      {
-        id: 'mobile_number',
-        label: 'Mobile Number',
-        type: 'text',
-        required: false,
-        placeholder: '10-digit mobile number',
-      },
-    ]);
+    setFields([]);
     setNotice(null);
     setMode('design');
   };

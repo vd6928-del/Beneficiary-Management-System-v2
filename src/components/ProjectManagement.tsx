@@ -161,8 +161,8 @@ export default function ProjectManagement() {
   const [editingOrgId, setEditingOrgId] = useState<string | null>(null);
   const [orgName, setOrgName] = useState('');
   const [orgCode, setOrgCode] = useState('');
-  const [orgState, setOrgState] = useState(profile?.stateName || 'Madhya Pradesh');
-  const [orgDistrict, setOrgDistrict] = useState(profile?.districtName || 'Mandla');
+  const [orgState, setOrgState] = useState('');
+  const [orgDistrict, setOrgDistrict] = useState('');
   const [orgContactPerson, setOrgContactPerson] = useState('');
   const [orgContactEmail, setOrgContactEmail] = useState('');
   const [orgContactPhone, setOrgContactPhone] = useState('');
@@ -176,8 +176,8 @@ export default function ProjectManagement() {
   const [projOrgId, setProjOrgId] = useState('');
   const [projName, setProjName] = useState('');
   const [projCode, setProjCode] = useState('');
-  const [projState, setProjState] = useState(profile?.stateName || 'Madhya Pradesh');
-  const [projDistrict, setProjDistrict] = useState(profile?.districtName || 'Mandla');
+  const [projState, setProjState] = useState('');
+  const [projDistrict, setProjDistrict] = useState('');
   const [projTehsil, setProjTehsil] = useState('');
   const [projBlock, setProjBlock] = useState('');
   const [projCluster, setProjCluster] = useState('');
@@ -616,8 +616,8 @@ export default function ProjectManagement() {
     setEditingOrgId(null);
     setOrgName('');
     setOrgCode('');
-    setOrgState(profile?.stateName || 'Madhya Pradesh');
-    setOrgDistrict(profile?.districtName || 'Mandla');
+    setOrgState('');
+    setOrgDistrict('');
     setOrgContactPerson('');
     setOrgContactEmail('');
     setOrgContactPhone('');
@@ -717,16 +717,12 @@ export default function ProjectManagement() {
 
   // Project Form Helpers
   const resetProjectForm = () => {
-    const defaultState = selectedOrganization?.stateName || profile?.stateName || 'Madhya Pradesh';
-    const defaultDistrict = selectedOrganization?.districtName || profile?.districtName || 'Mandla';
     setEditingProjectId(null);
-    setProjOrgId(
-      lockedOrgId || (selectedOrgId !== 'ALL' ? selectedOrgId : organizations[0]?.id || '')
-    );
+    setProjOrgId(lockedOrgId || (selectedOrgId !== 'ALL' ? selectedOrgId : ''));
     setProjName('');
     setProjCode('');
-    setProjState(defaultState);
-    setProjDistrict(defaultDistrict);
+    setProjState('');
+    setProjDistrict('');
     setProjTehsil('');
     setProjBlock('');
     setProjCluster('');
@@ -735,12 +731,7 @@ export default function ProjectManagement() {
     setProjManagerEmails([]);
     setQuickPmName('');
     setQuickPmEmail('');
-    setProjVillageRows(
-      createInitialProjectLocationRows(3, {
-        stateName: defaultState,
-        districtName: defaultDistrict,
-      })
-    );
+    setProjVillageRows(createInitialProjectLocationRows(3));
     setShowProjectForm(false);
   };
 

@@ -251,15 +251,15 @@ export default function CropCuttingForm({
   const [selectedGramPanchayat, setSelectedGramPanchayat] = useState<string>('');
   const [selectedVillage, setSelectedVillage] = useState<string>('');
 
-  // Sheet-level metadata defaults
-  const [sheetYear, setSheetYear] = useState<string>(getDefaultYear());
-  const [sheetSeason, setSheetSeason] = useState<string>('Kharif');
-  const [sheetCrop, setSheetCrop] = useState<string>('Paddy');
+  // Sheet-level metadata
+  const [sheetYear, setSheetYear] = useState<string>('');
+  const [sheetSeason, setSheetSeason] = useState<string>('');
+  const [sheetCrop, setSheetCrop] = useState<string>('');
   const [observerName, setObserverName] = useState<string>('');
 
-  // Spreadsheet rows (default 10 rows matching uploaded CSV rows 3..12)
+  // Spreadsheet rows (default 10 blank rows)
   const [rows, setRows] = useState<CropCuttingRow[]>(() =>
-    createInitialRows(10, { year: getDefaultYear(), season: 'Kharif', crop: 'Paddy' })
+    createInitialRows(10, { year: '', season: '', crop: '' })
   );
 
   // Editing / UI feedback / Saved table state
@@ -607,12 +607,11 @@ export default function CropCuttingForm({
       setSelectedGramPanchayat('');
       setSelectedVillage('');
     }
-    const yr = getDefaultYear();
-    setSheetYear(yr);
-    setSheetSeason('Kharif');
-    setSheetCrop('Paddy');
+    setSheetYear('');
+    setSheetSeason('');
+    setSheetCrop('');
     setObserverName('');
-    setRows(createInitialRows(10, { year: yr, season: 'Kharif', crop: 'Paddy' }));
+    setRows(createInitialRows(10, { year: '', season: '', crop: '' }));
     setFormNotice(null);
   };
 
@@ -629,9 +628,9 @@ export default function CropCuttingForm({
     setSelectedCluster(rec.cluster || rec.clusterName || '');
     setSelectedGramPanchayat(rec.gramPanchayat || '');
     setSelectedVillage(rec.village || '');
-    setSheetYear(rec.year || getDefaultYear());
-    setSheetSeason(rec.season || 'Kharif');
-    setSheetCrop(rec.crop || 'Paddy');
+    setSheetYear(rec.year || '');
+    setSheetSeason(rec.season || '');
+    setSheetCrop(rec.crop || '');
     setObserverName(rec.observerName || '');
 
     const matchingDir = authorizedLocationDirectory.find(
@@ -647,9 +646,9 @@ export default function CropCuttingForm({
       setRows(
         savedRows.map((r, idx) => ({
           ...createEmptyRow(idx + 1, {
-            year: rec.year || getDefaultYear(),
-            season: rec.season || 'Kharif',
-            crop: rec.crop || 'Paddy',
+            year: rec.year || '',
+            season: rec.season || '',
+            crop: rec.crop || '',
           }),
           ...r,
           srNo: idx + 1,
@@ -658,9 +657,9 @@ export default function CropCuttingForm({
     } else {
       setRows(
         createInitialRows(10, {
-          year: rec.year || getDefaultYear(),
-          season: rec.season || 'Kharif',
-          crop: rec.crop || 'Paddy',
+          year: rec.year || '',
+          season: rec.season || '',
+          crop: rec.crop || '',
         })
       );
     }

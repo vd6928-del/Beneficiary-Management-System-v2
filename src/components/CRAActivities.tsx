@@ -101,23 +101,23 @@ export default function CRAActivities({
 
   // Form Fields
   const [cluster, setCluster] = useState('');
-  const [village, setVillage] = useState<VillageType>('Sukhram');
+  const [village, setVillage] = useState<VillageType>('');
   const [uniqueId, setUniqueId] = useState('');
   const [nameOfFarmer, setNameOfFarmer] = useState('');
   const [fatherHusbandName, setFatherHusbandName] = useState('');
-  const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
-  const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect'>('Direct');
-  const [year, setYear] = useState('2025-26');
+  const [gender, setGender] = useState<'Male' | 'Female' | 'Other' | ''>('');
+  const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect' | ''>('');
+  const [year, setYear] = useState('');
   const [month, setMonth] = useState('');
   const [entryDate, setEntryDate] = useState('');
-  const [season, setSeason] = useState('Rabi');
-  const [theme, setTheme] = useState('Climate Resilient Agriculture');
+  const [season, setSeason] = useState('');
+  const [theme, setTheme] = useState('');
   const [activityName, setActivityName] = useState('');
-  const [unit1Name, setUnit1Name] = useState('Area Covered (Acre)');
+  const [unit1Name, setUnit1Name] = useState('');
   const [unit1Value, setUnit1Value] = useState<number | ''>('');
-  const [unit2Name, setUnit2Name] = useState('Seed Quantity (Kg)');
+  const [unit2Name, setUnit2Name] = useState('');
   const [unit2Value, setUnit2Value] = useState<number | ''>('');
-  const [unit3Name, setUnit3Name] = useState('Yield Percentage (%)');
+  const [unit3Name, setUnit3Name] = useState('');
   const [unit3Value, setUnit3Value] = useState<number | ''>('');
   const [remark, setRemark] = useState('');
 
@@ -159,7 +159,7 @@ export default function CRAActivities({
     setUniqueId('');
     setNameOfFarmer('');
     setFatherHusbandName('');
-    setGender('Male');
+    setGender('');
   };
 
   const handleEdit = (act: Form1CRAActivity) => {
@@ -191,8 +191,8 @@ export default function CRAActivities({
       organizationName: act.organizationName || '',
       projectId: act.projectId || '',
       projectName: act.projectName || '',
-      stateName: act.stateName || 'Madhya Pradesh',
-      districtName: act.districtName || 'Mandla',
+      stateName: act.stateName || '',
+      districtName: act.districtName || '',
       tehsilName: act.tehsilName || '',
       blockName: act.blockName || '',
       clusterName: act.clusterName || act.cluster || '',
@@ -215,23 +215,23 @@ export default function CRAActivities({
     setFormError(null);
     setProjectGeo(EMPTY_PROJECT_GEO);
     setCluster('');
-    setVillage('Sukhram');
+    setVillage('');
     setUniqueId('');
     setNameOfFarmer('');
     setFatherHusbandName('');
-    setGender('Male');
-    setBeneficiaryType('Direct');
-    setYear('2025-26');
+    setGender('');
+    setBeneficiaryType('');
+    setYear('');
     setMonth('');
     setEntryDate('');
-    setSeason('Rabi');
-    setTheme('Climate Resilient Agriculture');
+    setSeason('');
+    setTheme('');
     setActivityName('');
-    setUnit1Name('Area Covered (Acre)');
+    setUnit1Name('');
     setUnit1Value('');
-    setUnit2Name('Seed Quantity (Kg)');
+    setUnit2Name('');
     setUnit2Value('');
-    setUnit3Name('Yield Percentage (%)');
+    setUnit3Name('');
     setUnit3Value('');
     setRemark('');
   };
@@ -240,6 +240,18 @@ export default function CRAActivities({
     e.preventDefault();
     if (!uniqueId.trim() || !nameOfFarmer.trim()) {
       setFormError('Please select a registered Farmer strictly from the Beneficiary Master list.');
+      return;
+    }
+    if (!village) {
+      setFormError('Please select a Village before submitting.');
+      return;
+    }
+    if (!gender) {
+      setFormError('Selected beneficiary must have a valid Gender.');
+      return;
+    }
+    if (!beneficiaryType) {
+      setFormError('Please select Beneficiary Type (Direct or Indirect).');
       return;
     }
     if (!activityName.trim()) {
@@ -258,8 +270,8 @@ export default function CRAActivities({
       districtName: projectGeo.districtName || undefined,
       tehsilName: projectGeo.tehsilName || undefined,
       blockName: projectGeo.blockName || undefined,
-      clusterName: projectGeo.clusterName || cluster.trim() || `${village} Cluster`,
-      cluster: cluster.trim() || projectGeo.clusterName || `${village} Cluster`,
+      clusterName: projectGeo.clusterName || cluster.trim() || undefined,
+      cluster: cluster.trim() || projectGeo.clusterName || '',
       village,
       uniqueId: uniqueId.trim(),
       nameOfFarmer: nameOfFarmer.trim(),
@@ -272,7 +284,7 @@ export default function CRAActivities({
       season,
       theme,
       activityName: activityName.trim(),
-      unit1Name: unit1Name.trim() || 'Area Covered (Acre)',
+      unit1Name: unit1Name.trim(),
       unit1Value: Number(unit1Value) || 0,
       unit2Name: unit2Name.trim() || undefined,
       unit2Value: unit2Value !== '' ? Number(unit2Value) : undefined,

@@ -243,7 +243,7 @@ export default function RainfallLogForm({
   const defaultDay = today.getDate();
 
   // Primary selectors (Village + Year + Month + Entry Mode)
-  const [village, setVillage] = useState<VillageType>(villageList[0] || VILLAGES[0] || 'Sukhram');
+  const [village, setVillage] = useState<VillageType>('');
   const [year, setYear] = useState<string>(defaultYear);
   const [monthNumber, setMonthNumber] = useState<number>(defaultMonthNum);
   const [selectedDay, setSelectedDay] = useState<number>(defaultDay);
@@ -296,6 +296,7 @@ export default function RainfallLogForm({
   // Look up existing Firestore record for (village, year, monthNumber)
   const matchedMonthlyRecord = useMemo(() => {
     const vNorm = village.trim().toLowerCase();
+    if (!vNorm) return null;
     return (
       rainfallLogs.find(
         (r) =>
@@ -352,13 +353,28 @@ export default function RainfallLogForm({
         organizationName: record.organizationName || '',
         projectId: record.projectId || '',
         projectName: record.projectName || '',
-        stateName: record.stateName || 'Madhya Pradesh',
-        districtName: record.districtName || 'Mandla',
+        stateName: record.stateName || '',
+        districtName: record.districtName || '',
         tehsilName: record.tehsilName || '',
         blockName: record.blockName || '',
         clusterName: record.clusterName || record.cluster || '',
         villageName: record.villageName || record.village || '',
       });
+    } else if (!vNorm) {
+      setEditingRecordId(null);
+      setVillageCode('');
+      setGramPanchayat('');
+      setCluster('');
+      setStationId('');
+      setGaugeType('Manual / Ordinary');
+      setGpsCoordinates('');
+      setObserverName('');
+      setObserverMobile('');
+      setNormalRainfallMm('');
+      setObserverSignatureDate('');
+      setVerifiedByDate('');
+      setEntries(createEmptyMonthEntries(dCount));
+      setProjectGeo(EMPTY_PROJECT_GEO);
     } else {
       // Fresh sheet for this village + month; try to pre-fill station metadata from another month of the same village or projectLocations
       setEditingRecordId(null);
@@ -666,8 +682,8 @@ export default function RainfallLogForm({
       organizationName: projectGeo.organizationName || undefined,
       projectId: projectGeo.projectId || undefined,
       projectName: projectGeo.projectName || undefined,
-      stateName: projectGeo.stateName || 'Madhya Pradesh',
-      districtName: projectGeo.districtName || 'Mandla',
+      stateName: projectGeo.stateName || '',
+      districtName: projectGeo.districtName || '',
       tehsilName: projectGeo.tehsilName || undefined,
       blockName: projectGeo.blockName || '',
       clusterName: cluster.trim() || projectGeo.clusterName.trim() || undefined,
@@ -680,7 +696,10 @@ export default function RainfallLogForm({
   // Save ONLY the selected date's entry (merges cleanly into existing monthly document if present)
   const handleSaveSingleDay = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!village.trim()) return;
+    if (!village.trim()) {
+      setStatusMessage('Please select a Village before saving rainfall data.');
+      return;
+    }
 
     const baseEntries = matchedMonthlyRecord
       ? normalizeEntriesForMonth(matchedMonthlyRecord.rainfallData?.entries, daysInMonth)
@@ -718,7 +737,10 @@ export default function RainfallLogForm({
   // Save the entire month's register
   const handleSaveFullMonth = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!village.trim()) return;
+    if (!village.trim()) {
+      setStatusMessage('Please select a Village before saving rainfall data.');
+      return;
+    }
 
     const payload = buildPayloadFromEntries(entries, `${year}-${pad2(monthNumber)}-01`);
     if (matchedMonthlyRecord || editingRecordId) {
@@ -991,9 +1013,7 @@ export default function RainfallLogForm({
                   fieldKey="village"
                   label="Select Village (Opens Village Sheet)"
                   value={village}
-                  onChange={(val) => {
-                    if (val) setVillage(val);
-                  }}
+                  onChange={(val) => setVillage(val)}
                   defaultOptions={villageList}
                   required
                   placeholder="-- Select Village --"

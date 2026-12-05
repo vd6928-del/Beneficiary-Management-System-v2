@@ -96,16 +96,14 @@ export default function BeneficiaryMaster({
   const [uniqueId, setUniqueId] = useState('');
   const [name, setName] = useState('');
   const [fatherHusbandName, setFatherHusbandName] = useState('');
-  const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
-  const [village, setVillage] = useState<VillageType>(
-    editableVillages[0] || allVillages[0] || 'Sukhram'
-  );
+  const [gender, setGender] = useState<'Male' | 'Female' | 'Other' | ''>('');
+  const [village, setVillage] = useState<VillageType>('');
   const [cluster, setCluster] = useState('');
   const [gramPanchayat, setGramPanchayat] = useState('');
   const [samagraId, setSamagraId] = useState('');
   const [mobileNo, setMobileNo] = useState('');
   const [hamletTola, setHamletTola] = useState('');
-  const [headOfHH, setHeadOfHH] = useState<'Yes' | 'No'>('Yes');
+  const [headOfHH, setHeadOfHH] = useState<'Yes' | 'No' | ''>('');
 
   // Search & Filter State
   const [searchTerm, setSearchTerm] = useState('');
@@ -140,14 +138,14 @@ export default function BeneficiaryMaster({
     setUniqueId(computeNextNumericSerialId(beneficiaries));
     setName('');
     setFatherHusbandName('');
-    setGender('Male');
-    setVillage(editableVillages[0] || allVillages[0] || 'Sukhram');
+    setGender('');
+    setVillage('');
     setCluster('');
     setGramPanchayat('');
     setSamagraId('');
     setMobileNo('');
     setHamletTola('');
-    setHeadOfHH('Yes');
+    setHeadOfHH('');
   };
 
   const handleEdit = (b: Beneficiary) => {
@@ -165,8 +163,8 @@ export default function BeneficiaryMaster({
       organizationName: b.organizationName || '',
       projectId: b.projectId || '',
       projectName: b.projectName || '',
-      stateName: b.stateName || 'Madhya Pradesh',
-      districtName: b.districtName || 'Mandla',
+      stateName: b.stateName || '',
+      districtName: b.districtName || '',
       tehsilName: b.tehsilName || '',
       blockName: b.blockName || '',
       clusterName: b.clusterName || b.cluster || '',
@@ -182,7 +180,7 @@ export default function BeneficiaryMaster({
     setSamagraId(b.samagraId || '');
     setMobileNo(b.mobileNo || '');
     setHamletTola(b.hamletTola || '');
-    setHeadOfHH(b.headOfHH || 'Yes');
+    setHeadOfHH(b.headOfHH || '');
     onShowEntryForm?.();
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -201,6 +199,11 @@ export default function BeneficiaryMaster({
     const resolvedUniqueId = isEditing ? uniqueId.trim() : nextSerialId;
     if (!name.trim() || !resolvedUniqueId || !village) {
       setFormError('Please fill in Farmer Name, Numeric Unique ID, and Village.');
+      return;
+    }
+
+    if (!gender) {
+      setFormError('Please select Gender.');
       return;
     }
 
@@ -226,22 +229,22 @@ export default function BeneficiaryMaster({
       organizationName: geo.organizationName || undefined,
       projectId: geo.projectId || undefined,
       projectName: geo.projectName || undefined,
-      stateName: geo.stateName || 'Madhya Pradesh',
-      districtName: geo.districtName || 'Mandla',
+      stateName: geo.stateName || undefined,
+      districtName: geo.districtName || undefined,
       tehsilName: geo.tehsilName || undefined,
       blockName: geo.blockName || undefined,
-      clusterName: cluster.trim() || geo.clusterName || `${village} Cluster`,
+      clusterName: cluster.trim() || geo.clusterName || undefined,
       uniqueId: resolvedUniqueId,
       name: name.trim(),
       fatherHusbandName: fatherHusbandName.trim(),
       gender,
       village,
-      cluster: cluster.trim() || geo.clusterName || `${village} Cluster`,
-      gramPanchayat: gramPanchayat.trim() || `${village} GP`,
+      cluster: cluster.trim() || geo.clusterName || '',
+      gramPanchayat: gramPanchayat.trim(),
       samagraId: samagraId.trim() || undefined,
       mobileNo: mobileNo.trim() || undefined,
       hamletTola: hamletTola.trim() || undefined,
-      headOfHH,
+      headOfHH: headOfHH || undefined,
       createdAt:
         isEditing && editId
           ? beneficiaries.find((b) => b.id === editId)?.createdAt ||

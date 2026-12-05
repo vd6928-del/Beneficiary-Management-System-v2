@@ -110,23 +110,23 @@ export default function FarmerFieldSchool({
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
 
   // Form Fields
-  const [nameOfProject, setNameOfProject] = useState('Sustainable Agriculture & CRA');
-  const [dist, setDist] = useState('Mandla');
-  const [block, setBlock] = useState('Ghughri');
+  const [nameOfProject, setNameOfProject] = useState('');
+  const [dist, setDist] = useState('');
+  const [block, setBlock] = useState('');
   const [cluster, setCluster] = useState('');
   const [gramPanchayat, setGramPanchayat] = useState('');
-  const [village, setVillage] = useState<VillageType>('Sukhram');
-  const [theme, setTheme] = useState('Integrated Pest Management');
-  const [activityName, setActivityName] = useState('FFS Regular Sessions');
-  const [year, setYear] = useState('2025-26');
+  const [village, setVillage] = useState<VillageType>('');
+  const [theme, setTheme] = useState('');
+  const [activityName, setActivityName] = useState('');
+  const [year, setYear] = useState('');
   const [month, setMonth] = useState('');
-  const [season, setSeason] = useState('Rabi');
+  const [season, setSeason] = useState('');
   const [dateOfFFS, setDateOfFFS] = useState('');
   const [nameOfFarmer, setNameOfFarmer] = useState('');
   const [fatherHusbandName, setFatherHusbandName] = useState('');
-  const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
+  const [gender, setGender] = useState<'Male' | 'Female' | 'Other' | ''>('');
   const [uniqueId, setUniqueId] = useState('');
-  const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect'>('Direct');
+  const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect' | ''>('');
   const [mobileNo, setMobileNo] = useState('');
   const [totalPresenceIncludingPrevious, setTotalPresenceIncludingPrevious] = useState<number | ''>(
     ''
@@ -182,7 +182,7 @@ export default function FarmerFieldSchool({
     setUniqueId('');
     setNameOfFarmer('');
     setFatherHusbandName('');
-    setGender('Male');
+    setGender('');
     setMobileNo('');
   };
 
@@ -217,8 +217,8 @@ export default function FarmerFieldSchool({
       organizationName: f.organizationName || '',
       projectId: f.projectId || '',
       projectName: f.projectName || f.nameOfProject || '',
-      stateName: f.stateName || 'Madhya Pradesh',
-      districtName: f.districtName || f.dist || 'Mandla',
+      stateName: f.stateName || '',
+      districtName: f.districtName || f.dist || '',
       tehsilName: f.tehsilName || '',
       blockName: f.blockName || f.block || '',
       clusterName: f.clusterName || f.cluster || '',
@@ -240,23 +240,23 @@ export default function FarmerFieldSchool({
     setEditId(null);
     setFormError(null);
     setProjectGeo(EMPTY_PROJECT_GEO);
-    setNameOfProject('Sustainable Agriculture & CRA');
-    setDist('Mandla');
-    setBlock('Ghughri');
+    setNameOfProject('');
+    setDist('');
+    setBlock('');
     setCluster('');
     setGramPanchayat('');
-    setVillage('Sukhram');
-    setTheme('Integrated Pest Management');
-    setActivityName('FFS Regular Sessions');
-    setYear('2025-26');
+    setVillage('');
+    setTheme('');
+    setActivityName('');
+    setYear('');
     setMonth('');
-    setSeason('Rabi');
+    setSeason('');
     setDateOfFFS('');
     setNameOfFarmer('');
     setFatherHusbandName('');
-    setGender('Male');
+    setGender('');
     setUniqueId('');
-    setBeneficiaryType('Direct');
+    setBeneficiaryType('');
     setMobileNo('');
     setTotalPresenceIncludingPrevious('');
     setTotalPresenceInExposureVisit('');
@@ -268,6 +268,18 @@ export default function FarmerFieldSchool({
     e.preventDefault();
     if (!uniqueId.trim() || !nameOfFarmer.trim()) {
       setFormError('Please select a Farmer strictly from the Beneficiary Master list.');
+      return;
+    }
+    if (!village) {
+      setFormError('Please select a Village before submitting.');
+      return;
+    }
+    if (!gender) {
+      setFormError('Selected beneficiary must have a valid Gender.');
+      return;
+    }
+    if (!beneficiaryType) {
+      setFormError('Please select Beneficiary Type (Direct or Indirect).');
       return;
     }
     if (!topicOfFFS.trim() || !nameOfCrop.trim() || !dateOfFFS) {
@@ -283,15 +295,15 @@ export default function FarmerFieldSchool({
       projectId: projectGeo.projectId || undefined,
       projectName: projectGeo.projectName || nameOfProject.trim(),
       stateName: projectGeo.stateName || undefined,
-      districtName: projectGeo.districtName || dist.trim(),
+      districtName: projectGeo.districtName || dist.trim() || undefined,
       tehsilName: projectGeo.tehsilName || undefined,
-      blockName: projectGeo.blockName || block.trim(),
-      clusterName: projectGeo.clusterName || cluster.trim() || `${village} Cluster`,
+      blockName: projectGeo.blockName || block.trim() || undefined,
+      clusterName: projectGeo.clusterName || cluster.trim() || undefined,
       nameOfProject: projectGeo.projectName || nameOfProject.trim(),
       dist: projectGeo.districtName || dist.trim(),
       block: projectGeo.blockName || block.trim(),
-      cluster: cluster.trim() || projectGeo.clusterName || `${village} Cluster`,
-      gramPanchayat: gramPanchayat.trim() || `${village} GP`,
+      cluster: cluster.trim() || projectGeo.clusterName || '',
+      gramPanchayat: gramPanchayat.trim(),
       village,
       theme: theme.trim(),
       activityName: activityName.trim(),
@@ -306,7 +318,7 @@ export default function FarmerFieldSchool({
       uniqueId: uniqueId.trim(),
       beneficiaryType,
       mobileNo: mobileNo.trim(),
-      totalPresenceIncludingPrevious: Number(totalPresenceIncludingPrevious) || 1,
+      totalPresenceIncludingPrevious: Number(totalPresenceIncludingPrevious) || 0,
       totalPresenceInExposureVisit: Number(totalPresenceInExposureVisit) || 0,
       nameOfCrop: nameOfCrop.trim(),
       topicOfFFS: topicOfFFS.trim(),
