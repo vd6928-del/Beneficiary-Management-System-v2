@@ -1842,22 +1842,6 @@ export default function SecurityAccessPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {permissions?.canManageProjects && onNavigateToProjects && (
-              <button
-                type="button"
-                onClick={() =>
-                  onNavigateToProjects(
-                    filterOrgId !== 'ALL' ? filterOrgId : undefined,
-                    filterProjectId !== 'ALL' ? filterProjectId : undefined
-                  )
-                }
-                className="px-3 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Building2 className="w-3.5 h-3.5" />
-                Organizations &amp; Projects
-                <ExternalLink className="w-3 h-3" />
-              </button>
-            )}
             <button
               type="button"
               onClick={() => void Promise.all([fetchSecurityData(), refreshConfig()])}

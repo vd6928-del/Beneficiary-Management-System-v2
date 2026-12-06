@@ -2672,9 +2672,6 @@ export default function App() {
                 mode="directory"
                 initialOrgFilter={linkedSecurityFilter.orgId}
                 initialProjectFilter={linkedSecurityFilter.projectId}
-                onNavigateToProjects={
-                  permissions.canManageProjects ? handleNavigateToProjects : undefined
-                }
               />
             )}
 
