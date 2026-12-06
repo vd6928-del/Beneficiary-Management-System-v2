@@ -1505,10 +1505,10 @@ service cloud.firestore {
           'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ]) &&
         data.projectId == projectId &&
-        isBoundedString(data.tehsil, 1, 120) &&
-        isBoundedString(data.block, 1, 120) &&
+        isBoundedString(data.tehsil, 0, 120) &&
+        isBoundedString(data.block, 0, 120) &&
         isOptionalBoundedString(data, 'blockName', 120) &&
-        isBoundedString(data.cluster, 1, 120) &&
+        isBoundedString(data.cluster, 0, 120) &&
         isBoundedString(data.village, 1, 120) &&
         isOptionalBoundedString(data, 'villageName', 120) &&
         isBoundedString(data.gramPanchayat, 0, 120) &&
@@ -2300,19 +2300,16 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && hasTenantListScope(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(entryId) &&
-        canWriteForm('locationDirectory') &&
         isValidLocationDirectoryEntry(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
-        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
+        hasTenantCreateScope(incoming()) &&
+        canWriteForm('locationDirectory') &&
         isManagerOrAbove();
       allow update: if isVerifiedUser() &&
         isValidId(entryId) &&
-        canWriteForm('locationDirectory') &&
         isValidLocationDirectoryEntry(incoming()) &&
-        hasTenantScope(existing()) &&
-        preservesTenantScope() &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdByEmail == existing().createdByEmail &&
         incoming().createdAt == existing().createdAt &&
@@ -2321,6 +2318,9 @@ service cloud.firestore {
           'stateName', 'districtName', 'tehsilName', 'blockName',
           'clusterName', 'gramPanchayat', 'villageName', 'ownerAdminUid', 'updatedAt'
         ]) &&
+        hasTenantScope(existing()) &&
+        preservesTenantScope() &&
+        canWriteForm('locationDirectory') &&
         isManagerOrAbove();
       allow delete: if isVerifiedUser() && isValidId(entryId) &&
         isManagerOrAbove() && canWriteForm('locationDirectory') && hasTenantScope(existing());
@@ -2483,7 +2483,7 @@ service cloud.firestore {
             )
           );
         allow delete: if isVerifiedUser() && isValidId(projectId) && isValidId(memberId) &&
-          isManagerOrAbove() &&
+          (isManagerOrAbove() || (teamMemberCanCreateFieldWorkers() && existing().role == 'field_worker')) &&
           canWriteData() &&
           isAssignedProject(projectId) &&
           canAccessParentProject(projectId);
@@ -2500,29 +2500,29 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && canListDomainRecord(resource.data);
       allow create: if isVerifiedUser() &&
         isValidId(formId) &&
-        canWriteForm('tempForms') &&
         isValidCustomForm(incoming()) &&
         isValidId(incoming().projectId) &&
         (!('isArchived' in incoming()) || incoming().isArchived == false) &&
         incoming().createdByUid == request.auth.uid &&
-        hasTenantCreateScope(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
+        canWriteForm('tempForms') &&
+        hasTenantCreateScope(incoming()) &&
         isDesignerRole() &&
         hasOrgScope(incoming()) &&
         isAssignedProject(incoming().projectId) &&
         canAccessParentProject(incoming().projectId);
       allow update: if isVerifiedUser() &&
         isValidId(formId) &&
-        canWriteForm('tempForms') &&
         isValidCustomForm(incoming()) &&
-        hasTenantScope(existing()) &&
-        preservesTenantScope() &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdByEmail == existing().createdByEmail &&
         incoming().createdByRole == existing().createdByRole &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
+        canWriteForm('tempForms') &&
+        hasTenantScope(existing()) &&
+        preservesTenantScope() &&
         isDesignerRole() &&
         hasOrgScope(existing()) &&
         hasOrgScope(incoming()) &&
@@ -2590,8 +2590,8 @@ service cloud.firestore {
         allow create: if isVerifiedUser() &&
           isValidId(formId) &&
           isValidId(submissionId) &&
-          canWriteForm('tempForms') &&
           isValidCustomFormSubmission(incoming(), formId) &&
+          canWriteForm('tempForms') &&
           isActiveUser() &&
           hasOrgScope(incoming()) &&
           hasProjectScope(incoming()) &&

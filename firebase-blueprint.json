@@ -534,10 +534,10 @@
       "type": "object",
       "properties": {
         "projectId": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "tehsil": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "block": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tehsil": { "type": "string", "maxLength": 120 },
+        "block": { "type": "string", "maxLength": 120 },
         "blockName": { "type": "string", "maxLength": 120 },
-        "cluster": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "cluster": { "type": "string", "maxLength": 120 },
         "village": { "type": "string", "minLength": 1, "maxLength": 120 },
         "villageName": { "type": "string", "maxLength": 120 },
         "gramPanchayat": { "type": "string", "maxLength": 120 },
