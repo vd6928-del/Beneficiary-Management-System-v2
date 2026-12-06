@@ -40,8 +40,8 @@ function serializeLocationEntry(
     villageName: String(row.villageName || ''),
     createdByUid: String(row.createdByUid || ''),
     createdByEmail: String(row.createdByEmail || ''),
-    createdAt: toIsoString(row.createdAt),
-    updatedAt: toIsoString(row.updatedAt),
+    createdAt: row.createdAt ? toIsoString(row.createdAt) : '',
+    updatedAt: row.updatedAt ? toIsoString(row.updatedAt) : '',
   };
 }
 

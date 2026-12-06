@@ -99,6 +99,23 @@ function uniqueHierarchyValues(values: Array<string | undefined | null>, include
   return out;
 }
 
+function generateUnassignMathCaptcha(): { expression: string; answer: number } {
+  const opIndex = Math.floor(Math.random() * 3);
+  if (opIndex === 0) {
+    const a = Math.floor(Math.random() * 15) + 5;
+    const b = Math.floor(Math.random() * 12) + 3;
+    return { expression: `${a} + ${b}`, answer: a + b };
+  }
+  if (opIndex === 1) {
+    const a = Math.floor(Math.random() * 15) + 12;
+    const b = Math.floor(Math.random() * 10) + 2;
+    return { expression: `${a} - ${b}`, answer: a - b };
+  }
+  const a = Math.floor(Math.random() * 8) + 2;
+  const b = Math.floor(Math.random() * 7) + 2;
+  return { expression: `${a} × ${b}`, answer: a * b };
+}
+
 export interface SecurityAccessPanelProps {
   mode?: 'security' | 'directory';
   initialOrgFilter?: string;
@@ -187,8 +204,30 @@ export default function SecurityAccessPanel({
   const [directoryViewTab, setDirectoryViewTab] = useState<
     'all' | 'registered' | 'invitations'
   >('all');
-  const [confirmUnassignKey, setConfirmUnassignKey] = useState<string | null>(null);
+  const [unassignTarget, setUnassignTarget] = useState<
+    | { type: 'user'; user: UserProfile }
+    | { type: 'invitation'; invitation: RoleInvitation }
+    | null
+  >(null);
+  const [unassignCaptcha, setUnassignCaptcha] = useState<{ expression: string; answer: number }>(
+    () => generateUnassignMathCaptcha()
+  );
+  const [unassignCaptchaInput, setUnassignCaptchaInput] = useState('');
+  const [unassignCaptchaError, setUnassignCaptchaError] = useState<string | null>(null);
   const [unassigningKey, setUnassigningKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (unassignTarget) {
+      setUnassignCaptcha(generateUnassignMathCaptcha());
+      setUnassignCaptchaInput('');
+      setUnassignCaptchaError(null);
+    }
+  }, [unassignTarget]);
+
+  const isUnassignCaptchaSolved =
+    unassignCaptchaInput.trim() !== '' &&
+    /^-?\d+$/.test(unassignCaptchaInput.trim()) &&
+    Number(unassignCaptchaInput.trim()) === unassignCaptcha.answer;
 
   useEffect(() => {
     if (initialOrgFilter) {
@@ -1603,7 +1642,6 @@ export default function SecurityAccessPanel({
     if (!profile) return;
     const rowKey = `user:${targetUser.id}`;
     setUnassigningKey(rowKey);
-    setConfirmUnassignKey(null);
     setStatusMessage(null);
     try {
       if (isTeamMemberVillagesOnlyMode) {
@@ -1750,7 +1788,6 @@ export default function SecurityAccessPanel({
     if (!profile) return;
     const rowKey = `inv:${inv.id}`;
     setUnassigningKey(rowKey);
-    setConfirmUnassignKey(null);
     setStatusMessage(null);
     try {
       await deleteRoleInvitationById(inv.id);
@@ -1793,6 +1830,28 @@ export default function SecurityAccessPanel({
       });
     } finally {
       setUnassigningKey(null);
+    }
+  };
+
+  const handleConfirmUnassignWithCaptcha = async () => {
+    if (!unassignTarget) return;
+    if (!isUnassignCaptchaSolved) {
+      setUnassignCaptchaError(
+        'Incorrect Math CAPTCHA answer. Please solve the equation correctly to confirm unassign.'
+      );
+      return;
+    }
+    setUnassignCaptchaError(null);
+    try {
+      if (unassignTarget.type === 'user') {
+        await handleUnassignUser(unassignTarget.user);
+      } else {
+        await handleUnassignInvitation(unassignTarget.invitation);
+      }
+    } finally {
+      setUnassignTarget(null);
+      setUnassignCaptchaInput('');
+      setUnassignCaptchaError(null);
     }
   };
 
@@ -2066,7 +2125,6 @@ export default function SecurityAccessPanel({
                       const canToggleActiveUser =
                         canEditThisUser && !isTeamMemberDelegatedMode;
                       const rowUnassignKey = `user:${u.id}`;
-                      const isConfirmingUnassign = confirmUnassignKey === rowUnassignKey;
                       const isUnassigning = unassigningKey === rowUnassignKey;
                       const userOrgIds = getEffectiveAssignedOrgIds(u);
                       const assignedProjItems = (u.assignedProjectIds || []).map((pid) => ({
@@ -2241,71 +2299,50 @@ export default function SecurityAccessPanel({
                             </td>
                             <td className="py-3 px-3 text-right whitespace-nowrap">
                               {canEditThisUser ? (
-                                isConfirmingUnassign ? (
-                                  <div className="inline-flex items-center gap-1.5">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      isEditing ? setEditingUserId(null) : startEditingUser(u)
+                                    }
+                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition inline-flex items-center gap-1 ${
+                                      isEditing
+                                        ? 'bg-blue-600 text-white'
+                                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                                    }`}
+                                  >
+                                    <Edit2 className="w-3 h-3" />
+                                    {isEditing
+                                      ? 'Close'
+                                      : isTeamMemberVillagesOnlyMode
+                                        ? 'Villages'
+                                        : 'Edit'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isUnassigning || savingUserId === u.id}
+                                    onClick={() => setUnassignTarget({ type: 'user', user: u })}
+                                    className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-md text-[11px] font-semibold transition inline-flex items-center gap-1"
+                                    title="Unassign projects, themes, forms & villages from this user"
+                                  >
+                                    <UserX className="w-3 h-3" />
+                                    {isUnassigning ? 'Unassigning...' : 'Unassign'}
+                                  </button>
+                                  {canToggleActiveUser && (
                                     <button
                                       type="button"
-                                      disabled={isUnassigning}
-                                      onClick={() => handleUnassignUser(u)}
-                                      className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-md text-[11px] font-semibold transition"
-                                    >
-                                      {isUnassigning ? 'Unassigning...' : 'Confirm Unassign'}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={isUnassigning}
-                                      onClick={() => setConfirmUnassignKey(null)}
-                                      className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-[11px] font-semibold transition"
-                                    >
-                                      Cancel
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <div className="inline-flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        isEditing ? setEditingUserId(null) : startEditingUser(u)
-                                      }
-                                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition inline-flex items-center gap-1 ${
-                                        isEditing
-                                          ? 'bg-blue-600 text-white'
-                                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                                      onClick={() => handleToggleActive(u)}
+                                      disabled={savingUserId === u.id}
+                                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
+                                        u.isActive
+                                          ? 'bg-rose-50 hover:bg-rose-100 text-rose-700'
+                                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
                                       }`}
                                     >
-                                      <Edit2 className="w-3 h-3" />
-                                      {isEditing
-                                        ? 'Close'
-                                        : isTeamMemberVillagesOnlyMode
-                                          ? 'Villages'
-                                          : 'Edit'}
+                                      {u.isActive ? 'Suspend' : 'Activate'}
                                     </button>
-                                    <button
-                                      type="button"
-                                      disabled={isUnassigning || savingUserId === u.id}
-                                      onClick={() => setConfirmUnassignKey(rowUnassignKey)}
-                                      className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-md text-[11px] font-semibold transition inline-flex items-center gap-1"
-                                      title="Unassign projects, themes, forms & villages from this user"
-                                    >
-                                      <UserX className="w-3 h-3" />
-                                      Unassign
-                                    </button>
-                                    {canToggleActiveUser && (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleToggleActive(u)}
-                                        disabled={savingUserId === u.id}
-                                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
-                                          u.isActive
-                                            ? 'bg-rose-50 hover:bg-rose-100 text-rose-700'
-                                            : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
-                                        }`}
-                                      >
-                                        {u.isActive ? 'Suspend' : 'Activate'}
-                                      </button>
-                                    )}
-                                  </div>
-                                )
+                                  )}
+                                </div>
                               ) : (
                                 <span className="text-[11px] text-slate-400">
                                   {isSelf ? 'Current Session' : 'Protected'}
@@ -2669,7 +2706,6 @@ export default function SecurityAccessPanel({
                           !isTeamMemberVillagesOnlyMode
                       );
                       const invKey = `inv:${inv.id}`;
-                      const isConfirming = confirmUnassignKey === invKey;
                       const isBusy = unassigningKey === invKey;
 
                       return (
@@ -2812,37 +2848,18 @@ export default function SecurityAccessPanel({
                           </td>
                           <td className="py-3 px-3 text-right whitespace-nowrap">
                             {canUnassignInv ? (
-                              isConfirming ? (
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={isBusy}
-                                    onClick={() => handleUnassignInvitation(inv)}
-                                    className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-md text-[11px] font-semibold transition"
-                                  >
-                                    {isBusy ? 'Removing...' : 'Confirm Unassign'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={isBusy}
-                                    onClick={() => setConfirmUnassignKey(null)}
-                                    className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-[11px] font-semibold transition"
-                                  >
-                                    Cancel
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => setConfirmUnassignKey(invKey)}
-                                  className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-md text-[11px] font-semibold transition inline-flex items-center gap-1"
-                                  title="Unassign & remove this pre-authorized role invitation"
-                                >
-                                  <UserX className="w-3 h-3" />
-                                  Unassign
-                                </button>
-                              )
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  setUnassignTarget({ type: 'invitation', invitation: inv })
+                                }
+                                className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-md text-[11px] font-semibold transition inline-flex items-center gap-1"
+                                title="Unassign & remove this pre-authorized role invitation"
+                              >
+                                <UserX className="w-3 h-3" />
+                                {isBusy ? 'Removing...' : 'Unassign'}
+                              </button>
                             ) : (
                               <span className="text-[11px] text-slate-400">Read-only</span>
                             )}
@@ -2854,6 +2871,151 @@ export default function SecurityAccessPanel({
                 </tbody>
               </table>
             </div>
+          </div>
+        )}
+
+        {/* Unassign Confirmation Modal with Math CAPTCHA */}
+        {unassignTarget && (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleConfirmUnassignWithCaptcha();
+              }}
+              className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full p-5 space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">
+                    {unassignTarget.type === 'user'
+                      ? 'Confirm Registered Account Unassign'
+                      : 'Confirm Pre-Authorized Invitation Unassign'}
+                  </h4>
+                  <p className="text-xs text-slate-600 mt-1">
+                    {unassignTarget.type === 'user' ? (
+                      <>
+                        Are you sure you want to unassign projects, themes, forms, and villages
+                        from{' '}
+                        <strong className="text-slate-900">
+                          {unassignTarget.user.displayName || unassignTarget.user.email}
+                        </strong>{' '}
+                        <span className="font-mono text-[11px] text-slate-500">
+                          ({unassignTarget.user.email})
+                        </span>
+                        ?
+                      </>
+                    ) : (
+                      <>
+                        Are you sure you want to unassign and remove the pre-authorized role
+                        invitation for{' '}
+                        <strong className="text-slate-900">
+                          {unassignTarget.invitation.displayName ||
+                            unassignTarget.invitation.email}
+                        </strong>{' '}
+                        <span className="font-mono text-[11px] text-slate-500">
+                          ({unassignTarget.invitation.email})
+                        </span>
+                        ?
+                      </>
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={Boolean(unassigningKey)}
+                  onClick={() => setUnassignTarget(null)}
+                  className="p-1 text-slate-400 hover:text-slate-700 rounded"
+                  title="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Math CAPTCHA Box */}
+              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="unassign-math-captcha-input"
+                    className="text-xs font-semibold text-slate-700"
+                  >
+                    Solve Math CAPTCHA to unlock Unassign
+                  </label>
+                  <button
+                    type="button"
+                    disabled={Boolean(unassigningKey)}
+                    onClick={() => {
+                      setUnassignCaptcha(generateUnassignMathCaptcha());
+                      setUnassignCaptchaInput('');
+                      setUnassignCaptchaError(null);
+                    }}
+                    className="px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded inline-flex items-center gap-1 transition"
+                    title="Generate a new math question"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    New Question
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <div className="px-3.5 py-2 bg-white border border-slate-300 rounded-lg font-mono tabular-nums text-sm font-bold text-slate-900 tracking-wider select-none whitespace-nowrap">
+                    {unassignCaptcha.expression} = ?
+                  </div>
+                  <input
+                    id="unassign-math-captcha-input"
+                    type="text"
+                    inputMode="numeric"
+                    autoFocus
+                    autoComplete="off"
+                    disabled={Boolean(unassigningKey)}
+                    value={unassignCaptchaInput}
+                    onChange={(e) => {
+                      setUnassignCaptchaInput(e.target.value);
+                      if (unassignCaptchaError) setUnassignCaptchaError(null);
+                    }}
+                    placeholder="Enter answer"
+                    className={`flex-1 px-3 py-2 border rounded-lg text-sm font-mono tabular-nums bg-white focus:outline-none focus:ring-2 ${
+                      unassignCaptchaInput.trim() === ''
+                        ? 'border-slate-300 focus:ring-blue-500'
+                        : isUnassignCaptchaSolved
+                          ? 'border-emerald-400 text-emerald-800 focus:ring-emerald-500'
+                          : 'border-rose-300 text-rose-800 focus:ring-rose-500'
+                    }`}
+                  />
+                </div>
+
+                {unassignCaptchaInput.trim() !== '' && isUnassignCaptchaSolved && (
+                  <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
+                    <Check className="w-3.5 h-3.5" />
+                    CAPTCHA verified — you can proceed with unassign.
+                  </p>
+                )}
+                {unassignCaptchaError && (
+                  <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    {unassignCaptchaError}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(unassigningKey)}
+                  onClick={() => setUnassignTarget(null)}
+                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 rounded-lg text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!isUnassignCaptchaSolved || Boolean(unassigningKey)}
+                  className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <UserX className="w-3.5 h-3.5" />
+                  {unassigningKey ? 'Unassigning...' : 'Confirm Unassign'}
+                </button>
+              </div>
+            </form>
           </div>
         )}
       </div>

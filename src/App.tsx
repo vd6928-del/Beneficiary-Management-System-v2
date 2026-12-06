@@ -2415,7 +2415,7 @@ export default function App() {
                     <span>{hideEntryForm ? 'Show Form' : 'Hide Form'}</span>
                   </button>
 
-                  {activeTab !== 'tempForms' && (
+                  {activeTab !== 'tempForms' && activeTab !== 'locationDirectory' && (
                     <button
                       type="button"
                       onClick={toggleFormSummaryTable}
@@ -2649,9 +2649,6 @@ export default function App() {
               <ProjectManagement
                 initialOrgId={linkedProjectFocus.orgId}
                 initialProjectId={linkedProjectFocus.projectId}
-                onNavigateToSecurity={
-                  permissions.canViewUsers ? handleNavigateToSecurity : undefined
-                }
               />
             )}
 
@@ -2690,7 +2687,7 @@ export default function App() {
             {activeTab === 'locationDirectory' && (
               <LocationDirectory
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
-                hideSummaryTable={hideFormSummaryTable}
+                hideSummaryTable={false}
                 hideEntryForm={effectiveHideEntryForm}
                 onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
               />

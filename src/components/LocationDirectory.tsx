@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  CalendarDays,
   Check,
   CheckCircle2,
   Copy,
@@ -20,9 +21,11 @@ import {
   MapPin,
   MapPinned,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -70,6 +73,8 @@ type ColumnKey =
   | 'clusterName'
   | 'gramPanchayat'
   | 'villageName';
+
+type SortKey = ColumnKey | 'createdAt';
 
 type ColumnFilters = Record<ColumnKey, string>;
 
@@ -187,6 +192,54 @@ function isRowTouched(row: LocationDraftRow): boolean {
   );
 }
 
+const TODAY_FILTER_SENTINEL = '__TODAY__';
+
+function getLocalDateKey(value: string | Date | undefined | null): string {
+  if (!value) return '';
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function formatEntryDate(value: string | Date | undefined | null): string {
+  if (!value) return '—';
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function formatDateKeyLabel(dateKey: string): string {
+  if (!dateKey) return '—';
+  const parts = dateKey.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return dateKey;
+  return formatEntryDate(new Date(parts[0], parts[1] - 1, parts[2]));
+}
+
+function generateDeleteMathCaptcha(): { expression: string; answer: number } {
+  const ops = ['+', '-', '×'] as const;
+  const op = ops[Math.floor(Math.random() * ops.length)];
+  if (op === '+') {
+    const a = Math.floor(Math.random() * 15) + 4;
+    const b = Math.floor(Math.random() * 15) + 3;
+    return { expression: `${a} + ${b}`, answer: a + b };
+  }
+  if (op === '-') {
+    const a = Math.floor(Math.random() * 16) + 10;
+    const b = Math.floor(Math.random() * (a - 3)) + 2;
+    return { expression: `${a} - ${b}`, answer: a - b };
+  }
+  const a = Math.floor(Math.random() * 8) + 2;
+  const b = Math.floor(Math.random() * 8) + 2;
+  return { expression: `${a} × ${b}`, answer: a * b };
+}
+
 export default function LocationDirectory({
   onExportCSV,
   hideSummaryTable = false,
@@ -209,11 +262,29 @@ export default function LocationDirectory({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<LocationDirectoryEntry | null>(null);
+  const [deleteCaptcha, setDeleteCaptcha] = useState<{ expression: string; answer: number }>(() =>
+    generateDeleteMathCaptcha()
+  );
+  const [deleteCaptchaInput, setDeleteCaptchaInput] = useState('');
+  const [deleteCaptchaError, setDeleteCaptchaError] = useState<string | null>(null);
   const [viewingRecord, setViewingRecord] = useState<LocationDirectoryEntry | null>(null);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null
   );
+
+  useEffect(() => {
+    if (deleteTarget) {
+      setDeleteCaptcha(generateDeleteMathCaptcha());
+      setDeleteCaptchaInput('');
+      setDeleteCaptchaError(null);
+    }
+  }, [deleteTarget]);
+
+  const isDeleteCaptchaSolved =
+    deleteCaptchaInput.trim() !== '' &&
+    /^-?\d+$/.test(deleteCaptchaInput.trim()) &&
+    Number(deleteCaptchaInput.trim()) === deleteCaptcha.answer;
 
   // Per-column inline "+ Add Option" header state
   const [addingColumnKey, setAddingColumnKey] = useState<ColumnKey | null>(null);
@@ -221,12 +292,26 @@ export default function LocationDirectory({
   const [columnOptionError, setColumnOptionError] = useState<string | null>(null);
   const [savingColumnOption, setSavingColumnOption] = useState(false);
 
-  // Saved directory table search, per-column filters, and sorting
+  // Saved directory table search, per-column filters, date filter, and sorting
   const [searchQuery, setSearchQuery] = useState('');
   const [showColumnFilters, setShowColumnFilters] = useState(true);
   const [columnFilters, setColumnFilters] = useState<ColumnFilters>(EMPTY_COLUMN_FILTERS);
-  const [sortKey, setSortKey] = useState<ColumnKey | null>(null);
+  const [dateFilter, setDateFilter] = useState<string>('');
+  const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  // Track current local calendar date so same-date entries are marked "Newly Added" automatically
+  const [todayDateKey, setTodayDateKey] = useState<string>(() => getLocalDateKey(new Date()));
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      const nextKey = getLocalDateKey(new Date());
+      setTodayDateKey((prev) => (prev === nextKey ? prev : nextKey));
+    }, 60_000);
+    return () => window.clearInterval(intervalId);
+  }, []);
+
+  const todayFormatted = useMemo(() => formatDateKeyLabel(todayDateKey), [todayDateKey]);
 
   // Location Directory create/edit/delete & option management restricted to Project Manager level and above (and disabled for View-Only accounts)
   const isManagerOrAbove = Boolean(
@@ -924,19 +1009,28 @@ export default function LocationDirectory({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleConfirmDelete = async (id: string) => {
-    if (!isManagerOrAbove || deletingId) return;
-    setDeletingId(id);
+  const handleConfirmDelete = async () => {
+    if (!isManagerOrAbove || !deleteTarget || deletingId) return;
+    if (!isDeleteCaptchaSolved) {
+      setDeleteCaptchaError(
+        'Incorrect Math CAPTCHA answer. Please solve the equation correctly to confirm deletion.'
+      );
+      return;
+    }
+    const targetId = deleteTarget.id;
+    const targetLabel = deleteTarget.villageName || 'location entry';
+    setDeletingId(targetId);
+    setDeleteCaptchaError(null);
     setNotice(null);
     try {
-      await deleteLocationDirectoryEntry(id);
-      if (editingId === id) {
+      await deleteLocationDirectoryEntry(targetId);
+      if (editingId === targetId) {
         resetForm();
       }
-      setConfirmDeleteId(null);
+      setDeleteTarget(null);
       setNotice({
         type: 'success',
-        message: 'Location Directory record deleted.',
+        message: `Location Directory record "${targetLabel}" deleted.`,
       });
     } catch (err: unknown) {
       setNotice({
@@ -951,10 +1045,11 @@ export default function LocationDirectory({
     }
   };
 
-  // Per-column filter helpers
+  // Per-column & date filter helpers
   const activeColumnFilterCount = useMemo(
-    () => Object.values(columnFilters).filter(Boolean).length,
-    [columnFilters]
+    () =>
+      Object.values(columnFilters).filter(Boolean).length + (dateFilter ? 1 : 0),
+    [columnFilters, dateFilter]
   );
 
   const hasAnyFilter = Boolean(searchQuery.trim() || activeColumnFilterCount > 0);
@@ -966,12 +1061,13 @@ export default function LocationDirectory({
   const handleClearAllFilters = () => {
     setSearchQuery('');
     setColumnFilters(EMPTY_COLUMN_FILTERS);
+    setDateFilter('');
   };
 
-  const handleToggleSort = (colKey: ColumnKey) => {
+  const handleToggleSort = (colKey: SortKey) => {
     if (sortKey !== colKey) {
       setSortKey(colKey);
-      setSortDir('asc');
+      setSortDir(colKey === 'createdAt' ? 'desc' : 'asc');
     } else if (sortDir === 'asc') {
       setSortDir('desc');
     } else {
@@ -979,6 +1075,23 @@ export default function LocationDirectory({
       setSortDir('asc');
     }
   };
+
+  const newlyAddedTodayCount = useMemo(
+    () =>
+      locationDirectory.filter(
+        (entry) => Boolean(entry.createdAt) && getLocalDateKey(entry.createdAt) === todayDateKey
+      ).length,
+    [locationDirectory, todayDateKey]
+  );
+
+  const availableDateKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const entry of locationDirectory) {
+      const k = getLocalDateKey(entry.createdAt);
+      if (k) keys.add(k);
+    }
+    return Array.from(keys).sort((a, b) => b.localeCompare(a));
+  }, [locationDirectory]);
 
   // Cross-filtered unique options for every single column
   const columnFilterOptions = useMemo(() => {
@@ -1049,6 +1162,14 @@ export default function LocationDirectory({
           return false;
         }
       }
+      if (dateFilter) {
+        const entryDateKey = getLocalDateKey(entry.createdAt);
+        if (dateFilter === TODAY_FILTER_SENTINEL) {
+          if (!entryDateKey || entryDateKey !== todayDateKey) return false;
+        } else if (entryDateKey !== dateFilter) {
+          return false;
+        }
+      }
       if (!q) return true;
       return (
         entry.stateName.toLowerCase().includes(q) ||
@@ -1057,18 +1178,24 @@ export default function LocationDirectory({
         entry.blockName.toLowerCase().includes(q) ||
         entry.clusterName.toLowerCase().includes(q) ||
         entry.gramPanchayat.toLowerCase().includes(q) ||
-        entry.villageName.toLowerCase().includes(q)
+        entry.villageName.toLowerCase().includes(q) ||
+        formatEntryDate(entry.createdAt).toLowerCase().includes(q)
       );
     });
 
     if (!sortKey) return matched;
     return [...matched].sort((a, b) => {
+      if (sortKey === 'createdAt') {
+        const ta = a.createdAt ? Date.parse(a.createdAt) || 0 : 0;
+        const tb = b.createdAt ? Date.parse(b.createdAt) || 0 : 0;
+        return sortDir === 'asc' ? ta - tb : tb - ta;
+      }
       const av = String(a[sortKey] || '').trim().toLowerCase();
       const bv = String(b[sortKey] || '').trim().toLowerCase();
       const cmp = av.localeCompare(bv);
       return sortDir === 'asc' ? cmp : -cmp;
     });
-  }, [locationDirectory, searchQuery, columnFilters, sortKey, sortDir]);
+  }, [locationDirectory, searchQuery, columnFilters, dateFilter, todayDateKey, sortKey, sortDir]);
 
   // Summary metrics reflect the currently filtered view
   const summaryStats = useMemo(() => {
@@ -1101,18 +1228,24 @@ export default function LocationDirectory({
   }, [filteredEntries]);
 
   const handleExportDirectory = () => {
-    const rows = filteredEntries.map((entry, idx) => ({
-      'S.No': idx + 1,
-      State: entry.stateName,
-      District: entry.districtName,
-      Tehsil: entry.tehsilName,
-      Block: entry.blockName,
-      Cluster: entry.clusterName,
-      'Gram Panchayat': entry.gramPanchayat,
-      Village: entry.villageName,
-      'Recorded By': entry.createdByEmail,
-      'Created At': entry.createdAt,
-    }));
+    const rows = filteredEntries.map((entry, idx) => {
+      const isToday =
+        Boolean(entry.createdAt) && getLocalDateKey(entry.createdAt) === todayDateKey;
+      return {
+        'S.No': idx + 1,
+        State: entry.stateName,
+        District: entry.districtName,
+        Tehsil: entry.tehsilName,
+        Block: entry.blockName,
+        Cluster: entry.clusterName,
+        'Gram Panchayat': entry.gramPanchayat,
+        Village: entry.villageName,
+        'Added Date': formatEntryDate(entry.createdAt),
+        'Entry Mark': isToday ? 'Newly Added' : 'Saved',
+        'Recorded By': entry.createdByEmail,
+        'Created At': entry.createdAt,
+      };
+    });
     onExportCSV(rows, 'Location_Directory_Master');
   };
 
@@ -1789,9 +1922,49 @@ export default function LocationDirectory({
         </div>
       )}
 
-      {/* Summary Metrics + Column-Filtered Directory Table */}
+      {/* Summary Metrics + Column-Filtered Saved Directory Table */}
       {!hideSummaryTable && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+          {/* Saved Directory Section Header */}
+          <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <MapPin className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-slate-900 truncate">
+                  Saved Location Directory Entries
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  All saved entries remain stored below in tabular form · Same-date entries ({todayFormatted}) are marked{' '}
+                  <span className="font-semibold text-emerald-700">Newly Added</span>.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  setDateFilter((prev) =>
+                    prev === TODAY_FILTER_SENTINEL ? '' : TODAY_FILTER_SENTINEL
+                  )
+                }
+                className={`px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
+                  dateFilter === TODAY_FILTER_SENTINEL
+                    ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
+                    : newlyAddedTodayCount > 0
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+                title={`Filter entries added today (${todayFormatted})`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Newly Added Today ({newlyAddedTodayCount})</span>
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-b border-slate-200">
             {[
               {
@@ -1930,6 +2103,28 @@ export default function LocationDirectory({
                       </th>
                     );
                   })}
+                  <th className="py-2.5 px-3 min-w-[140px]">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('createdAt')}
+                      className={`inline-flex items-center gap-1 hover:text-slate-900 transition ${
+                        dateFilter ? 'text-emerald-700' : ''
+                      }`}
+                      title="Sort by Added Date"
+                    >
+                      <CalendarDays className="w-3 h-3" />
+                      <span>Added Date</span>
+                      {sortKey === 'createdAt' ? (
+                        sortDir === 'asc' ? (
+                          <ArrowUp className="w-3 h-3 text-blue-600" />
+                        ) : (
+                          <ArrowDown className="w-3 h-3 text-blue-600" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="w-3 h-3 text-slate-300" />
+                      )}
+                    </button>
+                  </th>
                   <th className="py-2.5 px-3 text-right w-28">Actions</th>
                 </tr>
 
@@ -1971,11 +2166,37 @@ export default function LocationDirectory({
                         </td>
                       );
                     })}
+                    <td className="py-2 px-2">
+                      <select
+                        value={dateFilter}
+                        onChange={(e) => setDateFilter(e.target.value)}
+                        aria-label="Filter by Added Date"
+                        className={`w-full px-2 py-1 text-[11px] rounded-md border focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                          dateFilter
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-semibold'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <option value="">All Dates ({availableDateKeys.length})</option>
+                        <option value={TODAY_FILTER_SENTINEL}>
+                          Today · Newly Added ({newlyAddedTodayCount})
+                        </option>
+                        {availableDateKeys.map((dk) => (
+                          <option key={dk} value={dk}>
+                            {formatDateKeyLabel(dk)}
+                            {dk === todayDateKey ? ' (Today)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
                     <td className="py-2 px-3 text-right">
                       {activeColumnFilterCount > 0 && (
                         <button
                           type="button"
-                          onClick={() => setColumnFilters(EMPTY_COLUMN_FILTERS)}
+                          onClick={() => {
+                            setColumnFilters(EMPTY_COLUMN_FILTERS);
+                            setDateFilter('');
+                          }}
                           className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 whitespace-nowrap"
                         >
                           Reset
@@ -1989,7 +2210,7 @@ export default function LocationDirectory({
               <tbody className="divide-y divide-slate-100 text-xs">
                 {filteredEntries.length === 0 ? (
                   <tr>
-                    <td colSpan={DIRECTORY_COLUMNS.length + 2} className="px-6 py-12 text-center">
+                    <td colSpan={DIRECTORY_COLUMNS.length + 3} className="px-6 py-12 text-center">
                       <MapPin className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                       <p className="text-sm font-semibold text-slate-700">
                         {locationDirectory.length === 0
@@ -2013,57 +2234,75 @@ export default function LocationDirectory({
                     </td>
                   </tr>
                 ) : (
-                  filteredEntries.map((entry, idx) => (
-                    <tr
-                      key={entry.id}
-                      className={`hover:bg-slate-50/80 transition-colors ${
-                        editingId === entry.id ? 'bg-blue-50/60' : ''
-                      }`}
-                    >
-                      <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-400">
-                        {idx + 1}
-                      </td>
-                      <td className="py-2.5 px-3 font-medium text-slate-800">
-                        {entry.stateName || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-700">
-                        {entry.districtName || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-700">
-                        {entry.tehsilName || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-700">
-                        {entry.blockName || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-700">
-                        {entry.clusterName || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-700">
-                        {entry.gramPanchayat || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 font-semibold text-slate-900">
-                        {entry.villageName || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                        {confirmDeleteId === entry.id ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={deletingId === entry.id}
-                              onClick={() => void handleConfirmDelete(entry.id)}
-                              className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-semibold"
-                            >
-                              {deletingId === entry.id ? 'Deleting...' : 'Confirm'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="px-2 py-1 border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 rounded text-[11px] font-semibold"
-                            >
-                              Cancel
-                            </button>
-                          </span>
-                        ) : (
+                  filteredEntries.map((entry, idx) => {
+                    const isNewlyAddedToday =
+                      Boolean(entry.createdAt) &&
+                      getLocalDateKey(entry.createdAt) === todayDateKey;
+                    const formattedDate = formatEntryDate(entry.createdAt);
+
+                    return (
+                      <tr
+                        key={entry.id}
+                        className={`transition-colors ${
+                          editingId === entry.id
+                            ? 'bg-blue-50/60 hover:bg-blue-50/80'
+                            : isNewlyAddedToday
+                              ? 'bg-emerald-50/45 hover:bg-emerald-50/75 border-l-2 border-l-emerald-500'
+                              : 'hover:bg-slate-50/80'
+                        }`}
+                      >
+                        <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-400">
+                          {idx + 1}
+                        </td>
+                        <td className="py-2.5 px-3 font-medium text-slate-800">
+                          {entry.stateName || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">
+                          {entry.districtName || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">
+                          {entry.tehsilName || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">
+                          {entry.blockName || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">
+                          {entry.clusterName || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">
+                          {entry.gramPanchayat || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-slate-900">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>{entry.villageName || '—'}</span>
+                            {isNewlyAddedToday && (
+                              <span
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold whitespace-nowrap"
+                                title={`Added today (${formattedDate})`}
+                              >
+                                <Sparkles className="w-2.5 h-2.5 shrink-0" />
+                                <span>Newly Added</span>
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          {isNewlyAddedToday ? (
+                            <div className="flex flex-col">
+                              <span className="text-[11px] font-semibold text-emerald-800 font-mono tabular-nums">
+                                {formattedDate}
+                              </span>
+                              <span className="text-[10px] font-medium text-emerald-600">
+                                Added Today
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+                              {formattedDate}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <span className="inline-flex items-center gap-1">
                             <button
                               type="button"
@@ -2086,22 +2325,167 @@ export default function LocationDirectory({
                             {isManagerOrAbove && (
                               <button
                                 type="button"
-                                onClick={() => setConfirmDeleteId(entry.id)}
-                                className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition"
-                                title="Delete location"
+                                disabled={deletingId === entry.id}
+                                onClick={() => setDeleteTarget(entry)}
+                                className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-50 rounded transition"
+                                title="Delete location (requires Math CAPTCHA)"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             )}
                           </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal with Math CAPTCHA */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleConfirmDelete();
+            }}
+            className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">
+                  Confirm Location Directory Deletion
+                </h4>
+                <p className="text-xs text-slate-600 mt-1">
+                  Are you sure you want to permanently delete{' '}
+                  <strong className="text-slate-900">
+                    {deleteTarget.villageName || 'this location'}
+                  </strong>
+                  {[
+                    deleteTarget.gramPanchayat,
+                    deleteTarget.blockName,
+                    deleteTarget.districtName,
+                    deleteTarget.stateName,
+                  ]
+                    .filter(Boolean)
+                    .length > 0 && (
+                    <>
+                      {' '}
+                      (
+                      {[
+                        deleteTarget.gramPanchayat,
+                        deleteTarget.blockName,
+                        deleteTarget.districtName,
+                        deleteTarget.stateName,
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
+                      )
+                    </>
+                  )}
+                  ? This action cannot be undone.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(deletingId)}
+                onClick={() => setDeleteTarget(null)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Math CAPTCHA Box */}
+            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="loc-dir-delete-math-captcha-input"
+                  className="text-xs font-semibold text-slate-700"
+                >
+                  Solve Math CAPTCHA to unlock Delete
+                </label>
+                <button
+                  type="button"
+                  disabled={Boolean(deletingId)}
+                  onClick={() => {
+                    setDeleteCaptcha(generateDeleteMathCaptcha());
+                    setDeleteCaptchaInput('');
+                    setDeleteCaptchaError(null);
+                  }}
+                  className="px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded inline-flex items-center gap-1 transition"
+                  title="Generate a new math question"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  New Question
+                </button>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div className="px-3.5 py-2 bg-white border border-slate-300 rounded-lg font-mono tabular-nums text-sm font-bold text-slate-900 tracking-wider select-none whitespace-nowrap">
+                  {deleteCaptcha.expression} = ?
+                </div>
+                <input
+                  id="loc-dir-delete-math-captcha-input"
+                  type="text"
+                  inputMode="numeric"
+                  autoFocus
+                  autoComplete="off"
+                  disabled={Boolean(deletingId)}
+                  value={deleteCaptchaInput}
+                  onChange={(e) => {
+                    setDeleteCaptchaInput(e.target.value);
+                    if (deleteCaptchaError) setDeleteCaptchaError(null);
+                  }}
+                  placeholder="Enter answer"
+                  className={`flex-1 px-3 py-2 border rounded-lg text-sm font-mono tabular-nums bg-white focus:outline-none focus:ring-2 ${
+                    deleteCaptchaInput.trim() === ''
+                      ? 'border-slate-300 focus:ring-blue-500'
+                      : isDeleteCaptchaSolved
+                        ? 'border-emerald-400 text-emerald-800 focus:ring-emerald-500'
+                        : 'border-rose-300 text-rose-800 focus:ring-rose-500'
+                  }`}
+                />
+              </div>
+
+              {deleteCaptchaInput.trim() !== '' && isDeleteCaptchaSolved && (
+                <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
+                  <Check className="w-3.5 h-3.5" />
+                  CAPTCHA verified — you can proceed with deletion.
+                </p>
+              )}
+              {deleteCaptchaError && (
+                <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  {deleteCaptchaError}
+                </p>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={Boolean(deletingId)}
+                onClick={() => setDeleteTarget(null)}
+                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 rounded-lg text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={Boolean(deletingId) || !isDeleteCaptchaSolved}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deletingId ? 'Deleting...' : 'Confirm Delete'}</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

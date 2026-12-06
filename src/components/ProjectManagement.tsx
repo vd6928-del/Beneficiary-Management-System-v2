@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FolderKanban,
   Plus,
@@ -19,6 +19,7 @@ import {
   UserPlus,
   Shield,
   ExternalLink,
+  Search,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
@@ -110,6 +111,47 @@ interface StaffSuggestion {
   workAssignmentRows?: TeamWorkAssignmentRow[];
 }
 
+interface InlineNewVillageRow {
+  rowId: string;
+  projectId: string;
+  tehsil: string;
+  block: string;
+  cluster: string;
+  gramPanchayat: string;
+  village: string;
+}
+
+interface InlineEditVillageRow {
+  id: string;
+  projectId: string;
+  tehsil: string;
+  block: string;
+  cluster: string;
+  gramPanchayat: string;
+  village: string;
+}
+
+function normGeo(value?: string): string {
+  return (value || '').trim().toLowerCase();
+}
+
+function generateDeleteMathCaptcha(): { expression: string; answer: number } {
+  const opIndex = Math.floor(Math.random() * 3);
+  if (opIndex === 0) {
+    const a = Math.floor(Math.random() * 15) + 5;
+    const b = Math.floor(Math.random() * 12) + 3;
+    return { expression: `${a} + ${b}`, answer: a + b };
+  }
+  if (opIndex === 1) {
+    const a = Math.floor(Math.random() * 15) + 12;
+    const b = Math.floor(Math.random() * 10) + 2;
+    return { expression: `${a} - ${b}`, answer: a - b };
+  }
+  const a = Math.floor(Math.random() * 8) + 2;
+  const b = Math.floor(Math.random() * 7) + 2;
+  return { expression: `${a} × ${b}`, answer: a * b };
+}
+
 function uniqueSortedStrings(values: string[], includeCurrent?: string): string[] {
   const out = dedupeInEntryOrder(values);
   const cur = includeCurrent?.trim();
@@ -122,13 +164,11 @@ function uniqueSortedStrings(values: string[], includeCurrent?: string): string[
 export interface ProjectManagementProps {
   initialOrgId?: string;
   initialProjectId?: string;
-  onNavigateToSecurity?: (orgId?: string, projectId?: string) => void;
 }
 
 export default function ProjectManagement({
   initialOrgId,
   initialProjectId,
-  onNavigateToSecurity,
 }: ProjectManagementProps = {}) {
   const { profile, permissions } = useAuth();
   const {
@@ -177,9 +217,19 @@ export default function ProjectManagement({
   const [teamMembers, setTeamMembers] = useState<ProjectTeamMember[]>([]);
   const [staffList, setStaffList] = useState<StaffSuggestion[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [detailTab, setDetailTab] = useState<'locations' | 'team'>(
-    isTeamMemberDelegated ? 'team' : 'locations'
+  const [viewSection, setViewSection] = useState<
+    'all' | 'organizations' | 'projects' | 'hierarchy'
+  >('all');
+  const [hierarchyProjectFilter, setHierarchyProjectFilter] = useState<string>(
+    initialProjectId || 'ALL'
   );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [inlineNewVillageRows, setInlineNewVillageRows] = useState<InlineNewVillageRow[]>([]);
+  const [inlineEditRow, setInlineEditRow] = useState<InlineEditVillageRow | null>(null);
+  const [savingInlineRowId, setSavingInlineRowId] = useState<string | null>(null);
+  const [savingAllInlineRows, setSavingAllInlineRows] = useState(false);
+  const inlineRowCounterRef = useRef(0);
+  const skipNextLocResetRef = useRef(false);
 
   // Keep selectedOrgId synchronized with top-header active organization workspace & deep-link props
   useEffect(() => {
@@ -194,6 +244,7 @@ export default function ProjectManagement({
   useEffect(() => {
     if (initialProjectId) {
       setSelectedProjectId(initialProjectId);
+      setHierarchyProjectFilter(initialProjectId);
     }
   }, [initialProjectId]);
 
@@ -204,6 +255,7 @@ export default function ProjectManagement({
         return;
       }
       setSelectedOrgId(orgId);
+      setHierarchyProjectFilter('ALL');
       setActiveOrganizationId(orgId);
     },
     [isOrganizationLocked, singleLockedOrgId, setActiveOrganizationId]
@@ -306,7 +358,7 @@ export default function ProjectManagement({
     }
   }, [assignableRoles, memberRole]);
 
-  // Delete Confirmation Modal
+  // Delete Confirmation Modal (Protected with Math CAPTCHA)
   const [deleteTarget, setDeleteTarget] = useState<{
     type: 'organization' | 'project' | 'location' | 'team';
     id: string;
@@ -314,7 +366,26 @@ export default function ProjectManagement({
     memberEmail?: string;
     label: string;
   } | null>(null);
+  const [deleteCaptcha, setDeleteCaptcha] = useState<{ expression: string; answer: number }>(() =>
+    generateDeleteMathCaptcha()
+  );
+  const [deleteCaptchaInput, setDeleteCaptchaInput] = useState('');
+  const [deleteCaptchaError, setDeleteCaptchaError] = useState<string | null>(null);
+  const [deletingTarget, setDeletingTarget] = useState(false);
   const [syncingSecurityTeam, setSyncingSecurityTeam] = useState(false);
+
+  useEffect(() => {
+    if (deleteTarget) {
+      setDeleteCaptcha(generateDeleteMathCaptcha());
+      setDeleteCaptchaInput('');
+      setDeleteCaptchaError(null);
+    }
+  }, [deleteTarget]);
+
+  const isDeleteCaptchaSolved =
+    deleteCaptchaInput.trim() !== '' &&
+    /^-?\d+$/.test(deleteCaptchaInput.trim()) &&
+    Number(deleteCaptchaInput.trim()) === deleteCaptcha.answer;
 
   const loadData = useCallback(async () => {
     if (!profile || !tenantAdminUid) {
@@ -516,8 +587,117 @@ export default function ProjectManagement({
     [locations, selectedProjectId]
   );
 
-  // Reset Tab A village table form whenever selected project switches
+  const orgById = useMemo(() => {
+    const map = new Map<string, OrganizationRecord>();
+    for (const org of organizations) map.set(org.id, org);
+    return map;
+  }, [organizations]);
+
+  const projectById = useMemo(() => {
+    const map = new Map<string, ProjectRecord>();
+    for (const p of projects) map.set(p.id, p);
+    return map;
+  }, [projects]);
+
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+
+  const filteredOrganizations = useMemo(() => {
+    const base =
+      selectedOrgId === 'ALL'
+        ? organizations
+        : organizations.filter((o) => o.id === selectedOrgId);
+    if (!normalizedSearch) return base;
+    return base.filter((org) =>
+      [
+        org.name,
+        org.code,
+        org.stateName,
+        org.districtName,
+        org.contactPerson,
+        org.contactEmail,
+        org.contactPhone,
+        org.description,
+        org.status,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(normalizedSearch)
+    );
+  }, [organizations, selectedOrgId, normalizedSearch]);
+
+  const filteredProjects = useMemo(() => {
+    const base =
+      hierarchyProjectFilter === 'ALL'
+        ? visibleProjects
+        : visibleProjects.filter((p) => p.id === hierarchyProjectFilter);
+    if (!normalizedSearch) return base;
+    return base.filter((p) =>
+      [
+        p.name,
+        p.code,
+        p.organizationName || orgById.get(p.organizationId || '')?.name || '',
+        p.stateName,
+        p.districtName,
+        p.tehsil,
+        p.blockName,
+        p.clusterName,
+        p.description,
+        p.status,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(normalizedSearch)
+    );
+  }, [visibleProjects, hierarchyProjectFilter, normalizedSearch, orgById]);
+
+  const filteredGeographicLocations = useMemo(() => {
+    const allowedProjectIds = new Set(
+      (hierarchyProjectFilter === 'ALL'
+        ? visibleProjects
+        : visibleProjects.filter((p) => p.id === hierarchyProjectFilter)
+      ).map((p) => p.id)
+    );
+    const scoped = locations.filter((l) => allowedProjectIds.has(l.projectId));
+    if (!normalizedSearch) return scoped;
+    return scoped.filter((loc) => {
+      const proj = projectById.get(loc.projectId);
+      const orgName =
+        proj?.organizationName ||
+        (proj?.organizationId ? orgById.get(proj.organizationId)?.name : '') ||
+        '';
+      return [
+        orgName,
+        proj?.name,
+        proj?.code,
+        proj?.stateName,
+        proj?.districtName,
+        loc.tehsil,
+        loc.block,
+        loc.cluster,
+        loc.gramPanchayat,
+        loc.village,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(normalizedSearch);
+    });
+  }, [locations, visibleProjects, hierarchyProjectFilter, normalizedSearch, projectById, orgById]);
+
+  const hasActiveFilters = Boolean(
+    (!isOrganizationLocked && selectedOrgId !== 'ALL') ||
+      hierarchyProjectFilter !== 'ALL' ||
+      normalizedSearch
+  );
+
+  // Reset village table form whenever selected project switches (unless opening a cross-project edit)
   useEffect(() => {
+    if (skipNextLocResetRef.current) {
+      skipNextLocResetRef.current = false;
+      return;
+    }
     setEditingLocationId(null);
     setLocDraftRows(
       createInitialProjectLocationRows(3, {
@@ -1251,19 +1431,467 @@ export default function ProjectManagement({
     );
   };
 
+  const getGeoDirectoryForProject = useCallback(
+    (project: ProjectRecord | undefined) => {
+      const st = normGeo(project?.stateName);
+      const dist = normGeo(project?.districtName);
+      if (!st && !dist) return orderedLocationDirectory;
+      const matched = orderedLocationDirectory.filter(
+        (entry) =>
+          (!st || normGeo(entry.stateName) === st) &&
+          (!dist || normGeo(entry.districtName) === dist)
+      );
+      return matched.length > 0 ? matched : orderedLocationDirectory;
+    },
+    [orderedLocationDirectory]
+  );
+
+  const applyCascadeGeoField = useCallback(
+    <T extends { tehsil: string; block: string; cluster: string; gramPanchayat: string; village: string }>(
+      project: ProjectRecord | undefined,
+      current: T,
+      field: 'tehsil' | 'block' | 'cluster' | 'gramPanchayat' | 'village',
+      value: string
+    ): T => {
+      const dir = getGeoDirectoryForProject(project);
+      const next: T = { ...current, [field]: value };
+
+      if (field === 'tehsil') {
+        const matched = dir.filter((e) => !value || normGeo(e.tehsilName) === normGeo(value));
+        if (next.block && !matched.some((e) => normGeo(e.blockName) === normGeo(next.block))) {
+          next.block = '';
+          next.cluster = '';
+          next.gramPanchayat = '';
+          next.village = '';
+        }
+        if (
+          next.cluster &&
+          !matched.some(
+            (e) =>
+              (!next.block || normGeo(e.blockName) === normGeo(next.block)) &&
+              normGeo(e.clusterName) === normGeo(next.cluster)
+          )
+        ) {
+          next.cluster = '';
+          next.gramPanchayat = '';
+          next.village = '';
+        }
+        if (
+          next.village &&
+          !matched.some(
+            (e) =>
+              (!next.block || normGeo(e.blockName) === normGeo(next.block)) &&
+              (!next.cluster || normGeo(e.clusterName) === normGeo(next.cluster)) &&
+              normGeo(e.villageName) === normGeo(next.village)
+          )
+        ) {
+          next.gramPanchayat = '';
+          next.village = '';
+        }
+      } else if (field === 'block') {
+        const matched = dir.filter(
+          (e) =>
+            (!next.tehsil || normGeo(e.tehsilName) === normGeo(next.tehsil)) &&
+            (!value || normGeo(e.blockName) === normGeo(value))
+        );
+        if (value && !next.tehsil) {
+          const tehsils = dedupeInEntryOrder(matched.map((e) => e.tehsilName));
+          if (tehsils.length === 1) next.tehsil = tehsils[0];
+        }
+        if (next.cluster && !matched.some((e) => normGeo(e.clusterName) === normGeo(next.cluster))) {
+          next.cluster = '';
+          next.gramPanchayat = '';
+          next.village = '';
+        }
+        if (
+          next.village &&
+          !matched.some(
+            (e) =>
+              (!next.cluster || normGeo(e.clusterName) === normGeo(next.cluster)) &&
+              normGeo(e.villageName) === normGeo(next.village)
+          )
+        ) {
+          next.gramPanchayat = '';
+          next.village = '';
+        }
+      } else if (field === 'cluster') {
+        const matched = dir.filter(
+          (e) =>
+            (!next.tehsil || normGeo(e.tehsilName) === normGeo(next.tehsil)) &&
+            (!next.block || normGeo(e.blockName) === normGeo(next.block)) &&
+            (!value || normGeo(e.clusterName) === normGeo(value))
+        );
+        if (value) {
+          if (!next.tehsil) {
+            const tehsils = dedupeInEntryOrder(matched.map((e) => e.tehsilName));
+            if (tehsils.length === 1) next.tehsil = tehsils[0];
+          }
+          if (!next.block) {
+            const blocks = dedupeInEntryOrder(matched.map((e) => e.blockName));
+            if (blocks.length === 1) next.block = blocks[0];
+          }
+        }
+        if (
+          next.gramPanchayat &&
+          !matched.some((e) => normGeo(e.gramPanchayat) === normGeo(next.gramPanchayat))
+        ) {
+          next.gramPanchayat = '';
+        }
+        if (next.village && !matched.some((e) => normGeo(e.villageName) === normGeo(next.village))) {
+          next.village = '';
+        }
+      } else if (field === 'gramPanchayat') {
+        const matched = dir.filter(
+          (e) =>
+            (!next.tehsil || normGeo(e.tehsilName) === normGeo(next.tehsil)) &&
+            (!next.block || normGeo(e.blockName) === normGeo(next.block)) &&
+            (!next.cluster || normGeo(e.clusterName) === normGeo(next.cluster)) &&
+            (!value || normGeo(e.gramPanchayat) === normGeo(value))
+        );
+        if (value) {
+          if (!next.tehsil) {
+            const tehsils = dedupeInEntryOrder(matched.map((e) => e.tehsilName));
+            if (tehsils.length === 1) next.tehsil = tehsils[0];
+          }
+          if (!next.block) {
+            const blocks = dedupeInEntryOrder(matched.map((e) => e.blockName));
+            if (blocks.length === 1) next.block = blocks[0];
+          }
+          if (!next.cluster) {
+            const clusters = dedupeInEntryOrder(matched.map((e) => e.clusterName));
+            if (clusters.length === 1) next.cluster = clusters[0];
+          }
+        }
+        if (next.village && !matched.some((e) => normGeo(e.villageName) === normGeo(next.village))) {
+          next.village = '';
+        }
+      } else if (field === 'village' && value) {
+        const match =
+          dir.find(
+            (e) =>
+              (!next.tehsil || normGeo(e.tehsilName) === normGeo(next.tehsil)) &&
+              (!next.block || normGeo(e.blockName) === normGeo(next.block)) &&
+              (!next.cluster || normGeo(e.clusterName) === normGeo(next.cluster)) &&
+              (!next.gramPanchayat || normGeo(e.gramPanchayat) === normGeo(next.gramPanchayat)) &&
+              normGeo(e.villageName) === normGeo(value)
+          ) || dir.find((e) => normGeo(e.villageName) === normGeo(value));
+        if (match) {
+          next.tehsil = match.tehsilName || next.tehsil;
+          next.block = match.blockName || next.block;
+          next.cluster = match.clusterName || next.cluster;
+          next.gramPanchayat = match.gramPanchayat || next.gramPanchayat;
+        }
+      }
+
+      return next;
+    },
+    [getGeoDirectoryForProject]
+  );
+
+  const handleInsertNewVillageRow = useCallback(
+    (seedProjectId?: string) => {
+      const lastRow = inlineNewVillageRows[inlineNewVillageRows.length - 1];
+      const defaultProjectId =
+        seedProjectId ||
+        lastRow?.projectId ||
+        (hierarchyProjectFilter !== 'ALL' ? hierarchyProjectFilter : '') ||
+        selectedProjectId ||
+        visibleProjects[0]?.id ||
+        '';
+      const targetProj = projectById.get(defaultProjectId);
+      inlineRowCounterRef.current += 1;
+      const inheritFromLast = Boolean(lastRow && lastRow.projectId === defaultProjectId);
+      const newRow: InlineNewVillageRow = {
+        rowId: `inline-v-${Date.now()}-${inlineRowCounterRef.current}`,
+        projectId: defaultProjectId,
+        tehsil: inheritFromLast ? lastRow.tehsil : targetProj?.tehsil || '',
+        block: inheritFromLast ? lastRow.block : targetProj?.blockName || '',
+        cluster: inheritFromLast ? lastRow.cluster : targetProj?.clusterName || '',
+        gramPanchayat: '',
+        village: '',
+      };
+      setInlineNewVillageRows((prev) => [...prev, newRow]);
+    },
+    [inlineNewVillageRows, hierarchyProjectFilter, selectedProjectId, visibleProjects, projectById]
+  );
+
+  const updateInlineNewVillageRow = useCallback(
+    (
+      rowId: string,
+      field: 'projectId' | 'tehsil' | 'block' | 'cluster' | 'gramPanchayat' | 'village',
+      value: string
+    ) => {
+      setInlineNewVillageRows((prev) =>
+        prev.map((row) => {
+          if (row.rowId !== rowId) return row;
+          if (field === 'projectId') {
+            const nextProj = projectById.get(value);
+            return {
+              ...row,
+              projectId: value,
+              tehsil: nextProj?.tehsil || '',
+              block: nextProj?.blockName || '',
+              cluster: nextProj?.clusterName || '',
+              gramPanchayat: '',
+              village: '',
+            };
+          }
+          const targetProj = projectById.get(row.projectId);
+          return applyCascadeGeoField(targetProj, row, field, value);
+        })
+      );
+    },
+    [projectById, applyCascadeGeoField]
+  );
+
+  const removeInlineNewVillageRow = useCallback((rowId: string) => {
+    setInlineNewVillageRows((prev) => prev.filter((r) => r.rowId !== rowId));
+  }, []);
+
+  const getInlineRowDiagnostic = useCallback(
+    (row: InlineNewVillageRow, rowIndex: number): { status: 'blank' | 'incomplete' | 'duplicate_project' | 'duplicate_draft' | 'ready'; message?: string } => {
+      if (!row.projectId) {
+        return { status: 'incomplete', message: 'Select a project' };
+      }
+      const vKey = normGeo(row.village);
+      if (!vKey) {
+        return { status: 'blank' };
+      }
+      if (!row.tehsil.trim() || !row.block.trim() || !row.cluster.trim()) {
+        return { status: 'incomplete', message: 'Tehsil, Block & Cluster required' };
+      }
+      const existsInProject = locations.some(
+        (l) => l.projectId === row.projectId && normGeo(l.village) === vKey
+      );
+      if (existsInProject) {
+        return { status: 'duplicate_project', message: 'Already added to this project' };
+      }
+      const earlierIdx = inlineNewVillageRows.findIndex(
+        (other, idx) =>
+          idx < rowIndex && other.projectId === row.projectId && normGeo(other.village) === vKey
+      );
+      if (earlierIdx !== -1) {
+        return { status: 'duplicate_draft', message: 'Duplicate new row' };
+      }
+      return { status: 'ready' };
+    },
+    [locations, inlineNewVillageRows]
+  );
+
+  const handleSaveSingleInlineVillage = async (row: InlineNewVillageRow, rowIndex: number) => {
+    if (!profile) return;
+    const diag = getInlineRowDiagnostic(row, rowIndex);
+    if (diag.status !== 'ready') {
+      setNotice({
+        type: 'error',
+        text: diag.message || 'Select Project, Tehsil, Block, Cluster, and Village before saving.',
+      });
+      return;
+    }
+    const targetProj = projectById.get(row.projectId);
+    setSavingInlineRowId(row.rowId);
+    setNotice(null);
+    try {
+      const createdList = await addProjectLocationsBatch({
+        projectId: row.projectId,
+        rows: [
+          {
+            tehsil: row.tehsil.trim(),
+            block: row.block.trim(),
+            cluster: row.cluster.trim(),
+            gramPanchayat: row.gramPanchayat.trim(),
+            village: row.village.trim(),
+            stateName: targetProj?.stateName || profile.stateName,
+            districtName: targetProj?.districtName || profile.districtName,
+          },
+        ],
+        createdByUid: profile.uid,
+        createdByEmail: profile.email,
+        defaultStateName: targetProj?.stateName || profile.stateName,
+        defaultDistrictName: targetProj?.districtName || profile.districtName,
+      });
+
+      void recordAuditLog({
+        actorUid: profile.uid,
+        actorEmail: profile.email,
+        actorRole: profile.role,
+        ownerAdminUid: tenantAdminUid,
+        action: 'ADD_PROJECT_LOCATION',
+        resourceType: 'project_location',
+        resourceId: row.projectId,
+        village: row.village.trim(),
+        summary: `Added village ${row.village.trim()} (${row.cluster} / ${row.block} / ${row.tehsil}) to ${targetProj?.name || row.projectId}`,
+      });
+
+      setLocations((prev) => [...createdList, ...prev]);
+      setInlineNewVillageRows((prev) => prev.filter((r) => r.rowId !== row.rowId));
+      setNotice({
+        type: 'success',
+        text: `Added village ${row.village.trim()} to ${targetProj?.name || 'project'}.`,
+      });
+      await refreshConfig();
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to save new village.'),
+      });
+    } finally {
+      setSavingInlineRowId(null);
+    }
+  };
+
+  const handleSaveAllInlineVillages = async () => {
+    if (!profile) return;
+    const readyByProject = new Map<string, InlineNewVillageRow[]>();
+    let errorMsg: string | null = null;
+
+    inlineNewVillageRows.forEach((row, idx) => {
+      const diag = getInlineRowDiagnostic(row, idx);
+      if (diag.status === 'ready') {
+        const list = readyByProject.get(row.projectId) || [];
+        list.push(row);
+        readyByProject.set(row.projectId, list);
+      } else if (diag.status !== 'blank' && !errorMsg) {
+        errorMsg = diag.message || 'Fix highlighted village rows before saving.';
+      }
+    });
+
+    if (errorMsg) {
+      setNotice({ type: 'error', text: errorMsg });
+      return;
+    }
+    if (readyByProject.size === 0) {
+      setNotice({
+        type: 'error',
+        text: 'Select at least one village before saving.',
+      });
+      return;
+    }
+
+    setSavingAllInlineRows(true);
+    setNotice(null);
+    try {
+      const allCreated: ProjectLocation[] = [];
+      const savedRowIds = new Set<string>();
+
+      for (const [projId, rowsForProj] of readyByProject.entries()) {
+        const targetProj = projectById.get(projId);
+        const createdList = await addProjectLocationsBatch({
+          projectId: projId,
+          rows: rowsForProj.map((r) => ({
+            tehsil: r.tehsil.trim(),
+            block: r.block.trim(),
+            cluster: r.cluster.trim(),
+            gramPanchayat: r.gramPanchayat.trim(),
+            village: r.village.trim(),
+            stateName: targetProj?.stateName || profile.stateName,
+            districtName: targetProj?.districtName || profile.districtName,
+          })),
+          createdByUid: profile.uid,
+          createdByEmail: profile.email,
+          defaultStateName: targetProj?.stateName || profile.stateName,
+          defaultDistrictName: targetProj?.districtName || profile.districtName,
+        });
+
+        allCreated.push(...createdList);
+        rowsForProj.forEach((r) => savedRowIds.add(r.rowId));
+
+        void recordAuditLog({
+          actorUid: profile.uid,
+          actorEmail: profile.email,
+          actorRole: profile.role,
+          ownerAdminUid: tenantAdminUid,
+          action: 'ADD_PROJECT_LOCATION',
+          resourceType: 'project_location',
+          resourceId: projId,
+          village: createdList.map((c) => c.village).join(', ').slice(0, 120),
+          summary: `Added ${createdList.length} village(s) to ${targetProj?.name || projId}: ${createdList
+            .map((c) => c.village)
+            .slice(0, 6)
+            .join(', ')}`,
+        });
+      }
+
+      setLocations((prev) => [...allCreated, ...prev]);
+      setInlineNewVillageRows((prev) => prev.filter((r) => !savedRowIds.has(r.rowId)));
+      setNotice({
+        type: 'success',
+        text: `Saved ${allCreated.length} new village${allCreated.length === 1 ? '' : 's'} to Registered Geographic Hierarchy.`,
+      });
+      await refreshConfig();
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to save villages.'),
+      });
+    } finally {
+      setSavingAllInlineRows(false);
+    }
+  };
+
   const openEditLocation = (loc: ProjectLocation) => {
-    setEditingLocationId(loc.id);
-    setLocDraftRows([
-      createEmptyProjectLocationRow({
-        stateName: selectedProject?.stateName || '',
-        districtName: selectedProject?.districtName || '',
-        tehsil: loc.tehsil,
-        block: loc.block,
-        cluster: loc.cluster,
-        gramPanchayat: loc.gramPanchayat,
-        village: loc.village,
-      }),
-    ]);
+    setInlineEditRow({
+      id: loc.id,
+      projectId: loc.projectId,
+      tehsil: loc.tehsil,
+      block: loc.block,
+      cluster: loc.cluster,
+      gramPanchayat: loc.gramPanchayat || '',
+      village: loc.village,
+    });
+  };
+
+  const handleSaveInlineEdit = async () => {
+    if (!inlineEditRow || !profile) return;
+    const { id, projectId, tehsil, block, cluster, gramPanchayat, village } = inlineEditRow;
+    if (!tehsil.trim() || !block.trim() || !cluster.trim() || !village.trim()) {
+      setNotice({
+        type: 'error',
+        text: 'Tehsil, Block, Cluster, and Village are required.',
+      });
+      return;
+    }
+    const isDup = locations.some(
+      (l) =>
+        l.projectId === projectId &&
+        l.id !== id &&
+        normGeo(l.village) === normGeo(village)
+    );
+    if (isDup) {
+      setNotice({
+        type: 'error',
+        text: `"${village.trim()}" is already assigned to this project.`,
+      });
+      return;
+    }
+
+    setSavingInlineRowId(id);
+    setNotice(null);
+    try {
+      const updated = await updateProjectLocationRecord(projectId, id, {
+        tehsil: tehsil.trim(),
+        block: block.trim(),
+        cluster: cluster.trim(),
+        gramPanchayat: gramPanchayat.trim(),
+        village: village.trim(),
+      });
+      if (updated) {
+        setLocations((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
+        setNotice({
+          type: 'success',
+          text: `Updated location ${updated.village} (${updated.cluster} / ${updated.block} / ${updated.tehsil}).`,
+        });
+      }
+      setInlineEditRow(null);
+      await refreshConfig();
+    } catch (err: unknown) {
+      setNotice({
+        type: 'error',
+        text: formatFirestoreUserMessage(err, 'Failed to update location.'),
+      });
+    } finally {
+      setSavingInlineRowId(null);
+    }
   };
 
   const handleSaveLocation = async (e: React.FormEvent) => {
@@ -1841,6 +2469,14 @@ export default function ProjectManagement({
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget || !profile) return;
+    if (!isDeleteCaptchaSolved) {
+      setDeleteCaptchaError(
+        'Incorrect Math CAPTCHA answer. Please solve the equation correctly to confirm deletion.'
+      );
+      return;
+    }
+    setDeletingTarget(true);
+    setDeleteCaptchaError(null);
     setNotice(null);
     try {
       if (deleteTarget.type === 'organization') {
@@ -1902,7 +2538,10 @@ export default function ProjectManagement({
         text: formatFirestoreUserMessage(err, 'Delete request failed.'),
       });
     } finally {
+      setDeletingTarget(false);
       setDeleteTarget(null);
+      setDeleteCaptchaInput('');
+      setDeleteCaptchaError(null);
     }
   };
 
@@ -1919,29 +2558,25 @@ export default function ProjectManagement({
               Organizations, Projects &amp; Geographic Hierarchy
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              Create <strong>Organizations</strong>, create &amp; update{' '}
-              <strong>Projects (Project Name, State, District, Tehsil, Block, Cluster)</strong>, and
-              sync all options directly into every data entry form.
+              Manage <strong>Organizations</strong>, <strong>Projects</strong>, and{' '}
+              <strong>Geographic Hierarchy (State, District, Tehsil, Block, Cluster, Gram Panchayat, Village)</strong> in tabular format.
             </p>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 mt-2 font-mono tabular-nums">
+              <span>
+                Organizations: <strong className="text-slate-900">{organizations.length}</strong>
+              </span>
+              <span aria-hidden="true" className="text-slate-300">·</span>
+              <span>
+                Projects: <strong className="text-blue-700">{visibleProjects.length}</strong>
+              </span>
+              <span aria-hidden="true" className="text-slate-300">·</span>
+              <span>
+                Geographic Entries: <strong className="text-emerald-700">{filteredGeographicLocations.length}</strong>
+              </span>
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {permissions?.canViewUsers && onNavigateToSecurity && (
-            <button
-              type="button"
-              onClick={() =>
-                onNavigateToSecurity(
-                  selectedOrgId !== 'ALL' ? selectedOrgId : selectedProject?.organizationId || undefined,
-                  selectedProject?.id || undefined
-                )
-              }
-              className="px-3 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition flex items-center gap-1.5"
-            >
-              <Shield className="w-3.5 h-3.5 text-indigo-600" />
-              Security &amp; Team Access
-              <ExternalLink className="w-3 h-3 text-slate-500" />
-            </button>
-          )}
           <button
             type="button"
             onClick={() => void loadData()}
@@ -2000,96 +2635,121 @@ export default function ProjectManagement({
         </div>
       )}
 
-      {/* Organizations Strip */}
+      {/* Unified View Switch & Multi-Facet Filter Bar */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-            {isOrganizationLocked
-              ? 'Your Assigned Organization (Isolated Workspace)'
-              : `Registered Organizations (${organizations.length})`}
-          </h3>
-          {selectedOrganization && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {permissions?.canViewUsers && onNavigateToSecurity && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateToSecurity(selectedOrganization.id, undefined)}
-                  className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded text-[11px] font-semibold inline-flex items-center gap-1"
-                >
-                  <Shield className="w-3 h-3" />
-                  Org Security Access
-                </button>
-              )}
-              {canManageOrgs && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => openEditOrg(selectedOrganization)}
-                    className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold inline-flex items-center gap-1"
-                  >
-                    <Edit2 className="w-3 h-3" />
-                    Edit Organization
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDeleteTarget({
-                        type: 'organization',
-                        id: selectedOrganization.id,
-                        label: selectedOrganization.name,
-                      })
-                    }
-                    className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded text-[11px] font-semibold inline-flex items-center gap-1"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    Delete
-                  </button>
-                </>
-              )}
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setViewSection('all')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition whitespace-nowrap ${
+                viewSection === 'all'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              All Tables
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewSection('organizations')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition whitespace-nowrap ${
+                viewSection === 'organizations'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Organizations ({filteredOrganizations.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewSection('projects')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition whitespace-nowrap ${
+                viewSection === 'projects'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Projects ({filteredProjects.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewSection('hierarchy')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition whitespace-nowrap ${
+                viewSection === 'hierarchy'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Geographic Hierarchy ({filteredGeographicLocations.length})
+            </button>
+          </div>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!isOrganizationLocked) {
+                  handleSelectOrg('ALL');
+                }
+                setHierarchyProjectFilter('ALL');
+                setSearchQuery('');
+              }}
+              className="px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition whitespace-nowrap"
+            >
+              Reset Filters
+            </button>
           )}
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {!isOrganizationLocked && (
-            <button
-              type="button"
-              onClick={() => handleSelectOrg('ALL')}
-              className={`px-3 py-2 rounded-lg text-xs font-semibold border transition ${
-                selectedOrgId === 'ALL'
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
+          <div className="lg:col-span-4">
+            <select
+              value={selectedOrgId}
+              disabled={isOrganizationLocked}
+              onChange={(e) => handleSelectOrg(e.target.value)}
+              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-600"
             >
-              All Organizations ({projects.length} Projects)
-            </button>
-          )}
-          {organizations.map((org) => {
-            const count = projects.filter((p) => p.organizationId === org.id).length;
-            const active = selectedOrgId === org.id;
-            return (
-              <button
-                key={org.id}
-                type="button"
-                onClick={() => handleSelectOrg(org.id)}
-                className={`px-3 py-2 rounded-lg text-xs font-semibold border transition inline-flex items-center gap-2 ${
-                  active
-                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                    : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40'
-                }`}
-              >
-                <Building2 className="w-3.5 h-3.5 shrink-0" />
-                <span>{org.name}</span>
-                <span
-                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
-                    active ? 'bg-indigo-700 text-indigo-100' : 'bg-slate-100 text-slate-500'
-                  }`}
-                >
-                  {count}
-                </span>
-              </button>
-            );
-          })}
+              {!isOrganizationLocked && (
+                <option value="ALL">All Organizations ({organizations.length})</option>
+              )}
+              {organizations.map((org) => (
+                <option key={org.id} value={org.id}>
+                  Org: {org.name} ({org.code})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="lg:col-span-4">
+            <select
+              value={hierarchyProjectFilter}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setHierarchyProjectFilter(nextId);
+                if (nextId !== 'ALL') {
+                  setSelectedProjectId(nextId);
+                }
+              }}
+              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="ALL">All Projects ({visibleProjects.length})</option>
+              {visibleProjects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  Project: {p.name} ({p.code})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="lg:col-span-4 relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search org, code, project, state, district, tehsil, village..."
+              className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
         </div>
       </div>
 
@@ -2607,1118 +3267,1150 @@ export default function ProjectManagement({
         </div>
       )}
 
-      {/* Main Split Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column: Projects List */}
-        <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              {selectedOrganization
-                ? `${selectedOrganization.name} Projects (${visibleProjects.length})`
-                : `All Projects (${visibleProjects.length})`}
-            </h3>
+      {/* TABLE 1: ORGANIZATIONS */}
+      {(viewSection === 'all' || viewSection === 'organizations') && (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+          <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
+              <h3 className="text-sm font-bold text-slate-900">
+                {isOrganizationLocked
+                  ? 'Assigned Organization'
+                  : 'Organizations Directory'}
+              </h3>
+              <span className="text-xs text-slate-500 font-mono tabular-nums">
+                ({filteredOrganizations.length}
+                {filteredOrganizations.length !== organizations.length
+                  ? ` of ${organizations.length}`
+                  : ''}
+                )
+              </span>
+            </div>
           </div>
 
-          {visibleProjects.length === 0 ? (
-            <div className="p-8 text-center border border-dashed border-slate-200 rounded-xl space-y-2">
-              <FolderKanban className="w-8 h-8 text-slate-300 mx-auto" />
-              <p className="text-xs font-semibold text-slate-600">No projects created yet</p>
+          {filteredOrganizations.length === 0 ? (
+            <div className="p-10 text-center space-y-2">
+              <Building2 className="w-8 h-8 text-slate-300 mx-auto" />
+              <p className="text-xs font-semibold text-slate-600">
+                {organizations.length === 0
+                  ? 'No organizations registered yet'
+                  : 'No organizations match the active filters'}
+              </p>
               <p className="text-[11px] text-slate-400">
-                Click "New Project" above to create a project with State, District, Tehsil, Block,
-                and Cluster details.
+                {organizations.length === 0
+                  ? 'Click "New Organization" above to register an organization.'
+                  : 'Adjust or reset your search/filter criteria.'}
               </p>
             </div>
           ) : (
-            <div className="space-y-2">
-              {visibleProjects.map((p) => {
-                const isSelected = p.id === selectedProjectId;
-                const locCount = locations.filter((l) => l.projectId === p.id).length;
-                const teamCount = teamMembers.filter((t) => t.projectId === p.id).length;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setSelectedProjectId(p.id)}
-                    className={`w-full text-left p-3.5 rounded-xl border transition ${
-                      isSelected
-                        ? 'bg-blue-50/70 border-blue-400 shadow-sm'
-                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                        {p.code}
-                      </span>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                          p.status === 'Active'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : p.status === 'Completed'
-                              ? 'bg-blue-100 text-blue-800'
-                              : 'bg-amber-100 text-amber-800'
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600">
+                    <th className="py-2.5 px-3 font-semibold w-10">#</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Code</th>
+                    <th className="py-2.5 px-3 font-semibold">Organization &amp; Description</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">HQ Location</th>
+                    <th className="py-2.5 px-3 font-semibold">Contact Details</th>
+                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Projects</th>
+                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Villages</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Status</th>
+                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredOrganizations.map((org, idx) => {
+                    const orgProjects = projects.filter((p) => p.organizationId === org.id);
+                    const orgProjectIdSet = new Set(orgProjects.map((p) => p.id));
+                    const orgVillageCount = locations.filter((l) =>
+                      orgProjectIdSet.has(l.projectId)
+                    ).length;
+                    const isOrgSelected = selectedOrgId === org.id;
+                    const hqLocation = [org.districtName, org.stateName]
+                      .filter(Boolean)
+                      .join(', ');
+                    return (
+                      <tr
+                        key={org.id}
+                        className={`transition-colors ${
+                          isOrgSelected ? 'bg-indigo-50/60' : 'hover:bg-slate-50/80'
                         }`}
                       >
-                        {p.status}
-                      </span>
-                    </div>
-                    <h4 className="text-sm font-bold text-slate-900 mt-1.5 truncate">{p.name}</h4>
-                    {p.organizationName && (
-                      <p className="text-[10px] font-semibold text-indigo-700 truncate">
-                        Org: {p.organizationName}
-                      </p>
-                    )}
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      {[p.districtName, p.stateName].filter(Boolean).join(', ')}
-                    </p>
-                    {(p.tehsil || p.blockName || p.clusterName) && (
-                      <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-                        {[
-                          p.tehsil ? `Tehsil: ${p.tehsil}` : null,
-                          p.blockName ? `Block: ${p.blockName}` : null,
-                          p.clusterName ? `Cluster: ${p.clusterName}` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-                    )}
-                    <div className="flex items-center gap-3 mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="w-3 h-3 text-blue-500" />
-                        {locCount} Locations
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <Users className="w-3 h-3 text-emerald-600" />
-                        {teamCount} Team
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
+                        <td className="py-3 px-3 text-slate-400 font-mono tabular-nums align-top">
+                          {idx + 1}
+                        </td>
+                        <td className="py-3 px-3 font-mono font-semibold text-slate-700 whitespace-nowrap align-top">
+                          {org.code}
+                        </td>
+                        <td className="py-3 px-3 align-top max-w-xs">
+                          <div className="font-semibold text-slate-900">{org.name}</div>
+                          {org.description && (
+                            <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
+                              {org.description}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-slate-700 whitespace-nowrap align-top">
+                          {hqLocation || '—'}
+                        </td>
+                        <td className="py-3 px-3 align-top">
+                          {org.contactPerson || org.contactEmail || org.contactPhone ? (
+                            <div className="space-y-0.5">
+                              {org.contactPerson && (
+                                <div className="font-medium text-slate-800">
+                                  {org.contactPerson}
+                                </div>
+                              )}
+                              {(org.contactEmail || org.contactPhone) && (
+                                <div className="text-[11px] text-slate-500 font-mono">
+                                  {[org.contactEmail, org.contactPhone]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-slate-800 align-top">
+                          {orgProjects.length}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 align-top">
+                          {orgVillageCount}
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap align-top">
+                          <span
+                            className={`text-xs font-semibold ${
+                              org.status === 'Active' ? 'text-emerald-700' : 'text-amber-700'
+                            }`}
+                          >
+                            {org.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-right whitespace-nowrap align-top">
+                          <div className="inline-flex items-center justify-end gap-1">
+                            {!isOrganizationLocked && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSelectOrg(isOrgSelected ? 'ALL' : org.id)
+                                }
+                                className={`px-2 py-1 rounded text-[11px] font-semibold border transition ${
+                                  isOrgSelected
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                }`}
+                                title={
+                                  isOrgSelected
+                                    ? 'Clear organization filter'
+                                    : 'Filter projects and locations by this organization'
+                                }
+                              >
+                                {isOrgSelected ? 'Filtered' : 'Filter'}
+                              </button>
+                            )}
+                            {canManageOrgs && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditOrg(org)}
+                                  className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded transition"
+                                  title="Edit organization"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteTarget({
+                                      type: 'organization',
+                                      id: org.id,
+                                      label: org.name,
+                                    })
+                                  }
+                                  className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                                  title="Delete organization"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
+      )}
 
-        {/* Right Column: Selected Project Details, Locations & Team */}
-        <div className="lg:col-span-8 space-y-6">
-          {!selectedProject ? (
-            <div className="bg-white rounded-xl border border-slate-200 p-12 text-center shadow-sm">
-              <FolderKanban className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-              <h3 className="text-sm font-bold text-slate-700">Select or Create a Project</h3>
-              <p className="text-xs text-slate-400 mt-1">
-                Choose a project from the left list to update Project Name, State, District,
-                Tehsil, Block, Cluster, Villages, and Team assignments.
+      {/* TABLE 2: PROJECTS */}
+      {(viewSection === 'all' || viewSection === 'projects') && (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+          <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <FolderKanban className="w-4 h-4 text-blue-600 shrink-0" />
+              <h3 className="text-sm font-bold text-slate-900">
+                {selectedOrganization
+                  ? `${selectedOrganization.name} — Projects`
+                  : 'Projects Directory'}
+              </h3>
+              <span className="text-xs text-slate-500 font-mono tabular-nums">
+                ({filteredProjects.length}
+                {filteredProjects.length !== visibleProjects.length
+                  ? ` of ${visibleProjects.length}`
+                  : ''}
+                )
+              </span>
+            </div>
+          </div>
+
+          {filteredProjects.length === 0 ? (
+            <div className="p-10 text-center space-y-2">
+              <FolderKanban className="w-8 h-8 text-slate-300 mx-auto" />
+              <p className="text-xs font-semibold text-slate-600">
+                {visibleProjects.length === 0
+                  ? 'No projects created yet'
+                  : 'No projects match the active filters'}
+              </p>
+              <p className="text-[11px] text-slate-400">
+                {visibleProjects.length === 0
+                  ? 'Click "New Project" above to create a project with State, District, Tehsil, Block, and Cluster details.'
+                  : 'Adjust or reset your search/filter criteria.'}
               </p>
             </div>
           ) : (
-            <>
-              {/* Selected Project Overview Header */}
-              <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100">
-                        {selectedProject.code}
-                      </span>
-                      {selectedProject.organizationName && (
-                        <span className="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-100">
-                          {selectedProject.organizationName}
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="text-lg font-bold text-slate-900 mt-1.5">
-                      {selectedProject.name}
-                    </h3>
-                    <div className="flex flex-wrap gap-2 mt-2 text-xs">
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                        <strong>State:</strong> {selectedProject.stateName || '—'}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                        <strong>District:</strong> {selectedProject.districtName || '—'}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                        <strong>Tehsil:</strong> {selectedProject.tehsil || '—'}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                        <strong>Block:</strong> {selectedProject.blockName || '—'}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                        <strong>Cluster:</strong> {selectedProject.clusterName || '—'}
-                      </span>
-                    </div>
-                    {selectedProject.description && (
-                      <p className="text-xs text-slate-600 mt-2">{selectedProject.description}</p>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {permissions?.canViewUsers && onNavigateToSecurity && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onNavigateToSecurity(
-                            selectedProject.organizationId || undefined,
-                            selectedProject.id
-                          )
-                        }
-                        className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-semibold flex items-center gap-1"
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600">
+                    <th className="py-2.5 px-3 font-semibold w-10">#</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Code</th>
+                    <th className="py-2.5 px-3 font-semibold">Project Name &amp; Scope</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Organization</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">State &amp; District</th>
+                    <th className="py-2.5 px-3 font-semibold">Primary Tehsil / Block / Cluster</th>
+                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Villages</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Status</th>
+                    <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredProjects.map((p, idx) => {
+                    const locCount = locations.filter((l) => l.projectId === p.id).length;
+                    const isProjectFiltered = hierarchyProjectFilter === p.id;
+                    const orgName =
+                      p.organizationName ||
+                      (p.organizationId ? orgById.get(p.organizationId)?.name : '') ||
+                      '—';
+                    const primaryGeo = [p.tehsil, p.blockName, p.clusterName]
+                      .filter(Boolean)
+                      .join(' / ');
+                    return (
+                      <tr
+                        key={p.id}
+                        className={`transition-colors ${
+                          isProjectFiltered ? 'bg-blue-50/60' : 'hover:bg-slate-50/80'
+                        }`}
                       >
-                        <Shield className="w-3.5 h-3.5" />
-                        Security &amp; Access
-                      </button>
-                    )}
-                    {canManageProjectDetailsAndLocations && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => openEditProject(selectedProject)}
-                          className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-semibold flex items-center gap-1"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                          Update Project Details
-                        </button>
-                        {canCreateOrDeleteProject && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDeleteTarget({
-                                type: 'project',
-                                id: selectedProject.id,
-                                label: selectedProject.name,
-                              })
-                            }
-                            className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold flex items-center gap-1"
+                        <td className="py-3 px-3 text-slate-400 font-mono tabular-nums align-top">
+                          {idx + 1}
+                        </td>
+                        <td className="py-3 px-3 font-mono font-semibold text-slate-700 whitespace-nowrap align-top">
+                          {p.code}
+                        </td>
+                        <td className="py-3 px-3 align-top max-w-xs">
+                          <div className="font-semibold text-slate-900">{p.name}</div>
+                          {p.description && (
+                            <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
+                              {p.description}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-slate-700 whitespace-nowrap align-top">
+                          {orgName}
+                        </td>
+                        <td className="py-3 px-3 text-slate-700 whitespace-nowrap align-top">
+                          {[p.stateName, p.districtName].filter(Boolean).join(' · ') || '—'}
+                        </td>
+                        <td className="py-3 px-3 text-slate-600 align-top">
+                          {primaryGeo || '—'}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-blue-700 align-top">
+                          {locCount}
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap align-top">
+                          <span
+                            className={`text-xs font-semibold ${
+                              p.status === 'Active'
+                                ? 'text-emerald-700'
+                                : p.status === 'Completed'
+                                  ? 'text-blue-700'
+                                  : 'text-amber-700'
+                            }`}
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            Delete
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Inner Tabs */}
-                <div className="flex gap-2 mt-5 pt-4 border-t border-slate-100">
-                  {canManageProjectDetailsAndLocations && (
-                    <button
-                      type="button"
-                      onClick={() => setDetailTab('locations')}
-                      className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${
-                        detailTab === 'locations'
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      <MapPin className="w-3.5 h-3.5" />
-                      Tehsil, Block, Cluster &amp; Village ({projectLocations.length})
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setDetailTab('team')}
-                    className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${
-                      detailTab === 'team'
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    <Users className="w-3.5 h-3.5" />
-                    Team &amp; Role Assignment ({projectTeam.length})
-                  </button>
-                </div>
-              </div>
-
-              {/* TAB A: TEHSIL, BLOCK, CLUSTER, VILLAGE ENTRY */}
-              {detailTab === 'locations' && canManageProjectDetailsAndLocations && (
-                <div className="space-y-5">
-                  <form onSubmit={handleSaveLocation} className="space-y-3">
-                    <ProjectLocationTableForm
-                      locationDirectory={locationDirectory}
-                      rows={locDraftRows}
-                      onChangeRows={setLocDraftRows}
-                      existingProjectVillages={tabExistingVillages}
-                      projectState={selectedProject.stateName}
-                      projectDistrict={selectedProject.districtName}
-                      isEditingSingle={Boolean(editingLocationId)}
-                      title={
-                        editingLocationId
-                          ? 'Update Assigned Village (Location Directory)'
-                          : `Assign Villages to ${selectedProject.name}`
-                      }
-                      subtitle={
-                        editingLocationId
-                          ? 'Select the updated Tehsil, Block, Cluster, Gram Panchayat, and Village from Location Directory. Duplicate villages in this project are blocked.'
-                          : 'Select villages from Location Directory across multiple rows and save them all together. Duplicate villages within this form or already assigned to this project are automatically blocked.'
-                      }
-                    />
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      {editingLocationId ? (
-                        <button
-                          type="button"
-                          onClick={resetLocationForm}
-                          className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
-                        >
-                          Cancel Edit
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={resetLocationForm}
-                          className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
-                        >
-                          Clear Rows
-                        </button>
-                      )}
-                      <button
-                        type="submit"
-                        disabled={
-                          savingLocation ||
-                          locationDirectory.length === 0 ||
-                          tabLocationEvaluation.hasErrors ||
-                          tabLocationEvaluation.readyRows.length === 0
-                        }
-                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                      >
-                        {editingLocationId ? (
-                          <Check className="w-3.5 h-3.5" />
-                        ) : (
-                          <Plus className="w-3.5 h-3.5" />
-                        )}
-                        {savingLocation
-                          ? 'Saving...'
-                          : editingLocationId
-                            ? 'Update Village Assignment'
-                            : tabLocationEvaluation.readyRows.length > 0
-                              ? `Save ${tabLocationEvaluation.readyRows.length} Village${tabLocationEvaluation.readyRows.length === 1 ? '' : 's'} to Project`
-                              : 'Save Villages to Project'}
-                      </button>
-                    </div>
-                  </form>
-
-                  {/* Locations Table */}
-                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-                    <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                        Registered Geographic Hierarchy
-                      </h4>
-                      <span className="text-xs text-slate-400">
-                        {projectLocations.length} entries
-                      </span>
-                    </div>
-                    {projectLocations.length === 0 ? (
-                      <div className="p-10 text-center text-xs text-slate-400">
-                        No Tehsil/Block/Cluster/Village entries added to this project yet.
-                      </div>
-                    ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse text-xs">
-                          <thead>
-                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                              <th className="py-2.5 px-4 font-bold">Tehsil</th>
-                              <th className="py-2.5 px-4 font-bold">Block</th>
-                              <th className="py-2.5 px-4 font-bold">Cluster</th>
-                              <th className="py-2.5 px-4 font-bold">Village</th>
-                              <th className="py-2.5 px-4 font-bold">Gram Panchayat</th>
-                              <th className="py-2.5 px-4 font-bold text-right">Action</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {projectLocations.map((loc) => (
-                              <tr key={loc.id} className="hover:bg-slate-50">
-                                <td className="py-2.5 px-4 font-semibold text-slate-800">
-                                  {loc.tehsil}
-                                </td>
-                                <td className="py-2.5 px-4 text-slate-700">{loc.block}</td>
-                                <td className="py-2.5 px-4 text-slate-700">{loc.cluster}</td>
-                                <td className="py-2.5 px-4 font-semibold text-blue-700">
-                                  {loc.village}
-                                </td>
-                                <td className="py-2.5 px-4 text-slate-500">
-                                  {loc.gramPanchayat || '—'}
-                                </td>
-                                <td className="py-2.5 px-4 text-right space-x-1 whitespace-nowrap">
-                                  <button
-                                    type="button"
-                                    onClick={() => openEditLocation(loc)}
-                                    className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition"
-                                    title="Edit location"
-                                  >
-                                    <Edit2 className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setDeleteTarget({
-                                        type: 'location',
-                                        id: loc.id,
-                                        projectId: loc.projectId,
-                                        label: `${loc.village} (${loc.tehsil})`,
-                                      })
-                                    }
-                                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
-                                    title="Remove location"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* TAB B: PROJECT TEAM & FIELD WORKER ASSIGNMENT */}
-              {detailTab === 'team' && (
-                <div className="space-y-5">
-                  {assignableRoles.length > 0 && (
-                    <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-                      <div className="flex items-center gap-2 mb-1">
-                        <UserPlus className="w-4 h-4 text-blue-600" />
-                        <h4 className="text-sm font-bold text-slate-900">
-                          {isTeamMemberDelegated
-                            ? 'Create / Assign Field Worker'
-                            : isPmOnly
-                              ? 'Create Team Member (Level 2.1) or Field Worker'
-                              : 'Assign Team Member (L2.1), Project Manager or Field Worker'}
-                        </h4>
-                      </div>
-                      <p className="text-[11px] text-slate-500 mb-4">
-                        Add members to <strong>{selectedProject.name}</strong>. Choose{' '}
-                        <strong>L2.1 · Team Member</strong> to configure Theme/Form View, Edit/Fill, Hide &amp; Field Worker delegation checkboxes, or choose{' '}
-                        <strong>L1 · Field Worker</strong> to assign one or multiple editable villages.
-                      </p>
-
-                      <form onSubmit={handleAssignTeamMember} className="space-y-3">
-                        {staffList.length > 0 && (
-                          <div>
-                            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                              Quick Fill from Registered Portal Users (Optional)
-                            </label>
-                            <select
-                              value=""
-                              onChange={(e) => {
-                                const found = staffList.find((s) => s.email === e.target.value);
-                                if (found) {
-                                  setMemberName(found.displayName);
-                                  setMemberEmail(found.email);
-                                  if (assignableRoles.includes(found.role)) {
-                                    setMemberRole(found.role);
-                                  } else if (assignableRoles.length > 0) {
-                                    setMemberRole(assignableRoles[0]);
-                                  }
-                                  if (found.assignedVillages.length > 0) {
-                                    setAssignedVillages(found.assignedVillages);
-                                  }
-                                }
+                            {p.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-right whitespace-nowrap align-top">
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = isProjectFiltered ? 'ALL' : p.id;
+                                setHierarchyProjectFilter(next);
+                                setSelectedProjectId(p.id);
                               }}
-                              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              className={`px-2 py-1 rounded text-[11px] font-semibold border transition ${
+                                isProjectFiltered
+                                  ? 'bg-blue-600 text-white border-blue-600'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                              }`}
+                              title={
+                                isProjectFiltered
+                                  ? 'Show all projects in Geographic Hierarchy'
+                                  : 'Filter Geographic Hierarchy to this project'
+                              }
                             >
-                              <option value="">-- Pick an existing registered user --</option>
-                              {staffList
-                                .filter((s) => assignableRoles.includes(s.role))
-                                .map((s) => (
-                                  <option key={s.email} value={s.email}>
-                                    {s.displayName} ({s.email}) — {getRoleMetadata(s.role).shortLabel}
-                                  </option>
-                                ))}
-                            </select>
+                              {isProjectFiltered ? 'Filtered' : 'Filter Geo'}
+                            </button>
+                            {canManageProjectDetailsAndLocations && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedProjectId(p.id);
+                                  setHierarchyProjectFilter(p.id);
+                                  if (viewSection === 'projects') {
+                                    setViewSection('all');
+                                  }
+                                  handleInsertNewVillageRow(p.id);
+                                }}
+                                className="px-2 py-1 rounded text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition inline-flex items-center gap-1"
+                                title="Insert new village row for this project in Registered Geographic Hierarchy"
+                              >
+                                <MapPin className="w-3 h-3" />
+                                + Villages
+                              </button>
+                            )}
+                            {canManageProjectDetailsAndLocations && (
+                              <button
+                                type="button"
+                                onClick={() => openEditProject(p)}
+                                className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded transition"
+                                title="Update project details"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {canCreateOrDeleteProject && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    type: 'project',
+                                    id: p.id,
+                                    label: p.name,
+                                  })
+                                }
+                                className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                                title="Delete project"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
-                        )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                              Member Name <span className="text-rose-500">*</span>
-                            </label>
-                            <input
-                              type="text"
-                              required
-                              value={memberName}
-                              onChange={(e) => setMemberName(e.target.value)}
-                              placeholder="Full Name"
-                              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                              Google Email <span className="text-rose-500">*</span>
-                            </label>
-                            <input
-                              type="email"
-                              required
-                              value={memberEmail}
-                              onChange={(e) => setMemberEmail(e.target.value)}
-                              placeholder="member@gmail.com"
-                              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                              Project Role
-                            </label>
+      {/* TABLE 3: GEOGRAPHIC HIERARCHY */}
+      {(viewSection === 'all' || viewSection === 'hierarchy') && (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+          <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <MapPin className="w-4 h-4 text-emerald-600 shrink-0" />
+              <h3 className="text-sm font-bold text-slate-900">
+                Registered Geographic Hierarchy
+              </h3>
+              <span className="text-xs text-slate-500 font-mono tabular-nums">
+                ({filteredGeographicLocations.length} entries)
+              </span>
+            </div>
+          </div>
+
+          {visibleProjects.length === 0 && filteredGeographicLocations.length === 0 ? (
+            <div className="p-10 text-center space-y-2">
+              <MapPin className="w-8 h-8 text-slate-300 mx-auto" />
+              <p className="text-xs font-semibold text-slate-600">
+                No geographic hierarchy entries found
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Create a project first, then add new villages directly inside this table.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600">
+                    <th className="py-2.5 px-3 font-semibold w-10">#</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Organization</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Project</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">State</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">District</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Tehsil</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Block</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Cluster</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Gram Panchayat</th>
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Village</th>
+                    {canManageProjectDetailsAndLocations && (
+                      <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">
+                        Actions
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredGeographicLocations.length === 0 && inlineNewVillageRows.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={canManageProjectDetailsAndLocations ? 11 : 10}
+                        className="py-8 px-4 text-center text-xs text-slate-400"
+                      >
+                        No villages added yet. Click &quot;+ Add New Village&quot; below to insert a new row.
+                      </td>
+                    </tr>
+                  )}
+
+                  {filteredGeographicLocations.map((loc, idx) => {
+                    const proj = projectById.get(loc.projectId);
+                    const orgName =
+                      proj?.organizationName ||
+                      (proj?.organizationId ? orgById.get(proj.organizationId)?.name : '') ||
+                      '—';
+                    const isEditingThis = inlineEditRow?.id === loc.id;
+
+                    if (isEditingThis && inlineEditRow) {
+                      const editDir = getGeoDirectoryForProject(proj);
+                      const editTehsilOpts = uniqueSortedStrings(
+                        editDir.map((e) => e.tehsilName),
+                        inlineEditRow.tehsil
+                      );
+                      const editBlockOpts = uniqueSortedStrings(
+                        editDir
+                          .filter(
+                            (e) =>
+                              !inlineEditRow.tehsil ||
+                              normGeo(e.tehsilName) === normGeo(inlineEditRow.tehsil)
+                          )
+                          .map((e) => e.blockName),
+                        inlineEditRow.block
+                      );
+                      const editClusterOpts = uniqueSortedStrings(
+                        editDir
+                          .filter(
+                            (e) =>
+                              (!inlineEditRow.tehsil ||
+                                normGeo(e.tehsilName) === normGeo(inlineEditRow.tehsil)) &&
+                              (!inlineEditRow.block ||
+                                normGeo(e.blockName) === normGeo(inlineEditRow.block))
+                          )
+                          .map((e) => e.clusterName),
+                        inlineEditRow.cluster
+                      );
+                      const editGpOpts = uniqueSortedStrings(
+                        editDir
+                          .filter(
+                            (e) =>
+                              (!inlineEditRow.tehsil ||
+                                normGeo(e.tehsilName) === normGeo(inlineEditRow.tehsil)) &&
+                              (!inlineEditRow.block ||
+                                normGeo(e.blockName) === normGeo(inlineEditRow.block)) &&
+                              (!inlineEditRow.cluster ||
+                                normGeo(e.clusterName) === normGeo(inlineEditRow.cluster))
+                          )
+                          .map((e) => e.gramPanchayat),
+                        inlineEditRow.gramPanchayat
+                      );
+                      const editVillageOpts = uniqueSortedStrings(
+                        editDir
+                          .filter(
+                            (e) =>
+                              (!inlineEditRow.tehsil ||
+                                normGeo(e.tehsilName) === normGeo(inlineEditRow.tehsil)) &&
+                              (!inlineEditRow.block ||
+                                normGeo(e.blockName) === normGeo(inlineEditRow.block)) &&
+                              (!inlineEditRow.cluster ||
+                                normGeo(e.clusterName) === normGeo(inlineEditRow.cluster)) &&
+                              (!inlineEditRow.gramPanchayat ||
+                                normGeo(e.gramPanchayat) === normGeo(inlineEditRow.gramPanchayat))
+                          )
+                          .map((e) => e.villageName),
+                        inlineEditRow.village
+                      );
+
+                      return (
+                        <tr key={loc.id} className="bg-blue-50/60">
+                          <td className="py-2 px-3 text-slate-400 font-mono tabular-nums">
+                            {idx + 1}
+                          </td>
+                          <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
+                            {orgName}
+                          </td>
+                          <td className="py-2 px-3 whitespace-nowrap">
+                            <div className="font-semibold text-slate-900">
+                              {proj?.name || '—'}
+                            </div>
+                          </td>
+                          <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
+                            {proj?.stateName || '—'}
+                          </td>
+                          <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
+                            {proj?.districtName || '—'}
+                          </td>
+                          <td className="py-2 px-2">
                             <select
-                              value={memberRole}
-                              disabled={assignableRoles.length <= 1}
-                              onChange={(e) => setMemberRole(e.target.value as SecurityRole)}
-                              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-600"
+                              value={inlineEditRow.tehsil}
+                              onChange={(e) =>
+                                setInlineEditRow((prev) =>
+                                  prev
+                                    ? applyCascadeGeoField(proj, prev, 'tehsil', e.target.value)
+                                    : null
+                                )
+                              }
+                              className="w-full min-w-[110px] px-2 py-1 border border-blue-300 rounded text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                             >
-                              {assignableRoles.map((r) => (
-                                <option key={r} value={r}>
-                                  {getRoleMetadata(r).shortLabel}
+                              <option value="">-- Tehsil --</option>
+                              {editTehsilOpts.map((t) => (
+                                <option key={t} value={t}>
+                                  {t}
                                 </option>
                               ))}
                             </select>
-                          </div>
-                        </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Tehsil (Optional Filter)
-                          </label>
-                          <select
-                            value={assignedTehsil}
-                            onChange={(e) => {
-                              setAssignedTehsil(e.target.value);
-                              setAssignedBlock('');
-                              setAssignedCluster('');
-                              setAssignedGramPanchayat('');
-                            }}
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
-                          >
-                            <option value="">All Tehsils</option>
-                            {uniqueTehsils.map((t) => (
-                              <option key={t} value={t}>
-                                {t}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Block (Optional Filter)
-                          </label>
-                          <select
-                            value={assignedBlock}
-                            onChange={(e) => {
-                              setAssignedBlock(e.target.value);
-                              setAssignedCluster('');
-                              setAssignedGramPanchayat('');
-                            }}
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
-                          >
-                            <option value="">All Blocks</option>
-                            {uniqueBlocks.map((b) => (
-                              <option key={b} value={b}>
-                                {b}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Cluster (Optional Filter)
-                          </label>
-                          <select
-                            value={assignedCluster}
-                            onChange={(e) => {
-                              setAssignedCluster(e.target.value);
-                              setAssignedGramPanchayat('');
-                            }}
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
-                          >
-                            <option value="">All Clusters</option>
-                            {uniqueClusters.map((c) => (
-                              <option key={c} value={c}>
-                                {c}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Gram Panchayat (Optional Filter)
-                          </label>
-                          <select
-                            value={assignedGramPanchayat}
-                            onChange={(e) => setAssignedGramPanchayat(e.target.value)}
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
-                          >
-                            <option value="">All Gram Panchayats</option>
-                            {uniqueGramPanchayats.map((gp) => (
-                              <option key={gp} value={gp}>
-                                {gp}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      {/* Multi-Village Assignment Picker */}
-                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <label className="text-xs font-bold text-slate-700">
-                            Assigned Editable Villages ({assignedVillages.length} selected)
-                          </label>
-                          <div className="flex items-center gap-2 text-[11px]">
-                            <button
-                              type="button"
-                              onClick={() => setAssignedVillages(uniqueVillages)}
-                              className="text-blue-600 hover:underline font-semibold"
-                            >
-                              Select All
-                            </button>
-                            <span className="text-slate-300">|</span>
-                            <button
-                              type="button"
-                              onClick={() => setAssignedVillages([])}
-                              className="text-slate-500 hover:underline font-semibold"
-                            >
-                              Clear
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap gap-1.5">
-                          {Array.from(new Set([...uniqueVillages, ...assignedVillages])).map((v) => {
-                            const selected = assignedVillages.some(
-                              (item) => item.toLowerCase() === v.toLowerCase()
-                            );
-                            return (
-                              <button
-                                key={v}
-                                type="button"
-                                onClick={() =>
-                                  toggleVillageSelection(assignedVillages, setAssignedVillages, v)
-                                }
-                                className={`px-2.5 py-1 rounded text-[11px] font-medium border transition inline-flex items-center gap-1 ${
-                                  selected
-                                    ? 'bg-blue-600 text-white border-blue-600'
-                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                                }`}
-                              >
-                                {selected && <Check className="w-3 h-3" />}
-                                {v}
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        <div className="flex items-center gap-2 pt-1">
-                          <input
-                            type="text"
-                            value={customVillageInput}
-                            onChange={(e) => setCustomVillageInput(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && customVillageInput.trim()) {
-                                e.preventDefault();
-                                toggleVillageSelection(
-                                  assignedVillages,
-                                  setAssignedVillages,
-                                  customVillageInput.trim()
-                                );
-                                setCustomVillageInput('');
+                          </td>
+                          <td className="py-2 px-2">
+                            <select
+                              value={inlineEditRow.block}
+                              onChange={(e) =>
+                                setInlineEditRow((prev) =>
+                                  prev
+                                    ? applyCascadeGeoField(proj, prev, 'block', e.target.value)
+                                    : null
+                                )
                               }
-                            }}
-                            placeholder="Add another village name..."
-                            className="flex-1 px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!customVillageInput.trim()) return;
-                              toggleVillageSelection(
-                                assignedVillages,
-                                setAssignedVillages,
-                                customVillageInput.trim()
-                              );
-                              setCustomVillageInput('');
-                            }}
-                            className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-lg text-xs font-semibold"
-                          >
-                            + Add Village
-                          </button>
-                        </div>
-                      </div>
+                              className="w-full min-w-[110px] px-2 py-1 border border-blue-300 rounded text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            >
+                              <option value="">-- Block --</option>
+                              {editBlockOpts.map((b) => (
+                                <option key={b} value={b}>
+                                  {b}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-2 px-2">
+                            <select
+                              value={inlineEditRow.cluster}
+                              onChange={(e) =>
+                                setInlineEditRow((prev) =>
+                                  prev
+                                    ? applyCascadeGeoField(proj, prev, 'cluster', e.target.value)
+                                    : null
+                                )
+                              }
+                              className="w-full min-w-[110px] px-2 py-1 border border-blue-300 rounded text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            >
+                              <option value="">-- Cluster --</option>
+                              {editClusterOpts.map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-2 px-2">
+                            <select
+                              value={inlineEditRow.gramPanchayat}
+                              onChange={(e) =>
+                                setInlineEditRow((prev) =>
+                                  prev
+                                    ? applyCascadeGeoField(
+                                        proj,
+                                        prev,
+                                        'gramPanchayat',
+                                        e.target.value
+                                      )
+                                    : null
+                                )
+                              }
+                              className="w-full min-w-[120px] px-2 py-1 border border-blue-300 rounded text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            >
+                              <option value="">-- GP --</option>
+                              {editGpOpts.map((gp) => (
+                                <option key={gp} value={gp}>
+                                  {gp}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-2 px-2">
+                            <select
+                              value={inlineEditRow.village}
+                              onChange={(e) =>
+                                setInlineEditRow((prev) =>
+                                  prev
+                                    ? applyCascadeGeoField(proj, prev, 'village', e.target.value)
+                                    : null
+                                )
+                              }
+                              className="w-full min-w-[120px] px-2 py-1 border border-blue-300 rounded text-xs bg-white font-semibold text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            >
+                              <option value="">-- Village --</option>
+                              {editVillageOpts.map((v) => (
+                                <option key={v} value={v}>
+                                  {v}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-2 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={savingInlineRowId === loc.id}
+                                onClick={() => void handleSaveInlineEdit()}
+                                className="px-2 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded text-[11px] font-semibold inline-flex items-center gap-1"
+                              >
+                                <Check className="w-3 h-3" />
+                                {savingInlineRowId === loc.id ? 'Saving' : 'Save'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setInlineEditRow(null)}
+                                className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 rounded text-[11px] font-semibold"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    }
 
-                      {memberRole === 'team_member' ? (
-                        <TeamWorkAssignmentTable
-                          rows={memberWorkRows}
-                          onChangeRows={setMemberWorkRows}
-                          capabilities={memberWorkCaps}
-                          onChangeCapabilities={setMemberWorkCaps}
-                        />
-                      ) : (
-                        memberRole !== 'admin' && (
-                          <TeamPermissionsFields
-                            accessMode={memberAccessMode}
-                            onChangeAccessMode={setMemberAccessMode}
-                            assignedForms={memberAssignedForms}
-                            onChangeAssignedForms={setMemberAssignedForms}
-                            assignedThemes={memberAssignedThemes}
-                            onChangeAssignedThemes={setMemberAssignedThemes}
-                            viewForms={memberViewForms}
-                            onChangeViewForms={setMemberViewForms}
-                            editForms={memberEditForms}
-                            onChangeEditForms={setMemberEditForms}
-                          />
-                        )
-                      )}
-
-                      <div className="flex justify-end">
-                        <button
-                          type="submit"
-                          disabled={savingTeam}
-                          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
-                        >
-                          <UserPlus className="w-3.5 h-3.5" />
-                          {savingTeam
-                            ? 'Saving & Syncing...'
-                            : memberRole === 'team_member'
-                              ? 'Save Level 2.1 Team Member & Work Assignment'
-                              : memberRole === 'field_worker'
-                                ? 'Create / Assign Field Worker'
-                                : 'Assign to Project'}
-                        </button>
-                      </div>
-                    </form>
-                  </div>
-                  )}
-
-                  {/* Unsynced Security & Team Access Members Notice */}
-                  {unsyncedSecurityMembersForProject.length > 0 && (
-                    <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
-                          <Shield className="w-4 h-4 text-indigo-600" />
-                          <span>
-                            {unsyncedSecurityMembersForProject.length} Member
-                            {unsyncedSecurityMembersForProject.length === 1 ? '' : 's'} Linked in Security &amp; Team Access
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-indigo-700">
-                          {unsyncedSecurityMembersForProject
-                            .map((s) => `${s.displayName} (${getRoleMetadata(s.role).shortLabel})`)
-                            .join(', ')}{' '}
-                          already have project access in Security &amp; Team Access. Sync them into this project&apos;s team roster so both views stay unified.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={syncingSecurityTeam}
-                        onClick={() => void handleSyncSecurityMembersToProject()}
-                        className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
-                      >
-                        <RefreshCw
-                          className={`w-3.5 h-3.5 ${syncingSecurityTeam ? 'animate-spin' : ''}`}
-                        />
-                        {syncingSecurityTeam ? 'Syncing...' : 'Sync into Project Team'}
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Team Table */}
-                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-                    <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                          Project Team Members &amp; Field Workers (Linked with Security &amp; Access)
-                        </h4>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Changes to roles, Level 2.1 permissions, or villages sync automatically with Security &amp; Team Access.
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-slate-400">{projectTeam.length} assigned</span>
-                        {permissions?.canViewUsers && onNavigateToSecurity && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onNavigateToSecurity(
-                                selectedProject.organizationId || undefined,
-                                selectedProject.id
-                              )
-                            }
-                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1"
-                          >
-                            <Shield className="w-3 h-3 text-indigo-600" />
-                            Manage in Security
-                          </button>
+                    return (
+                      <tr key={loc.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-2.5 px-3 text-slate-400 font-mono tabular-nums">
+                          {idx + 1}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                          {orgName}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <div className="font-semibold text-slate-900">
+                            {proj?.name || '—'}
+                          </div>
+                          {proj?.code && (
+                            <div className="text-[10px] font-mono text-slate-400">
+                              {proj.code}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                          {proj?.stateName || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                          {proj?.districtName || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 font-medium text-slate-800 whitespace-nowrap">
+                          {loc.tehsil || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                          {loc.block || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                          {loc.cluster || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
+                          {loc.gramPanchayat || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-blue-700 whitespace-nowrap">
+                          {loc.village}
+                        </td>
+                        {canManageProjectDetailsAndLocations && (
+                          <td className="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => openEditLocation(loc)}
+                              className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition"
+                              title="Edit geographic entry"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  type: 'location',
+                                  id: loc.id,
+                                  projectId: loc.projectId,
+                                  label: `${loc.village} (${loc.tehsil})`,
+                                })
+                              }
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                              title="Remove geographic entry"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
                         )}
-                      </div>
-                    </div>
-                    {projectTeam.length === 0 ? (
-                      <div className="p-10 text-center text-xs text-slate-400">
-                        No team members assigned to this project yet.
-                      </div>
-                    ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse text-xs">
-                          <thead>
-                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                              <th className="py-2.5 px-4 font-bold">Member &amp; Security Status</th>
-                              <th className="py-2.5 px-4 font-bold">Role</th>
-                              <th className="py-2.5 px-4 font-bold">Assigned Villages &amp; Area</th>
-                              <th className="py-2.5 px-4 font-bold text-right">Action</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {projectTeam.map((m) => {
-                              const memberVillageList =
-                                Array.isArray(m.assignedVillages) && m.assignedVillages.length > 0
-                                  ? m.assignedVillages
-                                  : m.assignedVillage
-                                    ? m.assignedVillage
-                                        .split(',')
-                                        .map((v) => v.trim())
-                                        .filter(Boolean)
-                                    : [];
-                              const isEditingVillages = editingTeamMemberId === m.id;
-                              const canEditRow = Boolean(
-                                profile && canManageTargetRole(profile.role, m.role, profile)
-                              );
-                              const canChangeRowRole =
-                                canEditRow &&
-                                !isTeamMemberDelegated &&
-                                assignableRoles.includes(m.role) &&
-                                assignableRoles.length > 1;
-                              const canDeleteRow = canEditRow && !isTeamMemberDelegated;
-                              const securityInfo = securityStaffByEmail.get(
-                                m.memberEmail.trim().toLowerCase()
-                              );
+                      </tr>
+                    );
+                  })}
 
-                              return (
-                                <React.Fragment key={m.id}>
-                                  <tr className="hover:bg-slate-50">
-                                    <td className="py-2.5 px-4">
-                                      <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="font-semibold text-slate-800">
-                                          {m.memberName}
-                                        </span>
-                                        {securityInfo ? (
-                                          <span
-                                            className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${
-                                              securityInfo.accountStatus === 'active'
-                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                                : securityInfo.accountStatus === 'invited'
-                                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                                  : 'bg-rose-50 text-rose-700 border-rose-200'
-                                            }`}
-                                          >
-                                            {securityInfo.accountStatus === 'active'
-                                              ? 'Active Account'
-                                              : securityInfo.accountStatus === 'invited'
-                                                ? 'Pending Invite'
-                                                : 'Suspended'}
-                                          </span>
-                                        ) : (
-                                          <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">
-                                            Project Only
-                                          </span>
-                                        )}
-                                      </div>
-                                      <div className="text-[11px] text-slate-400">
-                                        {m.memberEmail}
-                                      </div>
-                                      {securityInfo &&
-                                        (securityInfo.assignedOrganizationIds.length > 1 ||
-                                          securityInfo.assignedProjectIds.length > 1) && (
-                                          <div className="text-[10px] text-indigo-600 font-medium mt-0.5">
-                                            {[
-                                              securityInfo.assignedOrganizationIds.length > 1
-                                                ? `${securityInfo.assignedOrganizationIds.length} Orgs`
-                                                : '',
-                                              securityInfo.assignedProjectIds.length > 1
-                                                ? `${securityInfo.assignedProjectIds.length} Projects`
-                                                : '',
-                                            ]
-                                              .filter(Boolean)
-                                              .join(' · ')}
-                                          </div>
-                                        )}
-                                    </td>
-                                    <td className="py-2.5 px-4">
-                                      <div className="space-y-1.5">
-                                        {canChangeRowRole ? (
-                                          <select
-                                            value={m.role}
-                                            onChange={(e) =>
-                                              void handleUpdateMemberRole(
-                                                m,
-                                                e.target.value as SecurityRole
-                                              )
-                                            }
-                                            className="px-2 py-1 border border-slate-200 rounded text-xs bg-white"
-                                          >
-                                            {assignableRoles.map((r) => (
-                                              <option key={r} value={r}>
-                                                {getRoleMetadata(r).shortLabel}
-                                              </option>
-                                            ))}
-                                          </select>
-                                        ) : (
-                                          <span
-                                            className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${
-                                              getRoleMetadata(m.role).badgeColor
-                                            }`}
-                                          >
-                                            {getRoleMetadata(m.role).shortLabel}
-                                          </span>
-                                        )}
-                                        <TeamPermissionBadges
-                                          role={m.role}
-                                          accessMode={m.accessMode}
-                                          assignedForms={m.assignedForms}
-                                          assignedThemes={m.assignedThemes}
-                                          viewForms={m.viewForms}
-                                          editForms={m.editForms}
-                                          hiddenForms={m.hiddenForms}
-                                          canCreateTempForms={m.canCreateTempForms}
-                                          canCreateFieldWorkers={m.canCreateFieldWorkers}
-                                          canAssignVillagesToFieldWorkers={
-                                            m.canAssignVillagesToFieldWorkers
-                                          }
-                                        />
-                                      </div>
-                                    </td>
-                                    <td className="py-2.5 px-4 text-slate-600">
-                                      <div className="flex flex-wrap items-center gap-1">
-                                        {memberVillageList.length > 0 ? (
-                                          memberVillageList.map((v) => (
-                                            <span
-                                              key={v}
-                                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold"
-                                            >
-                                              <MapPin className="w-2.5 h-2.5" />
-                                              {v}
-                                            </span>
-                                          ))
-                                        ) : (
-                                          <span className="text-[11px] text-slate-500">
-                                            {[
-                                              m.assignedTehsil,
-                                              m.assignedBlock,
-                                              m.assignedCluster,
-                                            ]
-                                              .filter(Boolean)
-                                              .join(' → ') || 'All Project Villages'}
-                                          </span>
-                                        )}
-                                      </div>
-                                    </td>
-                                    <td className="py-2.5 px-4 text-right whitespace-nowrap space-x-1">
-                                      {canEditRow && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            isEditingVillages
-                                              ? setEditingTeamMemberId(null)
-                                              : startEditingMemberVillages(m)
-                                          }
-                                          className="px-2 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded transition"
-                                          title={
-                                            isTeamMemberVillagesOnly
-                                              ? 'Assign editable villages to this Field Worker'
-                                              : 'Edit permissions, forms, themes & villages'
-                                          }
-                                        >
-                                          {isEditingVillages
-                                            ? 'Close'
-                                            : isTeamMemberVillagesOnly
-                                              ? 'Assign Villages'
-                                              : 'Edit Access'}
-                                        </button>
-                                      )}
-                                      {canDeleteRow && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setDeleteTarget({
-                                              type: 'team',
-                                              id: m.id,
-                                              projectId: m.projectId,
-                                              memberEmail: m.memberEmail,
-                                              label: m.memberName,
-                                            })
-                                          }
-                                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
-                                          title="Remove team member"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
-                                      )}
-                                    </td>
-                                  </tr>
-                                  {isEditingVillages && (
-                                    <tr className="bg-blue-50/40">
-                                      <td colSpan={4} className="p-4">
-                                        <div className="space-y-3">
-                                          {!isTeamMemberVillagesOnly &&
-                                            (m.role === 'team_member' ? (
-                                              <TeamWorkAssignmentTable
-                                                compact
-                                                rows={editMemberWorkRows}
-                                                onChangeRows={setEditMemberWorkRows}
-                                                capabilities={editMemberWorkCaps}
-                                                onChangeCapabilities={setEditMemberWorkCaps}
-                                              />
-                                            ) : (
-                                              m.role !== 'admin' && (
-                                                <TeamPermissionsFields
-                                                  compact
-                                                  accessMode={editMemberAccessMode}
-                                                  onChangeAccessMode={setEditMemberAccessMode}
-                                                  assignedForms={editMemberAssignedForms}
-                                                  onChangeAssignedForms={
-                                                    setEditMemberAssignedForms
-                                                  }
-                                                  assignedThemes={editMemberAssignedThemes}
-                                                  onChangeAssignedThemes={
-                                                    setEditMemberAssignedThemes
-                                                  }
-                                                  viewForms={editMemberViewForms}
-                                                  onChangeViewForms={setEditMemberViewForms}
-                                                  editForms={editMemberEditForms}
-                                                  onChangeEditForms={setEditMemberEditForms}
-                                                />
-                                              )
-                                            ))}
+                  {/* INLINE INSERTED NEW VILLAGE ROWS AT BOTTOM OF TABLE */}
+                  {canManageProjectDetailsAndLocations &&
+                    inlineNewVillageRows.map((row, rowIdx) => {
+                      const rowProj = projectById.get(row.projectId);
+                      const rowOrgName =
+                        rowProj?.organizationName ||
+                        (rowProj?.organizationId
+                          ? orgById.get(rowProj.organizationId)?.name
+                          : '') ||
+                        '—';
+                      const rowDir = getGeoDirectoryForProject(rowProj);
+                      const tehsilOpts = uniqueSortedStrings(
+                        rowDir.map((e) => e.tehsilName),
+                        row.tehsil
+                      );
+                      const blockOpts = uniqueSortedStrings(
+                        rowDir
+                          .filter(
+                            (e) =>
+                              !row.tehsil || normGeo(e.tehsilName) === normGeo(row.tehsil)
+                          )
+                          .map((e) => e.blockName),
+                        row.block
+                      );
+                      const clusterOpts = uniqueSortedStrings(
+                        rowDir
+                          .filter(
+                            (e) =>
+                              (!row.tehsil ||
+                                normGeo(e.tehsilName) === normGeo(row.tehsil)) &&
+                              (!row.block || normGeo(e.blockName) === normGeo(row.block))
+                          )
+                          .map((e) => e.clusterName),
+                        row.cluster
+                      );
+                      const gpOpts = uniqueSortedStrings(
+                        rowDir
+                          .filter(
+                            (e) =>
+                              (!row.tehsil ||
+                                normGeo(e.tehsilName) === normGeo(row.tehsil)) &&
+                              (!row.block || normGeo(e.blockName) === normGeo(row.block)) &&
+                              (!row.cluster ||
+                                normGeo(e.clusterName) === normGeo(row.cluster))
+                          )
+                          .map((e) => e.gramPanchayat),
+                        row.gramPanchayat
+                      );
+                      const villageOpts = uniqueSortedStrings(
+                        rowDir
+                          .filter(
+                            (e) =>
+                              (!row.tehsil ||
+                                normGeo(e.tehsilName) === normGeo(row.tehsil)) &&
+                              (!row.block || normGeo(e.blockName) === normGeo(row.block)) &&
+                              (!row.cluster ||
+                                normGeo(e.clusterName) === normGeo(row.cluster)) &&
+                              (!row.gramPanchayat ||
+                                normGeo(e.gramPanchayat) === normGeo(row.gramPanchayat))
+                          )
+                          .map((e) => e.villageName),
+                        row.village
+                      );
+                      const existingProjectVillageSet = new Set(
+                        locations
+                          .filter((l) => l.projectId === row.projectId)
+                          .map((l) => normGeo(l.village))
+                      );
+                      const diag = getInlineRowDiagnostic(row, rowIdx);
+                      const isRowError =
+                        diag.status === 'duplicate_project' ||
+                        diag.status === 'duplicate_draft' ||
+                        diag.status === 'incomplete';
 
-                                          <div className="flex items-center justify-between">
-                                            <span className="text-xs font-bold text-slate-800">
-                                              Assign Multiple Villages for {m.memberName} ({editMemberVillages.length} selected)
-                                            </span>
-                                            <button
-                                              type="button"
-                                              onClick={() => setEditMemberVillages([])}
-                                              className="text-[11px] text-slate-500 hover:underline font-semibold"
-                                            >
-                                              Clear All
-                                            </button>
-                                          </div>
-                                          <div className="flex flex-wrap gap-1.5">
-                                            {Array.from(
-                                              new Set([
-                                                ...allProjectVillageOptions,
-                                                ...editMemberVillages,
-                                              ])
-                                            ).map((v) => {
-                                              const selected = editMemberVillages.some(
-                                                (item) => item.toLowerCase() === v.toLowerCase()
-                                              );
-                                              return (
-                                                <button
-                                                  key={v}
-                                                  type="button"
-                                                  onClick={() =>
-                                                    toggleVillageSelection(
-                                                      editMemberVillages,
-                                                      setEditMemberVillages,
-                                                      v
-                                                    )
-                                                  }
-                                                  className={`px-2 py-1 rounded text-[11px] font-medium border transition ${
-                                                    selected
-                                                      ? 'bg-blue-600 text-white border-blue-600'
-                                                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                                                  }`}
-                                                >
-                                                  {v}
-                                                </button>
-                                              );
-                                            })}
-                                          </div>
-                                          <div className="flex flex-wrap items-center gap-2 pt-1">
-                                            <input
-                                              type="text"
-                                              value={editCustomVillage}
-                                              onChange={(e) => setEditCustomVillage(e.target.value)}
-                                              placeholder="Add custom village..."
-                                              className="px-2.5 py-1 border border-slate-200 rounded text-xs bg-white"
-                                            />
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                if (!editCustomVillage.trim()) return;
-                                                toggleVillageSelection(
-                                                  editMemberVillages,
-                                                  setEditMemberVillages,
-                                                  editCustomVillage.trim()
-                                                );
-                                                setEditCustomVillage('');
-                                              }}
-                                              className="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded text-xs font-semibold"
-                                            >
-                                              + Add
-                                            </button>
-                                            <div className="ml-auto flex items-center gap-2">
-                                              <button
-                                                type="button"
-                                                onClick={() => setEditingTeamMemberId(null)}
-                                                className="px-3 py-1 bg-white border border-slate-200 text-slate-600 rounded text-xs font-semibold"
-                                              >
-                                                Cancel
-                                              </button>
-                                              <button
-                                                type="button"
-                                                disabled={savingMemberVillages}
-                                                onClick={() => void handleSaveMemberVillages(m)}
-                                                className="px-3 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded text-xs font-semibold"
-                                              >
-                                                {savingMemberVillages
-                                                  ? 'Saving...'
-                                                  : 'Save Access & Villages'}
-                                              </button>
-                                            </div>
-                                          </div>
-                                        </div>
-                                      </td>
-                                    </tr>
-                                  )}
-                                </React.Fragment>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </>
+                      return (
+                        <tr
+                          key={row.rowId}
+                          className={
+                            isRowError ? 'bg-rose-50/60' : 'bg-emerald-50/40'
+                          }
+                        >
+                          <td className="py-2 px-3 font-mono text-[11px] font-semibold text-emerald-700 align-top">
+                            +
+                          </td>
+                          <td className="py-2 px-3 text-slate-700 whitespace-nowrap align-top">
+                            {rowOrgName}
+                          </td>
+                          <td className="py-2 px-2 align-top">
+                            <select
+                              value={row.projectId}
+                              onChange={(e) =>
+                                updateInlineNewVillageRow(
+                                  row.rowId,
+                                  'projectId',
+                                  e.target.value
+                                )
+                              }
+                              className="w-full min-w-[140px] px-2 py-1 border border-slate-300 rounded text-xs bg-white font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                              <option value="">-- Project --</option>
+                              {visibleProjects.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name} ({p.code})
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-2 px-3 text-slate-700 whitespace-nowrap align-top">
+                            {rowProj?.stateName || '—'}
+                          </td>
+                          <td className="py-2 px-3 text-slate-700 whitespace-nowrap align-top">
+                            {rowProj?.districtName || '—'}
+                          </td>
+                          <td className="py-2 px-2 align-top">
+                            <select
+                              value={row.tehsil}
+                              disabled={!row.projectId || locationDirectory.length === 0}
+                              onChange={(e) =>
+                                updateInlineNewVillageRow(row.rowId, 'tehsil', e.target.value)
+                              }
+                              className="w-full min-w-[110px] px-2 py-1 border border-slate-300 rounded text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-100"
+                            >
+                              <option value="">-- Tehsil --</option>
+                              {tehsilOpts.map((t) => (
+                                <option key={t} value={t}>
+                                  {t}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-2 px-2 align-top">
+                            <select
+                              value={row.block}
+                              disabled={!row.projectId || locationDirectory.length === 0}
+                              onChange={(e) =>
+                                updateInlineNewVillageRow(row.rowId, 'block', e.target.value)
+                              }
+                              className="w-full min-w-[110px] px-2 py-1 border border-slate-300 rounded text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-100"
+                            >
+                              <option value="">-- Block --</option>
+                              {blockOpts.map((b) => (
+                                <option key={b} value={b}>
+                                  {b}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-2 px-2 align-top">
+                            <select
+                              value={row.cluster}
+                              disabled={!row.projectId || locationDirectory.length === 0}
+                              onChange={(e) =>
+                                updateInlineNewVillageRow(row.rowId, 'cluster', e.target.value)
+                              }
+                              className="w-full min-w-[110px] px-2 py-1 border border-slate-300 rounded text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-100"
+                            >
+                              <option value="">-- Cluster --</option>
+                              {clusterOpts.map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-2 px-2 align-top">
+                            <select
+                              value={row.gramPanchayat}
+                              disabled={!row.projectId || locationDirectory.length === 0}
+                              onChange={(e) =>
+                                updateInlineNewVillageRow(
+                                  row.rowId,
+                                  'gramPanchayat',
+                                  e.target.value
+                                )
+                              }
+                              className="w-full min-w-[120px] px-2 py-1 border border-slate-300 rounded text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-100"
+                            >
+                              <option value="">-- GP --</option>
+                              {gpOpts.map((gp) => (
+                                <option key={gp} value={gp}>
+                                  {gp}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-2 px-2 align-top">
+                            <select
+                              value={row.village}
+                              disabled={!row.projectId || locationDirectory.length === 0}
+                              onChange={(e) =>
+                                updateInlineNewVillageRow(row.rowId, 'village', e.target.value)
+                              }
+                              className={`w-full min-w-[130px] px-2 py-1 border rounded text-xs bg-white font-semibold focus:outline-none focus:ring-2 disabled:bg-slate-100 ${
+                                isRowError
+                                  ? 'border-rose-400 text-rose-700 focus:ring-rose-500'
+                                  : 'border-slate-300 text-blue-700 focus:ring-emerald-500'
+                              }`}
+                            >
+                              <option value="">
+                                {locationDirectory.length === 0
+                                  ? 'No Directory Villages'
+                                  : '-- Select Village --'}
+                              </option>
+                              {villageOpts.map((v) => {
+                                const alreadyAdded = existingProjectVillageSet.has(normGeo(v));
+                                return (
+                                  <option key={v} value={v} disabled={alreadyAdded}>
+                                    {v}
+                                    {alreadyAdded ? ' (Already added)' : ''}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                            {isRowError && diag.message && (
+                              <div className="text-[10px] font-semibold text-rose-600 mt-0.5">
+                                {diag.message}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-right whitespace-nowrap align-top">
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                disabled={
+                                  diag.status !== 'ready' ||
+                                  savingInlineRowId === row.rowId ||
+                                  savingAllInlineRows
+                                }
+                                onClick={() =>
+                                  void handleSaveSingleInlineVillage(row, rowIdx)
+                                }
+                                className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded text-[11px] font-semibold inline-flex items-center gap-1"
+                                title="Save this village row"
+                              >
+                                <Check className="w-3 h-3" />
+                                {savingInlineRowId === row.rowId ? 'Saving' : 'Save'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeInlineNewVillageRow(row.rowId)}
+                                className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                                title="Remove inserted row"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+
+                {/* BOTTOM INSERT ROW FOOTER */}
+                {canManageProjectDetailsAndLocations && visibleProjects.length > 0 && (
+                  <tfoot>
+                    <tr className="bg-slate-50/90 border-t border-slate-200">
+                      <td colSpan={11} className="py-2.5 px-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleInsertNewVillageRow()}
+                            className="px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-white hover:bg-emerald-50 border border-emerald-300 rounded-lg transition inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            Add New Village
+                          </button>
+
+                          {inlineNewVillageRows.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setInlineNewVillageRows([])}
+                                className="px-3 py-1.5 text-xs font-semibold text-slate-600 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition whitespace-nowrap"
+                              >
+                                Clear New Rows
+                              </button>
+                              <button
+                                type="button"
+                                disabled={
+                                  savingAllInlineRows ||
+                                  inlineNewVillageRows.every(
+                                    (r, idx) => getInlineRowDiagnostic(r, idx).status !== 'ready'
+                                  )
+                                }
+                                onClick={() => void handleSaveAllInlineVillages()}
+                                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg transition inline-flex items-center gap-1.5 whitespace-nowrap"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                {savingAllInlineRows
+                                  ? 'Saving...'
+                                  : `Save All (${
+                                      inlineNewVillageRows.filter(
+                                        (r, idx) =>
+                                          getInlineRowDiagnostic(r, idx).status === 'ready'
+                                      ).length
+                                    })`}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
           )}
         </div>
-      </div>
+      )}
 
-      {/* Delete Confirmation Modal */}
+      {/* Delete Confirmation Modal with Math CAPTCHA */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-sm w-full p-5 space-y-4">
-            <h4 className="text-sm font-bold text-slate-900">Confirm Deletion</h4>
-            <p className="text-xs text-slate-600">
-              Are you sure you want to remove <strong>{deleteTarget.label}</strong>? This action
-              cannot be undone.
-            </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleConfirmDelete();
+            }}
+            className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">
+                  Confirm{' '}
+                  {deleteTarget.type === 'organization'
+                    ? 'Organization'
+                    : deleteTarget.type === 'project'
+                      ? 'Project'
+                      : 'Geographic Hierarchy'}{' '}
+                  Deletion
+                </h4>
+                <p className="text-xs text-slate-600 mt-1">
+                  Are you sure you want to permanently remove{' '}
+                  <strong className="text-slate-900">{deleteTarget.label}</strong>? This action
+                  cannot be undone.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={deletingTarget}
+                onClick={() => setDeleteTarget(null)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Math CAPTCHA Box */}
+            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="delete-math-captcha-input"
+                  className="text-xs font-semibold text-slate-700"
+                >
+                  Solve Math CAPTCHA to unlock Delete
+                </label>
+                <button
+                  type="button"
+                  disabled={deletingTarget}
+                  onClick={() => {
+                    setDeleteCaptcha(generateDeleteMathCaptcha());
+                    setDeleteCaptchaInput('');
+                    setDeleteCaptchaError(null);
+                  }}
+                  className="px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded inline-flex items-center gap-1 transition"
+                  title="Generate a new math question"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  New Question
+                </button>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div className="px-3.5 py-2 bg-white border border-slate-300 rounded-lg font-mono tabular-nums text-sm font-bold text-slate-900 tracking-wider select-none whitespace-nowrap">
+                  {deleteCaptcha.expression} = ?
+                </div>
+                <input
+                  id="delete-math-captcha-input"
+                  type="text"
+                  inputMode="numeric"
+                  autoFocus
+                  autoComplete="off"
+                  disabled={deletingTarget}
+                  value={deleteCaptchaInput}
+                  onChange={(e) => {
+                    setDeleteCaptchaInput(e.target.value);
+                    if (deleteCaptchaError) setDeleteCaptchaError(null);
+                  }}
+                  placeholder="Enter answer"
+                  className={`flex-1 px-3 py-2 border rounded-lg text-sm font-mono tabular-nums bg-white focus:outline-none focus:ring-2 ${
+                    deleteCaptchaInput.trim() === ''
+                      ? 'border-slate-300 focus:ring-blue-500'
+                      : isDeleteCaptchaSolved
+                        ? 'border-emerald-400 text-emerald-800 focus:ring-emerald-500'
+                        : 'border-rose-300 text-rose-800 focus:ring-rose-500'
+                  }`}
+                />
+              </div>
+
+              {deleteCaptchaInput.trim() !== '' && isDeleteCaptchaSolved && (
+                <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
+                  <Check className="w-3.5 h-3.5" />
+                  CAPTCHA verified — you can proceed with deletion.
+                </p>
+              )}
+              {deleteCaptchaError && (
+                <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  {deleteCaptchaError}
+                </p>
+              )}
+            </div>
+
             <div className="flex justify-end gap-2">
               <button
                 type="button"
+                disabled={deletingTarget}
                 onClick={() => setDeleteTarget(null)}
-                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
+                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 rounded-lg text-xs font-semibold"
               >
                 Cancel
               </button>
               <button
-                type="button"
-                onClick={() => void handleConfirmDelete()}
-                className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold"
+                type="submit"
+                disabled={!isDeleteCaptchaSolved || deletingTarget}
+                className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
               >
-                Delete
+                <Trash2 className="w-3.5 h-3.5" />
+                {deletingTarget ? 'Deleting...' : 'Confirm Delete'}
               </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
     </div>

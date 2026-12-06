@@ -581,7 +581,7 @@ export function subscribeFormDocuments<T extends DocumentData = DocumentData>(
         if (disposed) return;
         const rows = snap.docs.map((d) => ({
           id: d.id,
-          data: d.data() as T,
+          data: d.data({ serverTimestamps: 'estimate' }) as T,
         }));
         if (sortClientSide && orderByField) {
           rows.sort((a, b) => {
