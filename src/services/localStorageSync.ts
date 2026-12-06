@@ -355,12 +355,17 @@ export async function buildFullFirestoreBackup(
   },
   actor: UserProfile
 ): Promise<Record<string, unknown>> {
-  const includeTeam = actor.role !== 'field_worker';
+  const includeTeam =
+    actor.role === 'admin' ||
+    actor.role === 'state_incharge' ||
+    actor.role === 'project_manager' ||
+    (actor.role === 'team_member' &&
+      Boolean(actor.canCreateFieldWorkers || actor.canAssignVillagesToFieldWorkers));
   const includeInactive =
     actor.role === 'admin' ||
     actor.role === 'project_manager' ||
-    actor.role === 'state_incharge';
-  const onlyOwnUid = actor.role === 'field_worker' ? actor.uid : undefined;
+    actor.role === 'state_incharge' ||
+    (actor.role === 'team_member' && Boolean(actor.canCreateTempForms));
   const tenantAdminUid = resolveTenantAdminUid(actor);
   const lockedOrgId =
     actor.role !== 'admin' && actor.organizationId ? actor.organizationId : null;
@@ -368,6 +373,10 @@ export async function buildFullFirestoreBackup(
     actor.role !== 'admin' && Array.isArray(actor.assignedProjectIds) && actor.assignedProjectIds.length > 0
       ? actor.assignedProjectIds
       : null;
+  const onlyOwnUid =
+    (actor.role === 'field_worker' || actor.role === 'team_member') && !lockedOrgId && !assignedProjects
+      ? actor.uid
+      : undefined;
 
   const [projectsBundle, customForms] = await Promise.all([
     listProjectsBundle(includeTeam, lockedOrgId, assignedProjects, tenantAdminUid).catch(() => ({

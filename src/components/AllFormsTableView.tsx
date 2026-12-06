@@ -1384,7 +1384,7 @@ export default function AllFormsTableView({
                           </button>
                         )}
                         {onEditRecord && row._rawRecord && row._tabId && row._tabId !== 'tempForms' && (
-                          canEditRecordForProfile(profile, row._rawRecord) ? (
+                          canEditRecordForProfile(profile, row._rawRecord, row._tabId) ? (
                             <button
                               type="button"
                               onClick={() => onEditRecord(row._tabId, row._rawRecord)}
@@ -1396,7 +1396,7 @@ export default function AllFormsTableView({
                           ) : (
                             <span
                               className="p-1.5 text-slate-300 cursor-not-allowed"
-                              title="View-only: Field Workers can only edit records from their assigned village(s)"
+                              title="View-only: This form or village is read-only under your assigned permissions"
                             >
                               <Lock className="w-3.5 h-3.5" />
                             </span>
@@ -1453,7 +1453,7 @@ export default function AllFormsTableView({
           onEditRecord &&
           viewingItem.tabId &&
           viewingItem.tabId !== 'tempForms' &&
-          canEditRecordForProfile(profile, viewingItem.record)
+          canEditRecordForProfile(profile, viewingItem.record, viewingItem.tabId)
             ? () => {
                 const target = viewingItem;
                 setViewingItem(null);

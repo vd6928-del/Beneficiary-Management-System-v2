@@ -40,8 +40,10 @@ import { resolveTenantAdminUid, type DbUser } from './users';
 import {
   canAccessProject,
   canAccessVillage,
+  canEditForm,
   canModifyRecord,
-  getRoleMetadata,
+  getEffectivePermissions,
+  MODULE_TO_FORM_KEY,
 } from '../lib/roles';
 
 const VALID_MODULES = Object.keys(FORM_COLLECTIONS) as ModuleKey[];
@@ -131,7 +133,7 @@ function serializeDoc(id: string, raw: Record<string, any>) {
 }
 
 function getVillageFilter(user: DbUser): string[] | null {
-  const perms = getRoleMetadata(user.role).permissions;
+  const perms = getEffectivePermissions(user);
   if (perms.canViewAllVillages) return null;
   if (!user.assignedVillages || user.assignedVillages.length === 0) return null;
   return user.assignedVillages.slice(0, 30);
@@ -826,9 +828,16 @@ export async function createModuleRecord(
   body: Record<string, unknown>,
   actor: DbUser
 ) {
-  const perms = getRoleMetadata(actor.role).permissions;
+  const perms = getEffectivePermissions(actor);
   if (!perms.canCreateRecords) {
-    throw new Error('Your role cannot create records.');
+    throw new Error('Your role or form permissions do not allow creating records.');
+  }
+
+  const formKey = MODULE_TO_FORM_KEY[module];
+  if (formKey && !canEditForm(actor, formKey)) {
+    throw new Error(
+      'This form is set to View Only or Hidden in your assigned permissions. You cannot add new records here.'
+    );
   }
 
   const village = asString(body.village, '', 120);
@@ -889,6 +898,13 @@ export async function updateModuleRecord(
     throw new Error('Access denied. This record belongs to another project.');
   }
 
+  const formKey = MODULE_TO_FORM_KEY[module];
+  if (formKey && !canEditForm(actor, formKey)) {
+    throw new Error(
+      'This form is set to View Only or Hidden in your assigned permissions. You cannot modify records here.'
+    );
+  }
+
   if (
     !canModifyRecord(
       actor.role,
@@ -897,7 +913,8 @@ export async function updateModuleRecord(
       String(existing.village || ''),
       existing.createdByUid ? String(existing.createdByUid) : null,
       actor.assignedProjectIds,
-      existingProjectId
+      existingProjectId,
+      actor.accessMode
     )
   ) {
     throw new Error(
@@ -919,9 +936,9 @@ export async function updateModuleRecord(
     );
   }
 
-  // Prevent Field Workers from reassigning record organization or project
+  // Prevent Field Workers and Team Members from reassigning record organization or project
   const safeBody: Record<string, unknown> =
-    actor.role === 'field_worker'
+    actor.role === 'field_worker' || actor.role === 'team_member'
       ? {
           ...body,
           village: targetVillage,
@@ -950,9 +967,9 @@ export async function deleteModuleRecord(
   id: string,
   actor: DbUser
 ): Promise<boolean> {
-  const perms = getRoleMetadata(actor.role).permissions;
+  const perms = getEffectivePermissions(actor);
   if (!perms.canDeleteRecords) {
-    throw new Error('Access denied. Field Workers do not have permission to delete records.');
+    throw new Error('Access denied. Your role does not have permission to delete records.');
   }
 
   const colName = getCollectionName(module);

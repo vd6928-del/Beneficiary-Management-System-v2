@@ -32,8 +32,10 @@ import {
 import {
   isValidAccessMode,
   isValidSecurityRole,
+  sanitizeWorkAssignmentRows,
   type AccessMode,
   type SecurityRole,
+  type TeamWorkAssignmentRow,
 } from '../lib/roles';
 import {
   sanitizeAccessMode,
@@ -117,6 +119,36 @@ function serializeTeamMember(id: string, row: Record<string, any>): ProjectTeamM
         : Array.isArray(row.assignedThemes)
           ? sanitizeThemesList(row.assignedThemes)
           : [],
+    viewForms:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(row.viewForms)
+          ? sanitizeFormsList(row.viewForms)
+          : [],
+    editForms:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(row.editForms)
+          ? sanitizeFormsList(row.editForms)
+          : [],
+    hiddenForms:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(row.hiddenForms)
+          ? sanitizeFormsList(row.hiddenForms)
+          : [],
+    canCreateTempForms:
+      safeRole === 'team_member' ? Boolean(row.canCreateTempForms) : false,
+    canCreateFieldWorkers:
+      safeRole === 'team_member' ? Boolean(row.canCreateFieldWorkers) : false,
+    canAssignVillagesToFieldWorkers:
+      safeRole === 'team_member'
+        ? Boolean(row.canAssignVillagesToFieldWorkers)
+        : false,
+    workAssignmentRows:
+      safeRole === 'team_member' && Array.isArray(row.workAssignmentRows)
+        ? sanitizeWorkAssignmentRows(row.workAssignmentRows)
+        : [],
     assignedTehsil: String(row.assignedTehsil || ''),
     assignedBlock: String(row.assignedBlock || ''),
     assignedCluster: String(row.assignedCluster || ''),
@@ -610,6 +642,13 @@ export async function addProjectTeamMemberRecord(params: {
   accessMode?: AccessMode;
   assignedForms?: string[];
   assignedThemes?: string[];
+  viewForms?: string[];
+  editForms?: string[];
+  hiddenForms?: string[];
+  canCreateTempForms?: boolean;
+  canCreateFieldWorkers?: boolean;
+  canAssignVillagesToFieldWorkers?: boolean;
+  workAssignmentRows?: TeamWorkAssignmentRow[];
   assignedTehsil: string;
   assignedBlock: string;
   assignedCluster: string;
@@ -641,6 +680,24 @@ export async function addProjectTeamMemberRecord(params: {
     params.role === 'admin' ? [] : sanitizeFormsList(params.assignedForms ?? []);
   const cleanThemes =
     params.role === 'admin' ? [] : sanitizeThemesList(params.assignedThemes ?? []);
+  const cleanViewForms =
+    params.role === 'admin' ? [] : sanitizeFormsList(params.viewForms ?? []);
+  const cleanEditForms =
+    params.role === 'admin' ? [] : sanitizeFormsList(params.editForms ?? []);
+  const cleanHiddenForms =
+    params.role === 'admin' ? [] : sanitizeFormsList(params.hiddenForms ?? []);
+  const cleanCanCreateTempForms =
+    params.role === 'team_member' ? Boolean(params.canCreateTempForms) : false;
+  const cleanCanCreateFieldWorkers =
+    params.role === 'team_member' ? Boolean(params.canCreateFieldWorkers) : false;
+  const cleanCanAssignVillagesToFieldWorkers =
+    params.role === 'team_member'
+      ? Boolean(params.canAssignVillagesToFieldWorkers)
+      : false;
+  const cleanWorkAssignmentRows =
+    params.role === 'team_member'
+      ? sanitizeWorkAssignmentRows(params.workAssignmentRows ?? [])
+      : [];
   const cleanUid = sanitizeDocId(params.assignedByUid);
   const saved = await addFirestoreDocument(
     `projects/${params.projectId}/team`,
@@ -652,6 +709,13 @@ export async function addProjectTeamMemberRecord(params: {
       accessMode: cleanAccessMode,
       assignedForms: cleanForms,
       assignedThemes: cleanThemes,
+      viewForms: cleanViewForms,
+      editForms: cleanEditForms,
+      hiddenForms: cleanHiddenForms,
+      canCreateTempForms: cleanCanCreateTempForms,
+      canCreateFieldWorkers: cleanCanCreateFieldWorkers,
+      canAssignVillagesToFieldWorkers: cleanCanAssignVillagesToFieldWorkers,
+      workAssignmentRows: cleanWorkAssignmentRows,
       assignedTehsil: params.assignedTehsil.trim().slice(0, 120),
       assignedBlock: cleanBlock,
       assignedCluster: params.assignedCluster.trim().slice(0, 120),
@@ -677,11 +741,19 @@ export async function updateProjectTeamMemberRecord(
     accessMode?: AccessMode;
     assignedForms?: string[];
     assignedThemes?: string[];
+    viewForms?: string[];
+    editForms?: string[];
+    hiddenForms?: string[];
+    canCreateTempForms?: boolean;
+    canCreateFieldWorkers?: boolean;
+    canAssignVillagesToFieldWorkers?: boolean;
+    workAssignmentRows?: TeamWorkAssignmentRow[];
     assignedTehsil?: string;
     assignedBlock?: string;
     assignedCluster?: string;
     assignedVillage?: string;
     assignedVillages?: string[];
+    onlyVillagesUpdate?: boolean;
   }
 ): Promise<ProjectTeamMember | null> {
   const existing = await getFirestoreDocumentById(
@@ -717,6 +789,30 @@ export async function updateProjectTeamMemberRecord(
         : current.assignedVillage
   ).slice(0, 500);
 
+  if (updates.onlyVillagesUpdate) {
+    const refreshed = await updateFirestoreDocument(
+      `projects/${projectId}/team`,
+      memberId,
+      {
+        assignedTehsil:
+          updates.assignedTehsil !== undefined
+            ? updates.assignedTehsil.trim().slice(0, 120)
+            : current.assignedTehsil,
+        assignedBlock:
+          updates.assignedBlock !== undefined
+            ? updates.assignedBlock.trim().slice(0, 120)
+            : current.assignedBlock,
+        assignedCluster:
+          updates.assignedCluster !== undefined
+            ? updates.assignedCluster.trim().slice(0, 120)
+            : current.assignedCluster,
+        assignedVillage: nextVillageSummary,
+        assignedVillages: nextVillages,
+      }
+    );
+    return serializeTeamMember(refreshed.id, refreshed.data);
+  }
+
   const nextAccessMode: AccessMode =
     nextRole === 'admin'
       ? 'edit'
@@ -735,6 +831,48 @@ export async function updateProjectTeamMemberRecord(
       : updates.assignedThemes !== undefined
         ? sanitizeThemesList(updates.assignedThemes)
         : current.assignedThemes ?? [];
+  const nextViewForms =
+    nextRole === 'admin'
+      ? []
+      : updates.viewForms !== undefined
+        ? sanitizeFormsList(updates.viewForms)
+        : current.viewForms ?? [];
+  const nextEditForms =
+    nextRole === 'admin'
+      ? []
+      : updates.editForms !== undefined
+        ? sanitizeFormsList(updates.editForms)
+        : current.editForms ?? [];
+  const nextHiddenForms =
+    nextRole === 'admin'
+      ? []
+      : updates.hiddenForms !== undefined
+        ? sanitizeFormsList(updates.hiddenForms)
+        : current.hiddenForms ?? [];
+  const nextCanCreateTempForms =
+    nextRole === 'team_member'
+      ? updates.canCreateTempForms !== undefined
+        ? Boolean(updates.canCreateTempForms)
+        : Boolean(current.canCreateTempForms)
+      : false;
+  const nextCanCreateFieldWorkers =
+    nextRole === 'team_member'
+      ? updates.canCreateFieldWorkers !== undefined
+        ? Boolean(updates.canCreateFieldWorkers)
+        : Boolean(current.canCreateFieldWorkers)
+      : false;
+  const nextCanAssignVillagesToFieldWorkers =
+    nextRole === 'team_member'
+      ? updates.canAssignVillagesToFieldWorkers !== undefined
+        ? Boolean(updates.canAssignVillagesToFieldWorkers)
+        : Boolean(current.canAssignVillagesToFieldWorkers)
+      : false;
+  const nextWorkAssignmentRows =
+    nextRole === 'team_member'
+      ? updates.workAssignmentRows !== undefined
+        ? sanitizeWorkAssignmentRows(updates.workAssignmentRows)
+        : current.workAssignmentRows ?? []
+      : [];
 
   const refreshed = await updateFirestoreDocument(
     `projects/${projectId}/team`,
@@ -744,6 +882,13 @@ export async function updateProjectTeamMemberRecord(
       accessMode: nextAccessMode,
       assignedForms: nextForms,
       assignedThemes: nextThemes,
+      viewForms: nextViewForms,
+      editForms: nextEditForms,
+      hiddenForms: nextHiddenForms,
+      canCreateTempForms: nextCanCreateTempForms,
+      canCreateFieldWorkers: nextCanCreateFieldWorkers,
+      canAssignVillagesToFieldWorkers: nextCanAssignVillagesToFieldWorkers,
+      workAssignmentRows: nextWorkAssignmentRows,
       assignedTehsil:
         updates.assignedTehsil !== undefined
           ? updates.assignedTehsil.trim().slice(0, 120)

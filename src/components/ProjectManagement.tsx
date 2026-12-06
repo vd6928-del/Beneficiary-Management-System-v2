@@ -22,10 +22,16 @@ import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
   ROLE_HIERARCHY,
-  SECURITY_ROLES,
+  buildWorkAssignmentFromProfile,
+  canManageTargetRole,
+  compileWorkAssignmentPayload,
+  createEmptyWorkAssignmentRow,
+  getAssignableRoles,
   getRoleMetadata,
   type AccessMode,
   type SecurityRole,
+  type TeamWorkAssignmentRow,
+  type TeamWorkCapabilities,
 } from '../lib/roles';
 import {
   VILLAGES,
@@ -75,6 +81,7 @@ import {
   TeamPermissionBadges,
   TeamPermissionsFields,
 } from './TeamPermissionsFields';
+import { TeamWorkAssignmentTable } from './TeamWorkAssignmentTable';
 
 interface StaffSuggestion {
   displayName: string;
@@ -106,11 +113,20 @@ export default function ProjectManagement() {
     allDistricts,
     refreshConfig,
   } = usePortalConfig();
-  const actorLevel = profile ? ROLE_HIERARCHY[profile.role].level : 1;
   const canManageOrgs = Boolean(permissions?.canManageOrganizations);
   const canCreateOrDeleteProject =
     profile?.role === 'admin' || profile?.role === 'state_incharge';
   const isPmOnly = profile?.role === 'project_manager';
+  const isTeamMemberDelegated = Boolean(
+    profile?.role === 'team_member' &&
+      (profile.canCreateFieldWorkers || profile.canAssignVillagesToFieldWorkers)
+  );
+  const isTeamMemberVillagesOnly = Boolean(
+    profile?.role === 'team_member' &&
+      !profile.canCreateFieldWorkers &&
+      profile.canAssignVillagesToFieldWorkers
+  );
+  const canManageProjectDetailsAndLocations = !isTeamMemberDelegated;
   const lockedOrgId =
     profile && profile.role !== 'admin' && profile.organizationId
       ? profile.organizationId
@@ -118,11 +134,8 @@ export default function ProjectManagement() {
   const tenantAdminUid = profile ? resolveTenantAdminUid(profile) : '';
 
   const assignableRoles = useMemo<SecurityRole[]>(
-    () =>
-      isPmOnly
-        ? ['field_worker']
-        : SECURITY_ROLES.filter((r) => ROLE_HIERARCHY[r].level <= actorLevel),
-    [actorLevel, isPmOnly]
+    () => (profile ? getAssignableRoles(profile.role, profile) : []),
+    [profile]
   );
 
   // Organizations & Projects state
@@ -135,7 +148,9 @@ export default function ProjectManagement() {
   const [teamMembers, setTeamMembers] = useState<ProjectTeamMember[]>([]);
   const [staffList, setStaffList] = useState<StaffSuggestion[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [detailTab, setDetailTab] = useState<'locations' | 'team'>('locations');
+  const [detailTab, setDetailTab] = useState<'locations' | 'team'>(
+    isTeamMemberDelegated ? 'team' : 'locations'
+  );
 
   // Keep selectedOrgId synchronized with top-header active organization workspace
   useEffect(() => {
@@ -200,13 +215,23 @@ export default function ProjectManagement() {
   );
   const [savingLocation, setSavingLocation] = useState(false);
 
-  // Add Team Member / Field Worker Form State (supports multiple villages, forms, themes, edit/view-only)
+  // Add Team Member / Field Worker Form State (supports multiple villages, forms, themes, edit/view-only & L2.1 work assignment table)
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
-  const [memberRole, setMemberRole] = useState<SecurityRole>('field_worker');
+  const [memberRole, setMemberRole] = useState<SecurityRole>(
+    isPmOnly ? 'team_member' : 'field_worker'
+  );
   const [memberAccessMode, setMemberAccessMode] = useState<AccessMode>('edit');
   const [memberAssignedForms, setMemberAssignedForms] = useState<string[]>([]);
   const [memberAssignedThemes, setMemberAssignedThemes] = useState<string[]>([]);
+  const [memberWorkRows, setMemberWorkRows] = useState<TeamWorkAssignmentRow[]>(() => [
+    createEmptyWorkAssignmentRow(0),
+  ]);
+  const [memberWorkCaps, setMemberWorkCaps] = useState<TeamWorkCapabilities>({
+    canCreateTempForms: false,
+    canCreateFieldWorkers: false,
+    canAssignVillagesToFieldWorkers: false,
+  });
   const [assignedTehsil, setAssignedTehsil] = useState('');
   const [assignedBlock, setAssignedBlock] = useState('');
   const [assignedCluster, setAssignedCluster] = useState('');
@@ -221,8 +246,22 @@ export default function ProjectManagement() {
   const [editMemberAccessMode, setEditMemberAccessMode] = useState<AccessMode>('edit');
   const [editMemberAssignedForms, setEditMemberAssignedForms] = useState<string[]>([]);
   const [editMemberAssignedThemes, setEditMemberAssignedThemes] = useState<string[]>([]);
+  const [editMemberWorkRows, setEditMemberWorkRows] = useState<TeamWorkAssignmentRow[]>(
+    () => [createEmptyWorkAssignmentRow(0)]
+  );
+  const [editMemberWorkCaps, setEditMemberWorkCaps] = useState<TeamWorkCapabilities>({
+    canCreateTempForms: false,
+    canCreateFieldWorkers: false,
+    canAssignVillagesToFieldWorkers: false,
+  });
   const [editCustomVillage, setEditCustomVillage] = useState('');
   const [savingMemberVillages, setSavingMemberVillages] = useState(false);
+
+  useEffect(() => {
+    if (assignableRoles.length > 0 && !assignableRoles.includes(memberRole)) {
+      setMemberRole(assignableRoles[0]);
+    }
+  }, [assignableRoles, memberRole]);
 
   // Delete Confirmation Modal
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -1164,8 +1203,8 @@ export default function ProjectManagement() {
   const handleAssignTeamMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProjectId || !profile) return;
-    const effectiveRole: SecurityRole = isPmOnly ? 'field_worker' : memberRole;
-    if (ROLE_HIERARCHY[effectiveRole].level > actorLevel) {
+    const effectiveRole: SecurityRole = memberRole;
+    if (!assignableRoles.includes(effectiveRole)) {
       setNotice({
         type: 'error',
         text: `Your security level cannot assign the ${getRoleMetadata(effectiveRole).label} role.`,
@@ -1176,17 +1215,48 @@ export default function ProjectManagement() {
     setNotice(null);
     try {
       const normalizedVillages =
-        effectiveRole === 'field_worker' || effectiveRole === 'project_manager'
+        effectiveRole === 'field_worker' ||
+        effectiveRole === 'team_member' ||
+        effectiveRole === 'project_manager'
           ? assignedVillages
           : [];
+      const compiledL21 =
+        effectiveRole === 'team_member'
+          ? compileWorkAssignmentPayload(memberWorkRows, memberWorkCaps)
+          : null;
+
       const created = await addProjectTeamMemberRecord({
         projectId: selectedProjectId,
         memberName: memberName.trim(),
         memberEmail: memberEmail.trim(),
         role: effectiveRole,
-        accessMode: effectiveRole === 'admin' ? 'edit' : memberAccessMode,
-        assignedForms: effectiveRole === 'admin' ? [] : memberAssignedForms,
-        assignedThemes: effectiveRole === 'admin' ? [] : memberAssignedThemes,
+        accessMode:
+          effectiveRole === 'admin'
+            ? 'edit'
+            : compiledL21
+              ? compiledL21.accessMode
+              : memberAccessMode,
+        assignedForms:
+          effectiveRole === 'admin'
+            ? []
+            : compiledL21
+              ? compiledL21.assignedForms
+              : memberAssignedForms,
+        assignedThemes:
+          effectiveRole === 'admin'
+            ? []
+            : compiledL21
+              ? compiledL21.assignedThemes
+              : memberAssignedThemes,
+        viewForms: compiledL21 ? compiledL21.viewForms : [],
+        editForms: compiledL21 ? compiledL21.editForms : [],
+        hiddenForms: compiledL21 ? compiledL21.hiddenForms : [],
+        canCreateTempForms: compiledL21 ? compiledL21.canCreateTempForms : false,
+        canCreateFieldWorkers: compiledL21 ? compiledL21.canCreateFieldWorkers : false,
+        canAssignVillagesToFieldWorkers: compiledL21
+          ? compiledL21.canAssignVillagesToFieldWorkers
+          : false,
+        workAssignmentRows: compiledL21 ? compiledL21.workAssignmentRows : [],
         assignedTehsil,
         assignedBlock,
         assignedCluster,
@@ -1203,11 +1273,36 @@ export default function ProjectManagement() {
           email: memberEmail.trim(),
           displayName: memberName.trim(),
           role: effectiveRole,
-          accessMode: effectiveRole === 'admin' ? 'edit' : memberAccessMode,
-          assignedForms: effectiveRole === 'admin' ? [] : memberAssignedForms,
-          assignedThemes: effectiveRole === 'admin' ? [] : memberAssignedThemes,
+          accessMode:
+            effectiveRole === 'admin'
+              ? 'edit'
+              : compiledL21
+                ? compiledL21.accessMode
+                : memberAccessMode,
+          assignedForms:
+            effectiveRole === 'admin'
+              ? []
+              : compiledL21
+                ? compiledL21.assignedForms
+                : memberAssignedForms,
+          assignedThemes:
+            effectiveRole === 'admin'
+              ? []
+              : compiledL21
+                ? compiledL21.assignedThemes
+                : memberAssignedThemes,
+          viewForms: compiledL21 ? compiledL21.viewForms : [],
+          editForms: compiledL21 ? compiledL21.editForms : [],
+          hiddenForms: compiledL21 ? compiledL21.hiddenForms : [],
+          canCreateTempForms: compiledL21 ? compiledL21.canCreateTempForms : false,
+          canCreateFieldWorkers: compiledL21 ? compiledL21.canCreateFieldWorkers : false,
+          canAssignVillagesToFieldWorkers: compiledL21
+            ? compiledL21.canAssignVillagesToFieldWorkers
+            : false,
+          workAssignmentRows: compiledL21 ? compiledL21.workAssignmentRows : [],
           organizationId: selectedProject?.organizationId || profile.organizationId || undefined,
-          organizationName: selectedProject?.organizationName || profile.organizationName || undefined,
+          organizationName:
+            selectedProject?.organizationName || profile.organizationName || undefined,
           projectId: selectedProjectId,
           assignedVillages: normalizedVillages,
           stateName: selectedProject?.stateName || profile.stateName,
@@ -1228,7 +1323,7 @@ export default function ProjectManagement() {
         resourceType: 'project_team',
         resourceId: created.id,
         village: normalizedVillages.join(', ') || null,
-        summary: `Assigned ${created.memberName} (${getRoleMetadata(created.role).label} · ${
+        summary: `Assigned ${created.memberName} (${getRoleMetadata(created.role).shortLabel} · ${
           created.accessMode === 'view_only' ? 'View Only' : 'Data Edit'
         })${
           normalizedVillages.length > 0 ? ` — Villages: ${normalizedVillages.join(', ')}` : ''
@@ -1238,10 +1333,15 @@ export default function ProjectManagement() {
       setTeamMembers((prev) => [created, ...prev]);
       setMemberName('');
       setMemberEmail('');
-      setMemberRole('field_worker');
       setMemberAccessMode('edit');
       setMemberAssignedForms([]);
       setMemberAssignedThemes([]);
+      setMemberWorkRows([createEmptyWorkAssignmentRow(0)]);
+      setMemberWorkCaps({
+        canCreateTempForms: false,
+        canCreateFieldWorkers: false,
+        canAssignVillagesToFieldWorkers: false,
+      });
       setAssignedTehsil('');
       setAssignedBlock('');
       setAssignedCluster('');
@@ -1250,9 +1350,7 @@ export default function ProjectManagement() {
       setCustomVillageInput('');
       setNotice({
         type: 'success',
-        text: `Assigned ${created.memberName} as ${getRoleMetadata(created.role).label} (${
-          created.accessMode === 'view_only' ? 'View Only' : 'Data Edit'
-        })${
+        text: `Assigned ${created.memberName} as ${getRoleMetadata(created.role).shortLabel}${
           normalizedVillages.length > 0
             ? ` with access to ${normalizedVillages.length} village(s)`
             : ''
@@ -1268,16 +1366,12 @@ export default function ProjectManagement() {
     }
   };
 
-  const handleUpdateMemberRole = async (member: ProjectTeamMember, nextRole: SecurityRole) => {
+  const handleUpdateMemberRole = async (
+    member: ProjectTeamMember,
+    nextRole: SecurityRole
+  ) => {
     if (!profile) return;
-    if (isPmOnly && nextRole !== 'field_worker') {
-      setNotice({
-        type: 'error',
-        text: 'Project Managers can only assign Field Worker roles.',
-      });
-      return;
-    }
-    if (ROLE_HIERARCHY[nextRole].level > actorLevel) {
+    if (!assignableRoles.includes(nextRole)) {
       setNotice({
         type: 'error',
         text: `Your security level cannot assign the ${getRoleMetadata(nextRole).label} role.`,
@@ -1302,13 +1396,13 @@ export default function ProjectManagement() {
         action: 'UPDATE_PROJECT_TEAM',
         resourceType: 'project_team',
         resourceId: updated.id,
-        summary: `Updated team assignment for ${updated.memberEmail} → ${getRoleMetadata(updated.role).label}`,
+        summary: `Updated team assignment for ${updated.memberEmail} → ${getRoleMetadata(updated.role).shortLabel}`,
       });
 
       setTeamMembers((prev) => prev.map((m) => (m.id === member.id ? updated : m)));
       setNotice({
         type: 'success',
-        text: `Updated ${member.memberName}'s project role to ${getRoleMetadata(nextRole).label}.`,
+        text: `Updated ${member.memberName}'s project role to ${getRoleMetadata(nextRole).shortLabel}.`,
       });
     } catch (err: unknown) {
       setNotice({
@@ -1333,6 +1427,9 @@ export default function ProjectManagement() {
     setEditMemberAccessMode(member.accessMode === 'view_only' ? 'view_only' : 'edit');
     setEditMemberAssignedForms(member.assignedForms || []);
     setEditMemberAssignedThemes(member.assignedThemes || []);
+    const built = buildWorkAssignmentFromProfile(member);
+    setEditMemberWorkRows(built.rows);
+    setEditMemberWorkCaps(built.capabilities);
     setEditCustomVillage('');
   };
 
@@ -1341,10 +1438,73 @@ export default function ProjectManagement() {
     setSavingMemberVillages(true);
     setNotice(null);
     try {
+      if (isTeamMemberVillagesOnly) {
+        const updated = await updateProjectTeamMemberRecord(member.projectId, member.id, {
+          assignedVillages: editMemberVillages,
+          assignedVillage: editMemberVillages.join(', '),
+          onlyVillagesUpdate: true,
+        });
+        if (!updated) {
+          setNotice({ type: 'error', text: 'Team assignment not found.' });
+          return;
+        }
+        try {
+          await syncProjectAssignmentToUser({
+            email: member.memberEmail,
+            displayName: member.memberName,
+            role: member.role,
+            projectId: member.projectId,
+            assignedVillages: editMemberVillages,
+            replaceVillages: true,
+            onlyVillagesUpdate: true,
+            assignedByUid: profile.uid,
+            ownerAdminUid: tenantAdminUid,
+          });
+        } catch (syncErr) {
+          console.warn('Could not sync updated villages to user profile:', syncErr);
+        }
+        setTeamMembers((prev) => prev.map((m) => (m.id === member.id ? updated : m)));
+        setEditingTeamMemberId(null);
+        setNotice({
+          type: 'success',
+          text: `Updated assigned villages for Field Worker ${member.memberName}.`,
+        });
+        return;
+      }
+
+      const compiledL21 =
+        member.role === 'team_member'
+          ? compileWorkAssignmentPayload(editMemberWorkRows, editMemberWorkCaps)
+          : null;
+
       const updated = await updateProjectTeamMemberRecord(member.projectId, member.id, {
-        accessMode: member.role === 'admin' ? 'edit' : editMemberAccessMode,
-        assignedForms: member.role === 'admin' ? [] : editMemberAssignedForms,
-        assignedThemes: member.role === 'admin' ? [] : editMemberAssignedThemes,
+        accessMode:
+          member.role === 'admin'
+            ? 'edit'
+            : compiledL21
+              ? compiledL21.accessMode
+              : editMemberAccessMode,
+        assignedForms:
+          member.role === 'admin'
+            ? []
+            : compiledL21
+              ? compiledL21.assignedForms
+              : editMemberAssignedForms,
+        assignedThemes:
+          member.role === 'admin'
+            ? []
+            : compiledL21
+              ? compiledL21.assignedThemes
+              : editMemberAssignedThemes,
+        viewForms: compiledL21 ? compiledL21.viewForms : [],
+        editForms: compiledL21 ? compiledL21.editForms : [],
+        hiddenForms: compiledL21 ? compiledL21.hiddenForms : [],
+        canCreateTempForms: compiledL21 ? compiledL21.canCreateTempForms : false,
+        canCreateFieldWorkers: compiledL21 ? compiledL21.canCreateFieldWorkers : false,
+        canAssignVillagesToFieldWorkers: compiledL21
+          ? compiledL21.canAssignVillagesToFieldWorkers
+          : false,
+        workAssignmentRows: compiledL21 ? compiledL21.workAssignmentRows : [],
         assignedVillages: editMemberVillages,
         assignedVillage: editMemberVillages.join(', '),
       });
@@ -1358,11 +1518,36 @@ export default function ProjectManagement() {
           email: member.memberEmail,
           displayName: member.memberName,
           role: member.role,
-          accessMode: member.role === 'admin' ? 'edit' : editMemberAccessMode,
-          assignedForms: member.role === 'admin' ? [] : editMemberAssignedForms,
-          assignedThemes: member.role === 'admin' ? [] : editMemberAssignedThemes,
+          accessMode:
+            member.role === 'admin'
+              ? 'edit'
+              : compiledL21
+                ? compiledL21.accessMode
+                : editMemberAccessMode,
+          assignedForms:
+            member.role === 'admin'
+              ? []
+              : compiledL21
+                ? compiledL21.assignedForms
+                : editMemberAssignedForms,
+          assignedThemes:
+            member.role === 'admin'
+              ? []
+              : compiledL21
+                ? compiledL21.assignedThemes
+                : editMemberAssignedThemes,
+          viewForms: compiledL21 ? compiledL21.viewForms : [],
+          editForms: compiledL21 ? compiledL21.editForms : [],
+          hiddenForms: compiledL21 ? compiledL21.hiddenForms : [],
+          canCreateTempForms: compiledL21 ? compiledL21.canCreateTempForms : false,
+          canCreateFieldWorkers: compiledL21 ? compiledL21.canCreateFieldWorkers : false,
+          canAssignVillagesToFieldWorkers: compiledL21
+            ? compiledL21.canAssignVillagesToFieldWorkers
+            : false,
+          workAssignmentRows: compiledL21 ? compiledL21.workAssignmentRows : [],
           organizationId: selectedProject?.organizationId || profile.organizationId || undefined,
-          organizationName: selectedProject?.organizationName || profile.organizationName || undefined,
+          organizationName:
+            selectedProject?.organizationName || profile.organizationName || undefined,
           projectId: member.projectId,
           assignedVillages: editMemberVillages,
           replaceVillages: true,
@@ -1379,9 +1564,7 @@ export default function ProjectManagement() {
       setEditingTeamMemberId(null);
       setNotice({
         type: 'success',
-        text: `Updated access & villages for ${member.memberName} (${
-          updated.accessMode === 'view_only' ? 'View Only' : 'Data Edit'
-        }).`,
+        text: `Updated access & villages for ${member.memberName}.`,
       });
     } catch (err: unknown) {
       setNotice({
@@ -2264,48 +2447,52 @@ export default function ProjectManagement() {
                       <p className="text-xs text-slate-600 mt-2">{selectedProject.description}</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditProject(selectedProject)}
-                      className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-semibold flex items-center gap-1"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                      Update Project Details
-                    </button>
-                    {canCreateOrDeleteProject && (
+                  {canManageProjectDetailsAndLocations && (
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        onClick={() =>
-                          setDeleteTarget({
-                            type: 'project',
-                            id: selectedProject.id,
-                            label: selectedProject.name,
-                          })
-                        }
-                        className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold flex items-center gap-1"
+                        onClick={() => openEditProject(selectedProject)}
+                        className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-semibold flex items-center gap-1"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Delete
+                        <Edit2 className="w-3.5 h-3.5" />
+                        Update Project Details
                       </button>
-                    )}
-                  </div>
+                      {canCreateOrDeleteProject && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({
+                              type: 'project',
+                              id: selectedProject.id,
+                              label: selectedProject.name,
+                            })
+                          }
+                          className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Inner Tabs */}
                 <div className="flex gap-2 mt-5 pt-4 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => setDetailTab('locations')}
-                    className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${
-                      detailTab === 'locations'
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    <MapPin className="w-3.5 h-3.5" />
-                    Tehsil, Block, Cluster &amp; Village ({projectLocations.length})
-                  </button>
+                  {canManageProjectDetailsAndLocations && (
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab('locations')}
+                      className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${
+                        detailTab === 'locations'
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      <MapPin className="w-3.5 h-3.5" />
+                      Tehsil, Block, Cluster &amp; Village ({projectLocations.length})
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setDetailTab('team')}
@@ -2322,7 +2509,7 @@ export default function ProjectManagement() {
               </div>
 
               {/* TAB A: TEHSIL, BLOCK, CLUSTER, VILLAGE ENTRY */}
-              {detailTab === 'locations' && (
+              {detailTab === 'locations' && canManageProjectDetailsAndLocations && (
                 <div className="space-y-5">
                   <form onSubmit={handleSaveLocation} className="space-y-3">
                     <ProjectLocationTableForm
@@ -2467,103 +2654,106 @@ export default function ProjectManagement() {
               {/* TAB B: PROJECT TEAM & FIELD WORKER ASSIGNMENT */}
               {detailTab === 'team' && (
                 <div className="space-y-5">
-                  <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-                    <div className="flex items-center gap-2 mb-1">
-                      <UserPlus className="w-4 h-4 text-blue-600" />
-                      <h4 className="text-sm font-bold text-slate-900">
-                        {isPmOnly
-                          ? 'Create Team Member / Field Worker'
-                          : 'Assign Team Member, Project Manager or Field Worker'}
-                      </h4>
-                    </div>
-                    <p className="text-[11px] text-slate-500 mb-4">
-                      Add team members to <strong>{selectedProject.name}</strong> and assign one or{' '}
-                      <strong>multiple villages</strong>. Field Workers can view records of all
-                      villages in this project, and edit forms only for their assigned village(s).
-                    </p>
+                  {assignableRoles.length > 0 && (
+                    <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                      <div className="flex items-center gap-2 mb-1">
+                        <UserPlus className="w-4 h-4 text-blue-600" />
+                        <h4 className="text-sm font-bold text-slate-900">
+                          {isTeamMemberDelegated
+                            ? 'Create / Assign Field Worker'
+                            : isPmOnly
+                              ? 'Create Team Member (Level 2.1) or Field Worker'
+                              : 'Assign Team Member (L2.1), Project Manager or Field Worker'}
+                        </h4>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mb-4">
+                        Add members to <strong>{selectedProject.name}</strong>. Choose{' '}
+                        <strong>L2.1 · Team Member</strong> to configure Theme/Form View, Edit/Fill, Hide &amp; Field Worker delegation checkboxes, or choose{' '}
+                        <strong>L1 · Field Worker</strong> to assign one or multiple editable villages.
+                      </p>
 
-                    <form onSubmit={handleAssignTeamMember} className="space-y-3">
-                      {staffList.length > 0 && (
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                            Quick Fill from Registered Portal Users (Optional)
-                          </label>
-                          <select
-                            value=""
-                            onChange={(e) => {
-                              const found = staffList.find((s) => s.email === e.target.value);
-                              if (found) {
-                                setMemberName(found.displayName);
-                                setMemberEmail(found.email);
-                                if (!isPmOnly && ROLE_HIERARCHY[found.role].level <= actorLevel) {
-                                  setMemberRole(found.role);
-                                } else if (isPmOnly) {
-                                  setMemberRole('field_worker');
+                      <form onSubmit={handleAssignTeamMember} className="space-y-3">
+                        {staffList.length > 0 && (
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                              Quick Fill from Registered Portal Users (Optional)
+                            </label>
+                            <select
+                              value=""
+                              onChange={(e) => {
+                                const found = staffList.find((s) => s.email === e.target.value);
+                                if (found) {
+                                  setMemberName(found.displayName);
+                                  setMemberEmail(found.email);
+                                  if (assignableRoles.includes(found.role)) {
+                                    setMemberRole(found.role);
+                                  } else if (assignableRoles.length > 0) {
+                                    setMemberRole(assignableRoles[0]);
+                                  }
+                                  if (found.assignedVillages.length > 0) {
+                                    setAssignedVillages(found.assignedVillages);
+                                  }
                                 }
-                                if (found.assignedVillages.length > 0) {
-                                  setAssignedVillages(found.assignedVillages);
-                                }
-                              }
-                            }}
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          >
-                            <option value="">-- Pick an existing registered user --</option>
-                            {staffList
-                              .filter((s) => !isPmOnly || s.role === 'field_worker')
-                              .map((s) => (
-                                <option key={s.email} value={s.email}>
-                                  {s.displayName} ({s.email}) — {getRoleMetadata(s.role).label}
+                              }}
+                              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            >
+                              <option value="">-- Pick an existing registered user --</option>
+                              {staffList
+                                .filter((s) => assignableRoles.includes(s.role))
+                                .map((s) => (
+                                  <option key={s.email} value={s.email}>
+                                    {s.displayName} ({s.email}) — {getRoleMetadata(s.role).shortLabel}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Member Name <span className="text-rose-500">*</span>
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={memberName}
+                              onChange={(e) => setMemberName(e.target.value)}
+                              placeholder="Full Name"
+                              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Google Email <span className="text-rose-500">*</span>
+                            </label>
+                            <input
+                              type="email"
+                              required
+                              value={memberEmail}
+                              onChange={(e) => setMemberEmail(e.target.value)}
+                              placeholder="member@gmail.com"
+                              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Project Role
+                            </label>
+                            <select
+                              value={memberRole}
+                              disabled={assignableRoles.length <= 1}
+                              onChange={(e) => setMemberRole(e.target.value as SecurityRole)}
+                              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-600"
+                            >
+                              {assignableRoles.map((r) => (
+                                <option key={r} value={r}>
+                                  {getRoleMetadata(r).shortLabel}
                                 </option>
                               ))}
-                          </select>
+                            </select>
+                          </div>
                         </div>
-                      )}
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Member Name <span className="text-rose-500">*</span>
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={memberName}
-                            onChange={(e) => setMemberName(e.target.value)}
-                            placeholder="Full Name"
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Google Email <span className="text-rose-500">*</span>
-                          </label>
-                          <input
-                            type="email"
-                            required
-                            value={memberEmail}
-                            onChange={(e) => setMemberEmail(e.target.value)}
-                            placeholder="fieldworker@gmail.com"
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Project Role
-                          </label>
-                          <select
-                            value={isPmOnly ? 'field_worker' : memberRole}
-                            disabled={isPmOnly}
-                            onChange={(e) => setMemberRole(e.target.value as SecurityRole)}
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-600"
-                          >
-                            {assignableRoles.map((r) => (
-                              <option key={r} value={r}>
-                                {getRoleMetadata(r).label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                         <div>
@@ -2735,15 +2925,24 @@ export default function ProjectManagement() {
                         </div>
                       </div>
 
-                      {(isPmOnly || memberRole !== 'admin') && (
-                        <TeamPermissionsFields
-                          accessMode={memberAccessMode}
-                          onChangeAccessMode={setMemberAccessMode}
-                          assignedForms={memberAssignedForms}
-                          onChangeAssignedForms={setMemberAssignedForms}
-                          assignedThemes={memberAssignedThemes}
-                          onChangeAssignedThemes={setMemberAssignedThemes}
+                      {memberRole === 'team_member' ? (
+                        <TeamWorkAssignmentTable
+                          rows={memberWorkRows}
+                          onChangeRows={setMemberWorkRows}
+                          capabilities={memberWorkCaps}
+                          onChangeCapabilities={setMemberWorkCaps}
                         />
+                      ) : (
+                        memberRole !== 'admin' && (
+                          <TeamPermissionsFields
+                            accessMode={memberAccessMode}
+                            onChangeAccessMode={setMemberAccessMode}
+                            assignedForms={memberAssignedForms}
+                            onChangeAssignedForms={setMemberAssignedForms}
+                            assignedThemes={memberAssignedThemes}
+                            onChangeAssignedThemes={setMemberAssignedThemes}
+                          />
+                        )
                       )}
 
                       <div className="flex justify-end">
@@ -2755,13 +2954,16 @@ export default function ProjectManagement() {
                           <UserPlus className="w-3.5 h-3.5" />
                           {savingTeam
                             ? 'Saving & Syncing...'
-                            : isPmOnly
-                              ? 'Create / Assign Field Worker'
-                              : 'Assign to Project'}
+                            : memberRole === 'team_member'
+                              ? 'Save Level 2.1 Team Member & Work Assignment'
+                              : memberRole === 'field_worker'
+                                ? 'Create / Assign Field Worker'
+                                : 'Assign to Project'}
                         </button>
                       </div>
                     </form>
                   </div>
+                  )}
 
                   {/* Team Table */}
                   <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
@@ -2798,7 +3000,15 @@ export default function ProjectManagement() {
                                         .filter(Boolean)
                                     : [];
                               const isEditingVillages = editingTeamMemberId === m.id;
-                              const canPmEditRow = !isPmOnly || m.role === 'field_worker';
+                              const canEditRow = Boolean(
+                                profile && canManageTargetRole(profile.role, m.role, profile)
+                              );
+                              const canChangeRowRole =
+                                canEditRow &&
+                                !isTeamMemberDelegated &&
+                                assignableRoles.includes(m.role) &&
+                                assignableRoles.length > 1;
+                              const canDeleteRow = canEditRow && !isTeamMemberDelegated;
 
                               return (
                                 <React.Fragment key={m.id}>
@@ -2813,15 +3023,7 @@ export default function ProjectManagement() {
                                     </td>
                                     <td className="py-2.5 px-4">
                                       <div className="space-y-1.5">
-                                        {isPmOnly ? (
-                                          <span
-                                            className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${
-                                              getRoleMetadata(m.role).badgeColor
-                                            }`}
-                                          >
-                                            {getRoleMetadata(m.role).label}
-                                          </span>
-                                        ) : (
+                                        {canChangeRowRole ? (
                                           <select
                                             value={m.role}
                                             onChange={(e) =>
@@ -2834,16 +3036,32 @@ export default function ProjectManagement() {
                                           >
                                             {assignableRoles.map((r) => (
                                               <option key={r} value={r}>
-                                                {getRoleMetadata(r).label}
+                                                {getRoleMetadata(r).shortLabel}
                                               </option>
                                             ))}
                                           </select>
+                                        ) : (
+                                          <span
+                                            className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                              getRoleMetadata(m.role).badgeColor
+                                            }`}
+                                          >
+                                            {getRoleMetadata(m.role).shortLabel}
+                                          </span>
                                         )}
                                         <TeamPermissionBadges
                                           role={m.role}
                                           accessMode={m.accessMode}
                                           assignedForms={m.assignedForms}
                                           assignedThemes={m.assignedThemes}
+                                          viewForms={m.viewForms}
+                                          editForms={m.editForms}
+                                          hiddenForms={m.hiddenForms}
+                                          canCreateTempForms={m.canCreateTempForms}
+                                          canCreateFieldWorkers={m.canCreateFieldWorkers}
+                                          canAssignVillagesToFieldWorkers={
+                                            m.canAssignVillagesToFieldWorkers
+                                          }
                                         />
                                       </div>
                                     </td>
@@ -2873,7 +3091,7 @@ export default function ProjectManagement() {
                                       </div>
                                     </td>
                                     <td className="py-2.5 px-4 text-right whitespace-nowrap space-x-1">
-                                      {canPmEditRow && (
+                                      {canEditRow && (
                                         <button
                                           type="button"
                                           onClick={() =>
@@ -2882,12 +3100,20 @@ export default function ProjectManagement() {
                                               : startEditingMemberVillages(m)
                                           }
                                           className="px-2 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded transition"
-                                          title="Edit permissions, forms, themes & villages"
+                                          title={
+                                            isTeamMemberVillagesOnly
+                                              ? 'Assign editable villages to this Field Worker'
+                                              : 'Edit permissions, forms, themes & villages'
+                                          }
                                         >
-                                          {isEditingVillages ? 'Close' : 'Edit Access'}
+                                          {isEditingVillages
+                                            ? 'Close'
+                                            : isTeamMemberVillagesOnly
+                                              ? 'Assign Villages'
+                                              : 'Edit Access'}
                                         </button>
                                       )}
-                                      {canPmEditRow && (
+                                      {canDeleteRow && (
                                         <button
                                           type="button"
                                           onClick={() =>
@@ -2910,17 +3136,32 @@ export default function ProjectManagement() {
                                     <tr className="bg-blue-50/40">
                                       <td colSpan={4} className="p-4">
                                         <div className="space-y-3">
-                                          {m.role !== 'admin' && (
-                                            <TeamPermissionsFields
-                                              compact
-                                              accessMode={editMemberAccessMode}
-                                              onChangeAccessMode={setEditMemberAccessMode}
-                                              assignedForms={editMemberAssignedForms}
-                                              onChangeAssignedForms={setEditMemberAssignedForms}
-                                              assignedThemes={editMemberAssignedThemes}
-                                              onChangeAssignedThemes={setEditMemberAssignedThemes}
-                                            />
-                                          )}
+                                          {!isTeamMemberVillagesOnly &&
+                                            (m.role === 'team_member' ? (
+                                              <TeamWorkAssignmentTable
+                                                compact
+                                                rows={editMemberWorkRows}
+                                                onChangeRows={setEditMemberWorkRows}
+                                                capabilities={editMemberWorkCaps}
+                                                onChangeCapabilities={setEditMemberWorkCaps}
+                                              />
+                                            ) : (
+                                              m.role !== 'admin' && (
+                                                <TeamPermissionsFields
+                                                  compact
+                                                  accessMode={editMemberAccessMode}
+                                                  onChangeAccessMode={setEditMemberAccessMode}
+                                                  assignedForms={editMemberAssignedForms}
+                                                  onChangeAssignedForms={
+                                                    setEditMemberAssignedForms
+                                                  }
+                                                  assignedThemes={editMemberAssignedThemes}
+                                                  onChangeAssignedThemes={
+                                                    setEditMemberAssignedThemes
+                                                  }
+                                                />
+                                              )
+                                            ))}
 
                                           <div className="flex items-center justify-between">
                                             <span className="text-xs font-bold text-slate-800">

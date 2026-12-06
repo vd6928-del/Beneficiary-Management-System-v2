@@ -13,6 +13,7 @@ export type SecurityRole =
   | 'admin'
   | 'state_incharge'
   | 'project_manager'
+  | 'team_member'
   | 'field_worker';
 
 export type AccessMode = 'edit' | 'view_only';
@@ -21,6 +22,7 @@ export const SECURITY_ROLES: SecurityRole[] = [
   'admin',
   'state_incharge',
   'project_manager',
+  'team_member',
   'field_worker',
 ];
 
@@ -67,9 +69,35 @@ export const MODULE_TO_FORM_KEY: Record<string, string> = {
   cropCuttingLogs: 'cropCutting',
 };
 
+export interface TeamWorkAssignmentRow {
+  id: string;
+  assignedThemes: string[];
+  assignedForms: string[];
+  formView: boolean;
+  formEditOrFill: boolean;
+  formHide: boolean;
+}
+
+export interface TeamWorkCapabilities {
+  canCreateTempForms: boolean;
+  canCreateFieldWorkers: boolean;
+  canAssignVillagesToFieldWorkers: boolean;
+}
+
+export interface TeamWorkAssignmentPayload extends TeamWorkCapabilities {
+  accessMode: AccessMode;
+  assignedThemes: string[];
+  assignedForms: string[];
+  viewForms: string[];
+  editForms: string[];
+  hiddenForms: string[];
+  workAssignmentRows: TeamWorkAssignmentRow[];
+}
+
 export interface RoleMetadata {
   role: SecurityRole;
-  level: 1 | 2 | 3 | 4;
+  level: 1 | 1.5 | 2 | 3 | 4;
+  levelLabel: '1' | '2.1' | '2' | '3' | '4';
   label: string;
   shortLabel: string;
   badgeColor: string;
@@ -88,6 +116,8 @@ export interface RolePermissions {
   canBackupDatabase: boolean;
   canManageUsers: boolean;
   canManageFieldWorkers: boolean;
+  canCreateFieldWorker: boolean;
+  canAssignVillageToFieldWorker: boolean;
   canViewUsers: boolean;
   canViewAuditLogs: boolean;
   canSeedOrReset: boolean;
@@ -100,6 +130,7 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
   admin: {
     role: 'admin',
     level: 4,
+    levelLabel: '4',
     label: 'Admin',
     shortLabel: 'L4 · Admin',
     badgeColor: 'bg-rose-100 text-rose-800 border-rose-200',
@@ -116,6 +147,8 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
       canBackupDatabase: true,
       canManageUsers: true,
       canManageFieldWorkers: true,
+      canCreateFieldWorker: true,
+      canAssignVillageToFieldWorker: true,
       canViewUsers: true,
       canViewAuditLogs: true,
       canSeedOrReset: true,
@@ -127,12 +160,13 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
   state_incharge: {
     role: 'state_incharge',
     level: 3,
+    levelLabel: '3',
     label: 'State Incharge',
     shortLabel: 'L3 · State Incharge',
     badgeColor: 'bg-purple-100 text-purple-800 border-purple-200',
     description:
-      'State-level supervisory authority able to create team members, assign State Incharge / Project Manager / Field Worker roles with form, theme, and edit or view-only access, manage state projects & locations, export reports, and view audit logs.',
-    scopeSummary: 'State-Wide Projects, Team Creation & Role Assignment',
+      'State-level supervisory authority able to create team members, assign State Incharge / Project Manager / Team Member (L2.1) / Field Worker roles with form, theme, and edit or view-only access, manage state projects & locations, design/archive project temporary forms, export reports, download backups, and view audit logs.',
+    scopeSummary: 'State-Wide Projects, Temporary Forms, Team Creation & Role Assignment',
     permissions: {
       canViewAllVillages: true,
       canCreateRecords: true,
@@ -143,23 +177,26 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
       canBackupDatabase: true,
       canManageUsers: false,
       canManageFieldWorkers: true,
+      canCreateFieldWorker: true,
+      canAssignVillageToFieldWorker: true,
       canViewUsers: true,
       canViewAuditLogs: true,
       canSeedOrReset: false,
       canManageOrganizations: false,
       canManageProjects: true,
-      canDesignTempForms: false,
+      canDesignTempForms: true,
     },
   },
   project_manager: {
     role: 'project_manager',
     level: 2,
+    levelLabel: '2',
     label: 'Project Manager',
     shortLabel: 'L2 · Project Manager',
     badgeColor: 'bg-blue-100 text-blue-800 border-blue-200',
     description:
-      'Project manager able to manage one or more assigned projects separately, create team members and Field Workers with form, theme, village, and edit or view-only access, design project temporary forms, and export CSV reports.',
-    scopeSummary: 'Assigned Projects · Team Creation (Forms, Themes, Edit/View-Only)',
+      'Project manager able to manage one or more assigned projects separately, create Team Members (Level 2.1) with granular theme/form view, edit, hide & delegated permissions, create Field Workers with multi-village scope, design project temporary forms, export CSV reports, and download database backups.',
+    scopeSummary: 'Assigned Projects · Assign Team Members (L2.1), Field Workers & Backups',
     permissions: {
       canViewAllVillages: true,
       canCreateRecords: true,
@@ -167,9 +204,11 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
       canEditOwnRecords: true,
       canDeleteRecords: true,
       canExportData: true,
-      canBackupDatabase: false,
+      canBackupDatabase: true,
       canManageUsers: false,
       canManageFieldWorkers: true,
+      canCreateFieldWorker: true,
+      canAssignVillageToFieldWorker: true,
       canViewUsers: true,
       canViewAuditLogs: false,
       canSeedOrReset: false,
@@ -178,15 +217,46 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
       canDesignTempForms: true,
     },
   },
+  team_member: {
+    role: 'team_member',
+    level: 1.5,
+    levelLabel: '2.1',
+    label: 'Team Member',
+    shortLabel: 'L2.1 · Team Member',
+    badgeColor: 'bg-cyan-100 text-cyan-800 border-cyan-200',
+    description:
+      'Project-level Team Member (Level 2.1) operating under a Project Manager with checkbox-assigned themes, per-form View / Edit-or-Fill / Hide controls, and optional delegated rights to create temporary forms, create Field Workers, and assign villages to Field Workers.',
+    scopeSummary: 'Granular Theme & Form Access · Optional Temp Forms & FW Delegation',
+    permissions: {
+      canViewAllVillages: true,
+      canCreateRecords: true,
+      canEditAnyRecord: true,
+      canEditOwnRecords: true,
+      canDeleteRecords: false,
+      canExportData: true,
+      canBackupDatabase: true,
+      canManageUsers: false,
+      canManageFieldWorkers: false,
+      canCreateFieldWorker: false,
+      canAssignVillageToFieldWorker: false,
+      canViewUsers: false,
+      canViewAuditLogs: false,
+      canSeedOrReset: false,
+      canManageOrganizations: false,
+      canManageProjects: false,
+      canDesignTempForms: false,
+    },
+  },
   field_worker: {
     role: 'field_worker',
     level: 1,
+    levelLabel: '1',
     label: 'Field Worker',
     shortLabel: 'L1 · Field Worker',
     badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
     description:
-      'Ground-level enumerator who can view records across all villages of their assigned project(s), and can create or edit forms only for their own assigned village(s), forms, and themes (unless set to View Only).',
-    scopeSummary: 'View All Project Villages · Edit Own Assigned Village(s) & Forms',
+      'Ground-level enumerator who can view records across all villages of their assigned project(s), download database backups of their authorized scope, and create or edit forms only for their own assigned village(s), forms, and themes (unless set to View Only).',
+    scopeSummary: 'View All Project Villages · Edit Own Assigned Village(s) & Backups',
     permissions: {
       canViewAllVillages: false,
       canCreateRecords: true,
@@ -194,9 +264,11 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
       canEditOwnRecords: true,
       canDeleteRecords: false,
       canExportData: false,
-      canBackupDatabase: false,
+      canBackupDatabase: true,
       canManageUsers: false,
       canManageFieldWorkers: false,
+      canCreateFieldWorker: false,
+      canAssignVillageToFieldWorker: false,
       canViewUsers: false,
       canViewAuditLogs: false,
       canSeedOrReset: false,
@@ -223,19 +295,280 @@ export function getRoleMetadata(role: SecurityRole): RoleMetadata {
 }
 
 /**
- * Returns the security roles an actor is authorized to create/assign.
- * - Admin: all 4 roles
- * - State Incharge: State Incharge, Project Manager, Field Worker
- * - Project Manager: Field Worker
+ * Returns forms belonging to the selected themes.
+ * If no themes are selected, returns all assignable forms.
  */
-export function getAssignableRoles(actorRole: SecurityRole): SecurityRole[] {
+export function getFormsForThemes(themeIds: string[]): AssignableFormOption[] {
+  const normalized = themeIds.map((t) => t.trim().toLowerCase()).filter(Boolean);
+  if (normalized.length === 0) {
+    return [...ASSIGNABLE_FORMS];
+  }
+  const themeSet = new Set(normalized);
+  return ASSIGNABLE_FORMS.filter(
+    (form) => form.categoryId !== null && themeSet.has(form.categoryId.toLowerCase())
+  );
+}
+
+export function createEmptyWorkAssignmentRow(index = 0): TeamWorkAssignmentRow {
+  return {
+    id: `row_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 6)}`,
+    assignedThemes: [],
+    assignedForms: [],
+    formView: true,
+    formEditOrFill: true,
+    formHide: false,
+  };
+}
+
+export function sanitizeWorkAssignmentRows(input: unknown): TeamWorkAssignmentRow[] {
+  if (!Array.isArray(input)) return [];
+  const validFormKeys = new Set(ASSIGNABLE_FORMS.map((f) => f.key));
+  const validThemeIds = new Set(FORM_CATEGORIES.map((c) => c.id));
+  const out: TeamWorkAssignmentRow[] = [];
+
+  for (let i = 0; i < input.length && out.length < 20; i++) {
+    const raw = input[i];
+    if (!raw || typeof raw !== 'object') continue;
+    const row = raw as Record<string, unknown>;
+    const themes = Array.isArray(row.assignedThemes)
+      ? Array.from(
+          new Set(
+            row.assignedThemes
+              .filter((t): t is string => typeof t === 'string')
+              .map((t) => t.trim())
+              .filter((t) => validThemeIds.has(t as FormCategoryId))
+          )
+        ).slice(0, 30)
+      : [];
+    const forms = Array.isArray(row.assignedForms)
+      ? Array.from(
+          new Set(
+            row.assignedForms
+              .filter((f): f is string => typeof f === 'string')
+              .map((f) => f.trim())
+              .filter((f) => validFormKeys.has(f))
+          )
+        ).slice(0, 30)
+      : [];
+    const formHide = Boolean(row.formHide);
+    const formEditOrFill = formHide ? false : Boolean(row.formEditOrFill);
+    const formView = formHide ? false : Boolean(row.formView || formEditOrFill);
+
+    out.push({
+      id:
+        typeof row.id === 'string' && row.id.trim()
+          ? row.id.trim().slice(0, 64)
+          : `row_${i + 1}`,
+      assignedThemes: themes,
+      assignedForms: forms,
+      formView,
+      formEditOrFill,
+      formHide,
+    });
+  }
+  return out;
+}
+
+/**
+ * Compiles the multi-row Team Member (Level 2.1) work assignment table + capability
+ * checkboxes into flat Firestore-rule-enforceable arrays and booleans.
+ */
+export function compileWorkAssignmentPayload(
+  rows: TeamWorkAssignmentRow[],
+  capabilities: TeamWorkCapabilities
+): TeamWorkAssignmentPayload {
+  const cleanRows = sanitizeWorkAssignmentRows(rows);
+  const viewSet = new Set<string>();
+  const editSet = new Set<string>();
+  const hideSet = new Set<string>();
+  const themeSet = new Set<string>();
+
+  for (const row of cleanRows) {
+    const targetForms =
+      row.assignedForms.length > 0
+        ? row.assignedForms
+        : row.assignedThemes.length > 0
+          ? getFormsForThemes(row.assignedThemes).map((f) => f.key)
+          : ASSIGNABLE_FORMS.map((f) => f.key);
+
+    if (row.formHide) {
+      for (const f of targetForms) {
+        hideSet.add(f);
+        viewSet.delete(f);
+        editSet.delete(f);
+      }
+    } else {
+      for (const t of row.assignedThemes) {
+        themeSet.add(t);
+      }
+      if (row.formView || row.formEditOrFill) {
+        for (const f of targetForms) {
+          hideSet.delete(f);
+          viewSet.add(f);
+          if (row.formEditOrFill) {
+            editSet.add(f);
+          }
+          const formDef = ASSIGNABLE_FORMS.find((opt) => opt.key === f);
+          if (formDef?.categoryId) {
+            themeSet.add(formDef.categoryId);
+          }
+        }
+      }
+    }
+  }
+
+  if (capabilities.canCreateTempForms && !hideSet.has('tempForms')) {
+    viewSet.add('tempForms');
+    editSet.add('tempForms');
+  }
+
+  const viewForms = Array.from(viewSet).slice(0, 30);
+  const editForms = Array.from(editSet).slice(0, 30);
+  const hiddenForms = Array.from(hideSet).slice(0, 30);
+  const assignedForms = Array.from(new Set([...viewForms, ...editForms])).slice(0, 30);
+  const assignedThemes = Array.from(themeSet).slice(0, 30);
+
+  const hasAnyWriteCapability =
+    editForms.length > 0 ||
+    capabilities.canCreateTempForms ||
+    capabilities.canCreateFieldWorkers ||
+    capabilities.canAssignVillagesToFieldWorkers ||
+    (viewForms.length === 0 && hiddenForms.length === 0);
+
+  return {
+    accessMode: hasAnyWriteCapability ? 'edit' : 'view_only',
+    assignedThemes,
+    assignedForms,
+    viewForms,
+    editForms,
+    hiddenForms,
+    canCreateTempForms: Boolean(capabilities.canCreateTempForms),
+    canCreateFieldWorkers: Boolean(capabilities.canCreateFieldWorkers),
+    canAssignVillagesToFieldWorkers: Boolean(capabilities.canAssignVillagesToFieldWorkers),
+    workAssignmentRows: cleanRows,
+  };
+}
+
+export function buildWorkAssignmentFromProfile(profile?: {
+  accessMode?: AccessMode | null;
+  assignedThemes?: string[] | null;
+  assignedForms?: string[] | null;
+  viewForms?: string[] | null;
+  editForms?: string[] | null;
+  hiddenForms?: string[] | null;
+  canCreateTempForms?: boolean | null;
+  canCreateFieldWorkers?: boolean | null;
+  canAssignVillagesToFieldWorkers?: boolean | null;
+  workAssignmentRows?: TeamWorkAssignmentRow[] | null;
+} | null): {
+  rows: TeamWorkAssignmentRow[];
+  capabilities: TeamWorkCapabilities;
+} {
+  const capabilities: TeamWorkCapabilities = {
+    canCreateTempForms: Boolean(profile?.canCreateTempForms),
+    canCreateFieldWorkers: Boolean(profile?.canCreateFieldWorkers),
+    canAssignVillagesToFieldWorkers: Boolean(profile?.canAssignVillagesToFieldWorkers),
+  };
+
+  if (profile?.workAssignmentRows && profile.workAssignmentRows.length > 0) {
+    return {
+      rows: sanitizeWorkAssignmentRows(profile.workAssignmentRows),
+      capabilities,
+    };
+  }
+
+  const rows: TeamWorkAssignmentRow[] = [];
+  const editForms = Array.isArray(profile?.editForms) ? profile!.editForms.filter(Boolean) : [];
+  const viewForms = Array.isArray(profile?.viewForms) ? profile!.viewForms.filter(Boolean) : [];
+  const hiddenForms = Array.isArray(profile?.hiddenForms) ? profile!.hiddenForms.filter(Boolean) : [];
+  const assignedThemes = Array.isArray(profile?.assignedThemes)
+    ? profile!.assignedThemes.filter(Boolean)
+    : [];
+  const assignedForms = Array.isArray(profile?.assignedForms)
+    ? profile!.assignedForms.filter(Boolean)
+    : [];
+
+  const deriveThemes = (formKeys: string[]): string[] => {
+    const out = new Set<string>();
+    for (const k of formKeys) {
+      const def = ASSIGNABLE_FORMS.find((f) => f.key === k);
+      if (def?.categoryId) out.add(def.categoryId);
+    }
+    return Array.from(out);
+  };
+
+  if (editForms.length > 0) {
+    rows.push({
+      id: 'row_edit',
+      assignedThemes: deriveThemes(editForms),
+      assignedForms: editForms,
+      formView: true,
+      formEditOrFill: true,
+      formHide: false,
+    });
+  }
+
+  const viewOnlyForms = viewForms.filter((f) => !editForms.includes(f));
+  if (viewOnlyForms.length > 0) {
+    rows.push({
+      id: 'row_view',
+      assignedThemes: deriveThemes(viewOnlyForms),
+      assignedForms: viewOnlyForms,
+      formView: true,
+      formEditOrFill: false,
+      formHide: false,
+    });
+  }
+
+  if (hiddenForms.length > 0) {
+    rows.push({
+      id: 'row_hide',
+      assignedThemes: deriveThemes(hiddenForms),
+      assignedForms: hiddenForms,
+      formView: false,
+      formEditOrFill: false,
+      formHide: true,
+    });
+  }
+
+  if (rows.length === 0) {
+    const isViewOnly = profile?.accessMode === 'view_only';
+    rows.push({
+      id: 'row_default',
+      assignedThemes,
+      assignedForms,
+      formView: true,
+      formEditOrFill: !isViewOnly,
+      formHide: false,
+    });
+  }
+
+  return { rows, capabilities };
+}
+
+/**
+ * Returns the security roles an actor is authorized to create/assign.
+ * - Admin: all 5 roles
+ * - State Incharge: State Incharge, Project Manager, Team Member (L2.1), Field Worker
+ * - Project Manager: Team Member (L2.1), Field Worker
+ * - Team Member (L2.1): Field Worker (only if canCreateFieldWorkers is granted)
+ */
+export function getAssignableRoles(
+  actorRole: SecurityRole,
+  actorProfile?: {
+    canCreateFieldWorkers?: boolean | null;
+  } | null
+): SecurityRole[] {
   if (actorRole === 'admin') {
-    return ['admin', 'state_incharge', 'project_manager', 'field_worker'];
+    return ['admin', 'state_incharge', 'project_manager', 'team_member', 'field_worker'];
   }
   if (actorRole === 'state_incharge') {
-    return ['state_incharge', 'project_manager', 'field_worker'];
+    return ['state_incharge', 'project_manager', 'team_member', 'field_worker'];
   }
   if (actorRole === 'project_manager') {
+    return ['team_member', 'field_worker'];
+  }
+  if (actorRole === 'team_member' && actorProfile?.canCreateFieldWorkers) {
     return ['field_worker'];
   }
   return [];
@@ -243,9 +576,23 @@ export function getAssignableRoles(actorRole: SecurityRole): SecurityRole[] {
 
 export function canManageTargetRole(
   actorRole: SecurityRole,
-  targetRole: SecurityRole
+  targetRole: SecurityRole,
+  actorProfile?: {
+    canCreateFieldWorkers?: boolean | null;
+    canAssignVillagesToFieldWorkers?: boolean | null;
+  } | null
 ): boolean {
-  return getAssignableRoles(actorRole).includes(targetRole);
+  if (getAssignableRoles(actorRole, actorProfile).includes(targetRole)) {
+    return true;
+  }
+  if (
+    actorRole === 'team_member' &&
+    targetRole === 'field_worker' &&
+    actorProfile?.canAssignVillagesToFieldWorkers
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function getEffectivePermissions(
@@ -253,12 +600,46 @@ export function getEffectivePermissions(
     | {
         role: SecurityRole;
         accessMode?: AccessMode | null;
+        viewForms?: string[] | null;
+        editForms?: string[] | null;
+        hiddenForms?: string[] | null;
+        canCreateTempForms?: boolean | null;
+        canCreateFieldWorkers?: boolean | null;
+        canAssignVillagesToFieldWorkers?: boolean | null;
       }
     | null
     | undefined
 ): RolePermissions {
   const base = getRoleMetadata(profile?.role || 'field_worker').permissions;
   if (!profile) return base;
+
+  if (profile.role === 'team_member') {
+    const canCreateTemp = Boolean(profile.canCreateTempForms);
+    const canCreateFw = Boolean(profile.canCreateFieldWorkers);
+    const canAssignVillageFw = Boolean(profile.canAssignVillagesToFieldWorkers);
+    const canManageFw = canCreateFw || canAssignVillageFw;
+    const hasExplicitFormRules =
+      (Array.isArray(profile.editForms) && profile.editForms.length > 0) ||
+      (Array.isArray(profile.viewForms) && profile.viewForms.length > 0);
+    const canWriteAnyForm =
+      profile.accessMode !== 'view_only' &&
+      (!hasExplicitFormRules ||
+        (Array.isArray(profile.editForms) && profile.editForms.length > 0));
+
+    return {
+      ...base,
+      canCreateRecords: canWriteAnyForm,
+      canEditAnyRecord: canWriteAnyForm,
+      canEditOwnRecords: canWriteAnyForm,
+      canDesignTempForms: canCreateTemp,
+      canCreateFieldWorker: canCreateFw,
+      canAssignVillageToFieldWorker: canAssignVillageFw,
+      canManageFieldWorkers: canManageFw,
+      canViewUsers: canManageFw,
+      canManageProjects: canManageFw,
+    };
+  }
+
   if (profile.role !== 'admin' && profile.accessMode === 'view_only') {
     return {
       ...base,
@@ -269,6 +650,9 @@ export function getEffectivePermissions(
       canDesignTempForms: false,
       canSeedOrReset: false,
       canManageOrganizations: false,
+      canCreateFieldWorker: false,
+      canAssignVillageToFieldWorker: false,
+      canManageFieldWorkers: false,
     };
   }
   return base;
@@ -279,11 +663,23 @@ export function isViewOnlyProfile(
     | {
         role: SecurityRole;
         accessMode?: AccessMode | null;
+        viewForms?: string[] | null;
+        editForms?: string[] | null;
       }
     | null
     | undefined
 ): boolean {
-  return Boolean(profile && profile.role !== 'admin' && profile.accessMode === 'view_only');
+  if (!profile || profile.role === 'admin') return false;
+  if (profile.accessMode === 'view_only') return true;
+  if (
+    profile.role === 'team_member' &&
+    Array.isArray(profile.viewForms) &&
+    profile.viewForms.length > 0 &&
+    (!Array.isArray(profile.editForms) || profile.editForms.length === 0)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function canAccessThemeCategory(
@@ -313,6 +709,10 @@ export function canAccessForm(
         role: SecurityRole;
         assignedForms?: string[] | null;
         assignedThemes?: string[] | null;
+        viewForms?: string[] | null;
+        editForms?: string[] | null;
+        hiddenForms?: string[] | null;
+        canCreateTempForms?: boolean | null;
       }
     | null
     | undefined,
@@ -320,6 +720,29 @@ export function canAccessForm(
   customCategoryOverrides?: Record<string, FormCategoryId>
 ): boolean {
   if (!profile || profile.role === 'admin') return true;
+
+  const hiddenForms = Array.isArray(profile.hiddenForms)
+    ? profile.hiddenForms.map((f) => f.trim()).filter(Boolean)
+    : [];
+  if (hiddenForms.includes(formKey)) {
+    return false;
+  }
+
+  if (formKey === 'tempForms' && profile.role === 'team_member' && profile.canCreateTempForms) {
+    return true;
+  }
+
+  const viewForms = Array.isArray(profile.viewForms)
+    ? profile.viewForms.map((f) => f.trim()).filter(Boolean)
+    : [];
+  const editForms = Array.isArray(profile.editForms)
+    ? profile.editForms.map((f) => f.trim()).filter(Boolean)
+    : [];
+
+  if (viewForms.length > 0 || editForms.length > 0) {
+    return viewForms.includes(formKey) || editForms.includes(formKey);
+  }
+
   const assignedForms = Array.isArray(profile.assignedForms)
     ? profile.assignedForms.map((f) => f.trim()).filter(Boolean)
     : [];
@@ -331,17 +754,65 @@ export function canAccessForm(
     return true;
   }
 
-  // When specific forms are explicitly assigned, check explicit form list
   if (assignedForms.length > 0) {
     return assignedForms.includes(formKey);
   }
 
-  // Otherwise, scope forms by assigned thematic categories
   if (formKey === 'tempForms') return true;
   const catId = customCategoryOverrides?.[formKey] || DEFAULT_FORM_CATEGORY_MAP[formKey];
   if (!catId) return true;
   const catDef = FORM_CATEGORIES.find((c) => c.id === catId);
   return canAccessThemeCategory(profile, catId, catDef?.label);
+}
+
+/**
+ * Checks whether the profile is allowed to Fill / Create / Edit data in a specific form.
+ * Enforces Level 2.1 Team Member per-form View vs Edit-or-Fill vs Hide checkboxes.
+ */
+export function canEditForm(
+  profile:
+    | {
+        role: SecurityRole;
+        accessMode?: AccessMode | null;
+        assignedForms?: string[] | null;
+        assignedThemes?: string[] | null;
+        viewForms?: string[] | null;
+        editForms?: string[] | null;
+        hiddenForms?: string[] | null;
+        canCreateTempForms?: boolean | null;
+      }
+    | null
+    | undefined,
+  formKey: string,
+  customCategoryOverrides?: Record<string, FormCategoryId>
+): boolean {
+  if (!profile) return false;
+  if (profile.role === 'admin') return true;
+  if (!canAccessForm(profile, formKey, customCategoryOverrides)) return false;
+
+  const hiddenForms = Array.isArray(profile.hiddenForms)
+    ? profile.hiddenForms.map((f) => f.trim()).filter(Boolean)
+    : [];
+  if (hiddenForms.includes(formKey)) return false;
+
+  if (profile.accessMode === 'view_only') return false;
+
+  const viewForms = Array.isArray(profile.viewForms)
+    ? profile.viewForms.map((f) => f.trim()).filter(Boolean)
+    : [];
+  const editForms = Array.isArray(profile.editForms)
+    ? profile.editForms.map((f) => f.trim()).filter(Boolean)
+    : [];
+
+  if (formKey === 'tempForms' && profile.role === 'team_member' && profile.canCreateTempForms) {
+    return true;
+  }
+
+  if (editForms.length > 0 || viewForms.length > 0) {
+    return editForms.includes(formKey);
+  }
+
+  return true;
 }
 
 export function isVillageInList(
@@ -367,7 +838,8 @@ export function canAccessProject(
 
 /**
  * Checks whether the role is authorized to create or edit records in the given village.
- * Admin, State Incharge, and Project Manager can operate across all villages in their org/project scope.
+ * Admin, State Incharge, Project Manager, and Team Member (unless restricted to specific villages)
+ * can operate across villages in their org/project scope.
  * Field Workers can write/edit ONLY in their own assigned village(s) (or any if none explicitly restricted).
  */
 export function canAccessVillage(
@@ -375,8 +847,9 @@ export function canAccessVillage(
   assignedVillages: string[],
   village: string
 ): boolean {
-  const perms = getRoleMetadata(role).permissions;
-  if (perms.canViewAllVillages) return true;
+  if (role === 'admin' || role === 'state_incharge' || role === 'project_manager') {
+    return true;
+  }
   if (!assignedVillages || assignedVillages.length === 0) return true;
   return isVillageInList(assignedVillages, village);
 }
@@ -398,11 +871,12 @@ export function canModifyRecord(
     return false;
   }
   const perms = getRoleMetadata(role).permissions;
+  if (role === 'team_member') {
+    return canAccessVillage(role, assignedVillages, recordVillage);
+  }
   if (perms.canEditAnyRecord) {
     return true;
   }
-  // Field Worker: can edit forms in their own assigned village(s);
-  // if no villages are explicitly assigned (legacy fallback), allow editing own created records only.
   if (role === 'field_worker') {
     if (assignedVillages && assignedVillages.length > 0) {
       return isVillageInList(assignedVillages, recordVillage);
@@ -424,6 +898,10 @@ export function canEditRecordForProfile(
     accessMode?: AccessMode | null;
     assignedForms?: string[] | null;
     assignedThemes?: string[] | null;
+    viewForms?: string[] | null;
+    editForms?: string[] | null;
+    hiddenForms?: string[] | null;
+    canCreateTempForms?: boolean | null;
   } | null | undefined,
   record: {
     village?: string | null;
@@ -434,7 +912,7 @@ export function canEditRecordForProfile(
 ): boolean {
   if (!profile || !record) return false;
   if (isViewOnlyProfile(profile)) return false;
-  if (formKey && !canAccessForm(profile, formKey)) return false;
+  if (formKey && !canEditForm(profile, formKey)) return false;
   return canModifyRecord(
     profile.role,
     profile.uid,

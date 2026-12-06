@@ -70,6 +70,7 @@ import {
 import {
   MODULE_TO_FORM_KEY,
   canAccessForm,
+  canEditForm,
   canEditRecordForProfile,
   getRoleMetadata,
   isViewOnlyProfile,
@@ -870,6 +871,13 @@ export default function App() {
         );
         return;
       }
+      if (!canEditForm(profile, tabId)) {
+        showNotice(
+          'error',
+          'View-Only Form: Your Project Manager granted Form View access only for this form.'
+        );
+        return;
+      }
       if (!canEditRecordForProfile(profile, record, tabId)) {
         showNotice(
           'error',
@@ -890,7 +898,11 @@ export default function App() {
     }
 
     let restrictedProjectIds: Set<string> | null = null;
-    if (profile.role === 'project_manager' || profile.role === 'field_worker') {
+    if (
+      profile.role === 'project_manager' ||
+      profile.role === 'team_member' ||
+      profile.role === 'field_worker'
+    ) {
       const userEmail = profile.email.trim().toLowerCase();
       const assignedVillagesSet = new Set(
         (profile.assignedVillages || []).map((v) => v.trim().toLowerCase()).filter(Boolean)
@@ -1103,6 +1115,13 @@ export default function App() {
       );
       return;
     }
+    if (formKey && !canEditForm(profile, formKey)) {
+      showNotice(
+        'error',
+        'View-Only Form: You can view records on this form, but adding new entries is disabled.'
+      );
+      return;
+    }
     setSavingRecord(true);
     try {
       const scopedPayload = enrichRecordWithOrganization(
@@ -1152,6 +1171,13 @@ export default function App() {
       showNotice(
         'error',
         'Access restricted: This form is not assigned to your account.'
+      );
+      return;
+    }
+    if (formKey && !canEditForm(profile, formKey)) {
+      showNotice(
+        'error',
+        'View-Only Form: You can view records on this form, but editing entries is disabled.'
       );
       return;
     }
@@ -1569,7 +1595,28 @@ export default function App() {
   ] as const;
 
   const isViewOnly = isViewOnlyProfile(profile);
-  const effectiveHideEntryForm = isViewOnly ? true : hideEntryForm;
+  const allFormTabIds: ActiveTab[] = [
+    'directory',
+    'locationDirectory',
+    'cra',
+    'trainings',
+    'nutrition',
+    'convergence',
+    'sprinkler',
+    'ffs',
+    'vdc',
+    'cropDemo',
+    'waterBudget',
+    'netPlan',
+    'rainfall',
+    'dugwell',
+    'cropCutting',
+    'tempForms',
+  ];
+  const isCurrentFormViewOnly =
+    allFormTabIds.includes(activeTab) && !canEditForm(profile, activeTab);
+  const effectiveIsViewOnly = isViewOnly || isCurrentFormViewOnly;
+  const effectiveHideEntryForm = effectiveIsViewOnly ? true : hideEntryForm;
   const canOpenDirectory = canAccessForm(profile, 'directory');
   const canOpenLocationDirectory = canAccessForm(profile, 'locationDirectory');
   const canOpenTempForms = canAccessForm(profile, 'tempForms');
@@ -2150,10 +2197,12 @@ export default function App() {
               {activeTab === 'tempForms' && 'Temporary Data Collection Forms'}
               {activeTab === 'security' &&
                 (profile.role === 'project_manager'
-                  ? 'Team Members & Field Workers'
-                  : profile.role === 'state_incharge'
-                    ? 'Team Members, Roles & Audit Logs'
-                    : 'Security Levels, Users & Audit Logs')}
+                  ? 'Team Members (Level 2.1) & Field Workers'
+                  : profile.role === 'team_member'
+                    ? 'Field Workers Management (L2.1 Delegated)'
+                    : profile.role === 'state_incharge'
+                      ? 'Team Members, Roles & Audit Logs'
+                      : 'Security Levels, Users & Audit Logs')}
               {activeTab === 'cra' && 'Form 1: Climate Resilient Agriculture Activities'}
               {activeTab === 'trainings' && 'Form 2: Trainings & Meetings Record'}
               {activeTab === 'nutrition' && 'Form 3: Health & Nutrition Monitoring'}
@@ -2230,25 +2279,8 @@ export default function App() {
               </>
             )}
 
-            {!isViewOnly &&
-              ([
-                'directory',
-                'locationDirectory',
-                'cra',
-                'trainings',
-                'nutrition',
-                'convergence',
-                'sprinkler',
-                'ffs',
-                'vdc',
-                'cropDemo',
-                'waterBudget',
-                'netPlan',
-                'rainfall',
-                'dugwell',
-                'cropCutting',
-                'tempForms',
-              ] as ActiveTab[]).includes(activeTab) && (
+            {!effectiveIsViewOnly &&
+              allFormTabIds.includes(activeTab) && (
                 <>
                   <span className="h-4 w-px bg-slate-200" />
                   <button
@@ -2357,6 +2389,14 @@ export default function App() {
                 <Eye className="w-4 h-4 text-amber-600 shrink-0" />
                 <span>
                   <strong>View-Only Access:</strong> Your account is configured in read-only mode. You can view and explore authorized records, while adding, editing, or deleting entries is disabled.
+                </span>
+              </div>
+            )}
+            {!isViewOnly && isCurrentFormViewOnly && (
+              <div className="mb-4 px-4 py-2.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900 flex items-center gap-2.5">
+                <Eye className="w-4 h-4 text-sky-600 shrink-0" />
+                <span>
+                  <strong>View-Only Form (Level 2.1 Assignment):</strong> Your Project Manager has assigned <strong>Form View</strong> access for this form. You can browse all records here, while filling or editing is disabled.
                 </span>
               </div>
             )}
@@ -2503,7 +2543,7 @@ export default function App() {
                 selectedHeaderProjectId={selectedHeaderProjectId}
                 onFormsChanged={loadSidebarTempForms}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
               />
             )}
 
@@ -2514,7 +2554,7 @@ export default function App() {
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
               />
             )}
 
@@ -2531,7 +2571,7 @@ export default function App() {
                 }
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'directory' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2547,7 +2587,7 @@ export default function App() {
                 onExportCSV={() => handleExportCSV(orgScopedActivities, 'CRA_Activities_Form1')}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'cra' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2563,7 +2603,7 @@ export default function App() {
                 onExportCSV={() => handleExportCSV(orgScopedTrainings, 'Trainings_Meetings_Form2')}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'trainings' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2581,7 +2621,7 @@ export default function App() {
                 onExportCSV={() => handleExportCSV(orgScopedNutritionLogs, 'Health_Nutrition_Form3')}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'nutrition' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2597,7 +2637,7 @@ export default function App() {
                 onExportCSV={() => handleExportCSV(orgScopedConvergences, 'Convergences_Form4')}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'convergence' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2615,7 +2655,7 @@ export default function App() {
                 }
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'sprinkler' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2633,7 +2673,7 @@ export default function App() {
                 }
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'ffs' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2651,7 +2691,7 @@ export default function App() {
                 }
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'vdc' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2669,7 +2709,7 @@ export default function App() {
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'cropDemo' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2684,7 +2724,7 @@ export default function App() {
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'waterBudget' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2702,7 +2742,7 @@ export default function App() {
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'netPlan' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2719,7 +2759,7 @@ export default function App() {
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'rainfall' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
@@ -2736,7 +2776,7 @@ export default function App() {
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'dugwell' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
                 onOpenLocationDirectory={() => {
@@ -2758,7 +2798,7 @@ export default function App() {
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={isViewOnly ? undefined : showEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'cropCutting' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
                 onOpenLocationDirectory={() => {

@@ -135,6 +135,22 @@ service cloud.firestore {
       return isVerifiedUser() && userDocExists() && userDoc().isActive == true && userDoc().role == 'project_manager';
     }
 
+    function isTeamMember() {
+      return isVerifiedUser() && userDocExists() && userDoc().isActive == true && userDoc().role == 'team_member';
+    }
+
+    function teamMemberCanCreateFieldWorkers() {
+      return isTeamMember() && ('canCreateFieldWorkers' in userDoc()) && userDoc().canCreateFieldWorkers == true;
+    }
+
+    function teamMemberCanAssignFieldWorkerVillages() {
+      return isTeamMember() && ('canAssignVillagesToFieldWorkers' in userDoc()) && userDoc().canAssignVillagesToFieldWorkers == true;
+    }
+
+    function teamMemberCanManageFieldWorkers() {
+      return teamMemberCanCreateFieldWorkers() || teamMemberCanAssignFieldWorkerVillages();
+    }
+
     function isFieldWorker() {
       return isVerifiedUser() && userDocExists() && userDoc().isActive == true && userDoc().role == 'field_worker';
     }
@@ -148,13 +164,15 @@ service cloud.firestore {
     }
 
     function isDesignerRole() {
-      return isAdmin() || isProjectManager();
+      return isAdmin() || isStateIncharge() || isProjectManager() ||
+        (isTeamMember() && ('canCreateTempForms' in userDoc()) && userDoc().canCreateTempForms == true);
     }
 
     function canAssignProjectRole(targetRole) {
       return isAdmin() ||
-        (isStateIncharge() && targetRole in ['state_incharge', 'project_manager', 'field_worker']) ||
-        (isProjectManager() && targetRole == 'field_worker');
+        (isStateIncharge() && targetRole in ['state_incharge', 'project_manager', 'team_member', 'field_worker']) ||
+        (isProjectManager() && targetRole in ['team_member', 'field_worker']) ||
+        (teamMemberCanCreateFieldWorkers() && targetRole == 'field_worker');
     }
 
     function hasAssignedOrg() {
@@ -228,13 +246,40 @@ service cloud.firestore {
       );
     }
 
+    function isFormHiddenForUser(formKey) {
+      return userDocExists() &&
+        ('hiddenForms' in userDoc()) &&
+        (userDoc().hiddenForms is list) &&
+        (formKey in userDoc().hiddenForms);
+    }
+
     function canWriteForm(formKey) {
       return isBootstrappedOwner() || (
-        canWriteData() && (
-          !('assignedForms' in userDoc()) ||
-          !(userDoc().assignedForms is list) ||
-          userDoc().assignedForms.size() == 0 ||
-          formKey in userDoc().assignedForms
+        canWriteData() &&
+        !isFormHiddenForUser(formKey) &&
+        (
+          isAdmin() ||
+          (isTeamMember() && formKey == 'tempForms' && ('canCreateTempForms' in userDoc()) && userDoc().canCreateTempForms == true) ||
+          (
+            isTeamMember() &&
+            ('editForms' in userDoc()) &&
+            (userDoc().editForms is list) &&
+            userDoc().editForms.size() > 0 &&
+            formKey in userDoc().editForms
+          ) ||
+          (
+            (
+              !isTeamMember() || (
+                (!('editForms' in userDoc()) || !(userDoc().editForms is list) || userDoc().editForms.size() == 0) &&
+                (!('viewForms' in userDoc()) || !(userDoc().viewForms is list) || userDoc().viewForms.size() == 0)
+              )
+            ) && (
+              !('assignedForms' in userDoc()) ||
+              !(userDoc().assignedForms is list) ||
+              userDoc().assignedForms.size() == 0 ||
+              formKey in userDoc().assignedForms
+            )
+          )
         )
       );
     }
@@ -245,7 +290,7 @@ service cloud.firestore {
         hasOrgScope(data) &&
         hasProjectScope(data) &&
         hasEditVillageScope(data.village) &&
-        (isManagerOrAbove() || (isFieldWorker() && (
+        (isManagerOrAbove() || isTeamMember() || (isFieldWorker() && (
           userDoc().assignedVillages.size() > 0 ||
           data.createdByUid == request.auth.uid
         )));
@@ -261,12 +306,25 @@ service cloud.firestore {
     function stateInchargeCanManagePayload(data) {
       return isStateIncharge() &&
         canWriteData() &&
-        data.role in ['state_incharge', 'project_manager', 'field_worker'] &&
+        data.role in ['state_incharge', 'project_manager', 'team_member', 'field_worker'] &&
         hasOrgScope(data);
     }
 
-    function pmCanManageFieldWorkerPayload(data) {
+    function pmCanManageSubordinatePayload(data) {
       return isProjectManager() &&
+        canWriteData() &&
+        data.role in ['team_member', 'field_worker'] &&
+        hasOrgScope(data) &&
+        (!hasAssignedProjects() || (
+          ('assignedProjectIds' in data) &&
+          data.assignedProjectIds is list &&
+          data.assignedProjectIds.size() > 0 &&
+          data.assignedProjectIds.hasOnly(userDoc().assignedProjectIds)
+        ));
+    }
+
+    function teamMemberCanCreateFieldWorkerPayload(data) {
+      return teamMemberCanCreateFieldWorkers() &&
         canWriteData() &&
         data.role == 'field_worker' &&
         hasOrgScope(data) &&
@@ -279,7 +337,7 @@ service cloud.firestore {
     }
 
     function isValidRole(r) {
-      return r is string && r in ['admin', 'state_incharge', 'project_manager', 'field_worker'];
+      return r is string && r in ['admin', 'state_incharge', 'project_manager', 'team_member', 'field_worker'];
     }
 
     function isValidAccessMode(mode) {
@@ -299,6 +357,13 @@ service cloud.firestore {
         (!('accessMode' in data) || data.accessMode == 'edit') &&
         (!('assignedForms' in data) || data.assignedForms.size() == 0) &&
         (!('assignedThemes' in data) || data.assignedThemes.size() == 0) &&
+        (!('viewForms' in data) || data.viewForms.size() == 0) &&
+        (!('editForms' in data) || data.editForms.size() == 0) &&
+        (!('hiddenForms' in data) || data.hiddenForms.size() == 0) &&
+        (!('canCreateTempForms' in data) || data.canCreateTempForms == false) &&
+        (!('canCreateFieldWorkers' in data) || data.canCreateFieldWorkers == false) &&
+        (!('canAssignVillagesToFieldWorkers' in data) || data.canAssignVillagesToFieldWorkers == false) &&
+        (!('workAssignmentRows' in data) || data.workAssignmentRows.size() == 0) &&
         (!('hasOwnAdminAccount' in data) || data.hasOwnAdminAccount == true) &&
         (!('activeAccountMode' in data) || data.activeAccountMode == 'own_admin') &&
         (!('ownerAdminUid' in data) || data.ownerAdminUid == request.auth.uid);
@@ -314,6 +379,12 @@ service cloud.firestore {
       return arr is list &&
         arr.size() <= 30 &&
         (arr.size() == 0 || isBoundedString(arr[0], 1, 100));
+    }
+
+    function isValidWorkAssignmentRows(arr) {
+      return arr is list &&
+        arr.size() <= 20 &&
+        (arr.size() == 0 || arr[0] is map);
     }
 
     function isBoundedString(val, minLen, maxLen) {
@@ -382,6 +453,27 @@ service cloud.firestore {
           get(invPath).data.assignedThemes == null ||
           get(invPath).data.assignedThemes.size() == 0 ||
           (('assignedThemes' in data) && data.assignedThemes == get(invPath).data.assignedThemes)) &&
+        (!('viewForms' in get(invPath).data) ||
+          get(invPath).data.viewForms == null ||
+          get(invPath).data.viewForms.size() == 0 ||
+          (('viewForms' in data) && data.viewForms == get(invPath).data.viewForms)) &&
+        (!('editForms' in get(invPath).data) ||
+          get(invPath).data.editForms == null ||
+          get(invPath).data.editForms.size() == 0 ||
+          (('editForms' in data) && data.editForms == get(invPath).data.editForms)) &&
+        (!('hiddenForms' in get(invPath).data) ||
+          get(invPath).data.hiddenForms == null ||
+          get(invPath).data.hiddenForms.size() == 0 ||
+          (('hiddenForms' in data) && data.hiddenForms == get(invPath).data.hiddenForms)) &&
+        (!('canCreateTempForms' in data) ||
+          data.canCreateTempForms == false ||
+          (('canCreateTempForms' in get(invPath).data) && get(invPath).data.canCreateTempForms == true)) &&
+        (!('canCreateFieldWorkers' in data) ||
+          data.canCreateFieldWorkers == false ||
+          (('canCreateFieldWorkers' in get(invPath).data) && get(invPath).data.canCreateFieldWorkers == true)) &&
+        (!('canAssignVillagesToFieldWorkers' in data) ||
+          data.canAssignVillagesToFieldWorkers == false ||
+          (('canAssignVillagesToFieldWorkers' in get(invPath).data) && get(invPath).data.canAssignVillagesToFieldWorkers == true)) &&
         (((!('organizationId' in get(invPath).data) || get(invPath).data.organizationId == null) &&
           (!('organizationId' in data) || data.organizationId == null)) ||
           (('organizationId' in get(invPath).data) &&
@@ -411,6 +503,9 @@ service cloud.firestore {
         data.keys().hasOnly([
           'uid', 'email', 'displayName', 'mobileNo', 'photoUrl', 'role',
           'accessMode', 'assignedForms', 'assignedThemes',
+          'viewForms', 'editForms', 'hiddenForms',
+          'canCreateTempForms', 'canCreateFieldWorkers',
+          'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
           'organizationId', 'organizationName', 'assignedProjectIds',
           'stateName', 'districtName', 'assignedVillages',
           'hasOwnAdminAccount', 'activeAccountMode', 'ownerAdminUid',
@@ -426,6 +521,13 @@ service cloud.firestore {
         (!('accessMode' in data) || isValidAccessMode(data.accessMode)) &&
         (!('assignedForms' in data) || isValidFormsList(data.assignedForms)) &&
         (!('assignedThemes' in data) || isValidThemesList(data.assignedThemes)) &&
+        (!('viewForms' in data) || isValidFormsList(data.viewForms)) &&
+        (!('editForms' in data) || isValidFormsList(data.editForms)) &&
+        (!('hiddenForms' in data) || isValidFormsList(data.hiddenForms)) &&
+        (!('canCreateTempForms' in data) || data.canCreateTempForms is bool) &&
+        (!('canCreateFieldWorkers' in data) || data.canCreateFieldWorkers is bool) &&
+        (!('canAssignVillagesToFieldWorkers' in data) || data.canAssignVillagesToFieldWorkers is bool) &&
+        (!('workAssignmentRows' in data) || isValidWorkAssignmentRows(data.workAssignmentRows)) &&
         isOptionalBoundedString(data, 'organizationId', 128) &&
         isOptionalBoundedString(data, 'organizationName', 200) &&
         (!('assignedProjectIds' in data) || isValidProjectIdsList(data.assignedProjectIds)) &&
@@ -449,6 +551,9 @@ service cloud.firestore {
         data.keys().hasOnly([
           'email', 'displayName', 'role',
           'accessMode', 'assignedForms', 'assignedThemes',
+          'viewForms', 'editForms', 'hiddenForms',
+          'canCreateTempForms', 'canCreateFieldWorkers',
+          'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
           'organizationId', 'organizationName',
           'assignedProjectIds', 'stateName', 'districtName', 'assignedVillages',
           'invitedByUid', 'ownerAdminUid', 'createdAt', 'updatedAt'
@@ -460,6 +565,13 @@ service cloud.firestore {
         (!('accessMode' in data) || isValidAccessMode(data.accessMode)) &&
         (!('assignedForms' in data) || isValidFormsList(data.assignedForms)) &&
         (!('assignedThemes' in data) || isValidThemesList(data.assignedThemes)) &&
+        (!('viewForms' in data) || isValidFormsList(data.viewForms)) &&
+        (!('editForms' in data) || isValidFormsList(data.editForms)) &&
+        (!('hiddenForms' in data) || isValidFormsList(data.hiddenForms)) &&
+        (!('canCreateTempForms' in data) || data.canCreateTempForms is bool) &&
+        (!('canCreateFieldWorkers' in data) || data.canCreateFieldWorkers is bool) &&
+        (!('canAssignVillagesToFieldWorkers' in data) || data.canAssignVillagesToFieldWorkers is bool) &&
+        (!('workAssignmentRows' in data) || isValidWorkAssignmentRows(data.workAssignmentRows)) &&
         isOptionalBoundedString(data, 'organizationId', 128) &&
         isOptionalBoundedString(data, 'organizationName', 200) &&
         (!('assignedProjectIds' in data) || isValidProjectIdsList(data.assignedProjectIds)) &&
@@ -1086,6 +1198,9 @@ service cloud.firestore {
         data.keys().hasOnly([
           'projectId', 'memberName', 'memberEmail', 'role',
           'accessMode', 'assignedForms', 'assignedThemes',
+          'viewForms', 'editForms', 'hiddenForms',
+          'canCreateTempForms', 'canCreateFieldWorkers',
+          'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
           'assignedTehsil', 'assignedBlock', 'assignedCluster',
           'assignedVillage', 'assignedVillages', 'districtName', 'blockName', 'villageName',
           'createdByUid', 'createdByEmail', 'assignedByUid',
@@ -1098,6 +1213,13 @@ service cloud.firestore {
         (!('accessMode' in data) || isValidAccessMode(data.accessMode)) &&
         (!('assignedForms' in data) || isValidFormsList(data.assignedForms)) &&
         (!('assignedThemes' in data) || isValidThemesList(data.assignedThemes)) &&
+        (!('viewForms' in data) || isValidFormsList(data.viewForms)) &&
+        (!('editForms' in data) || isValidFormsList(data.editForms)) &&
+        (!('hiddenForms' in data) || isValidFormsList(data.hiddenForms)) &&
+        (!('canCreateTempForms' in data) || data.canCreateTempForms is bool) &&
+        (!('canCreateFieldWorkers' in data) || data.canCreateFieldWorkers is bool) &&
+        (!('canAssignVillagesToFieldWorkers' in data) || data.canAssignVillagesToFieldWorkers is bool) &&
+        (!('workAssignmentRows' in data) || isValidWorkAssignmentRows(data.workAssignmentRows)) &&
         isBoundedString(data.assignedTehsil, 0, 120) &&
         isBoundedString(data.assignedBlock, 0, 120) &&
         isBoundedString(data.assignedCluster, 0, 120) &&
@@ -1195,11 +1317,14 @@ service cloud.firestore {
     // 1. Users & RBAC Profiles (Pillar 6: PII Isolated to Self or Own-Admin Tenant Staff)
     match /users/{userId} {
       allow get: if isVerifiedUser() && isValidId(userId) && (
-        userId == request.auth.uid || (isManagerOrAbove() && hasTenantUserScope(existing()))
+        userId == request.auth.uid ||
+        (isManagerOrAbove() && hasTenantUserScope(existing())) ||
+        (teamMemberCanManageFieldWorkers() && hasTenantUserScope(existing()) && existing().role == 'field_worker' && hasOrgScope(existing()))
       );
       allow list: if isVerifiedUser() && (
         resource.data.uid == request.auth.uid ||
-        (isManagerOrAbove() && ('ownerAdminUid' in resource.data) && resource.data.ownerAdminUid == userTenantAdminUid())
+        (isManagerOrAbove() && ('ownerAdminUid' in resource.data) && resource.data.ownerAdminUid == userTenantAdminUid()) ||
+        (teamMemberCanManageFieldWorkers() && ('ownerAdminUid' in resource.data) && resource.data.ownerAdminUid == userTenantAdminUid() && resource.data.role == 'field_worker')
       );
       allow create: if isVerifiedUser() &&
         isValidId(userId) &&
@@ -1230,6 +1355,9 @@ service cloud.firestore {
             incoming().ownerAdminUid == userTenantAdminUid() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'role', 'accessMode', 'assignedForms', 'assignedThemes',
+              'viewForms', 'editForms', 'hiddenForms',
+              'canCreateTempForms', 'canCreateFieldWorkers',
+              'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
               'organizationId', 'organizationName', 'assignedProjectIds',
               'stateName', 'districtName', 'assignedVillages',
               'isActive', 'displayName', 'mobileNo', 'activeAccountMode',
@@ -1245,6 +1373,9 @@ service cloud.firestore {
             incoming().ownerAdminUid == userTenantAdminUid() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'role', 'accessMode', 'assignedForms', 'assignedThemes',
+              'viewForms', 'editForms', 'hiddenForms',
+              'canCreateTempForms', 'canCreateFieldWorkers',
+              'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
               'organizationId', 'organizationName', 'assignedProjectIds',
               'stateName', 'districtName', 'assignedVillages',
               'isActive', 'displayName', 'activeAccountMode',
@@ -1252,16 +1383,41 @@ service cloud.firestore {
             ])) ||
           (isProjectManager() &&
             hasTenantUserScope(existing()) &&
+            existing().role in ['team_member', 'field_worker'] &&
+            hasOrgScope(existing()) &&
+            pmCanManageSubordinatePayload(incoming()) &&
+            ('ownerAdminUid' in incoming()) &&
+            incoming().ownerAdminUid == userTenantAdminUid() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'displayName', 'accessMode', 'assignedForms', 'assignedThemes',
+              'viewForms', 'editForms', 'hiddenForms',
+              'canCreateTempForms', 'canCreateFieldWorkers',
+              'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
+              'organizationId', 'organizationName', 'assignedProjectIds',
+              'assignedVillages', 'stateName', 'districtName', 'isActive',
+              'activeAccountMode', 'ownerAdminUid', 'updatedAt'
+            ])) ||
+          (teamMemberCanCreateFieldWorkers() &&
+            hasTenantUserScope(existing()) &&
             existing().role == 'field_worker' &&
             hasOrgScope(existing()) &&
-            pmCanManageFieldWorkerPayload(incoming()) &&
+            teamMemberCanCreateFieldWorkerPayload(incoming()) &&
             ('ownerAdminUid' in incoming()) &&
             incoming().ownerAdminUid == userTenantAdminUid() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'accessMode', 'assignedForms', 'assignedThemes',
               'organizationId', 'organizationName', 'assignedProjectIds',
-              'assignedVillages', 'stateName', 'districtName', 'isActive',
-              'activeAccountMode', 'ownerAdminUid', 'updatedAt'
+              'assignedVillages', 'stateName', 'districtName',
+              'ownerAdminUid', 'updatedAt'
+            ])) ||
+          (teamMemberCanAssignFieldWorkerVillages() &&
+            canWriteData() &&
+            hasTenantUserScope(existing()) &&
+            existing().role == 'field_worker' &&
+            hasOrgScope(existing()) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'assignedVillages', 'updatedAt'
             ])) ||
           (userId == request.auth.uid &&
             existing().isActive == true &&
@@ -1285,6 +1441,9 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'mobileNo', 'stateName', 'districtName',
               'role', 'accessMode', 'assignedForms', 'assignedThemes',
+              'viewForms', 'editForms', 'hiddenForms',
+              'canCreateTempForms', 'canCreateFieldWorkers',
+              'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
               'organizationId', 'organizationName', 'assignedProjectIds',
               'assignedVillages', 'hasOwnAdminAccount', 'activeAccountMode',
               'ownerAdminUid', 'lastLoginAt', 'updatedAt'
@@ -1305,11 +1464,13 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(emailKey) && (
         emailToKey(request.auth.token.email) == emailKey ||
         (isAdminOrStateIncharge() && hasTenantInvitationScope(existing())) ||
-        (isProjectManager() && hasTenantInvitationScope(existing()) && existing().role == 'field_worker' && hasOrgScope(existing()))
+        (isProjectManager() && hasTenantInvitationScope(existing()) && existing().role in ['team_member', 'field_worker'] && hasOrgScope(existing())) ||
+        (teamMemberCanManageFieldWorkers() && hasTenantInvitationScope(existing()) && existing().role == 'field_worker' && hasOrgScope(existing()))
       );
       allow list: if isVerifiedUser() && (
         (isAdminOrStateIncharge() && hasTenantInvitationListScope(resource.data)) ||
-        (isProjectManager() && hasTenantInvitationListScope(resource.data) && resource.data.role == 'field_worker')
+        (isProjectManager() && hasTenantInvitationListScope(resource.data) && resource.data.role in ['team_member', 'field_worker']) ||
+        (teamMemberCanManageFieldWorkers() && hasTenantInvitationListScope(resource.data) && resource.data.role == 'field_worker')
       );
       allow create: if isVerifiedUser() &&
         isValidId(emailKey) &&
@@ -1321,7 +1482,8 @@ service cloud.firestore {
         (
           (isAdmin() && canWriteData()) ||
           stateInchargeCanManagePayload(incoming()) ||
-          pmCanManageFieldWorkerPayload(incoming())
+          pmCanManageSubordinatePayload(incoming()) ||
+          teamMemberCanCreateFieldWorkerPayload(incoming())
         );
       allow update: if isVerifiedUser() &&
         isValidId(emailKey) &&
@@ -1330,29 +1492,51 @@ service cloud.firestore {
         preservesTenantScope() &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'role', 'accessMode', 'assignedForms', 'assignedThemes',
-          'organizationId', 'organizationName',
-          'assignedProjectIds', 'stateName', 'districtName',
-          'assignedVillages', 'invitedByUid', 'ownerAdminUid', 'updatedAt'
-        ]) &&
         (
-          (isAdmin() && canWriteData()) ||
-          (isStateIncharge() &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'accessMode', 'assignedForms', 'assignedThemes',
+              'viewForms', 'editForms', 'hiddenForms',
+              'canCreateTempForms', 'canCreateFieldWorkers',
+              'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
+              'organizationId', 'organizationName',
+              'assignedProjectIds', 'stateName', 'districtName',
+              'assignedVillages', 'invitedByUid', 'ownerAdminUid', 'updatedAt'
+            ]) &&
+            (
+              (isAdmin() && canWriteData()) ||
+              (isStateIncharge() &&
+                canWriteData() &&
+                existing().role != 'admin' &&
+                hasOrgScope(existing()) &&
+                stateInchargeCanManagePayload(incoming())) ||
+              (isProjectManager() &&
+                existing().role in ['team_member', 'field_worker'] &&
+                hasOrgScope(existing()) &&
+                pmCanManageSubordinatePayload(incoming())) ||
+              (teamMemberCanCreateFieldWorkers() &&
+                existing().role == 'field_worker' &&
+                hasOrgScope(existing()) &&
+                teamMemberCanCreateFieldWorkerPayload(incoming()))
+            )
+          ) ||
+          (
+            teamMemberCanAssignFieldWorkerVillages() &&
             canWriteData() &&
-            existing().role != 'admin' &&
-            hasOrgScope(existing()) &&
-            stateInchargeCanManagePayload(incoming())) ||
-          (isProjectManager() &&
             existing().role == 'field_worker' &&
             hasOrgScope(existing()) &&
-            pmCanManageFieldWorkerPayload(incoming()))
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'assignedVillages', 'updatedAt'
+            ])
+          )
         );
       allow delete: if isVerifiedUser() && isValidId(emailKey) && (
         emailToKey(request.auth.token.email) == emailKey ||
         (isAdmin() && canWriteData() && hasTenantInvitationScope(existing())) ||
         (isStateIncharge() && canWriteData() && hasTenantInvitationScope(existing()) && existing().role != 'admin' && hasOrgScope(existing())) ||
-        (isProjectManager() && canWriteData() && hasTenantInvitationScope(existing()) && existing().role == 'field_worker' && hasOrgScope(existing()))
+        (isProjectManager() && canWriteData() && hasTenantInvitationScope(existing()) && existing().role in ['team_member', 'field_worker'] && hasOrgScope(existing())) ||
+        (teamMemberCanCreateFieldWorkers() && canWriteData() && hasTenantInvitationScope(existing()) && existing().role == 'field_worker' && hasOrgScope(existing()))
       );
     }
 
@@ -2239,15 +2423,16 @@ service cloud.firestore {
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
       }
 
-      // Pillar 1 Master Gate: Team subcollection (contains staff emails -> restricted to Manager+ in own tenant)
+      // Pillar 1 Master Gate: Team subcollection (contains staff emails -> restricted to Manager+ or delegated L2.1 Team Member in own tenant)
       match /team/{memberId} {
         allow get: if isVerifiedUser() && isValidId(projectId) && isValidId(memberId) &&
-          isManagerOrAbove() &&
+          (isManagerOrAbove() || teamMemberCanManageFieldWorkers()) &&
           isAssignedProject(projectId) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
           hasTenantScope(get(/databases/$(database)/documents/projects/$(projectId)).data) &&
           hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
-        allow list: if isVerifiedUser() && isValidId(projectId) && isManagerOrAbove() &&
+        allow list: if isVerifiedUser() && isValidId(projectId) &&
+          (isManagerOrAbove() || teamMemberCanManageFieldWorkers()) &&
           resource.data.projectId == projectId &&
           isAssignedProject(projectId) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
@@ -2260,7 +2445,7 @@ service cloud.firestore {
           incoming().assignedByUid == request.auth.uid &&
           incoming().createdAt == request.time &&
           (!('updatedAt' in incoming()) || incoming().updatedAt == request.time) &&
-          isManagerOrAbove() &&
+          (isManagerOrAbove() || teamMemberCanCreateFieldWorkers()) &&
           canWriteData() &&
           isAssignedProject(projectId) &&
           canAssignProjectRole(incoming().role) &&
@@ -2275,18 +2460,44 @@ service cloud.firestore {
           incoming().assignedByUid == existing().assignedByUid &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'role', 'accessMode', 'assignedForms', 'assignedThemes',
-            'assignedTehsil', 'assignedBlock', 'assignedCluster',
-            'assignedVillage', 'assignedVillages', 'updatedAt'
-          ]) &&
-          isManagerOrAbove() &&
           canWriteData() &&
           isAssignedProject(projectId) &&
-          canAssignProjectRole(incoming().role) &&
           exists(/databases/$(database)/documents/projects/$(projectId)) &&
           hasTenantScope(get(/databases/$(database)/documents/projects/$(projectId)).data) &&
-          hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data);
+          hasOrgScope(get(/databases/$(database)/documents/projects/$(projectId)).data) &&
+          (
+            (
+              isManagerOrAbove() &&
+              canAssignProjectRole(incoming().role) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'role', 'accessMode', 'assignedForms', 'assignedThemes',
+                'viewForms', 'editForms', 'hiddenForms',
+                'canCreateTempForms', 'canCreateFieldWorkers',
+                'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
+                'assignedTehsil', 'assignedBlock', 'assignedCluster',
+                'assignedVillage', 'assignedVillages', 'updatedAt'
+              ])
+            ) ||
+            (
+              teamMemberCanCreateFieldWorkers() &&
+              existing().role == 'field_worker' &&
+              incoming().role == 'field_worker' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'accessMode', 'assignedForms', 'assignedThemes',
+                'assignedTehsil', 'assignedBlock', 'assignedCluster',
+                'assignedVillage', 'assignedVillages', 'updatedAt'
+              ])
+            ) ||
+            (
+              teamMemberCanAssignFieldWorkerVillages() &&
+              existing().role == 'field_worker' &&
+              incoming().role == existing().role &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'assignedTehsil', 'assignedBlock', 'assignedCluster',
+                'assignedVillage', 'assignedVillages', 'updatedAt'
+              ])
+            )
+          );
         allow delete: if isVerifiedUser() && isValidId(projectId) && isValidId(memberId) &&
           isManagerOrAbove() &&
           canWriteData() &&
@@ -2301,7 +2512,7 @@ service cloud.firestore {
     match /custom_forms/{formId} {
       allow get: if isVerifiedUser() && isValidId(formId) && isActiveUser() &&
         hasTenantScope(existing()) && hasOrgScope(existing()) && hasProjectScope(existing()) && (
-          isManagerOrAbove() ||
+          isDesignerRole() ||
           (existing().isActive == true && (!('isArchived' in existing()) || existing().isArchived == false))
         );
       allow list: if isVerifiedUser() && isActiveUser() && (

@@ -3,9 +3,23 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { AccessMode, SecurityRole, RolePermissions } from './lib/roles';
+import type {
+  AccessMode,
+  SecurityRole,
+  RolePermissions,
+  TeamWorkAssignmentRow,
+  TeamWorkCapabilities,
+  TeamWorkAssignmentPayload,
+} from './lib/roles';
 
-export type { AccessMode, SecurityRole, RolePermissions };
+export type {
+  AccessMode,
+  SecurityRole,
+  RolePermissions,
+  TeamWorkAssignmentRow,
+  TeamWorkCapabilities,
+  TeamWorkAssignmentPayload,
+};
 
 export type VillageType = string;
 
@@ -49,6 +63,13 @@ export interface UserProfile {
   accessMode?: AccessMode;
   assignedForms?: string[];
   assignedThemes?: string[];
+  viewForms?: string[];
+  editForms?: string[];
+  hiddenForms?: string[];
+  canCreateTempForms?: boolean;
+  canCreateFieldWorkers?: boolean;
+  canAssignVillagesToFieldWorkers?: boolean;
+  workAssignmentRows?: TeamWorkAssignmentRow[];
   organizationId?: string | null;
   organizationName?: string | null;
   assignedProjectIds?: string[];
@@ -71,6 +92,13 @@ export interface RoleInvitation {
   accessMode?: AccessMode;
   assignedForms?: string[];
   assignedThemes?: string[];
+  viewForms?: string[];
+  editForms?: string[];
+  hiddenForms?: string[];
+  canCreateTempForms?: boolean;
+  canCreateFieldWorkers?: boolean;
+  canAssignVillagesToFieldWorkers?: boolean;
+  workAssignmentRows?: TeamWorkAssignmentRow[];
   organizationId?: string | null;
   organizationName?: string | null;
   assignedProjectIds?: string[];
@@ -184,6 +212,13 @@ export interface ProjectTeamMember {
   accessMode?: AccessMode;
   assignedForms?: string[];
   assignedThemes?: string[];
+  viewForms?: string[];
+  editForms?: string[];
+  hiddenForms?: string[];
+  canCreateTempForms?: boolean;
+  canCreateFieldWorkers?: boolean;
+  canAssignVillagesToFieldWorkers?: boolean;
+  workAssignmentRows?: TeamWorkAssignmentRow[];
   assignedTehsil: string;
   assignedBlock: string;
   assignedCluster: string;

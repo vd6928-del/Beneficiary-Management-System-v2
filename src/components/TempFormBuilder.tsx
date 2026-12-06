@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
+import { canEditForm } from '../lib/roles';
 import { downloadCSV } from '../utils';
 import {
   createOrgMatchContext,
@@ -110,11 +111,12 @@ export default function TempFormBuilder({
       : null;
   const tenantAdminUid = profile ? resolveTenantAdminUid(profile) : '';
   const restrictSubsToOwnUid =
-    profile?.role === 'field_worker' &&
+    (profile?.role === 'field_worker' || profile?.role === 'team_member') &&
     !lockedOrgId &&
     (!userAssignedProjectIds || userAssignedProjectIds.length === 0);
   const canDesign = Boolean(permissions?.canDesignTempForms);
-  const canCreateEntry = Boolean(permissions?.canCreateRecords);
+  const canCreateEntry =
+    Boolean(permissions?.canCreateRecords) && canEditForm(profile, 'tempForms');
   const canExport = Boolean(permissions?.canExportData);
 
   const [forms, setForms] = useState<CustomForm[]>([]);
@@ -1276,7 +1278,7 @@ export default function TempFormBuilder({
             <p className="text-xs text-slate-500 mt-1">
               {canDesign
                 ? 'Design custom temporary survey or field data collection forms on the fly, link them to projects, and collect live entries from field teams.'
-                : 'Fill and submit active temporary data collection forms assigned by your Project Manager or Administrator.'}
+                : 'View or fill active temporary data collection forms assigned by your State Incharge, Project Manager, Team Member (L2.1), or Administrator.'}
             </p>
           </div>
         </div>

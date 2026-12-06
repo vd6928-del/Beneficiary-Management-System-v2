@@ -254,11 +254,23 @@ export function TeamPermissionBadges({
   accessMode,
   assignedForms,
   assignedThemes,
+  viewForms,
+  editForms,
+  hiddenForms,
+  canCreateTempForms,
+  canCreateFieldWorkers,
+  canAssignVillagesToFieldWorkers,
 }: {
   role: string;
   accessMode?: AccessMode | null;
   assignedForms?: string[] | null;
   assignedThemes?: string[] | null;
+  viewForms?: string[] | null;
+  editForms?: string[] | null;
+  hiddenForms?: string[] | null;
+  canCreateTempForms?: boolean | null;
+  canCreateFieldWorkers?: boolean | null;
+  canAssignVillagesToFieldWorkers?: boolean | null;
 }) {
   if (role === 'admin') {
     return (
@@ -271,6 +283,9 @@ export function TeamPermissionBadges({
   const isViewOnly = accessMode === 'view_only';
   const formKeys = Array.isArray(assignedForms) ? assignedForms.filter(Boolean) : [];
   const themeIds = Array.isArray(assignedThemes) ? assignedThemes.filter(Boolean) : [];
+  const viewList = Array.isArray(viewForms) ? viewForms.filter(Boolean) : [];
+  const editList = Array.isArray(editForms) ? editForms.filter(Boolean) : [];
+  const hideList = Array.isArray(hiddenForms) ? hiddenForms.filter(Boolean) : [];
 
   const formNames = formKeys.map(
     (k) => ASSIGNABLE_FORMS.find((f) => f.key === k)?.shortLabel || k
@@ -281,6 +296,79 @@ export function TeamPermissionBadges({
         (c) => c.id === id || c.label.toLowerCase() === id.toLowerCase()
       )?.label || id
   );
+
+  if (role === 'team_member') {
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-sky-50 text-sky-800 border-sky-200"
+          title={
+            viewList.length > 0
+              ? `View Forms: ${viewList.map((k) => ASSIGNABLE_FORMS.find((f) => f.key === k)?.shortLabel || k).join(', ')}`
+              : 'All Visible Forms'
+          }
+        >
+          <Eye className="w-2.5 h-2.5" />
+          View: {viewList.length > 0 ? `${viewList.length}` : 'All'}
+        </span>
+        <span
+          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+            editList.length > 0 || !isViewOnly
+              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+              : 'bg-amber-50 text-amber-800 border-amber-200'
+          }`}
+          title={
+            editList.length > 0
+              ? `Edit/Fill Forms: ${editList.map((k) => ASSIGNABLE_FORMS.find((f) => f.key === k)?.shortLabel || k).join(', ')}`
+              : isViewOnly
+                ? 'View Only'
+                : 'Edit Enabled'
+          }
+        >
+          <Edit3 className="w-2.5 h-2.5" />
+          Edit/Fill: {editList.length > 0 ? `${editList.length}` : isViewOnly ? '0' : 'All'}
+        </span>
+        {hideList.length > 0 && (
+          <span
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-rose-50 text-rose-700 border-rose-200"
+            title={`Hidden Forms: ${hideList.map((k) => ASSIGNABLE_FORMS.find((f) => f.key === k)?.shortLabel || k).join(', ')}`}
+          >
+            Hidden: {hideList.length}
+          </span>
+        )}
+        <span
+          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+            themeIds.length > 0
+              ? 'bg-purple-50 text-purple-700 border-purple-200'
+              : 'bg-slate-50 text-slate-600 border-slate-200'
+          }`}
+          title={themeNames.length > 0 ? `Assigned Themes: ${themeNames.join(', ')}` : 'All Themes'}
+        >
+          <Layers className="w-2.5 h-2.5 shrink-0" />
+          {themeIds.length === 0
+            ? 'All Themes'
+            : themeIds.length === 1
+              ? themeNames[0]
+              : `${themeIds.length} Themes`}
+        </span>
+        {canCreateTempForms && (
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold bg-indigo-50 text-indigo-700 border-indigo-200">
+            + Temp Form
+          </span>
+        )}
+        {canCreateFieldWorkers && (
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold bg-teal-50 text-teal-700 border-teal-200">
+            + Create FW
+          </span>
+        )}
+        {canAssignVillagesToFieldWorkers && (
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold bg-amber-50 text-amber-800 border-amber-200">
+            + Assign Village FW
+          </span>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">

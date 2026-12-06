@@ -31,8 +31,10 @@ import {
 import {
   isValidAccessMode,
   isValidSecurityRole,
+  sanitizeWorkAssignmentRows,
   type AccessMode,
   type SecurityRole,
+  type TeamWorkAssignmentRow,
 } from '../lib/roles';
 import { type AuditLogEntry, type RoleInvitation, type UserProfile } from '../types';
 
@@ -181,6 +183,36 @@ function serializeUser(id: string, data: Record<string, any>): DbUser {
         : Array.isArray(data.assignedThemes)
           ? sanitizeThemesList(data.assignedThemes)
           : [],
+    viewForms:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(data.viewForms)
+          ? sanitizeFormsList(data.viewForms)
+          : [],
+    editForms:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(data.editForms)
+          ? sanitizeFormsList(data.editForms)
+          : [],
+    hiddenForms:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(data.hiddenForms)
+          ? sanitizeFormsList(data.hiddenForms)
+          : [],
+    canCreateTempForms:
+      safeRole === 'team_member' ? Boolean(data.canCreateTempForms) : false,
+    canCreateFieldWorkers:
+      safeRole === 'team_member' ? Boolean(data.canCreateFieldWorkers) : false,
+    canAssignVillagesToFieldWorkers:
+      safeRole === 'team_member'
+        ? Boolean(data.canAssignVillagesToFieldWorkers)
+        : false,
+    workAssignmentRows:
+      safeRole === 'team_member' && Array.isArray(data.workAssignmentRows)
+        ? sanitizeWorkAssignmentRows(data.workAssignmentRows)
+        : [],
     organizationId:
       typeof data.organizationId === 'string' && data.organizationId.trim()
         ? data.organizationId.trim()
@@ -233,6 +265,36 @@ function serializeInvitation(id: string, data: Record<string, any>): RoleInvitat
         : Array.isArray(data.assignedThemes)
           ? sanitizeThemesList(data.assignedThemes)
           : [],
+    viewForms:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(data.viewForms)
+          ? sanitizeFormsList(data.viewForms)
+          : [],
+    editForms:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(data.editForms)
+          ? sanitizeFormsList(data.editForms)
+          : [],
+    hiddenForms:
+      safeRole === 'admin'
+        ? []
+        : Array.isArray(data.hiddenForms)
+          ? sanitizeFormsList(data.hiddenForms)
+          : [],
+    canCreateTempForms:
+      safeRole === 'team_member' ? Boolean(data.canCreateTempForms) : false,
+    canCreateFieldWorkers:
+      safeRole === 'team_member' ? Boolean(data.canCreateFieldWorkers) : false,
+    canAssignVillagesToFieldWorkers:
+      safeRole === 'team_member'
+        ? Boolean(data.canAssignVillagesToFieldWorkers)
+        : false,
+    workAssignmentRows:
+      safeRole === 'team_member' && Array.isArray(data.workAssignmentRows)
+        ? sanitizeWorkAssignmentRows(data.workAssignmentRows)
+        : [],
     organizationId:
       typeof data.organizationId === 'string' && data.organizationId.trim()
         ? data.organizationId.trim()
@@ -390,6 +452,13 @@ export async function createOrActivateOwnAdminAccount(params: {
         accessMode: 'edit',
         assignedForms: [],
         assignedThemes: [],
+        viewForms: [],
+        editForms: [],
+        hiddenForms: [],
+        canCreateTempForms: false,
+        canCreateFieldWorkers: false,
+        canAssignVillagesToFieldWorkers: false,
+        workAssignmentRows: [],
         organizationId: null,
         organizationName: null,
         assignedProjectIds: [],
@@ -415,6 +484,13 @@ export async function createOrActivateOwnAdminAccount(params: {
       accessMode: 'edit',
       assignedForms: [],
       assignedThemes: [],
+      viewForms: [],
+      editForms: [],
+      hiddenForms: [],
+      canCreateTempForms: false,
+      canCreateFieldWorkers: false,
+      canAssignVillagesToFieldWorkers: false,
+      workAssignmentRows: [],
       organizationId: null,
       organizationName: null,
       assignedProjectIds: [],
@@ -455,6 +531,16 @@ export async function createOrActivateAssignedRoleAccount(params: {
     role === 'admin' ? 'edit' : sanitizeAccessMode(inv.accessMode);
   const assignedForms = role === 'admin' ? [] : sanitizeFormsList(inv.assignedForms ?? []);
   const assignedThemes = role === 'admin' ? [] : sanitizeThemesList(inv.assignedThemes ?? []);
+  const viewForms = role === 'admin' ? [] : sanitizeFormsList(inv.viewForms ?? []);
+  const editForms = role === 'admin' ? [] : sanitizeFormsList(inv.editForms ?? []);
+  const hiddenForms = role === 'admin' ? [] : sanitizeFormsList(inv.hiddenForms ?? []);
+  const canCreateTempForms = role === 'team_member' ? Boolean(inv.canCreateTempForms) : false;
+  const canCreateFieldWorkers =
+    role === 'team_member' ? Boolean(inv.canCreateFieldWorkers) : false;
+  const canAssignVillagesToFieldWorkers =
+    role === 'team_member' ? Boolean(inv.canAssignVillagesToFieldWorkers) : false;
+  const workAssignmentRows =
+    role === 'team_member' ? sanitizeWorkAssignmentRows(inv.workAssignmentRows ?? []) : [];
   const organizationId =
     typeof inv.organizationId === 'string' && inv.organizationId.trim()
       ? inv.organizationId.trim().slice(0, 128)
@@ -505,6 +591,13 @@ export async function createOrActivateAssignedRoleAccount(params: {
         accessMode,
         assignedForms,
         assignedThemes,
+        viewForms,
+        editForms,
+        hiddenForms,
+        canCreateTempForms,
+        canCreateFieldWorkers,
+        canAssignVillagesToFieldWorkers,
+        workAssignmentRows,
         organizationId,
         organizationName,
         assignedProjectIds,
@@ -539,6 +632,13 @@ export async function createOrActivateAssignedRoleAccount(params: {
       accessMode,
       assignedForms,
       assignedThemes,
+      viewForms,
+      editForms,
+      hiddenForms,
+      canCreateTempForms,
+      canCreateFieldWorkers,
+      canAssignVillagesToFieldWorkers,
+      workAssignmentRows,
       organizationId,
       organizationName,
       assignedProjectIds,
@@ -620,6 +720,20 @@ export async function listUsersForActor(actor: DbUser): Promise<DbUser[]> {
 
   if (actor.role === 'project_manager') {
     return tenantUsers.filter((u) => {
+      if (u.role !== 'team_member' && u.role !== 'field_worker') return false;
+      if (actorOrgId && u.organizationId && u.organizationId !== actorOrgId) return false;
+      if (actorProjectIds.length > 0 && u.assignedProjectIds && u.assignedProjectIds.length > 0) {
+        return u.assignedProjectIds.some((pid) => actorProjectIds.includes(pid));
+      }
+      return true;
+    });
+  }
+
+  if (
+    actor.role === 'team_member' &&
+    (actor.canCreateFieldWorkers || actor.canAssignVillagesToFieldWorkers)
+  ) {
+    return tenantUsers.filter((u) => {
       if (u.role !== 'field_worker') return false;
       if (actorOrgId && u.organizationId && u.organizationId !== actorOrgId) return false;
       if (actorProjectIds.length > 0 && u.assignedProjectIds && u.assignedProjectIds.length > 0) {
@@ -660,6 +774,32 @@ export async function listInvitationsForActor(actor: DbUser): Promise<RoleInvita
   }
 
   if (actor.role === 'project_manager') {
+    const docs = await fetchFirestoreDocuments('role_invitations', {
+      filters: [
+        { field: 'ownerAdminUid', op: '==', value: tenantUid },
+        { field: 'role', op: 'in', value: ['team_member', 'field_worker'] },
+      ],
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
+    });
+    const list = docs.map((d) => serializeInvitation(d.id, d.data));
+    return list.filter((inv) => {
+      if (actorOrgId && inv.organizationId && inv.organizationId !== actorOrgId) return false;
+      if (
+        actorProjectIds.length > 0 &&
+        inv.assignedProjectIds &&
+        inv.assignedProjectIds.length > 0
+      ) {
+        return inv.assignedProjectIds.some((pid) => actorProjectIds.includes(pid));
+      }
+      return true;
+    });
+  }
+
+  if (
+    actor.role === 'team_member' &&
+    (actor.canCreateFieldWorkers || actor.canAssignVillagesToFieldWorkers)
+  ) {
     const docs = await fetchFirestoreDocuments('role_invitations', {
       filters: [
         { field: 'ownerAdminUid', op: '==', value: tenantUid },
@@ -709,6 +849,13 @@ export async function inviteOrUpdateUserRole(params: {
   accessMode?: AccessMode;
   assignedForms?: string[];
   assignedThemes?: string[];
+  viewForms?: string[];
+  editForms?: string[];
+  hiddenForms?: string[];
+  canCreateTempForms?: boolean;
+  canCreateFieldWorkers?: boolean;
+  canAssignVillagesToFieldWorkers?: boolean;
+  workAssignmentRows?: TeamWorkAssignmentRow[];
   organizationId?: string | null;
   organizationName?: string | null;
   assignedProjectIds?: string[];
@@ -721,7 +868,7 @@ export async function inviteOrUpdateUserRole(params: {
   const normalizedEmail = params.email.trim().toLowerCase();
   const tenantUid = sanitizeDocId(params.ownerAdminUid || params.invitedByUid);
   const cleanVillages =
-    params.role === 'field_worker'
+    params.role === 'field_worker' || params.role === 'team_member'
       ? sanitizeVillages(params.assignedVillages)
       : [];
   const cleanOrgId =
@@ -744,12 +891,28 @@ export async function inviteOrUpdateUserRole(params: {
     params.role === 'admin' ? [] : sanitizeFormsList(params.assignedForms ?? []);
   const cleanThemes =
     params.role === 'admin' ? [] : sanitizeThemesList(params.assignedThemes ?? []);
+  const cleanViewForms =
+    params.role === 'admin' ? [] : sanitizeFormsList(params.viewForms ?? []);
+  const cleanEditForms =
+    params.role === 'admin' ? [] : sanitizeFormsList(params.editForms ?? []);
+  const cleanHiddenForms =
+    params.role === 'admin' ? [] : sanitizeFormsList(params.hiddenForms ?? []);
+  const cleanCanCreateTempForms =
+    params.role === 'team_member' ? Boolean(params.canCreateTempForms) : false;
+  const cleanCanCreateFieldWorkers =
+    params.role === 'team_member' ? Boolean(params.canCreateFieldWorkers) : false;
+  const cleanCanAssignVillagesToFieldWorkers =
+    params.role === 'team_member'
+      ? Boolean(params.canAssignVillagesToFieldWorkers)
+      : false;
+  const cleanWorkAssignmentRows =
+    params.role === 'team_member'
+      ? sanitizeWorkAssignmentRows(params.workAssignmentRows ?? [])
+      : [];
 
   try {
     const existingUser = await findTenantUserByEmail(tenantUid, normalizedEmail);
 
-    // Always persist/update role_invitations so users can switch between
-    // their Own Admin Account and their Assigned Role anytime.
     const emailKey = emailToDocId(normalizedEmail);
     const invRef = doc(db, 'role_invitations', emailKey);
     let invExists = false;
@@ -771,6 +934,13 @@ export async function inviteOrUpdateUserRole(params: {
       accessMode: cleanAccessMode,
       assignedForms: cleanForms,
       assignedThemes: cleanThemes,
+      viewForms: cleanViewForms,
+      editForms: cleanEditForms,
+      hiddenForms: cleanHiddenForms,
+      canCreateTempForms: cleanCanCreateTempForms,
+      canCreateFieldWorkers: cleanCanCreateFieldWorkers,
+      canAssignVillagesToFieldWorkers: cleanCanAssignVillagesToFieldWorkers,
+      workAssignmentRows: cleanWorkAssignmentRows,
       organizationId: cleanOrgId,
       organizationName: cleanOrgName,
       assignedProjectIds: cleanProjectIds,
@@ -795,9 +965,6 @@ export async function inviteOrUpdateUserRole(params: {
     if (existingUser) {
       const current = existingUser;
 
-      // If this user currently holds their own Admin account and is being assigned a
-      // non-admin role, keep their own Admin account intact while letting them switch
-      // to their newly assigned role from the invitation record.
       if (current.role === 'admin' && current.hasOwnAdminAccount && params.role !== 'admin') {
         const saved = await getDoc(invRef);
         return {
@@ -822,6 +989,13 @@ export async function inviteOrUpdateUserRole(params: {
         accessMode: cleanAccessMode,
         assignedForms: cleanForms,
         assignedThemes: cleanThemes,
+        viewForms: cleanViewForms,
+        editForms: cleanEditForms,
+        hiddenForms: cleanHiddenForms,
+        canCreateTempForms: cleanCanCreateTempForms,
+        canCreateFieldWorkers: cleanCanCreateFieldWorkers,
+        canAssignVillagesToFieldWorkers: cleanCanAssignVillagesToFieldWorkers,
+        workAssignmentRows: cleanWorkAssignmentRows,
         organizationId: cleanOrgId,
         organizationName: cleanOrgName,
         assignedProjectIds: cleanProjectIds,
@@ -873,6 +1047,13 @@ export async function updateUserSecurityProfile(
     accessMode?: AccessMode;
     assignedForms?: string[];
     assignedThemes?: string[];
+    viewForms?: string[];
+    editForms?: string[];
+    hiddenForms?: string[];
+    canCreateTempForms?: boolean;
+    canCreateFieldWorkers?: boolean;
+    canAssignVillagesToFieldWorkers?: boolean;
+    workAssignmentRows?: TeamWorkAssignmentRow[];
     organizationId?: string | null;
     organizationName?: string | null;
     assignedProjectIds?: string[];
@@ -881,12 +1062,23 @@ export async function updateUserSecurityProfile(
     assignedVillages?: string[];
     isActive?: boolean;
     displayName?: string;
+    onlyVillagesUpdate?: boolean;
   }
 ): Promise<DbUser | null> {
   const userRef = doc(db, 'users', targetUserId);
   try {
     const snap = await getDoc(userRef);
     if (!snap.exists()) return null;
+
+    if (updates.onlyVillagesUpdate) {
+      const cleanVillages = sanitizeVillages(updates.assignedVillages ?? []);
+      await updateDoc(userRef, {
+        assignedVillages: cleanVillages,
+        updatedAt: serverTimestamp(),
+      });
+      const refreshed = await getDoc(userRef);
+      return serializeUser(refreshed.id, refreshed.data() || {});
+    }
 
     const current = serializeUser(snap.id, snap.data());
     const nextRole = updates.role ?? current.role;
@@ -909,10 +1101,10 @@ export async function updateUserSecurityProfile(
 
     const nextVillages =
       updates.assignedVillages !== undefined
-        ? nextRole === 'field_worker'
+        ? nextRole === 'field_worker' || nextRole === 'team_member'
           ? sanitizeVillages(updates.assignedVillages)
           : []
-        : nextRole === 'field_worker'
+        : nextRole === 'field_worker' || nextRole === 'team_member'
           ? current.assignedVillages
           : [];
 
@@ -962,10 +1154,66 @@ export async function updateUserSecurityProfile(
           ? sanitizeThemesList(updates.assignedThemes)
           : current.assignedThemes ?? [];
 
+    const nextViewForms =
+      nextRole === 'admin'
+        ? []
+        : updates.viewForms !== undefined
+          ? sanitizeFormsList(updates.viewForms)
+          : current.viewForms ?? [];
+
+    const nextEditForms =
+      nextRole === 'admin'
+        ? []
+        : updates.editForms !== undefined
+          ? sanitizeFormsList(updates.editForms)
+          : current.editForms ?? [];
+
+    const nextHiddenForms =
+      nextRole === 'admin'
+        ? []
+        : updates.hiddenForms !== undefined
+          ? sanitizeFormsList(updates.hiddenForms)
+          : current.hiddenForms ?? [];
+
+    const nextCanCreateTempForms =
+      nextRole === 'team_member'
+        ? updates.canCreateTempForms !== undefined
+          ? Boolean(updates.canCreateTempForms)
+          : Boolean(current.canCreateTempForms)
+        : false;
+
+    const nextCanCreateFieldWorkers =
+      nextRole === 'team_member'
+        ? updates.canCreateFieldWorkers !== undefined
+          ? Boolean(updates.canCreateFieldWorkers)
+          : Boolean(current.canCreateFieldWorkers)
+        : false;
+
+    const nextCanAssignVillagesToFieldWorkers =
+      nextRole === 'team_member'
+        ? updates.canAssignVillagesToFieldWorkers !== undefined
+          ? Boolean(updates.canAssignVillagesToFieldWorkers)
+          : Boolean(current.canAssignVillagesToFieldWorkers)
+        : false;
+
+    const nextWorkAssignmentRows =
+      nextRole === 'team_member'
+        ? updates.workAssignmentRows !== undefined
+          ? sanitizeWorkAssignmentRows(updates.workAssignmentRows)
+          : current.workAssignmentRows ?? []
+        : [];
+
     const updatePayload: Record<string, unknown> = {
       accessMode: nextAccessMode,
       assignedForms: nextForms,
       assignedThemes: nextThemes,
+      viewForms: nextViewForms,
+      editForms: nextEditForms,
+      hiddenForms: nextHiddenForms,
+      canCreateTempForms: nextCanCreateTempForms,
+      canCreateFieldWorkers: nextCanCreateFieldWorkers,
+      canAssignVillagesToFieldWorkers: nextCanAssignVillagesToFieldWorkers,
+      workAssignmentRows: nextWorkAssignmentRows,
       organizationId: nextOrgId,
       organizationName: nextOrgName,
       assignedProjectIds: nextProjectIds,
@@ -1003,9 +1251,9 @@ export async function updateUserSecurityProfile(
 }
 
 /**
- * Merges a project assignment (and optional multi-village, accessMode, forms, and themes)
- * onto an existing user account or pre-authorized role invitation without erasing
- * their other assigned projects.
+ * Merges a project assignment (and optional multi-village, accessMode, forms, themes,
+ * and Level 2.1 work assignment permissions) onto an existing user account or
+ * pre-authorized role invitation without erasing their other assigned projects.
  */
 export async function syncProjectAssignmentToUser(params: {
   email: string;
@@ -1014,6 +1262,13 @@ export async function syncProjectAssignmentToUser(params: {
   accessMode?: AccessMode;
   assignedForms?: string[];
   assignedThemes?: string[];
+  viewForms?: string[];
+  editForms?: string[];
+  hiddenForms?: string[];
+  canCreateTempForms?: boolean;
+  canCreateFieldWorkers?: boolean;
+  canAssignVillagesToFieldWorkers?: boolean;
+  workAssignmentRows?: TeamWorkAssignmentRow[];
   organizationId?: string | null;
   organizationName?: string | null;
   projectId: string;
@@ -1023,6 +1278,7 @@ export async function syncProjectAssignmentToUser(params: {
   assignedByUid: string;
   ownerAdminUid?: string;
   replaceVillages?: boolean;
+  onlyVillagesUpdate?: boolean;
 }) {
   const normalizedEmail = params.email.trim().toLowerCase();
   const cleanProjectId = params.projectId.trim();
@@ -1034,9 +1290,17 @@ export async function syncProjectAssignmentToUser(params: {
   if (existingUser) {
     const current = existingUser;
 
-    // If this user owns an independent Admin account and is being assigned a
-    // project role, keep their Own Admin account intact and record the project
-    // assignment in role_invitations so they can switch between both modes.
+    if (params.onlyVillagesUpdate && current.role === 'field_worker') {
+      const mergedVillages = params.replaceVillages
+        ? incomingVillages
+        : sanitizeVillages([...(current.assignedVillages || []), ...incomingVillages]);
+      const updated = await updateUserSecurityProfile(current.id, {
+        assignedVillages: mergedVillages,
+        onlyVillagesUpdate: true,
+      });
+      return { kind: 'user_updated' as const, user: updated };
+    }
+
     if (!(current.role === 'admin' && current.hasOwnAdminAccount && params.role !== 'admin')) {
       const effectiveRole: SecurityRole =
         current.role === 'admin' || current.role === 'state_incharge'
@@ -1049,7 +1313,7 @@ export async function syncProjectAssignmentToUser(params: {
           : sanitizeProjectIds([...(current.assignedProjectIds || []), cleanProjectId]);
 
       const mergedVillages =
-        effectiveRole === 'field_worker'
+        effectiveRole === 'field_worker' || effectiveRole === 'team_member'
           ? params.replaceVillages
             ? incomingVillages
             : sanitizeVillages([...(current.assignedVillages || []), ...incomingVillages])
@@ -1062,6 +1326,25 @@ export async function syncProjectAssignmentToUser(params: {
           params.assignedForms !== undefined ? params.assignedForms : current.assignedForms,
         assignedThemes:
           params.assignedThemes !== undefined ? params.assignedThemes : current.assignedThemes,
+        viewForms: params.viewForms !== undefined ? params.viewForms : current.viewForms,
+        editForms: params.editForms !== undefined ? params.editForms : current.editForms,
+        hiddenForms: params.hiddenForms !== undefined ? params.hiddenForms : current.hiddenForms,
+        canCreateTempForms:
+          params.canCreateTempForms !== undefined
+            ? params.canCreateTempForms
+            : current.canCreateTempForms,
+        canCreateFieldWorkers:
+          params.canCreateFieldWorkers !== undefined
+            ? params.canCreateFieldWorkers
+            : current.canCreateFieldWorkers,
+        canAssignVillagesToFieldWorkers:
+          params.canAssignVillagesToFieldWorkers !== undefined
+            ? params.canAssignVillagesToFieldWorkers
+            : current.canAssignVillagesToFieldWorkers,
+        workAssignmentRows:
+          params.workAssignmentRows !== undefined
+            ? params.workAssignmentRows
+            : current.workAssignmentRows,
         displayName: current.displayName || params.displayName,
         organizationId: params.organizationId ?? current.organizationId ?? null,
         organizationName: params.organizationName ?? current.organizationName ?? null,
@@ -1086,12 +1369,27 @@ export async function syncProjectAssignmentToUser(params: {
     // Invitation may not exist or belong to another tenant
   }
 
+  if (params.onlyVillagesUpdate && existingInv && existingInv.role === 'field_worker') {
+    const mergedVillages = params.replaceVillages
+      ? incomingVillages
+      : sanitizeVillages([...(existingInv.assignedVillages || []), ...incomingVillages]);
+    await updateDoc(invRef, {
+      assignedVillages: mergedVillages,
+      updatedAt: serverTimestamp(),
+    });
+    const refreshedInv = await getDoc(invRef);
+    return {
+      kind: 'invitation_saved' as const,
+      invitation: serializeInvitation(refreshedInv.id, refreshedInv.data() || {}),
+    };
+  }
+
   const mergedProjectIds = sanitizeProjectIds([
     ...(existingInv?.assignedProjectIds || []),
     cleanProjectId,
   ]);
   const mergedVillages =
-    params.role === 'field_worker'
+    params.role === 'field_worker' || params.role === 'team_member'
       ? params.replaceVillages
         ? incomingVillages
         : sanitizeVillages([...(existingInv?.assignedVillages || []), ...incomingVillages])
@@ -1104,6 +1402,17 @@ export async function syncProjectAssignmentToUser(params: {
     accessMode: params.accessMode ?? existingInv?.accessMode ?? 'edit',
     assignedForms: params.assignedForms ?? existingInv?.assignedForms ?? [],
     assignedThemes: params.assignedThemes ?? existingInv?.assignedThemes ?? [],
+    viewForms: params.viewForms ?? existingInv?.viewForms ?? [],
+    editForms: params.editForms ?? existingInv?.editForms ?? [],
+    hiddenForms: params.hiddenForms ?? existingInv?.hiddenForms ?? [],
+    canCreateTempForms: params.canCreateTempForms ?? existingInv?.canCreateTempForms ?? false,
+    canCreateFieldWorkers:
+      params.canCreateFieldWorkers ?? existingInv?.canCreateFieldWorkers ?? false,
+    canAssignVillagesToFieldWorkers:
+      params.canAssignVillagesToFieldWorkers ??
+      existingInv?.canAssignVillagesToFieldWorkers ??
+      false,
+    workAssignmentRows: params.workAssignmentRows ?? existingInv?.workAssignmentRows ?? [],
     organizationId: params.organizationId ?? existingInv?.organizationId ?? null,
     organizationName: params.organizationName ?? existingInv?.organizationName ?? null,
     assignedProjectIds: mergedProjectIds,
