@@ -763,14 +763,46 @@ export async function listUsersForTenant(ownerAdminUid: string): Promise<DbUser[
 
 export async function listUsersForActor(actor: DbUser): Promise<DbUser[]> {
   const tenantUid = resolveTenantAdminUid(actor);
+  const actorOrgIds = getEffectiveAssignedOrgIds(actor);
+  const actorProjectIds = actor.assignedProjectIds || [];
+
+  if (
+    actor.role === 'team_member' &&
+    (actor.canCreateFieldWorkers || actor.canAssignVillagesToFieldWorkers)
+  ) {
+    const docs = await fetchFirestoreDocuments('users', {
+      filters: [
+        { field: 'ownerAdminUid', op: '==', value: tenantUid },
+        { field: 'role', op: '==', value: 'field_worker' },
+      ],
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
+    });
+    return docs
+      .map((d) => serializeUser(d.id, d.data))
+      .filter((u) => {
+        if (u.role !== 'field_worker') return false;
+        if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(u))) return false;
+        if (actorProjectIds.length > 0 && u.assignedProjectIds && u.assignedProjectIds.length > 0) {
+          return u.assignedProjectIds.some((pid) => actorProjectIds.includes(pid));
+        }
+        return true;
+      });
+  }
+
+  if (
+    actor.role !== 'admin' &&
+    actor.role !== 'state_incharge' &&
+    actor.role !== 'project_manager'
+  ) {
+    return [actor];
+  }
+
   const all = await listUsersForTenant(tenantUid);
   const hasSelf = all.some((u) => u.uid === actor.uid);
   const tenantUsers = hasSelf ? all : [actor, ...all];
 
   if (actor.role === 'admin') return tenantUsers;
-
-  const actorOrgIds = getEffectiveAssignedOrgIds(actor);
-  const actorProjectIds = actor.assignedProjectIds || [];
 
   if (actor.role === 'state_incharge') {
     if (actorOrgIds.length === 0) return tenantUsers;
@@ -779,32 +811,14 @@ export async function listUsersForActor(actor: DbUser): Promise<DbUser[]> {
     );
   }
 
-  if (actor.role === 'project_manager') {
-    return tenantUsers.filter((u) => {
-      if (u.role !== 'team_member' && u.role !== 'field_worker') return false;
-      if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(u))) return false;
-      if (actorProjectIds.length > 0 && u.assignedProjectIds && u.assignedProjectIds.length > 0) {
-        return u.assignedProjectIds.some((pid) => actorProjectIds.includes(pid));
-      }
-      return true;
-    });
-  }
-
-  if (
-    actor.role === 'team_member' &&
-    (actor.canCreateFieldWorkers || actor.canAssignVillagesToFieldWorkers)
-  ) {
-    return tenantUsers.filter((u) => {
-      if (u.role !== 'field_worker') return false;
-      if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(u))) return false;
-      if (actorProjectIds.length > 0 && u.assignedProjectIds && u.assignedProjectIds.length > 0) {
-        return u.assignedProjectIds.some((pid) => actorProjectIds.includes(pid));
-      }
-      return true;
-    });
-  }
-
-  return tenantUsers.filter((u) => u.uid === actor.uid);
+  return tenantUsers.filter((u) => {
+    if (u.role !== 'team_member' && u.role !== 'field_worker') return false;
+    if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(u))) return false;
+    if (actorProjectIds.length > 0 && u.assignedProjectIds && u.assignedProjectIds.length > 0) {
+      return u.assignedProjectIds.some((pid) => actorProjectIds.includes(pid));
+    }
+    return true;
+  });
 }
 
 export async function listRoleInvitations(ownerAdminUid: string): Promise<RoleInvitation[]> {
@@ -891,16 +905,33 @@ async function findTenantUserByEmail(
   normalizedEmail: string
 ): Promise<DbUser | null> {
   const tenantUid = sanitizeDocId(ownerAdminUid);
-  const q = query(
-    collection(db, 'users'),
-    where('ownerAdminUid', '==', tenantUid),
-    where('email', '==', normalizedEmail),
-    limit(1)
-  );
-  const snap = await getDocs(q);
-  if (snap.empty) return null;
-  const d = snap.docs[0];
-  return serializeUser(d.id, d.data());
+  try {
+    const q = query(
+      collection(db, 'users'),
+      where('ownerAdminUid', '==', tenantUid),
+      where('email', '==', normalizedEmail),
+      limit(1)
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    const d = snap.docs[0];
+    return serializeUser(d.id, d.data());
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      const fwQuery = query(
+        collection(db, 'users'),
+        where('ownerAdminUid', '==', tenantUid),
+        where('role', '==', 'field_worker'),
+        where('email', '==', normalizedEmail),
+        limit(1)
+      );
+      const snap = await getDocs(fwQuery);
+      if (snap.empty) return null;
+      const d = snap.docs[0];
+      return serializeUser(d.id, d.data());
+    }
+    throw err;
+  }
 }
 
 export async function inviteOrUpdateUserRole(params: {
