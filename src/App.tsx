@@ -193,6 +193,7 @@ export default function App() {
   } = useAuth();
   const {
     organizations,
+    userAssignedOrganizationIds,
     activeOrganizationId,
     activeOrganization,
     isOrganizationLocked,
@@ -204,9 +205,9 @@ export default function App() {
     setActiveProjectId,
   } = usePortalConfig();
 
-  const lockedOrgId =
-    profile && profile.role !== 'admin' && profile.organizationId
-      ? profile.organizationId
+  const singleLockedOrgId =
+    userAssignedOrganizationIds && userAssignedOrganizationIds.length === 1
+      ? userAssignedOrganizationIds[0]
       : null;
   const tenantAdminUid = profile ? resolveTenantAdminUid(profile) : '';
 
@@ -466,13 +467,15 @@ export default function App() {
         profile.role === 'state_incharge';
       // Field Workers in an organization/project can view all project submissions
       const onlyOwnUid =
-        profile.role === 'field_worker' && !userAssignedProjectIds && !lockedOrgId
+        profile.role === 'field_worker' &&
+        !userAssignedProjectIds &&
+        (!userAssignedOrganizationIds || userAssignedOrganizationIds.length === 0)
           ? profile.uid
           : undefined;
       const list = await listCustomFormsWithCounts(
         includeInactive,
         onlyOwnUid,
-        lockedOrgId,
+        userAssignedOrganizationIds,
         userAssignedProjectIds,
         tenantAdminUid
       );
@@ -480,7 +483,7 @@ export default function App() {
     } catch {
       // Non-blocking sidebar list refresh
     }
-  }, [profile, lockedOrgId, userAssignedProjectIds, tenantAdminUid]);
+  }, [profile, userAssignedOrganizationIds, userAssignedProjectIds, tenantAdminUid]);
 
   const loadProjectsAndLocations = useCallback(async () => {
     if (!profile) {
@@ -496,7 +499,7 @@ export default function App() {
         profile.role === 'state_incharge';
       const bundle = await listProjectsBundle(
         includeTeam,
-        lockedOrgId,
+        userAssignedOrganizationIds,
         userAssignedProjectIds,
         tenantAdminUid
       );
@@ -506,7 +509,7 @@ export default function App() {
     } catch {
       // Non-blocking project filter metadata load
     }
-  }, [profile, lockedOrgId, userAssignedProjectIds, tenantAdminUid]);
+  }, [profile, userAssignedOrganizationIds, userAssignedProjectIds, tenantAdminUid]);
 
   useEffect(() => {
     if (!profile) {
@@ -614,7 +617,7 @@ export default function App() {
       () => {
         // Non-blocking sidebar listener error
       },
-      lockedOrgId,
+      userAssignedOrganizationIds,
       userAssignedProjectIds,
       tenantAdminUid
     );
@@ -626,7 +629,7 @@ export default function App() {
       unsubModules();
       unsubTempForms();
     };
-  }, [profile, lockedOrgId, userAssignedProjectIds, tenantAdminUid, applyServerPayload, loadProjectsAndLocations]);
+  }, [profile, userAssignedOrganizationIds, userAssignedProjectIds, tenantAdminUid, applyServerPayload, loadProjectsAndLocations]);
 
   // Strict Organization & Project Isolation Context: keeps every organization and project's records completely separate
   const orgMatchCtx = useMemo(
@@ -654,6 +657,15 @@ export default function App() {
   const recordMatchesWorkspace = useCallback(
     (r: any): boolean => {
       if (!recordMatchesOrganization(r, orgMatchCtx)) return false;
+      const recOrgId = typeof r?.organizationId === 'string' ? r.organizationId.trim() : '';
+      if (
+        userAssignedOrganizationIds &&
+        userAssignedOrganizationIds.length > 0 &&
+        recOrgId &&
+        !userAssignedOrganizationIds.includes(recOrgId)
+      ) {
+        return false;
+      }
       const recProjId = typeof r?.projectId === 'string' ? r.projectId.trim() : '';
       const recProjName = String(r?.projectName || r?.nameOfProject || '')
         .trim()
@@ -686,7 +698,14 @@ export default function App() {
 
       return true;
     },
-    [orgMatchCtx, userAssignedProjectIds, selectedHeaderProjectId, selectedProjectObj, projects]
+    [
+      orgMatchCtx,
+      userAssignedOrganizationIds,
+      userAssignedProjectIds,
+      selectedHeaderProjectId,
+      selectedProjectObj,
+      projects,
+    ]
   );
 
   const orgScopedBeneficiaries = useMemo(
@@ -1047,16 +1066,21 @@ export default function App() {
       }
 
       // 2. Resolve Organization scope
-      if (lockedOrgId) {
-        const lockedOrg = organizations.find((o) => o.id === lockedOrgId);
-        next.organizationId = lockedOrgId;
+      if (singleLockedOrgId) {
+        const lockedOrg = organizations.find((o) => o.id === singleLockedOrgId);
+        next.organizationId = singleLockedOrgId;
         next.organizationName = lockedOrg?.name || profile?.organizationName || '';
         return next;
       }
 
+      const isOrgAllowed = (orgId: string) =>
+        !userAssignedOrganizationIds ||
+        userAssignedOrganizationIds.length === 0 ||
+        userAssignedOrganizationIds.includes(orgId);
+
       const rawOrgId = typeof next.organizationId === 'string' ? next.organizationId.trim() : '';
 
-      if (rawOrgId) {
+      if (rawOrgId && isOrgAllowed(rawOrgId)) {
         const org = organizations.find((o) => o.id === rawOrgId);
         if (org && !String(next.organizationName || '').trim()) {
           next.organizationName = org.name;
@@ -1066,7 +1090,7 @@ export default function App() {
 
       if (rawProjectId) {
         const proj = projects.find((p) => p.id === rawProjectId);
-        if (proj?.organizationId) {
+        if (proj?.organizationId && isOrgAllowed(proj.organizationId)) {
           next.organizationId = proj.organizationId;
           next.organizationName =
             proj.organizationName ||
@@ -1076,14 +1100,23 @@ export default function App() {
         }
       }
 
-      if (activeOrganization) {
+      if (activeOrganization && isOrgAllowed(activeOrganization.id)) {
         next.organizationId = activeOrganization.id;
         next.organizationName = activeOrganization.name;
+        return next;
+      }
+
+      if (userAssignedOrganizationIds && userAssignedOrganizationIds.length > 0) {
+        const fallbackOrgId = userAssignedOrganizationIds[0];
+        const fallbackOrg = organizations.find((o) => o.id === fallbackOrgId);
+        next.organizationId = fallbackOrgId;
+        next.organizationName = fallbackOrg?.name || profile?.organizationName || '';
       }
       return next;
     },
     [
-      lockedOrgId,
+      singleLockedOrgId,
+      userAssignedOrganizationIds,
       organizations,
       projects,
       activeOrganization,
@@ -1757,14 +1790,25 @@ export default function App() {
                   </span>
                 </span>
               )}
-              {(activeOrganization || profile.organizationName) && (
+              {(activeOrganization ||
+                (userAssignedOrganizationIds && userAssignedOrganizationIds.length > 1) ||
+                profile.organizationName) && (
                 <span
                   className="inline-flex items-center gap-1 text-[10px] text-white bg-[#525252] px-2 py-0.5 rounded border border-white/25 max-w-full truncate"
-                  title={`Isolated Organization: ${activeOrganization?.name || profile.organizationName}`}
+                  title={
+                    activeOrganization
+                      ? `Active Organization: ${activeOrganization.name}`
+                      : userAssignedOrganizationIds && userAssignedOrganizationIds.length > 1
+                        ? `Assigned to ${userAssignedOrganizationIds.length} organizations`
+                        : `Isolated Organization: ${profile.organizationName}`
+                  }
                 >
                   <Building2 className="w-2.5 h-2.5 text-amber-200 shrink-0" />
                   <span className="truncate">
-                    {activeOrganization?.name || profile.organizationName}
+                    {activeOrganization?.name ||
+                      (userAssignedOrganizationIds && userAssignedOrganizationIds.length > 1
+                        ? `${userAssignedOrganizationIds.length} Organizations`
+                        : profile.organizationName)}
                   </span>
                 </span>
               )}

@@ -101,18 +101,19 @@ export default function TempFormBuilder({
   const { profile, permissions, isAppOwner } = useAuth();
   const {
     organizations,
+    userAssignedOrganizationIds,
     activeOrganizationId,
     activeOrganization,
     userAssignedProjectIds,
   } = usePortalConfig();
-  const lockedOrgId =
-    profile && profile.role !== 'admin' && profile.organizationId
-      ? profile.organizationId
+  const singleLockedOrgId =
+    userAssignedOrganizationIds && userAssignedOrganizationIds.length === 1
+      ? userAssignedOrganizationIds[0]
       : null;
   const tenantAdminUid = profile ? resolveTenantAdminUid(profile) : '';
   const restrictSubsToOwnUid =
     (profile?.role === 'field_worker' || profile?.role === 'team_member') &&
-    !lockedOrgId &&
+    (!userAssignedOrganizationIds || userAssignedOrganizationIds.length === 0) &&
     (!userAssignedProjectIds || userAssignedProjectIds.length === 0);
   const canDesign = Boolean(permissions?.canDesignTempForms);
   const canCreateEntry =
@@ -202,13 +203,13 @@ export default function TempFormBuilder({
         listCustomFormsWithCounts(
           includeInactive,
           onlyOwnUid,
-          lockedOrgId,
+          userAssignedOrganizationIds,
           userAssignedProjectIds,
           tenantAdminUid
         ),
         listProjectsBundle(
           includeInactive,
-          lockedOrgId,
+          userAssignedOrganizationIds,
           userAssignedProjectIds,
           tenantAdminUid
         ),
@@ -226,7 +227,7 @@ export default function TempFormBuilder({
     } finally {
       setLoading(false);
     }
-  }, [profile, lockedOrgId, userAssignedProjectIds, restrictSubsToOwnUid, tenantAdminUid]);
+  }, [profile, userAssignedOrganizationIds, userAssignedProjectIds, restrictSubsToOwnUid, tenantAdminUid]);
 
   useEffect(() => {
     loadWorkspace();
@@ -253,12 +254,12 @@ export default function TempFormBuilder({
       (err) => {
         console.error('Live temporary forms subscription error:', err);
       },
-      lockedOrgId,
+      userAssignedOrganizationIds,
       userAssignedProjectIds,
       tenantAdminUid
     );
     return () => unsub();
-  }, [profile, tenantAdminUid, lockedOrgId, userAssignedProjectIds]);
+  }, [profile, tenantAdminUid, userAssignedOrganizationIds, userAssignedProjectIds]);
 
   // Real-time Firestore onSnapshot sync for active form submissions when viewing responses
   useEffect(() => {
@@ -749,7 +750,7 @@ export default function TempFormBuilder({
     }
 
     const resolvedOrgId =
-      lockedOrgId ||
+      singleLockedOrgId ||
       selectedProject.organizationId ||
       activeOrganization?.id ||
       null;
@@ -1129,7 +1130,7 @@ export default function TempFormBuilder({
 
     const linkedProj = activeForm.projectId ? projectMap.get(activeForm.projectId) : null;
     const subOrgId =
-      lockedOrgId ||
+      singleLockedOrgId ||
       activeForm.organizationId ||
       linkedProj?.organizationId ||
       activeOrganization?.id ||

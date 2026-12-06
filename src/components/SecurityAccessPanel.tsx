@@ -30,6 +30,7 @@ import {
   compileWorkAssignmentPayload,
   createEmptyWorkAssignmentRow,
   getAssignableRoles,
+  getEffectiveAssignedOrgIds,
   getRoleMetadata,
   type AccessMode,
   type SecurityRole,
@@ -100,8 +101,12 @@ export default function SecurityAccessPanel() {
       profile.canAssignVillagesToFieldWorkers
   );
   const isProjectScopedActor = isPmScopedMode || isTeamMemberDelegatedMode;
-  const isActorOrgLocked = Boolean(
-    profile && profile.role !== 'admin' && profile.organizationId
+  const actorOrgIds = useMemo(
+    () => (profile ? getEffectiveAssignedOrgIds(profile) : []),
+    [profile]
+  );
+  const isActorSingleOrgLocked = Boolean(
+    profile && profile.role !== 'admin' && actorOrgIds.length === 1
   );
   const assignableRoles = useMemo<SecurityRole[]>(
     () => (profile ? getAssignableRoles(profile.role, profile) : []),
@@ -146,8 +151,8 @@ export default function SecurityAccessPanel() {
   ]);
   const [inviteWorkCaps, setInviteWorkCaps] =
     useState<TeamWorkCapabilities>(EMPTY_CAPABILITIES);
-  const [inviteOrgId, setInviteOrgId] = useState<string>(
-    isActorOrgLocked ? profile?.organizationId || '' : ''
+  const [inviteOrgIds, setInviteOrgIds] = useState<string[]>(
+    isActorSingleOrgLocked ? actorOrgIds : []
   );
   const [inviteProjectIds, setInviteProjectIds] = useState<string[]>([]);
   const [inviteState, setInviteState] = useState('');
@@ -167,7 +172,7 @@ export default function SecurityAccessPanel() {
   ]);
   const [editWorkCaps, setEditWorkCaps] =
     useState<TeamWorkCapabilities>(EMPTY_CAPABILITIES);
-  const [editOrgId, setEditOrgId] = useState<string>('');
+  const [editOrgIds, setEditOrgIds] = useState<string[]>([]);
   const [editProjectIds, setEditProjectIds] = useState<string[]>([]);
   const [editState, setEditState] = useState('');
   const [editDistrict, setEditDistrict] = useState('');
@@ -187,10 +192,10 @@ export default function SecurityAccessPanel() {
     if (assignableRoles.length > 0 && !assignableRoles.includes(inviteRole)) {
       setInviteRole(assignableRoles[0]);
     }
-    if (isActorOrgLocked) {
-      setInviteOrgId(profile?.organizationId || '');
+    if (isActorSingleOrgLocked) {
+      setInviteOrgIds(actorOrgIds);
     }
-  }, [isActorOrgLocked, profile?.organizationId, assignableRoles, inviteRole]);
+  }, [isActorSingleOrgLocked, actorOrgIds, assignableRoles, inviteRole]);
 
   const fetchSecurityData = useCallback(async () => {
     if (!profile || !tenantAdminUid) return;
@@ -224,18 +229,28 @@ export default function SecurityAccessPanel() {
     fetchSecurityData();
   }, [fetchSecurityData]);
 
-  // Available projects for Invite & Edit forms (filtered by selected Org, or PM/L2.1 assigned projects)
+  // Available projects for Invite & Edit forms (filtered across ALL selected Organizations, or PM/L2.1 assigned projects)
   const inviteAvailableProjects = useMemo(() => {
-    if (isProjectScopedActor) return scopedProjects;
-    if (!inviteOrgId) return projects;
-    return projects.filter((p) => p.organizationId === inviteOrgId);
-  }, [isProjectScopedActor, scopedProjects, projects, inviteOrgId]);
+    const base = isProjectScopedActor ? scopedProjects : projects;
+    if (inviteOrgIds.length === 0) return base;
+    const allowedOrgs = new Set(inviteOrgIds);
+    return base.filter((p) => p.organizationId && allowedOrgs.has(p.organizationId));
+  }, [isProjectScopedActor, scopedProjects, projects, inviteOrgIds]);
 
   const editAvailableProjects = useMemo(() => {
-    if (isProjectScopedActor) return scopedProjects;
-    if (!editOrgId) return projects;
-    return projects.filter((p) => p.organizationId === editOrgId);
-  }, [isProjectScopedActor, scopedProjects, projects, editOrgId]);
+    const base = isProjectScopedActor ? scopedProjects : projects;
+    if (editOrgIds.length === 0) return base;
+    const allowedOrgs = new Set(editOrgIds);
+    return base.filter((p) => p.organizationId && allowedOrgs.has(p.organizationId));
+  }, [isProjectScopedActor, scopedProjects, projects, editOrgIds]);
+
+  const orgNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const o of organizations) {
+      map.set(o.id, o.name);
+    }
+    return map;
+  }, [organizations]);
 
   // Dynamic Village list from selected projects' locations + portal villages
   const buildVillageOptions = useCallback(
@@ -298,6 +313,7 @@ export default function SecurityAccessPanel() {
         name: u.displayName || u.email,
         email: u.email,
         isActive: u.isActive,
+        assignedOrganizationIds: getEffectiveAssignedOrgIds(u),
         assignedProjectIds: u.assignedProjectIds || [],
         assignedThemes: u.assignedThemes || [],
         assignedForms: u.assignedForms || [],
@@ -320,6 +336,7 @@ export default function SecurityAccessPanel() {
         name: inv.displayName || inv.email,
         email: inv.email,
         isActive: true,
+        assignedOrganizationIds: getEffectiveAssignedOrgIds(inv),
         assignedProjectIds: inv.assignedProjectIds || [],
         assignedThemes: inv.assignedThemes || [],
         assignedForms: inv.assignedForms || [],
@@ -357,6 +374,75 @@ export default function SecurityAccessPanel() {
     }
   };
 
+  const toggleOrgSelection = (
+    currentOrgIds: string[],
+    setOrgIds: React.Dispatch<React.SetStateAction<string[]>>,
+    currentProjectIds: string[],
+    setProjectIds: React.Dispatch<React.SetStateAction<string[]>>,
+    orgId: string
+  ) => {
+    const nextOrgIds = currentOrgIds.includes(orgId)
+      ? currentOrgIds.filter((id) => id !== orgId)
+      : [...currentOrgIds, orgId];
+    setOrgIds(nextOrgIds);
+    if (nextOrgIds.length > 0 && currentProjectIds.length > 0) {
+      const allowedOrgs = new Set(nextOrgIds);
+      setProjectIds(
+        currentProjectIds.filter((pid) => {
+          const proj =
+            projects.find((p) => p.id === pid) ||
+            scopedProjects.find((p) => p.id === pid);
+          return !proj || !proj.organizationId || allowedOrgs.has(proj.organizationId);
+        })
+      );
+    }
+  };
+
+  const resolveEffectiveOrgAssignment = (
+    selectedOrgIds: string[],
+    targetRole: SecurityRole
+  ): {
+    assignedOrganizationIds: string[];
+    organizationId: string | null;
+    organizationName: string | null;
+    orgLabels: string[];
+  } => {
+    if (targetRole === 'admin') {
+      return {
+        assignedOrganizationIds: [],
+        organizationId: null,
+        organizationName: null,
+        orgLabels: [],
+      };
+    }
+    let resolvedIds: string[];
+    if (isActorSingleOrgLocked) {
+      resolvedIds = actorOrgIds;
+    } else if (selectedOrgIds.length > 0) {
+      resolvedIds =
+        actorOrgIds.length > 0
+          ? selectedOrgIds.filter((id) => actorOrgIds.includes(id))
+          : selectedOrgIds;
+      if (resolvedIds.length === 0 && actorOrgIds.length > 0) {
+        resolvedIds = actorOrgIds;
+      }
+    } else {
+      resolvedIds = actorOrgIds.length > 0 ? actorOrgIds : [];
+    }
+    const primaryId = resolvedIds[0] || null;
+    const primaryName = primaryId
+      ? orgNameMap.get(primaryId) ||
+        (primaryId === profile?.organizationId ? profile?.organizationName || null : null)
+      : null;
+    const orgLabels = resolvedIds.map((id) => orgNameMap.get(id) || id);
+    return {
+      assignedOrganizationIds: resolvedIds,
+      organizationId: primaryId,
+      organizationName: primaryName,
+      orgLabels,
+    };
+  };
+
   const handleInviteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteEmail.trim() || !profile) return;
@@ -374,19 +460,19 @@ export default function SecurityAccessPanel() {
         setSavingInvite(false);
         return;
       }
-      const effectiveOrgId = isActorOrgLocked
-        ? profile.organizationId || ''
-        : effectiveRole === 'admin'
-          ? ''
-          : inviteOrgId;
-      const selectedInviteOrg = effectiveOrgId
-        ? organizations.find((o) => o.id === effectiveOrgId) || null
-        : null;
+      const orgAssignment = resolveEffectiveOrgAssignment(inviteOrgIds, effectiveRole);
       const effectiveProjectIds =
         effectiveRole === 'admin' || effectiveRole === 'state_incharge'
           ? []
           : isProjectScopedActor && inviteProjectIds.length === 0
-            ? scopedProjects.map((p) => p.id)
+            ? scopedProjects
+                .filter(
+                  (p) =>
+                    orgAssignment.assignedOrganizationIds.length === 0 ||
+                    !p.organizationId ||
+                    orgAssignment.assignedOrganizationIds.includes(p.organizationId)
+                )
+                .map((p) => p.id)
             : inviteProjectIds;
 
       const compiledL21 =
@@ -425,16 +511,9 @@ export default function SecurityAccessPanel() {
           ? compiledL21.canAssignVillagesToFieldWorkers
           : false,
         workAssignmentRows: compiledL21 ? compiledL21.workAssignmentRows : [],
-        organizationId: selectedInviteOrg
-          ? selectedInviteOrg.id
-          : isActorOrgLocked
-            ? profile.organizationId || null
-            : null,
-        organizationName: selectedInviteOrg
-          ? selectedInviteOrg.name
-          : isActorOrgLocked
-            ? profile.organizationName || null
-            : null,
+        organizationId: orgAssignment.organizationId,
+        organizationName: orgAssignment.organizationName,
+        assignedOrganizationIds: orgAssignment.assignedOrganizationIds,
         assignedProjectIds: effectiveProjectIds,
         stateName: inviteState.trim(),
         districtName: inviteDistrict.trim(),
@@ -470,7 +549,9 @@ export default function SecurityAccessPanel() {
         resourceType: 'user_security',
         resourceId: normalizedEmail,
         summary: `Assigned ${getRoleMetadata(effectiveRole).shortLabel} (${accessSummary}) to ${normalizedEmail}${
-          selectedInviteOrg ? ` (${selectedInviteOrg.name})` : ''
+          orgAssignment.orgLabels.length > 0
+            ? ` (${orgAssignment.orgLabels.join(', ')})`
+            : ''
         }${
           effectiveProjectIds.length > 0
             ? ` · ${effectiveProjectIds.length} Project(s)`
@@ -492,7 +573,7 @@ export default function SecurityAccessPanel() {
       setInviteAssignedThemes([]);
       setInviteWorkRows([createEmptyWorkAssignmentRow(0)]);
       setInviteWorkCaps(EMPTY_CAPABILITIES);
-      if (!isActorOrgLocked) setInviteOrgId('');
+      if (!isActorSingleOrgLocked) setInviteOrgIds([]);
       setInviteProjectIds([]);
       setInviteState('');
       setInviteDistrict('');
@@ -522,7 +603,7 @@ export default function SecurityAccessPanel() {
     const built = buildWorkAssignmentFromProfile(u);
     setEditWorkRows(built.rows);
     setEditWorkCaps(built.capabilities);
-    setEditOrgId(u.organizationId || '');
+    setEditOrgIds(getEffectiveAssignedOrgIds(u));
     setEditProjectIds(u.assignedProjectIds || []);
     setEditState(u.stateName || '');
     setEditDistrict(u.districtName || '');
@@ -571,14 +652,7 @@ export default function SecurityAccessPanel() {
         setSavingUserId(null);
         return;
       }
-      const effectiveOrgId = isActorOrgLocked
-        ? profile.organizationId || targetUser.organizationId || ''
-        : effectiveRole === 'admin'
-          ? ''
-          : editOrgId;
-      const selectedEditOrg = effectiveOrgId
-        ? organizations.find((o) => o.id === effectiveOrgId) || null
-        : null;
+      const orgAssignment = resolveEffectiveOrgAssignment(editOrgIds, effectiveRole);
       const effectiveProjectIds =
         effectiveRole === 'admin' || effectiveRole === 'state_incharge'
           ? []
@@ -618,16 +692,9 @@ export default function SecurityAccessPanel() {
           ? compiledL21.canAssignVillagesToFieldWorkers
           : false,
         workAssignmentRows: compiledL21 ? compiledL21.workAssignmentRows : [],
-        organizationId: selectedEditOrg
-          ? selectedEditOrg.id
-          : isActorOrgLocked
-            ? profile.organizationId || null
-            : null,
-        organizationName: selectedEditOrg
-          ? selectedEditOrg.name
-          : isActorOrgLocked
-            ? profile.organizationName || null
-            : null,
+        organizationId: orgAssignment.organizationId,
+        organizationName: orgAssignment.organizationName,
+        assignedOrganizationIds: orgAssignment.assignedOrganizationIds,
         assignedProjectIds: effectiveProjectIds,
         stateName: editState,
         districtName: editDistrict,
@@ -714,6 +781,10 @@ export default function SecurityAccessPanel() {
           organizationId: entry.invitation.organizationId || profile.organizationId || null,
           organizationName:
             entry.invitation.organizationName || profile.organizationName || null,
+          assignedOrganizationIds:
+            entry.assignedOrganizationIds.length > 0
+              ? entry.assignedOrganizationIds
+              : actorOrgIds,
           assignedProjectIds: entry.invitation.assignedProjectIds || [],
           stateName: entry.invitation.stateName || '',
           districtName: entry.invitation.districtName || '',
@@ -1042,32 +1113,90 @@ export default function SecurityAccessPanel() {
                   )
                 )}
 
-                {!isActorOrgLocked && inviteRole !== 'admin' && organizations.length > 0 && (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
-                      <Building2 className="w-3.5 h-3.5 text-indigo-600" />
-                      <span>Assigned Organization (Data Isolation)</span>
-                    </label>
-                    <select
-                      value={inviteOrgId}
-                      onChange={(e) => {
-                        setInviteOrgId(e.target.value);
-                        setInviteProjectIds([]);
-                      }}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    >
-                      <option value="">All Organizations (Unrestricted)</option>
-                      {organizations.map((org) => (
-                        <option key={org.id} value={org.id}>
-                          {org.name} ({org.code})
-                        </option>
-                      ))}
-                    </select>
-                    <p className="text-[10px] text-slate-500 mt-1">
-                      Assigning an organization locks this user strictly to that organization&apos;s records, projects, and forms.
-                    </p>
-                  </div>
-                )}
+                {!isActorSingleOrgLocked &&
+                  inviteRole !== 'admin' &&
+                  organizations.length > 0 && (
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                          <Building2 className="w-3.5 h-3.5 text-indigo-600" />
+                          <span>
+                            Assigned Organizations (
+                            {inviteOrgIds.length > 0
+                              ? `${inviteOrgIds.length} selected`
+                              : actorOrgIds.length > 0
+                                ? `All ${organizations.length} assigned`
+                                : 'All Organizations'}
+                            {' — '}multi-org supported)
+                          </span>
+                        </label>
+                        {organizations.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInviteOrgIds(
+                                inviteOrgIds.length === organizations.length
+                                  ? []
+                                  : organizations.map((o) => o.id)
+                              )
+                            }
+                            className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-800"
+                          >
+                            {inviteOrgIds.length === organizations.length
+                              ? 'Clear'
+                              : 'Select All'}
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {actorOrgIds.length === 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setInviteOrgIds([])}
+                            className={`px-2.5 py-1 rounded text-[11px] font-medium border transition inline-flex items-center gap-1 ${
+                              inviteOrgIds.length === 0
+                                ? 'bg-slate-800 text-white border-slate-800'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {inviteOrgIds.length === 0 && <Check className="w-3 h-3" />}
+                            <span>All Organizations (Unrestricted)</span>
+                          </button>
+                        )}
+                        {organizations.map((org) => {
+                          const selected = inviteOrgIds.includes(org.id);
+                          return (
+                            <button
+                              key={org.id}
+                              type="button"
+                              onClick={() =>
+                                toggleOrgSelection(
+                                  inviteOrgIds,
+                                  setInviteOrgIds,
+                                  inviteProjectIds,
+                                  setInviteProjectIds,
+                                  org.id
+                                )
+                              }
+                              className={`px-2.5 py-1 rounded text-[11px] font-medium border transition inline-flex items-center gap-1 ${
+                                selected
+                                  ? 'bg-indigo-600 text-white border-indigo-600'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                              }`}
+                            >
+                              {selected && <Check className="w-3 h-3" />}
+                              <span>
+                                {org.name} ({org.code})
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-1">
+                        Select one or more organizations. Assigning multiple organizations lets this user work across all selected organizations and switch between them in the top workspace bar.
+                      </p>
+                    </div>
+                  )}
 
                 {(isProjectScopedActor ||
                   inviteRole === 'project_manager' ||
@@ -1084,6 +1213,10 @@ export default function SecurityAccessPanel() {
                       <div className="flex flex-wrap gap-1.5">
                         {inviteAvailableProjects.map((p) => {
                           const selected = inviteProjectIds.includes(p.id);
+                          const orgTag =
+                            organizations.length > 1 && p.organizationId
+                              ? orgNameMap.get(p.organizationId) || p.organizationName
+                              : '';
                           return (
                             <button
                               key={p.id}
@@ -1098,13 +1231,16 @@ export default function SecurityAccessPanel() {
                               }`}
                             >
                               {selected && <Check className="w-3 h-3" />}
-                              <span>{p.name}</span>
+                              <span>
+                                {p.name}
+                                {orgTag ? ` · ${orgTag}` : ''}
+                              </span>
                             </button>
                           );
                         })}
                       </div>
                       <p className="text-[10px] text-slate-500 mt-1">
-                        Select one or more projects. If left empty by a Project Manager, all of your assigned projects will be attached automatically.
+                        Select one or more projects across the chosen organization(s). If left empty by a Project Manager, all of your assigned projects will be attached automatically.
                       </p>
                     </div>
                   )}
@@ -1305,14 +1441,16 @@ export default function SecurityAccessPanel() {
                                 {[u.districtName, u.stateName].filter(Boolean).join(', ')}
                               </span>
                             )}
-                            {u.organizationId && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">
+                            {getEffectiveAssignedOrgIds(u).map((oid, idx) => (
+                              <span
+                                key={oid}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold"
+                              >
                                 <Building2 className="w-3 h-3 text-indigo-600" />
-                                {u.organizationName ||
-                                  organizations.find((o) => o.id === u.organizationId)?.name ||
-                                  'Assigned Org'}
+                                {orgNameMap.get(oid) ||
+                                  (idx === 0 && u.organizationName ? u.organizationName : 'Assigned Org')}
                               </span>
-                            )}
+                            ))}
                             {assignedProjNames.map((pName) => (
                               <span
                                 key={pName}
@@ -1447,29 +1585,85 @@ export default function SecurityAccessPanel() {
                                 )
                               )}
 
-                              {!isActorOrgLocked &&
+                              {!isActorSingleOrgLocked &&
                                 editRole !== 'admin' &&
                                 organizations.length > 0 && (
                                   <div>
-                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1 flex items-center gap-1">
-                                      <Building2 className="w-3 h-3 text-indigo-600" />
-                                      <span>Assigned Organization (Data Isolation)</span>
-                                    </label>
-                                    <select
-                                      value={editOrgId}
-                                      onChange={(e) => {
-                                        setEditOrgId(e.target.value);
-                                        setEditProjectIds([]);
-                                      }}
-                                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
-                                    >
-                                      <option value="">All Organizations (Unrestricted)</option>
-                                      {organizations.map((org) => (
-                                        <option key={org.id} value={org.id}>
-                                          {org.name} ({org.code})
-                                        </option>
-                                      ))}
-                                    </select>
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                      <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
+                                        <Building2 className="w-3 h-3 text-indigo-600" />
+                                        <span>
+                                          Assigned Organizations (
+                                          {editOrgIds.length > 0
+                                            ? `${editOrgIds.length} selected`
+                                            : actorOrgIds.length > 0
+                                              ? `All ${organizations.length} assigned`
+                                              : 'All Organizations'}
+                                          )
+                                        </span>
+                                      </label>
+                                      {organizations.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setEditOrgIds(
+                                              editOrgIds.length === organizations.length
+                                                ? []
+                                                : organizations.map((o) => o.id)
+                                            )
+                                          }
+                                          className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-800"
+                                        >
+                                          {editOrgIds.length === organizations.length
+                                            ? 'Clear'
+                                            : 'Select All'}
+                                        </button>
+                                      )}
+                                    </div>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {actorOrgIds.length === 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditOrgIds([])}
+                                          className={`px-2 py-1 rounded text-[11px] font-medium border transition inline-flex items-center gap-1 ${
+                                            editOrgIds.length === 0
+                                              ? 'bg-slate-800 text-white border-slate-800'
+                                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                          }`}
+                                        >
+                                          {editOrgIds.length === 0 && <Check className="w-3 h-3" />}
+                                          <span>All Organizations</span>
+                                        </button>
+                                      )}
+                                      {organizations.map((org) => {
+                                        const selected = editOrgIds.includes(org.id);
+                                        return (
+                                          <button
+                                            key={org.id}
+                                            type="button"
+                                            onClick={() =>
+                                              toggleOrgSelection(
+                                                editOrgIds,
+                                                setEditOrgIds,
+                                                editProjectIds,
+                                                setEditProjectIds,
+                                                org.id
+                                              )
+                                            }
+                                            className={`px-2 py-1 rounded text-[11px] font-medium border transition inline-flex items-center gap-1 ${
+                                              selected
+                                                ? 'bg-indigo-600 text-white border-indigo-600'
+                                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                            }`}
+                                          >
+                                            {selected && <Check className="w-3 h-3" />}
+                                            <span>
+                                              {org.name} ({org.code})
+                                            </span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
                                   </div>
                                 )}
 
@@ -1488,6 +1682,10 @@ export default function SecurityAccessPanel() {
                                     <div className="flex flex-wrap gap-1.5">
                                       {editAvailableProjects.map((p) => {
                                         const selected = editProjectIds.includes(p.id);
+                                        const orgTag =
+                                          organizations.length > 1 && p.organizationId
+                                            ? orgNameMap.get(p.organizationId) || p.organizationName
+                                            : '';
                                         return (
                                           <button
                                             key={p.id}
@@ -1506,6 +1704,7 @@ export default function SecurityAccessPanel() {
                                             }`}
                                           >
                                             {p.name}
+                                            {orgTag ? ` · ${orgTag}` : ''}
                                           </button>
                                         );
                                       })}
@@ -1639,13 +1838,16 @@ export default function SecurityAccessPanel() {
                           </div>
                           <p className="text-[11px] text-slate-500 mt-0.5">
                             {inv.displayName ? `${inv.displayName} · ` : ''}
-                            {inv.organizationId
-                              ? `Org: ${
-                                  inv.organizationName ||
-                                  organizations.find((o) => o.id === inv.organizationId)?.name ||
-                                  inv.organizationId
-                                } · `
-                              : ''}
+                            {(() => {
+                              const invOrgIds = getEffectiveAssignedOrgIds(inv);
+                              if (invOrgIds.length === 0) return '';
+                              const names = invOrgIds.map(
+                                (oid, idx) =>
+                                  orgNameMap.get(oid) ||
+                                  (idx === 0 && inv.organizationName ? inv.organizationName : oid)
+                              );
+                              return `${invOrgIds.length > 1 ? 'Orgs' : 'Org'}: ${names.join(', ')} · `;
+                            })()}
                             {invProjNames.length > 0
                               ? `Projects: ${invProjNames.join(', ')} · `
                               : ''}
@@ -1770,6 +1972,14 @@ export default function SecurityAccessPanel() {
                                   Pending Invite
                                 </span>
                               )}
+                              {entry.assignedOrganizationIds.map((oid) => (
+                                <span
+                                  key={oid}
+                                  className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-semibold"
+                                >
+                                  {orgNameMap.get(oid) || oid}
+                                </span>
+                              ))}
                               {entry.assignedProjectIds.map((pid) => (
                                 <span
                                   key={pid}

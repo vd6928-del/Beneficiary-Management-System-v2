@@ -175,17 +175,76 @@ service cloud.firestore {
         (teamMemberCanCreateFieldWorkers() && targetRole == 'field_worker');
     }
 
-    function hasAssignedOrg() {
+    function hasAssignedOrgIds() {
       return userDocExists() &&
+        'assignedOrganizationIds' in userDoc() &&
+        userDoc().assignedOrganizationIds is list &&
+        userDoc().assignedOrganizationIds.size() > 0;
+    }
+
+    function hasAssignedOrg() {
+      return hasAssignedOrgIds() || (
+        userDocExists() &&
         'organizationId' in userDoc() &&
         userDoc().organizationId is string &&
-        userDoc().organizationId.size() > 0;
+        userDoc().organizationId.size() > 0
+      );
+    }
+
+    function isOrgAllowedForUser(orgId) {
+      return isAdmin() ||
+        !hasAssignedOrg() ||
+        (orgId is string && orgId.size() > 0 && (
+          (hasAssignedOrgIds() && orgId in userDoc().assignedOrganizationIds) ||
+          (('organizationId' in userDoc()) && userDoc().organizationId is string && orgId == userDoc().organizationId)
+        ));
     }
 
     function hasOrgScope(data) {
       return isAdmin() ||
         !hasAssignedOrg() ||
-        (('organizationId' in data) && data.organizationId == userDoc().organizationId);
+        (('organizationId' in data) && isOrgAllowedForUser(data.organizationId));
+    }
+
+    function hasOverlappingUserOrgScope(data) {
+      return isAdmin() ||
+        !hasAssignedOrg() ||
+        hasOrgScope(data) ||
+        (
+          ('assignedOrganizationIds' in data) &&
+          data.assignedOrganizationIds is list &&
+          data.assignedOrganizationIds.size() > 0 && (
+            (hasAssignedOrgIds() && data.assignedOrganizationIds.hasAny(userDoc().assignedOrganizationIds)) ||
+            (('organizationId' in userDoc()) && userDoc().organizationId is string && userDoc().organizationId in data.assignedOrganizationIds)
+          )
+        );
+    }
+
+    function hasTargetOrgSubsetScope(data) {
+      return isAdmin() ||
+        !hasAssignedOrg() || (
+          hasOrgScope(data) && (
+            !('assignedOrganizationIds' in data) ||
+            data.assignedOrganizationIds == null ||
+            (
+              data.assignedOrganizationIds is list &&
+              data.assignedOrganizationIds.size() > 0 && (
+                (hasAssignedOrgIds() && data.assignedOrganizationIds.hasOnly(userDoc().assignedOrganizationIds)) ||
+                (!hasAssignedOrgIds() && data.assignedOrganizationIds.size() == 1 && data.assignedOrganizationIds[0] == userDoc().organizationId)
+              )
+            )
+          )
+        );
+    }
+
+    function hasValidTargetOrgOnUpdate(oldData, newData) {
+      return hasTargetOrgSubsetScope(newData) || (
+        hasOverlappingUserOrgScope(oldData) &&
+        (('organizationId' in oldData) == ('organizationId' in newData)) &&
+        (!('organizationId' in oldData) || newData.organizationId == oldData.organizationId) &&
+        (('assignedOrganizationIds' in oldData) == ('assignedOrganizationIds' in newData)) &&
+        (!('assignedOrganizationIds' in oldData) || newData.assignedOrganizationIds == oldData.assignedOrganizationIds)
+      );
     }
 
     function hasAssignedProjects() {
@@ -234,7 +293,8 @@ service cloud.firestore {
     function canListDomainRecord(data) {
       return hasTenantListScope(data) ||
         (!isAdmin() && hasAssignedProjects() && ('projectId' in data) && data.projectId in userDoc().assignedProjectIds) ||
-        (!isAdmin() && !hasAssignedProjects() && hasAssignedOrg() && ('organizationId' in data) && data.organizationId == userDoc().organizationId);
+        (!isAdmin() && !hasAssignedProjects() && hasAssignedOrgIds() && ('organizationId' in data) && data.organizationId in userDoc().assignedOrganizationIds) ||
+        (!isAdmin() && !hasAssignedProjects() && !hasAssignedOrgIds() && hasAssignedOrg() && ('organizationId' in data) && data.organizationId == userDoc().organizationId);
     }
 
     function canWriteData() {
@@ -307,14 +367,21 @@ service cloud.firestore {
       return isStateIncharge() &&
         canWriteData() &&
         data.role in ['state_incharge', 'project_manager', 'team_member', 'field_worker'] &&
-        hasOrgScope(data);
+        hasTargetOrgSubsetScope(data);
+    }
+
+    function stateInchargeCanUpdatePayload(oldData, newData) {
+      return isStateIncharge() &&
+        canWriteData() &&
+        newData.role in ['state_incharge', 'project_manager', 'team_member', 'field_worker'] &&
+        hasValidTargetOrgOnUpdate(oldData, newData);
     }
 
     function pmCanManageSubordinatePayload(data) {
       return isProjectManager() &&
         canWriteData() &&
         data.role in ['team_member', 'field_worker'] &&
-        hasOrgScope(data) &&
+        hasTargetOrgSubsetScope(data) &&
         (!hasAssignedProjects() || (
           ('assignedProjectIds' in data) &&
           data.assignedProjectIds is list &&
@@ -323,16 +390,42 @@ service cloud.firestore {
         ));
     }
 
+    function pmCanUpdateSubordinatePayload(oldData, newData) {
+      return isProjectManager() &&
+        canWriteData() &&
+        newData.role in ['team_member', 'field_worker'] &&
+        hasValidTargetOrgOnUpdate(oldData, newData) &&
+        (!hasAssignedProjects() || (
+          ('assignedProjectIds' in newData) &&
+          newData.assignedProjectIds is list &&
+          newData.assignedProjectIds.size() > 0 &&
+          newData.assignedProjectIds.hasOnly(userDoc().assignedProjectIds)
+        ));
+    }
+
     function teamMemberCanCreateFieldWorkerPayload(data) {
       return teamMemberCanCreateFieldWorkers() &&
         canWriteData() &&
         data.role == 'field_worker' &&
-        hasOrgScope(data) &&
+        hasTargetOrgSubsetScope(data) &&
         (!hasAssignedProjects() || (
           ('assignedProjectIds' in data) &&
           data.assignedProjectIds is list &&
           data.assignedProjectIds.size() > 0 &&
           data.assignedProjectIds.hasOnly(userDoc().assignedProjectIds)
+        ));
+    }
+
+    function teamMemberCanUpdateFieldWorkerPayload(oldData, newData) {
+      return teamMemberCanCreateFieldWorkers() &&
+        canWriteData() &&
+        newData.role == 'field_worker' &&
+        hasValidTargetOrgOnUpdate(oldData, newData) &&
+        (!hasAssignedProjects() || (
+          ('assignedProjectIds' in newData) &&
+          newData.assignedProjectIds is list &&
+          newData.assignedProjectIds.size() > 0 &&
+          newData.assignedProjectIds.hasOnly(userDoc().assignedProjectIds)
         ));
     }
 
@@ -353,6 +446,7 @@ service cloud.firestore {
         data.assignedVillages.size() == 0 &&
         (!('organizationId' in data) || data.organizationId == null) &&
         (!('organizationName' in data) || data.organizationName == null) &&
+        (!('assignedOrganizationIds' in data) || data.assignedOrganizationIds.size() == 0) &&
         (!('assignedProjectIds' in data) || data.assignedProjectIds.size() == 0) &&
         (!('accessMode' in data) || data.accessMode == 'edit') &&
         (!('assignedForms' in data) || data.assignedForms.size() == 0) &&
@@ -403,6 +497,12 @@ service cloud.firestore {
       return arr is list &&
         arr.size() <= 50 &&
         (arr.size() == 0 || isBoundedString(arr[0], 1, 120));
+    }
+
+    function isValidOrgIdsList(arr) {
+      return arr is list &&
+        arr.size() <= 30 &&
+        (arr.size() == 0 || isValidId(arr[0]));
     }
 
     function isValidProjectIdsList(arr) {
@@ -480,6 +580,30 @@ service cloud.firestore {
             get(invPath).data.organizationId != null &&
             ('organizationId' in data) &&
             data.organizationId == get(invPath).data.organizationId)) &&
+        (
+          (
+            (!('assignedOrganizationIds' in get(invPath).data) ||
+              get(invPath).data.assignedOrganizationIds == null ||
+              get(invPath).data.assignedOrganizationIds.size() == 0) &&
+            (
+              (!('assignedOrganizationIds' in data) || data.assignedOrganizationIds.size() == 0) ||
+              (
+                ('organizationId' in get(invPath).data) &&
+                get(invPath).data.organizationId != null &&
+                ('assignedOrganizationIds' in data) &&
+                data.assignedOrganizationIds.size() == 1 &&
+                data.assignedOrganizationIds[0] == get(invPath).data.organizationId
+              )
+            )
+          ) ||
+          (
+            ('assignedOrganizationIds' in get(invPath).data) &&
+            get(invPath).data.assignedOrganizationIds != null &&
+            get(invPath).data.assignedOrganizationIds.size() > 0 &&
+            ('assignedOrganizationIds' in data) &&
+            data.assignedOrganizationIds == get(invPath).data.assignedOrganizationIds
+          )
+        ) &&
         (((!('assignedProjectIds' in get(invPath).data) ||
           get(invPath).data.assignedProjectIds == null ||
           get(invPath).data.assignedProjectIds.size() == 0) &&
@@ -506,7 +630,7 @@ service cloud.firestore {
           'viewForms', 'editForms', 'hiddenForms',
           'canCreateTempForms', 'canCreateFieldWorkers',
           'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
-          'organizationId', 'organizationName', 'assignedProjectIds',
+          'organizationId', 'organizationName', 'assignedOrganizationIds', 'assignedProjectIds',
           'stateName', 'districtName', 'assignedVillages',
           'hasOwnAdminAccount', 'activeAccountMode', 'ownerAdminUid',
           'isActive', 'lastLoginAt', 'createdAt', 'updatedAt'
@@ -530,6 +654,7 @@ service cloud.firestore {
         (!('workAssignmentRows' in data) || isValidWorkAssignmentRows(data.workAssignmentRows)) &&
         isOptionalBoundedString(data, 'organizationId', 128) &&
         isOptionalBoundedString(data, 'organizationName', 200) &&
+        (!('assignedOrganizationIds' in data) || isValidOrgIdsList(data.assignedOrganizationIds)) &&
         (!('assignedProjectIds' in data) || isValidProjectIdsList(data.assignedProjectIds)) &&
         isBoundedString(data.stateName, 0, 120) &&
         isBoundedString(data.districtName, 0, 120) &&
@@ -554,7 +679,7 @@ service cloud.firestore {
           'viewForms', 'editForms', 'hiddenForms',
           'canCreateTempForms', 'canCreateFieldWorkers',
           'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
-          'organizationId', 'organizationName',
+          'organizationId', 'organizationName', 'assignedOrganizationIds',
           'assignedProjectIds', 'stateName', 'districtName', 'assignedVillages',
           'invitedByUid', 'ownerAdminUid', 'createdAt', 'updatedAt'
         ]) &&
@@ -574,6 +699,7 @@ service cloud.firestore {
         (!('workAssignmentRows' in data) || isValidWorkAssignmentRows(data.workAssignmentRows)) &&
         isOptionalBoundedString(data, 'organizationId', 128) &&
         isOptionalBoundedString(data, 'organizationName', 200) &&
+        (!('assignedOrganizationIds' in data) || isValidOrgIdsList(data.assignedOrganizationIds)) &&
         (!('assignedProjectIds' in data) || isValidProjectIdsList(data.assignedProjectIds)) &&
         isBoundedString(data.stateName, 0, 120) &&
         isBoundedString(data.districtName, 0, 120) &&
@@ -1319,7 +1445,7 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(userId) && (
         userId == request.auth.uid ||
         (isManagerOrAbove() && hasTenantUserScope(existing())) ||
-        (teamMemberCanManageFieldWorkers() && hasTenantUserScope(existing()) && existing().role == 'field_worker' && hasOrgScope(existing()))
+        (teamMemberCanManageFieldWorkers() && hasTenantUserScope(existing()) && existing().role == 'field_worker' && hasOverlappingUserOrgScope(existing()))
       );
       allow list: if isVerifiedUser() && (
         resource.data.uid == request.auth.uid ||
@@ -1358,7 +1484,7 @@ service cloud.firestore {
               'viewForms', 'editForms', 'hiddenForms',
               'canCreateTempForms', 'canCreateFieldWorkers',
               'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
-              'organizationId', 'organizationName', 'assignedProjectIds',
+              'organizationId', 'organizationName', 'assignedOrganizationIds', 'assignedProjectIds',
               'stateName', 'districtName', 'assignedVillages',
               'isActive', 'displayName', 'mobileNo', 'activeAccountMode',
               'ownerAdminUid', 'updatedAt'
@@ -1367,8 +1493,8 @@ service cloud.firestore {
             canWriteData() &&
             hasTenantUserScope(existing()) &&
             existing().role != 'admin' &&
-            hasOrgScope(existing()) &&
-            stateInchargeCanManagePayload(incoming()) &&
+            hasOverlappingUserOrgScope(existing()) &&
+            stateInchargeCanUpdatePayload(existing(), incoming()) &&
             ('ownerAdminUid' in incoming()) &&
             incoming().ownerAdminUid == userTenantAdminUid() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
@@ -1376,7 +1502,7 @@ service cloud.firestore {
               'viewForms', 'editForms', 'hiddenForms',
               'canCreateTempForms', 'canCreateFieldWorkers',
               'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
-              'organizationId', 'organizationName', 'assignedProjectIds',
+              'organizationId', 'organizationName', 'assignedOrganizationIds', 'assignedProjectIds',
               'stateName', 'districtName', 'assignedVillages',
               'isActive', 'displayName', 'activeAccountMode',
               'ownerAdminUid', 'updatedAt'
@@ -1384,8 +1510,8 @@ service cloud.firestore {
           (isProjectManager() &&
             hasTenantUserScope(existing()) &&
             existing().role in ['team_member', 'field_worker'] &&
-            hasOrgScope(existing()) &&
-            pmCanManageSubordinatePayload(incoming()) &&
+            hasOverlappingUserOrgScope(existing()) &&
+            pmCanUpdateSubordinatePayload(existing(), incoming()) &&
             ('ownerAdminUid' in incoming()) &&
             incoming().ownerAdminUid == userTenantAdminUid() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
@@ -1393,20 +1519,20 @@ service cloud.firestore {
               'viewForms', 'editForms', 'hiddenForms',
               'canCreateTempForms', 'canCreateFieldWorkers',
               'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
-              'organizationId', 'organizationName', 'assignedProjectIds',
+              'organizationId', 'organizationName', 'assignedOrganizationIds', 'assignedProjectIds',
               'assignedVillages', 'stateName', 'districtName', 'isActive',
               'activeAccountMode', 'ownerAdminUid', 'updatedAt'
             ])) ||
           (teamMemberCanCreateFieldWorkers() &&
             hasTenantUserScope(existing()) &&
             existing().role == 'field_worker' &&
-            hasOrgScope(existing()) &&
-            teamMemberCanCreateFieldWorkerPayload(incoming()) &&
+            hasOverlappingUserOrgScope(existing()) &&
+            teamMemberCanUpdateFieldWorkerPayload(existing(), incoming()) &&
             ('ownerAdminUid' in incoming()) &&
             incoming().ownerAdminUid == userTenantAdminUid() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'accessMode', 'assignedForms', 'assignedThemes',
-              'organizationId', 'organizationName', 'assignedProjectIds',
+              'organizationId', 'organizationName', 'assignedOrganizationIds', 'assignedProjectIds',
               'assignedVillages', 'stateName', 'districtName',
               'ownerAdminUid', 'updatedAt'
             ])) ||
@@ -1414,7 +1540,7 @@ service cloud.firestore {
             canWriteData() &&
             hasTenantUserScope(existing()) &&
             existing().role == 'field_worker' &&
-            hasOrgScope(existing()) &&
+            hasOverlappingUserOrgScope(existing()) &&
             incoming().role == existing().role &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'assignedVillages', 'updatedAt'
@@ -1444,7 +1570,7 @@ service cloud.firestore {
               'viewForms', 'editForms', 'hiddenForms',
               'canCreateTempForms', 'canCreateFieldWorkers',
               'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
-              'organizationId', 'organizationName', 'assignedProjectIds',
+              'organizationId', 'organizationName', 'assignedOrganizationIds', 'assignedProjectIds',
               'assignedVillages', 'hasOwnAdminAccount', 'activeAccountMode',
               'ownerAdminUid', 'lastLoginAt', 'updatedAt'
             ]) &&
@@ -1464,8 +1590,8 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(emailKey) && (
         emailToKey(request.auth.token.email) == emailKey ||
         (isAdminOrStateIncharge() && hasTenantInvitationScope(existing())) ||
-        (isProjectManager() && hasTenantInvitationScope(existing()) && existing().role in ['team_member', 'field_worker'] && hasOrgScope(existing())) ||
-        (teamMemberCanManageFieldWorkers() && hasTenantInvitationScope(existing()) && existing().role == 'field_worker' && hasOrgScope(existing()))
+        (isProjectManager() && hasTenantInvitationScope(existing()) && existing().role in ['team_member', 'field_worker'] && hasOverlappingUserOrgScope(existing())) ||
+        (teamMemberCanManageFieldWorkers() && hasTenantInvitationScope(existing()) && existing().role == 'field_worker' && hasOverlappingUserOrgScope(existing()))
       );
       allow list: if isVerifiedUser() && (
         (isAdminOrStateIncharge() && hasTenantInvitationListScope(resource.data)) ||
@@ -1499,7 +1625,7 @@ service cloud.firestore {
               'viewForms', 'editForms', 'hiddenForms',
               'canCreateTempForms', 'canCreateFieldWorkers',
               'canAssignVillagesToFieldWorkers', 'workAssignmentRows',
-              'organizationId', 'organizationName',
+              'organizationId', 'organizationName', 'assignedOrganizationIds',
               'assignedProjectIds', 'stateName', 'districtName',
               'assignedVillages', 'invitedByUid', 'ownerAdminUid', 'updatedAt'
             ]) &&
@@ -1508,23 +1634,23 @@ service cloud.firestore {
               (isStateIncharge() &&
                 canWriteData() &&
                 existing().role != 'admin' &&
-                hasOrgScope(existing()) &&
-                stateInchargeCanManagePayload(incoming())) ||
+                hasOverlappingUserOrgScope(existing()) &&
+                stateInchargeCanUpdatePayload(existing(), incoming())) ||
               (isProjectManager() &&
                 existing().role in ['team_member', 'field_worker'] &&
-                hasOrgScope(existing()) &&
-                pmCanManageSubordinatePayload(incoming())) ||
+                hasOverlappingUserOrgScope(existing()) &&
+                pmCanUpdateSubordinatePayload(existing(), incoming())) ||
               (teamMemberCanCreateFieldWorkers() &&
                 existing().role == 'field_worker' &&
-                hasOrgScope(existing()) &&
-                teamMemberCanCreateFieldWorkerPayload(incoming()))
+                hasOverlappingUserOrgScope(existing()) &&
+                teamMemberCanUpdateFieldWorkerPayload(existing(), incoming()))
             )
           ) ||
           (
             teamMemberCanAssignFieldWorkerVillages() &&
             canWriteData() &&
             existing().role == 'field_worker' &&
-            hasOrgScope(existing()) &&
+            hasOverlappingUserOrgScope(existing()) &&
             incoming().role == existing().role &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'assignedVillages', 'updatedAt'
@@ -1534,9 +1660,9 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(emailKey) && (
         emailToKey(request.auth.token.email) == emailKey ||
         (isAdmin() && canWriteData() && hasTenantInvitationScope(existing())) ||
-        (isStateIncharge() && canWriteData() && hasTenantInvitationScope(existing()) && existing().role != 'admin' && hasOrgScope(existing())) ||
-        (isProjectManager() && canWriteData() && hasTenantInvitationScope(existing()) && existing().role in ['team_member', 'field_worker'] && hasOrgScope(existing())) ||
-        (teamMemberCanCreateFieldWorkers() && canWriteData() && hasTenantInvitationScope(existing()) && existing().role == 'field_worker' && hasOrgScope(existing()))
+        (isStateIncharge() && canWriteData() && hasTenantInvitationScope(existing()) && existing().role != 'admin' && hasOverlappingUserOrgScope(existing())) ||
+        (isProjectManager() && canWriteData() && hasTenantInvitationScope(existing()) && existing().role in ['team_member', 'field_worker'] && hasOverlappingUserOrgScope(existing())) ||
+        (teamMemberCanCreateFieldWorkers() && canWriteData() && hasTenantInvitationScope(existing()) && existing().role == 'field_worker' && hasOverlappingUserOrgScope(existing()))
       );
     }
 
@@ -2230,9 +2356,7 @@ service cloud.firestore {
     // 13c. Implementing Organizations (Strictly Isolated per Admin Tenant)
     match /organizations/{orgId} {
       allow get: if isVerifiedUser() && isValidId(orgId) && isActiveUser() &&
-        hasTenantScope(existing()) && (
-          isAdmin() || !hasAssignedOrg() || orgId == userDoc().organizationId
-        );
+        hasTenantScope(existing()) && isOrgAllowedForUser(orgId);
       allow list: if isVerifiedUser() && isActiveUser() && (
         hasTenantListScope(resource.data)
       );
@@ -2327,7 +2451,8 @@ service cloud.firestore {
         hasTenantScope(existing()) && hasOrgScope(existing()) && isAssignedProject(projectId);
       allow list: if isVerifiedUser() && isActiveUser() && (
         hasTenantListScope(resource.data) ||
-        (!isAdmin() && hasAssignedOrg() && ('organizationId' in resource.data) && resource.data.organizationId == userDoc().organizationId)
+        (!isAdmin() && hasAssignedOrgIds() && ('organizationId' in resource.data) && resource.data.organizationId in userDoc().assignedOrganizationIds) ||
+        (!isAdmin() && !hasAssignedOrgIds() && hasAssignedOrg() && ('organizationId' in resource.data) && resource.data.organizationId == userDoc().organizationId)
       );
       allow create: if isVerifiedUser() &&
         isValidId(projectId) &&
@@ -2518,7 +2643,8 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isActiveUser() && (
         hasTenantListScope(resource.data) ||
         (!isAdmin() && hasAssignedProjects() && ('projectId' in resource.data) && resource.data.projectId in userDoc().assignedProjectIds) ||
-        (!isAdmin() && !hasAssignedProjects() && hasAssignedOrg() && ('organizationId' in resource.data) && resource.data.organizationId == userDoc().organizationId)
+        (!isAdmin() && !hasAssignedProjects() && hasAssignedOrgIds() && ('organizationId' in resource.data) && resource.data.organizationId in userDoc().assignedOrganizationIds) ||
+        (!isAdmin() && !hasAssignedProjects() && !hasAssignedOrgIds() && hasAssignedOrg() && ('organizationId' in resource.data) && resource.data.organizationId == userDoc().organizationId)
       );
       allow create: if isVerifiedUser() &&
         isValidId(formId) &&

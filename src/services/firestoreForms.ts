@@ -58,6 +58,7 @@ export interface AuditGeoActor {
   ownerAdminUid?: string | null;
   organizationId?: string | null;
   organizationName?: string | null;
+  assignedOrganizationIds?: string[] | null;
   stateName?: string | null;
   districtName?: string | null;
   assignedVillages?: string[] | null;
@@ -150,6 +151,56 @@ function toSortableMillis(val: unknown): number {
   return 0;
 }
 
+function resolveActorOrgIds(actor: AuditGeoActor): string[] {
+  if (actor.role === 'admin') return [];
+  const out: string[] = [];
+  if (Array.isArray(actor.assignedOrganizationIds)) {
+    for (const raw of actor.assignedOrganizationIds) {
+      const cleaned = cleanString(raw, '', 128);
+      if (cleaned && !out.includes(cleaned)) out.push(cleaned);
+    }
+  }
+  const primary = cleanString(actor.organizationId, '', 128);
+  if (primary && !out.includes(primary)) out.unshift(primary);
+  return out.slice(0, 30);
+}
+
+function resolveEffectiveOrgForPayload(
+  actor: AuditGeoActor,
+  body: Record<string, unknown>
+): { organizationId: string; organizationName: string } {
+  const actorOrgIds = resolveActorOrgIds(actor);
+  const bodyOrgId = cleanString(body.organizationId, '', 128);
+  const bodyOrgName = cleanString(body.organizationName, '', 200);
+  const primaryOrgId = cleanString(actor.organizationId, '', 128);
+  const primaryOrgName = cleanString(actor.organizationName, '', 200);
+
+  if (actor.role !== 'admin' && actorOrgIds.length === 1) {
+    return {
+      organizationId: actorOrgIds[0],
+      organizationName: primaryOrgName || bodyOrgName,
+    };
+  }
+  if (actor.role !== 'admin' && actorOrgIds.length > 1) {
+    if (bodyOrgId && actorOrgIds.includes(bodyOrgId)) {
+      return {
+        organizationId: bodyOrgId,
+        organizationName:
+          bodyOrgName || (bodyOrgId === primaryOrgId ? primaryOrgName : ''),
+      };
+    }
+    return {
+      organizationId: actorOrgIds[0],
+      organizationName:
+        actorOrgIds[0] === primaryOrgId ? primaryOrgName || bodyOrgName : bodyOrgName,
+    };
+  }
+  return {
+    organizationId: bodyOrgId || primaryOrgId,
+    organizationName: bodyOrgName || primaryOrgName,
+  };
+}
+
 /**
  * Builds consistent audit and geographic metadata attached to every new record
  * saved through Firestore forms.
@@ -172,14 +223,7 @@ export function buildAuditGeoMetadata(
   const blockName = cleanString(body.blockName ?? body.block, '', 120);
   const clusterName = cleanString(body.clusterName ?? body.cluster, '', 120);
   const villageName = cleanString(body.villageName ?? body.village, '', 120);
-  const lockedOrgId =
-    actor.role !== 'admin' && actor.organizationId ? cleanString(actor.organizationId, '', 128) : '';
-  const lockedOrgName =
-    lockedOrgId && actor.organizationName ? cleanString(actor.organizationName, '', 200) : '';
-  const organizationId = lockedOrgId || cleanString(body.organizationId ?? actor.organizationId, '', 128);
-  const organizationName = lockedOrgId
-    ? lockedOrgName || cleanString(body.organizationName, '', 200)
-    : cleanString(body.organizationName ?? actor.organizationName, '', 200);
+  const { organizationId, organizationName } = resolveEffectiveOrgForPayload(actor, body);
   const projectId = cleanString(body.projectId, '', 128);
   const projectName = cleanString(body.projectName ?? body.nameOfProject, '', 200);
   const month = cleanString(body.month, '', 40);
@@ -229,14 +273,7 @@ export function buildGeoUpdateMetadata(
 ): Record<string, string> {
   const tehsilName = cleanString(body.tehsilName ?? body.tehsil, '', 120);
   const clusterName = cleanString(body.clusterName ?? body.cluster, '', 120);
-  const lockedOrgId =
-    actor.role !== 'admin' && actor.organizationId ? cleanString(actor.organizationId, '', 128) : '';
-  const lockedOrgName =
-    lockedOrgId && actor.organizationName ? cleanString(actor.organizationName, '', 200) : '';
-  const organizationId = lockedOrgId || cleanString(body.organizationId ?? actor.organizationId, '', 128);
-  const organizationName = lockedOrgId
-    ? lockedOrgName || cleanString(body.organizationName, '', 200)
-    : cleanString(body.organizationName ?? actor.organizationName, '', 200);
+  const { organizationId, organizationName } = resolveEffectiveOrgForPayload(actor, body);
   const projectId = cleanString(body.projectId, '', 128);
   const projectName = cleanString(body.projectName ?? body.nameOfProject, '', 200);
   const month = cleanString(body.month, '', 40);

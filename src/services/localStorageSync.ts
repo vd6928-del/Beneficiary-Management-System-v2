@@ -9,6 +9,7 @@ import { createModuleRecord } from '../db/records';
 import { listCustomFormsWithCounts, listCustomFormSubmissions } from '../db/customForms';
 import { listProjectsBundle } from '../db/projects';
 import { resolveTenantAdminUid } from '../db/users';
+import { getEffectiveAssignedOrgIds } from '../lib/roles';
 
 const MIGRATION_FLAG_KEY = 'cra_firestore_local_sync_done_v1';
 
@@ -367,19 +368,19 @@ export async function buildFullFirestoreBackup(
     actor.role === 'state_incharge' ||
     (actor.role === 'team_member' && Boolean(actor.canCreateTempForms));
   const tenantAdminUid = resolveTenantAdminUid(actor);
-  const lockedOrgId =
-    actor.role !== 'admin' && actor.organizationId ? actor.organizationId : null;
+  const assignedOrgIds = getEffectiveAssignedOrgIds(actor);
+  const orgScope = assignedOrgIds.length > 0 ? assignedOrgIds : null;
   const assignedProjects =
     actor.role !== 'admin' && Array.isArray(actor.assignedProjectIds) && actor.assignedProjectIds.length > 0
       ? actor.assignedProjectIds
       : null;
   const onlyOwnUid =
-    (actor.role === 'field_worker' || actor.role === 'team_member') && !lockedOrgId && !assignedProjects
+    (actor.role === 'field_worker' || actor.role === 'team_member') && !orgScope && !assignedProjects
       ? actor.uid
       : undefined;
 
   const [projectsBundle, customForms] = await Promise.all([
-    listProjectsBundle(includeTeam, lockedOrgId, assignedProjects, tenantAdminUid).catch(() => ({
+    listProjectsBundle(includeTeam, orgScope, assignedProjects, tenantAdminUid).catch(() => ({
       projects: [],
       locations: [],
       teamMembers: [],
@@ -387,7 +388,7 @@ export async function buildFullFirestoreBackup(
     listCustomFormsWithCounts(
       includeInactive,
       onlyOwnUid,
-      lockedOrgId,
+      orgScope,
       assignedProjects,
       tenantAdminUid
     ).catch(() => []),

@@ -29,6 +29,8 @@ import {
   fetchFirestoreDocuments,
 } from '../services/firestoreService';
 import {
+  getEffectiveAssignedOrgIds,
+  hasOverlappingOrgScope,
   isValidAccessMode,
   isValidSecurityRole,
   sanitizeWorkAssignmentRows,
@@ -110,6 +112,22 @@ export function sanitizeProjectIds(input: unknown): string[] {
   return out;
 }
 
+export function sanitizeOrganizationIds(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of input) {
+    if (typeof raw !== 'string') continue;
+    const clean = raw.trim().slice(0, 128);
+    if (!clean || !/^[a-zA-Z0-9_-]+$/.test(clean)) continue;
+    if (seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+
 export function sanitizeAccessMode(input: unknown): AccessMode {
   return isValidAccessMode(input) ? input : 'edit';
 }
@@ -152,10 +170,23 @@ function serializeUser(id: string, data: Record<string, any>): DbUser {
     ? data.role
     : 'admin';
   const rawMode = data.activeAccountMode;
+  const legacyOrgId =
+    typeof data.organizationId === 'string' && data.organizationId.trim()
+      ? data.organizationId.trim()
+      : null;
+  const assignedOrganizationIds =
+    safeRole === 'admin'
+      ? []
+      : sanitizeOrganizationIds([
+          ...(Array.isArray(data.assignedOrganizationIds) ? data.assignedOrganizationIds : []),
+          ...(legacyOrgId ? [legacyOrgId] : []),
+        ]);
+  const primaryOrgId =
+    safeRole === 'admin' ? null : legacyOrgId || assignedOrganizationIds[0] || null;
   const activeAccountMode: 'own_admin' | 'assigned_role' =
     rawMode === 'own_admin' || rawMode === 'assigned_role'
       ? rawMode
-      : safeRole === 'admin' && !data.organizationId
+      : safeRole === 'admin' && !primaryOrgId
         ? 'own_admin'
         : 'assigned_role';
   const hasOwnAdminAccount =
@@ -213,14 +244,12 @@ function serializeUser(id: string, data: Record<string, any>): DbUser {
       safeRole === 'team_member' && Array.isArray(data.workAssignmentRows)
         ? sanitizeWorkAssignmentRows(data.workAssignmentRows)
         : [],
-    organizationId:
-      typeof data.organizationId === 'string' && data.organizationId.trim()
-        ? data.organizationId.trim()
-        : null,
+    organizationId: primaryOrgId,
     organizationName:
-      typeof data.organizationName === 'string' && data.organizationName.trim()
+      primaryOrgId && typeof data.organizationName === 'string' && data.organizationName.trim()
         ? data.organizationName.trim()
         : null,
+    assignedOrganizationIds,
     assignedProjectIds: Array.isArray(data.assignedProjectIds)
       ? sanitizeProjectIds(data.assignedProjectIds)
       : [],
@@ -296,13 +325,28 @@ function serializeInvitation(id: string, data: Record<string, any>): RoleInvitat
         ? sanitizeWorkAssignmentRows(data.workAssignmentRows)
         : [],
     organizationId:
-      typeof data.organizationId === 'string' && data.organizationId.trim()
-        ? data.organizationId.trim()
-        : null,
+      safeRole === 'admin'
+        ? null
+        : typeof data.organizationId === 'string' && data.organizationId.trim()
+          ? data.organizationId.trim()
+          : Array.isArray(data.assignedOrganizationIds) && data.assignedOrganizationIds[0]
+            ? String(data.assignedOrganizationIds[0]).trim()
+            : null,
     organizationName:
-      typeof data.organizationName === 'string' && data.organizationName.trim()
-        ? data.organizationName.trim()
-        : null,
+      safeRole === 'admin'
+        ? null
+        : typeof data.organizationName === 'string' && data.organizationName.trim()
+          ? data.organizationName.trim()
+          : null,
+    assignedOrganizationIds:
+      safeRole === 'admin'
+        ? []
+        : sanitizeOrganizationIds([
+            ...(Array.isArray(data.assignedOrganizationIds) ? data.assignedOrganizationIds : []),
+            ...(typeof data.organizationId === 'string' && data.organizationId.trim()
+              ? [data.organizationId.trim()]
+              : []),
+          ]),
     assignedProjectIds: Array.isArray(data.assignedProjectIds)
       ? sanitizeProjectIds(data.assignedProjectIds)
       : [],
@@ -461,6 +505,7 @@ export async function createOrActivateOwnAdminAccount(params: {
         workAssignmentRows: [],
         organizationId: null,
         organizationName: null,
+        assignedOrganizationIds: [],
         assignedProjectIds: [],
         assignedVillages: [],
         hasOwnAdminAccount: true,
@@ -493,6 +538,7 @@ export async function createOrActivateOwnAdminAccount(params: {
       workAssignmentRows: [],
       organizationId: null,
       organizationName: null,
+      assignedOrganizationIds: [],
       assignedProjectIds: [],
       stateName: cleanState,
       districtName: '',
@@ -541,10 +587,21 @@ export async function createOrActivateAssignedRoleAccount(params: {
     role === 'team_member' ? Boolean(inv.canAssignVillagesToFieldWorkers) : false;
   const workAssignmentRows =
     role === 'team_member' ? sanitizeWorkAssignmentRows(inv.workAssignmentRows ?? []) : [];
+  const assignedOrganizationIds =
+    role === 'admin'
+      ? []
+      : sanitizeOrganizationIds([
+          ...(inv.assignedOrganizationIds ?? []),
+          ...(typeof inv.organizationId === 'string' && inv.organizationId.trim()
+            ? [inv.organizationId.trim()]
+            : []),
+        ]);
   const organizationId =
-    typeof inv.organizationId === 'string' && inv.organizationId.trim()
-      ? inv.organizationId.trim().slice(0, 128)
-      : null;
+    role === 'admin'
+      ? null
+      : typeof inv.organizationId === 'string' && inv.organizationId.trim()
+        ? inv.organizationId.trim().slice(0, 128)
+        : assignedOrganizationIds[0] ?? null;
   const organizationName =
     organizationId && typeof inv.organizationName === 'string' && inv.organizationName.trim()
       ? inv.organizationName.trim().slice(0, 200)
@@ -600,6 +657,7 @@ export async function createOrActivateAssignedRoleAccount(params: {
         workAssignmentRows,
         organizationId,
         organizationName,
+        assignedOrganizationIds,
         assignedProjectIds,
         assignedVillages,
         activeAccountMode: 'assigned_role',
@@ -641,6 +699,7 @@ export async function createOrActivateAssignedRoleAccount(params: {
       workAssignmentRows,
       organizationId,
       organizationName,
+      assignedOrganizationIds,
       assignedProjectIds,
       stateName: resolvedState,
       districtName: resolvedDistrict,
@@ -710,18 +769,20 @@ export async function listUsersForActor(actor: DbUser): Promise<DbUser[]> {
 
   if (actor.role === 'admin') return tenantUsers;
 
-  const actorOrgId = actor.organizationId?.trim() || null;
+  const actorOrgIds = getEffectiveAssignedOrgIds(actor);
   const actorProjectIds = actor.assignedProjectIds || [];
 
   if (actor.role === 'state_incharge') {
-    if (!actorOrgId) return tenantUsers;
-    return tenantUsers.filter((u) => !u.organizationId || u.organizationId === actorOrgId);
+    if (actorOrgIds.length === 0) return tenantUsers;
+    return tenantUsers.filter((u) =>
+      hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(u))
+    );
   }
 
   if (actor.role === 'project_manager') {
     return tenantUsers.filter((u) => {
       if (u.role !== 'team_member' && u.role !== 'field_worker') return false;
-      if (actorOrgId && u.organizationId && u.organizationId !== actorOrgId) return false;
+      if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(u))) return false;
       if (actorProjectIds.length > 0 && u.assignedProjectIds && u.assignedProjectIds.length > 0) {
         return u.assignedProjectIds.some((pid) => actorProjectIds.includes(pid));
       }
@@ -735,7 +796,7 @@ export async function listUsersForActor(actor: DbUser): Promise<DbUser[]> {
   ) {
     return tenantUsers.filter((u) => {
       if (u.role !== 'field_worker') return false;
-      if (actorOrgId && u.organizationId && u.organizationId !== actorOrgId) return false;
+      if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(u))) return false;
       if (actorProjectIds.length > 0 && u.assignedProjectIds && u.assignedProjectIds.length > 0) {
         return u.assignedProjectIds.some((pid) => actorProjectIds.includes(pid));
       }
@@ -761,7 +822,7 @@ export async function listInvitationsForActor(actor: DbUser): Promise<RoleInvita
   if (actor.role === 'admin') {
     return listRoleInvitations(tenantUid);
   }
-  const actorOrgId = actor.organizationId?.trim() || null;
+  const actorOrgIds = getEffectiveAssignedOrgIds(actor);
   const actorProjectIds = actor.assignedProjectIds || [];
 
   if (actor.role === 'state_incharge') {
@@ -769,7 +830,7 @@ export async function listInvitationsForActor(actor: DbUser): Promise<RoleInvita
     return all.filter(
       (inv) =>
         inv.role !== 'admin' &&
-        (!actorOrgId || !inv.organizationId || inv.organizationId === actorOrgId)
+        hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(inv))
     );
   }
 
@@ -784,7 +845,7 @@ export async function listInvitationsForActor(actor: DbUser): Promise<RoleInvita
     });
     const list = docs.map((d) => serializeInvitation(d.id, d.data));
     return list.filter((inv) => {
-      if (actorOrgId && inv.organizationId && inv.organizationId !== actorOrgId) return false;
+      if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(inv))) return false;
       if (
         actorProjectIds.length > 0 &&
         inv.assignedProjectIds &&
@@ -810,7 +871,7 @@ export async function listInvitationsForActor(actor: DbUser): Promise<RoleInvita
     });
     const list = docs.map((d) => serializeInvitation(d.id, d.data));
     return list.filter((inv) => {
-      if (actorOrgId && inv.organizationId && inv.organizationId !== actorOrgId) return false;
+      if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(inv))) return false;
       if (
         actorProjectIds.length > 0 &&
         inv.assignedProjectIds &&
@@ -858,6 +919,7 @@ export async function inviteOrUpdateUserRole(params: {
   workAssignmentRows?: TeamWorkAssignmentRow[];
   organizationId?: string | null;
   organizationName?: string | null;
+  assignedOrganizationIds?: string[];
   assignedProjectIds?: string[];
   stateName: string;
   districtName: string;
@@ -871,12 +933,19 @@ export async function inviteOrUpdateUserRole(params: {
     params.role === 'field_worker' || params.role === 'team_member'
       ? sanitizeVillages(params.assignedVillages)
       : [];
+  const cleanOrgIds =
+    params.role === 'admin'
+      ? []
+      : sanitizeOrganizationIds([
+          ...(params.assignedOrganizationIds ?? []),
+          ...(params.organizationId && params.organizationId.trim()
+            ? [params.organizationId.trim()]
+            : []),
+        ]);
   const cleanOrgId =
     params.role === 'admin'
       ? null
-      : params.organizationId && params.organizationId.trim()
-        ? params.organizationId.trim().slice(0, 128)
-        : null;
+      : cleanOrgIds[0] ?? null;
   const cleanOrgName =
     cleanOrgId && params.organizationName && params.organizationName.trim()
       ? params.organizationName.trim().slice(0, 200)
@@ -943,6 +1012,7 @@ export async function inviteOrUpdateUserRole(params: {
       workAssignmentRows: cleanWorkAssignmentRows,
       organizationId: cleanOrgId,
       organizationName: cleanOrgName,
+      assignedOrganizationIds: cleanOrgIds,
       assignedProjectIds: cleanProjectIds,
       stateName: (params.stateName.trim() || '').slice(0, 120),
       districtName: (params.districtName.trim() || '').slice(0, 120),
@@ -998,6 +1068,7 @@ export async function inviteOrUpdateUserRole(params: {
         workAssignmentRows: cleanWorkAssignmentRows,
         organizationId: cleanOrgId,
         organizationName: cleanOrgName,
+        assignedOrganizationIds: cleanOrgIds,
         assignedProjectIds: cleanProjectIds,
         stateName: (params.stateName.trim() || current.stateName || '').slice(0, 120),
         districtName: (params.districtName.trim() || current.districtName || '').slice(0, 120),
@@ -1056,6 +1127,7 @@ export async function updateUserSecurityProfile(
     workAssignmentRows?: TeamWorkAssignmentRow[];
     organizationId?: string | null;
     organizationName?: string | null;
+    assignedOrganizationIds?: string[];
     assignedProjectIds?: string[];
     stateName?: string;
     districtName?: string;
@@ -1108,14 +1180,21 @@ export async function updateUserSecurityProfile(
           ? current.assignedVillages
           : [];
 
+    const nextOrgIds =
+      nextRole === 'admin'
+        ? []
+        : updates.assignedOrganizationIds !== undefined
+          ? sanitizeOrganizationIds(updates.assignedOrganizationIds)
+          : updates.organizationId !== undefined
+            ? updates.organizationId && updates.organizationId.trim()
+              ? sanitizeOrganizationIds([updates.organizationId.trim()])
+              : []
+            : getEffectiveAssignedOrgIds(current);
+
     const nextOrgId =
       nextRole === 'admin'
         ? null
-        : updates.organizationId !== undefined
-          ? updates.organizationId && updates.organizationId.trim()
-            ? updates.organizationId.trim().slice(0, 128)
-            : null
-          : current.organizationId ?? null;
+        : nextOrgIds[0] ?? null;
 
     const nextOrgName =
       nextOrgId
@@ -1216,6 +1295,7 @@ export async function updateUserSecurityProfile(
       workAssignmentRows: nextWorkAssignmentRows,
       organizationId: nextOrgId,
       organizationName: nextOrgName,
+      assignedOrganizationIds: nextOrgIds,
       assignedProjectIds: nextProjectIds,
       stateName:
         updates.stateName !== undefined
@@ -1319,6 +1399,16 @@ export async function syncProjectAssignmentToUser(params: {
             : sanitizeVillages([...(current.assignedVillages || []), ...incomingVillages])
           : [];
 
+      const mergedOrgIds =
+        effectiveRole === 'admin'
+          ? []
+          : sanitizeOrganizationIds([
+              ...getEffectiveAssignedOrgIds(current),
+              ...(params.organizationId && params.organizationId.trim()
+                ? [params.organizationId.trim()]
+                : []),
+            ]);
+
       const updated = await updateUserSecurityProfile(current.id, {
         role: effectiveRole,
         accessMode: params.accessMode !== undefined ? params.accessMode : current.accessMode,
@@ -1346,8 +1436,12 @@ export async function syncProjectAssignmentToUser(params: {
             ? params.workAssignmentRows
             : current.workAssignmentRows,
         displayName: current.displayName || params.displayName,
-        organizationId: params.organizationId ?? current.organizationId ?? null,
-        organizationName: params.organizationName ?? current.organizationName ?? null,
+        organizationId: mergedOrgIds[0] ?? null,
+        organizationName:
+          mergedOrgIds.length > 1
+            ? `${mergedOrgIds.length} Organizations`
+            : params.organizationName ?? current.organizationName ?? null,
+        assignedOrganizationIds: mergedOrgIds,
         assignedProjectIds: mergedProjectIds,
         assignedVillages: mergedVillages,
         stateName: params.stateName || current.stateName || '',
@@ -1395,6 +1489,16 @@ export async function syncProjectAssignmentToUser(params: {
         : sanitizeVillages([...(existingInv?.assignedVillages || []), ...incomingVillages])
       : [];
 
+  const mergedOrgIds =
+    params.role === 'admin'
+      ? []
+      : sanitizeOrganizationIds([
+          ...getEffectiveAssignedOrgIds(existingInv),
+          ...(params.organizationId && params.organizationId.trim()
+            ? [params.organizationId.trim()]
+            : []),
+        ]);
+
   return inviteOrUpdateUserRole({
     email: normalizedEmail,
     displayName: params.displayName || existingInv?.displayName || normalizedEmail.split('@')[0],
@@ -1413,8 +1517,12 @@ export async function syncProjectAssignmentToUser(params: {
       existingInv?.canAssignVillagesToFieldWorkers ??
       false,
     workAssignmentRows: params.workAssignmentRows ?? existingInv?.workAssignmentRows ?? [],
-    organizationId: params.organizationId ?? existingInv?.organizationId ?? null,
-    organizationName: params.organizationName ?? existingInv?.organizationName ?? null,
+    organizationId: mergedOrgIds[0] ?? null,
+    organizationName:
+      mergedOrgIds.length > 1
+        ? `${mergedOrgIds.length} Organizations`
+        : params.organizationName ?? existingInv?.organizationName ?? null,
+    assignedOrganizationIds: mergedOrgIds,
     assignedProjectIds: mergedProjectIds,
     stateName: params.stateName || existingInv?.stateName || 'Madhya Pradesh',
     districtName: params.districtName || existingInv?.districtName || 'Mandla',

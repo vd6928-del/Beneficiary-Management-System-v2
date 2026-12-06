@@ -27,7 +27,9 @@ import {
   compileWorkAssignmentPayload,
   createEmptyWorkAssignmentRow,
   getAssignableRoles,
+  getEffectiveAssignedOrgIds,
   getRoleMetadata,
+  hasOverlappingOrgScope,
   type AccessMode,
   type SecurityRole,
   type TeamWorkAssignmentRow,
@@ -88,6 +90,7 @@ interface StaffSuggestion {
   email: string;
   role: SecurityRole;
   organizationId: string | null;
+  assignedOrganizationIds: string[];
   assignedProjectIds: string[];
   assignedVillages: string[];
 }
@@ -104,6 +107,7 @@ function uniqueSortedStrings(values: string[], includeCurrent?: string): string[
 export default function ProjectManagement() {
   const { profile, permissions } = useAuth();
   const {
+    userAssignedOrganizationIds,
     activeOrganizationId,
     isOrganizationLocked,
     setActiveOrganizationId,
@@ -127,9 +131,9 @@ export default function ProjectManagement() {
       profile.canAssignVillagesToFieldWorkers
   );
   const canManageProjectDetailsAndLocations = !isTeamMemberDelegated;
-  const lockedOrgId =
-    profile && profile.role !== 'admin' && profile.organizationId
-      ? profile.organizationId
+  const singleLockedOrgId =
+    userAssignedOrganizationIds && userAssignedOrganizationIds.length === 1
+      ? userAssignedOrganizationIds[0]
       : null;
   const tenantAdminUid = profile ? resolveTenantAdminUid(profile) : '';
 
@@ -141,7 +145,7 @@ export default function ProjectManagement() {
   // Organizations & Projects state
   const [organizations, setOrganizations] = useState<OrganizationRecord[]>([]);
   const [selectedOrgId, setSelectedOrgId] = useState<string>(
-    lockedOrgId || activeOrganizationId || 'ALL'
+    singleLockedOrgId || activeOrganizationId || 'ALL'
   );
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [locations, setLocations] = useState<ProjectLocation[]>([]);
@@ -154,20 +158,20 @@ export default function ProjectManagement() {
 
   // Keep selectedOrgId synchronized with top-header active organization workspace
   useEffect(() => {
-    const target = lockedOrgId || activeOrganizationId || 'ALL';
+    const target = singleLockedOrgId || activeOrganizationId || 'ALL';
     setSelectedOrgId(target);
-  }, [lockedOrgId, activeOrganizationId]);
+  }, [singleLockedOrgId, activeOrganizationId]);
 
   const handleSelectOrg = useCallback(
     (orgId: string) => {
-      if (isOrganizationLocked && lockedOrgId) {
-        setSelectedOrgId(lockedOrgId);
+      if (isOrganizationLocked && singleLockedOrgId) {
+        setSelectedOrgId(singleLockedOrgId);
         return;
       }
       setSelectedOrgId(orgId);
       setActiveOrganizationId(orgId);
     },
-    [isOrganizationLocked, lockedOrgId, setActiveOrganizationId]
+    [isOrganizationLocked, singleLockedOrgId, setActiveOrganizationId]
   );
 
   const [loading, setLoading] = useState(true);
@@ -280,11 +284,14 @@ export default function ProjectManagement() {
     try {
       const [orgsList, bundle, actorUsers] = await Promise.all([
         listOrganizations(tenantAdminUid).catch(() => [] as OrganizationRecord[]),
-        listProjectsBundle(true, lockedOrgId, userAssignedProjectIds, tenantAdminUid),
+        listProjectsBundle(true, userAssignedOrganizationIds, userAssignedProjectIds, tenantAdminUid),
         profile ? listUsersForActor(profile).catch(() => []) : Promise.resolve([]),
       ]);
-      const scopedOrgs = lockedOrgId
-        ? orgsList.filter((o) => o.id === lockedOrgId)
+      const allowedOrgSet = userAssignedOrganizationIds
+        ? new Set(userAssignedOrganizationIds)
+        : null;
+      const scopedOrgs = allowedOrgSet
+        ? orgsList.filter((o) => allowedOrgSet.has(o.id))
         : orgsList;
       setOrganizations(scopedOrgs);
       const nextProjects: ProjectRecord[] = bundle.projects || [];
@@ -300,13 +307,18 @@ export default function ProjectManagement() {
           .filter(
             (u) =>
               u.isActive &&
-              (!lockedOrgId || !u.organizationId || u.organizationId === lockedOrgId)
+              (!userAssignedOrganizationIds ||
+                hasOverlappingOrgScope(
+                  userAssignedOrganizationIds,
+                  getEffectiveAssignedOrgIds(u)
+                ))
           )
           .map((u) => ({
             displayName: u.displayName,
             email: u.email,
             role: u.role,
             organizationId: u.organizationId || null,
+            assignedOrganizationIds: getEffectiveAssignedOrgIds(u),
             assignedProjectIds: u.assignedProjectIds || [],
             assignedVillages: u.assignedVillages || [],
           }))
@@ -320,7 +332,7 @@ export default function ProjectManagement() {
     } finally {
       setLoading(false);
     }
-  }, [lockedOrgId, userAssignedProjectIds, profile, tenantAdminUid]);
+  }, [userAssignedOrganizationIds, userAssignedProjectIds, profile, tenantAdminUid]);
 
   useEffect(() => {
     void loadData();
@@ -329,11 +341,14 @@ export default function ProjectManagement() {
   // Real-time Firestore onSnapshot sync for Organizations & Projects
   useEffect(() => {
     if (!profile || !tenantAdminUid) return;
+    const allowedOrgSet = userAssignedOrganizationIds
+      ? new Set(userAssignedOrganizationIds)
+      : null;
     const unsubOrgs = subscribeOrganizations(
       tenantAdminUid,
       (liveOrgs) =>
         setOrganizations(
-          lockedOrgId ? liveOrgs.filter((o) => o.id === lockedOrgId) : liveOrgs
+          allowedOrgSet ? liveOrgs.filter((o) => allowedOrgSet.has(o.id)) : liveOrgs
         ),
       () => {}
     );
@@ -348,7 +363,7 @@ export default function ProjectManagement() {
       (err) => {
         console.error('Live projects subscription error:', err);
       },
-      lockedOrgId,
+      userAssignedOrganizationIds,
       userAssignedProjectIds,
       tenantAdminUid
     );
@@ -356,7 +371,7 @@ export default function ProjectManagement() {
       unsubOrgs();
       unsubProjects();
     };
-  }, [profile, tenantAdminUid, lockedOrgId, userAssignedProjectIds]);
+  }, [profile, tenantAdminUid, userAssignedOrganizationIds, userAssignedProjectIds]);
 
   // Real-time Firestore onSnapshot sync for selected project's Locations & Team
   useEffect(() => {
@@ -635,13 +650,15 @@ export default function ProjectManagement() {
   }, [orderedProjectLocations]);
 
   const eligibleProjectManagers = useMemo(() => {
-    const effectiveOrg = lockedOrgId || projOrgId;
+    const effectiveOrg = singleLockedOrgId || projOrgId;
     return staffList.filter(
       (s) =>
         s.role === 'project_manager' &&
-        (!effectiveOrg || !s.organizationId || s.organizationId === effectiveOrg)
+        (!effectiveOrg ||
+          s.assignedOrganizationIds.length === 0 ||
+          s.assignedOrganizationIds.includes(effectiveOrg))
     );
-  }, [staffList, lockedOrgId, projOrgId]);
+  }, [staffList, singleLockedOrgId, projOrgId]);
 
   const toggleVillageSelection = (
     list: string[],
@@ -767,7 +784,7 @@ export default function ProjectManagement() {
   // Project Form Helpers
   const resetProjectForm = () => {
     setEditingProjectId(null);
-    setProjOrgId(lockedOrgId || (selectedOrgId !== 'ALL' ? selectedOrgId : ''));
+    setProjOrgId(singleLockedOrgId || (selectedOrgId !== 'ALL' ? selectedOrgId : ''));
     setProjName('');
     setProjCode('');
     setProjState('');
@@ -799,7 +816,7 @@ export default function ProjectManagement() {
 
   const openEditProject = (p: ProjectRecord) => {
     setEditingProjectId(p.id);
-    setProjOrgId(lockedOrgId || p.organizationId || '');
+    setProjOrgId(singleLockedOrgId || p.organizationId || '');
     setProjName(p.name);
     setProjCode(p.code);
     setProjState(p.stateName);
@@ -847,7 +864,7 @@ export default function ProjectManagement() {
       });
       return;
     }
-    const effectiveOrgId = lockedOrgId || projOrgId;
+    const effectiveOrgId = singleLockedOrgId || projOrgId;
     if (organizations.length > 0 && !effectiveOrgId) {
       setNotice({
         type: 'error',
@@ -1992,7 +2009,7 @@ export default function ProjectManagement() {
                   Organization {organizations.length > 0 && <span className="text-rose-500">*</span>}
                 </label>
                 <select
-                  value={lockedOrgId || projOrgId}
+                  value={singleLockedOrgId || projOrgId}
                   required={organizations.length > 0}
                   disabled={isOrganizationLocked}
                   onChange={(e) => setProjOrgId(e.target.value)}

@@ -72,6 +72,7 @@ export interface UserProfile {
   workAssignmentRows?: TeamWorkAssignmentRow[];
   organizationId?: string | null;
   organizationName?: string | null;
+  assignedOrganizationIds?: string[];
   assignedProjectIds?: string[];
   stateName: string;
   districtName: string;
@@ -101,6 +102,7 @@ export interface RoleInvitation {
   workAssignmentRows?: TeamWorkAssignmentRow[];
   organizationId?: string | null;
   organizationName?: string | null;
+  assignedOrganizationIds?: string[];
   assignedProjectIds?: string[];
   stateName: string;
   districtName: string;

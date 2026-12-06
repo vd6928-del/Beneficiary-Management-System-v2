@@ -159,9 +159,20 @@ function serializeTeamMember(id: string, row: Record<string, any>): ProjectTeamM
   };
 }
 
+function normalizeOrgFilterList(
+  organizationIds?: string | string[] | null
+): string[] | null {
+  if (!organizationIds) return null;
+  const list = (Array.isArray(organizationIds) ? organizationIds : [organizationIds])
+    .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    .map((id) => id.trim());
+  const deduped = Array.from(new Set(list)).slice(0, 30);
+  return deduped.length > 0 ? deduped : null;
+}
+
 export async function listProjectsBundle(
   includeTeam: boolean,
-  organizationId?: string | null,
+  organizationId?: string | string[] | null,
   assignedProjectIds?: string[] | null,
   ownerAdminUid?: string | null
 ): Promise<{
@@ -169,7 +180,8 @@ export async function listProjectsBundle(
   locations: ProjectLocation[];
   teamMembers: ProjectTeamMember[];
 }> {
-  const cleanOrgId = organizationId && organizationId.trim() ? organizationId.trim() : null;
+  const cleanOrgIds = normalizeOrgFilterList(organizationId);
+  const allowedOrgSet = cleanOrgIds ? new Set(cleanOrgIds) : null;
   const cleanTenantUid =
     ownerAdminUid && ownerAdminUid.trim() ? sanitizeDocId(ownerAdminUid) : null;
   const allowedProjectSet =
@@ -177,13 +189,15 @@ export async function listProjectsBundle(
       ? new Set(assignedProjectIds.filter(Boolean))
       : null;
 
-  if (!cleanOrgId && !cleanTenantUid) {
+  if (!cleanOrgIds && !cleanTenantUid) {
     return { projects: [], locations: [], teamMembers: [] };
   }
 
   const projectDocs = await fetchFirestoreDocuments('projects', {
-    filters: cleanOrgId
-      ? [{ field: 'organizationId', op: '==', value: cleanOrgId }]
+    filters: cleanOrgIds
+      ? cleanOrgIds.length === 1
+        ? [{ field: 'organizationId', op: '==', value: cleanOrgIds[0] }]
+        : [{ field: 'organizationId', op: 'in', value: cleanOrgIds }]
       : [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid! }],
     orderByField: 'createdAt',
     orderDirection: 'desc',
@@ -191,6 +205,9 @@ export async function listProjectsBundle(
   const allProjects = projectDocs.map((d) => serializeProject(d.id, d.data));
   const projects = allProjects.filter((p) => {
     if (cleanTenantUid && p.ownerAdminUid && p.ownerAdminUid !== cleanTenantUid) {
+      return false;
+    }
+    if (allowedOrgSet && p.organizationId && !allowedOrgSet.has(p.organizationId)) {
       return false;
     }
     if (allowedProjectSet && !allowedProjectSet.has(p.id)) {
@@ -245,11 +262,12 @@ export async function listProjectsBundle(
 export function subscribeProjects(
   onData: (projects: ProjectRecord[]) => void,
   onError?: (error: unknown) => void,
-  organizationId?: string | null,
+  organizationId?: string | string[] | null,
   assignedProjectIds?: string[] | null,
   ownerAdminUid?: string | null
 ): Unsubscribe {
-  const cleanOrgId = organizationId && organizationId.trim() ? organizationId.trim() : null;
+  const cleanOrgIds = normalizeOrgFilterList(organizationId);
+  const allowedOrgSet = cleanOrgIds ? new Set(cleanOrgIds) : null;
   const cleanTenantUid =
     ownerAdminUid && ownerAdminUid.trim() ? sanitizeDocId(ownerAdminUid) : null;
   const allowedProjectSet =
@@ -257,7 +275,7 @@ export function subscribeProjects(
       ? new Set(assignedProjectIds.filter(Boolean))
       : null;
 
-  if (!cleanOrgId && !cleanTenantUid) {
+  if (!cleanOrgIds && !cleanTenantUid) {
     onData([]);
     return () => {};
   }
@@ -265,8 +283,10 @@ export function subscribeProjects(
   return subscribeFirestoreDocuments(
     'projects',
     {
-      filters: cleanOrgId
-        ? [{ field: 'organizationId', op: '==', value: cleanOrgId }]
+      filters: cleanOrgIds
+        ? cleanOrgIds.length === 1
+          ? [{ field: 'organizationId', op: '==', value: cleanOrgIds[0] }]
+          : [{ field: 'organizationId', op: 'in', value: cleanOrgIds }]
         : [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid! }],
       orderByField: 'createdAt',
       orderDirection: 'desc',
@@ -276,6 +296,9 @@ export function subscribeProjects(
         .map((d) => serializeProject(d.id, d.data))
         .filter((p) => {
           if (cleanTenantUid && p.ownerAdminUid && p.ownerAdminUid !== cleanTenantUid) {
+            return false;
+          }
+          if (allowedOrgSet && p.organizationId && !allowedOrgSet.has(p.organizationId)) {
             return false;
           }
           if (allowedProjectSet && !allowedProjectSet.has(p.id)) {

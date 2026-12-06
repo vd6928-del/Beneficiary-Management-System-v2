@@ -146,14 +146,26 @@ function serializeSubmission(
   };
 }
 
+function normalizeCustomFormOrgIds(
+  organizationId?: string | string[] | null
+): string[] | null {
+  if (!organizationId) return null;
+  const list = (Array.isArray(organizationId) ? organizationId : [organizationId])
+    .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    .map((id) => id.trim());
+  const deduped = Array.from(new Set(list)).slice(0, 30);
+  return deduped.length > 0 ? deduped : null;
+}
+
 export async function listCustomFormsWithCounts(
   includeInactive: boolean,
   onlySubmittedByUid?: string,
-  organizationId?: string | null,
+  organizationId?: string | string[] | null,
   assignedProjectIds?: string[] | null,
   ownerAdminUid?: string | null
 ): Promise<CustomForm[]> {
-  const cleanOrgId = organizationId && organizationId.trim() ? organizationId.trim() : null;
+  const cleanOrgIds = normalizeCustomFormOrgIds(organizationId);
+  const allowedOrgSet = cleanOrgIds ? new Set(cleanOrgIds) : null;
   const cleanTenantUid =
     ownerAdminUid && ownerAdminUid.trim() ? sanitizeDocId(ownerAdminUid) : null;
   const cleanProjectIds =
@@ -161,15 +173,17 @@ export async function listCustomFormsWithCounts(
       ? assignedProjectIds.filter(Boolean).slice(0, 30)
       : null;
 
-  if (!cleanProjectIds && !cleanOrgId && !cleanTenantUid) {
+  if (!cleanProjectIds && !cleanOrgIds && !cleanTenantUid) {
     return [];
   }
 
   const formDocs = await fetchFirestoreDocuments('custom_forms', {
     filters: cleanProjectIds
       ? [{ field: 'projectId', op: 'in', value: cleanProjectIds }]
-      : cleanOrgId
-        ? [{ field: 'organizationId', op: '==', value: cleanOrgId }]
+      : cleanOrgIds
+        ? cleanOrgIds.length === 1
+          ? [{ field: 'organizationId', op: '==', value: cleanOrgIds[0] }]
+          : [{ field: 'organizationId', op: 'in', value: cleanOrgIds }]
         : [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid! }],
     orderByField: 'createdAt',
     orderDirection: 'desc',
@@ -179,7 +193,7 @@ export async function listCustomFormsWithCounts(
     if (cleanTenantUid && d.data.ownerAdminUid && String(d.data.ownerAdminUid) !== cleanTenantUid) {
       return false;
     }
-    if (cleanOrgId && d.data.organizationId && String(d.data.organizationId) !== cleanOrgId) {
+    if (allowedOrgSet && d.data.organizationId && !allowedOrgSet.has(String(d.data.organizationId))) {
       return false;
     }
     if (!includeInactive && (d.data.isActive === false || d.data.isArchived === true)) {
@@ -217,11 +231,12 @@ export function subscribeCustomForms(
   includeInactive: boolean,
   onData: (forms: CustomForm[]) => void,
   onError?: (error: unknown) => void,
-  organizationId?: string | null,
+  organizationId?: string | string[] | null,
   assignedProjectIds?: string[] | null,
   ownerAdminUid?: string | null
 ): Unsubscribe {
-  const cleanOrgId = organizationId && organizationId.trim() ? organizationId.trim() : null;
+  const cleanOrgIds = normalizeCustomFormOrgIds(organizationId);
+  const allowedOrgSet = cleanOrgIds ? new Set(cleanOrgIds) : null;
   const cleanTenantUid =
     ownerAdminUid && ownerAdminUid.trim() ? sanitizeDocId(ownerAdminUid) : null;
   const cleanProjectIds =
@@ -229,7 +244,7 @@ export function subscribeCustomForms(
       ? assignedProjectIds.filter(Boolean).slice(0, 30)
       : null;
 
-  if (!cleanProjectIds && !cleanOrgId && !cleanTenantUid) {
+  if (!cleanProjectIds && !cleanOrgIds && !cleanTenantUid) {
     onData([]);
     return () => {};
   }
@@ -239,8 +254,10 @@ export function subscribeCustomForms(
     {
       filters: cleanProjectIds
         ? [{ field: 'projectId', op: 'in', value: cleanProjectIds }]
-        : cleanOrgId
-          ? [{ field: 'organizationId', op: '==', value: cleanOrgId }]
+        : cleanOrgIds
+          ? cleanOrgIds.length === 1
+            ? [{ field: 'organizationId', op: '==', value: cleanOrgIds[0] }]
+            : [{ field: 'organizationId', op: 'in', value: cleanOrgIds }]
           : [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid! }],
       orderByField: 'createdAt',
       orderDirection: 'desc',
@@ -250,7 +267,7 @@ export function subscribeCustomForms(
         if (cleanTenantUid && d.data.ownerAdminUid && String(d.data.ownerAdminUid) !== cleanTenantUid) {
           return false;
         }
-        if (cleanOrgId && d.data.organizationId && String(d.data.organizationId) !== cleanOrgId) {
+        if (allowedOrgSet && d.data.organizationId && !allowedOrgSet.has(String(d.data.organizationId))) {
           return false;
         }
         if (!includeInactive && (d.data.isActive === false || d.data.isArchived === true)) {

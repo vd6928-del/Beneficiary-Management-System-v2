@@ -38,10 +38,12 @@ import {
 import type { ModuleKey } from '../types';
 import { resolveTenantAdminUid, type DbUser } from './users';
 import {
+  canAccessOrganization,
   canAccessProject,
   canAccessVillage,
   canEditForm,
   canModifyRecord,
+  getEffectiveAssignedOrgIds,
   getEffectivePermissions,
   MODULE_TO_FORM_KEY,
 } from '../lib/roles';
@@ -139,10 +141,10 @@ function getVillageFilter(user: DbUser): string[] | null {
   return user.assignedVillages.slice(0, 30);
 }
 
-function getOrganizationFilter(user: DbUser): string | null {
+function getOrganizationFilter(user: DbUser): string[] | null {
   if (user.role === 'admin') return null;
-  const orgId = typeof user.organizationId === 'string' ? user.organizationId.trim() : '';
-  return orgId.length > 0 ? orgId : null;
+  const orgIds = getEffectiveAssignedOrgIds(user);
+  return orgIds.length > 0 ? orgIds.slice(0, 30) : null;
 }
 
 function getProjectFilter(user: DbUser): string[] | null {
@@ -156,19 +158,20 @@ function getProjectFilter(user: DbUser): string[] | null {
 function filterRecordsByScope(
   records: any[],
   tenantAdminUid: string,
-  orgFilter: string | null,
+  orgFilter: string[] | null,
   projectFilter: string[] | null,
   villageFilter: string[] | null
 ): any[] {
   let out = records.filter(
     (r) => !r.ownerAdminUid || String(r.ownerAdminUid).trim() === tenantAdminUid
   );
-  if (projectFilter && orgFilter) {
+  if (projectFilter && orgFilter && orgFilter.length > 0) {
+    const allowedOrgs = new Set(orgFilter);
     out = out.filter(
-      (r) => !r.organizationId || String(r.organizationId).trim() === orgFilter
+      (r) => !r.organizationId || allowedOrgs.has(String(r.organizationId).trim())
     );
   }
-  if (!projectFilter && !orgFilter && villageFilter && villageFilter.length > 0) {
+  if (!projectFilter && (!orgFilter || orgFilter.length === 0) && villageFilter && villageFilter.length > 0) {
     const allowed = new Set(villageFilter.map((v) => v.toLowerCase()));
     out = out.filter((r) => allowed.has(String(r.village || '').trim().toLowerCase()));
   }
@@ -644,7 +647,7 @@ function buildRecordQueryFilters(
   user: DbUser,
   tenantAdminUid: string,
   projectFilter: string[] | null,
-  orgFilter: string | null
+  orgFilter: string[] | null
 ) {
   if (user.role === 'admin') {
     return [{ field: 'ownerAdminUid', op: '==' as const, value: tenantAdminUid }];
@@ -652,8 +655,11 @@ function buildRecordQueryFilters(
   if (projectFilter) {
     return [{ field: 'projectId', op: 'in' as const, value: projectFilter }];
   }
-  if (orgFilter) {
-    return [{ field: 'organizationId', op: '==' as const, value: orgFilter }];
+  if (orgFilter && orgFilter.length > 0) {
+    if (orgFilter.length === 1) {
+      return [{ field: 'organizationId', op: '==' as const, value: orgFilter[0] }];
+    }
+    return [{ field: 'organizationId', op: 'in' as const, value: orgFilter.slice(0, 30) }];
   }
   return [{ field: 'ownerAdminUid', op: '==' as const, value: tenantAdminUid }];
 }
@@ -663,7 +669,7 @@ async function fetchModuleList(
   user: DbUser,
   tenantAdminUid: string,
   projectFilter: string[] | null,
-  orgFilter: string | null,
+  orgFilter: string[] | null,
   villageFilter: string[] | null
 ) {
   const colName = getCollectionName(module);
@@ -844,6 +850,13 @@ export async function createModuleRecord(
   if (!village) {
     throw new Error('A valid village must be selected.');
   }
+  const actorOrgIds = getEffectiveAssignedOrgIds(actor);
+  const targetOrgId = asOptionalString(body.organizationId, 128);
+  if (targetOrgId && !canAccessOrganization(actor.role, actorOrgIds, targetOrgId)) {
+    throw new Error(
+      'Access denied. Please select one of your assigned organizations before submitting this form.'
+    );
+  }
   const targetProjectId = asOptionalString(body.projectId, 128);
   if (!canAccessProject(actor.role, actor.assignedProjectIds, targetProjectId)) {
     throw new Error(
@@ -888,8 +901,11 @@ export async function updateModuleRecord(
     throw new Error('Access denied. This record belongs to another administrator workspace.');
   }
 
-  const actorOrgId = getOrganizationFilter(actor);
-  if (actorOrgId && String(existing.organizationId || '') !== actorOrgId) {
+  const actorOrgIds = getEffectiveAssignedOrgIds(actor);
+  if (
+    existing.organizationId &&
+    !canAccessOrganization(actor.role, actorOrgIds, String(existing.organizationId))
+  ) {
     throw new Error('Access denied. This record belongs to another organization.');
   }
 
@@ -949,6 +965,10 @@ export async function updateModuleRecord(
         }
       : { ...body, village: targetVillage };
 
+  const targetOrgId = asOptionalString(safeBody.organizationId, 128);
+  if (targetOrgId && !canAccessOrganization(actor.role, actorOrgIds, targetOrgId)) {
+    throw new Error('Access denied. You cannot move this record to an unassigned organization.');
+  }
   const targetProjectId = asOptionalString(safeBody.projectId, 128);
   if (!canAccessProject(actor.role, actor.assignedProjectIds, targetProjectId)) {
     throw new Error('Access denied. You cannot move this record to an unassigned project.');
@@ -983,8 +1003,11 @@ export async function deleteModuleRecord(
     throw new Error('Access denied. This record belongs to another administrator workspace.');
   }
 
-  const actorOrgId = getOrganizationFilter(actor);
-  if (actorOrgId && String(existingDoc.data.organizationId || '') !== actorOrgId) {
+  const actorOrgIds = getEffectiveAssignedOrgIds(actor);
+  if (
+    existingDoc.data.organizationId &&
+    !canAccessOrganization(actor.role, actorOrgIds, String(existingDoc.data.organizationId))
+  ) {
     throw new Error('Access denied. This record belongs to another organization.');
   }
 

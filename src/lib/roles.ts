@@ -825,6 +825,60 @@ export function isVillageInList(
   return assignedVillages.some((v) => String(v || '').trim().toLowerCase() === target);
 }
 
+export function getEffectiveAssignedOrgIds(
+  profile:
+    | {
+        role?: SecurityRole | string | null;
+        organizationId?: string | null;
+        assignedOrganizationIds?: string[] | null;
+      }
+    | null
+    | undefined
+): string[] {
+  if (!profile || profile.role === 'admin') return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  if (Array.isArray(profile.assignedOrganizationIds)) {
+    for (const raw of profile.assignedOrganizationIds) {
+      if (typeof raw !== 'string') continue;
+      const clean = raw.trim();
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      out.push(clean);
+      if (out.length >= 30) break;
+    }
+  }
+  if (typeof profile.organizationId === 'string') {
+    const clean = profile.organizationId.trim();
+    if (clean && !seen.has(clean) && out.length < 30) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+export function canAccessOrganization(
+  role: SecurityRole,
+  assignedOrgIds: string[] | undefined | null,
+  organizationId?: string | null
+): boolean {
+  if (role === 'admin') return true;
+  if (!assignedOrgIds || assignedOrgIds.length === 0) return true;
+  const target = typeof organizationId === 'string' ? organizationId.trim() : '';
+  if (!target) return false;
+  return assignedOrgIds.includes(target);
+}
+
+export function hasOverlappingOrgScope(
+  actorOrgIds: string[],
+  targetOrgIds: string[]
+): boolean {
+  if (actorOrgIds.length === 0) return true;
+  if (targetOrgIds.length === 0) return true;
+  return targetOrgIds.some((id) => actorOrgIds.includes(id));
+}
+
 export function canAccessProject(
   role: SecurityRole,
   assignedProjectIds: string[] | undefined | null,

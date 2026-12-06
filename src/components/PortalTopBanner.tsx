@@ -78,6 +78,7 @@ export default function PortalTopBanner({
     organizations,
     scopedProjects: portalScopedProjects,
     projectLocations,
+    userAssignedOrganizationIds,
     activeOrganizationId,
     isOrganizationLocked,
     setActiveOrganizationId,
@@ -85,6 +86,9 @@ export default function PortalTopBanner({
     isProjectLocked,
     setActiveProjectId,
   } = usePortalConfig();
+  const isMultiAssignedOrgs = Boolean(
+    !isOrganizationLocked && userAssignedOrganizationIds && userAssignedOrganizationIds.length > 1
+  );
 
   const selectedOrgId = geoFilters.organization || activeOrganizationId || 'ALL';
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
@@ -155,11 +159,15 @@ export default function PortalTopBanner({
   const organizationDisplayName = useMemo(() => {
     if (effectiveOrg) return effectiveOrg.name;
     if (activeProject?.organizationName) return activeProject.organizationName;
-    if (organizations.length > 1) return `All Organizations (${organizations.length})`;
+    if (organizations.length > 1) {
+      return isMultiAssignedOrgs
+        ? `Assigned Orgs (${organizations.length})`
+        : `All Organizations (${organizations.length})`;
+    }
     const activeOrg = organizations.find((o) => o.status === 'Active') || organizations[0];
     if (activeOrg) return activeOrg.name;
     return 'Not Configured';
-  }, [effectiveOrg, activeProject, organizations]);
+  }, [effectiveOrg, activeProject, organizations, isMultiAssignedOrgs]);
 
   const projectDisplayName = useMemo(() => {
     if (activeProject) return activeProject.name;
@@ -471,10 +479,18 @@ export default function PortalTopBanner({
               <div className="absolute left-0 top-full mt-1.5 w-72 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl py-1.5 z-50">
                 <div className="px-3 py-1.5 border-b border-slate-100 flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-slate-500">
-                    {isOrganizationLocked ? 'Assigned Organization' : 'Organization Workspace'}
+                    {isOrganizationLocked
+                      ? 'Assigned Organization'
+                      : isMultiAssignedOrgs
+                        ? 'Assigned Organizations'
+                        : 'Organization Workspace'}
                   </span>
                   <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                    {isOrganizationLocked ? 'Isolated' : `${organizations.length} total`}
+                    {isOrganizationLocked
+                      ? 'Isolated'
+                      : isMultiAssignedOrgs
+                        ? `${organizations.length} assigned`
+                        : `${organizations.length} total`}
                   </span>
                 </div>
                 <div className="max-h-60 overflow-y-auto py-1">
@@ -488,7 +504,11 @@ export default function PortalTopBanner({
                           : 'text-slate-700 hover:bg-slate-50'
                       }`}
                     >
-                      <span className="truncate">All Organizations</span>
+                      <span className="truncate">
+                        {isMultiAssignedOrgs
+                          ? `All Assigned Organizations (${organizations.length})`
+                          : 'All Organizations'}
+                      </span>
                       {selectedOrgId === 'ALL' && <Check className="w-3.5 h-3.5 shrink-0" />}
                     </button>
                   )}

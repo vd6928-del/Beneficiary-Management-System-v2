@@ -32,6 +32,7 @@ import {
 } from '../db/dropdownOptions';
 import { subscribeLocationDirectory } from '../db/locationDirectory';
 import { resolveTenantAdminUid } from '../db/users';
+import { getEffectiveAssignedOrgIds } from '../lib/roles';
 
 const LOCAL_DROPDOWN_FALLBACK_KEY = 'cra_portal_custom_dropdown_options_v1';
 const ACTIVE_ORG_STORAGE_KEY = 'cra_active_organization_id_v1';
@@ -115,6 +116,7 @@ interface PortalConfigContextValue {
   projectLocations: ProjectLocation[];
   scopedProjects: ProjectRecord[];
   scopedProjectLocations: ProjectLocation[];
+  userAssignedOrganizationIds: string[] | null;
   activeOrganizationId: string;
   activeOrganization: OrganizationRecord | null;
   isOrganizationLocked: boolean;
@@ -201,11 +203,16 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
   const [selectedOrgIdState, setSelectedOrgIdState] = useState<string>('ALL');
   const [selectedProjectIdState, setSelectedProjectIdState] = useState<string>('ALL');
 
-  const lockedOrganizationId = useMemo(() => {
+  const userAssignedOrganizationIds = useMemo(() => {
     if (!profile || profile.role === 'admin') return null;
-    const assigned = typeof profile.organizationId === 'string' ? profile.organizationId.trim() : '';
-    return assigned.length > 0 ? assigned : null;
+    const ids = getEffectiveAssignedOrgIds(profile);
+    return ids.length > 0 ? ids : null;
   }, [profile]);
+
+  const lockedOrganizationId = useMemo(() => {
+    if (!userAssignedOrganizationIds || userAssignedOrganizationIds.length !== 1) return null;
+    return userAssignedOrganizationIds[0];
+  }, [userAssignedOrganizationIds]);
 
   const userAssignedProjectIds = useMemo(() => {
     if (!profile || profile.role === 'admin') return null;
@@ -218,18 +225,22 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
   const isOrganizationLocked = Boolean(lockedOrganizationId);
 
   const organizations = useMemo(() => {
-    if (!lockedOrganizationId) return rawOrganizations;
-    return rawOrganizations.filter((o) => o.id === lockedOrganizationId);
-  }, [rawOrganizations, lockedOrganizationId]);
+    if (!userAssignedOrganizationIds) return rawOrganizations;
+    const allowed = new Set(userAssignedOrganizationIds);
+    return rawOrganizations.filter((o) => allowed.has(o.id));
+  }, [rawOrganizations, userAssignedOrganizationIds]);
 
   const activeOrganizationId = useMemo(() => {
     if (lockedOrganizationId) return lockedOrganizationId;
     if (selectedOrgIdState === 'ALL') return 'ALL';
-    if (rawOrganizations.length > 0 && !rawOrganizations.some((o) => o.id === selectedOrgIdState)) {
+    if (userAssignedOrganizationIds && !userAssignedOrganizationIds.includes(selectedOrgIdState)) {
+      return 'ALL';
+    }
+    if (organizations.length > 0 && !organizations.some((o) => o.id === selectedOrgIdState)) {
       return 'ALL';
     }
     return selectedOrgIdState;
-  }, [lockedOrganizationId, selectedOrgIdState, rawOrganizations]);
+  }, [lockedOrganizationId, selectedOrgIdState, organizations, userAssignedOrganizationIds]);
 
   const activeOrganization = useMemo(() => {
     if (activeOrganizationId === 'ALL') return null;
@@ -271,6 +282,10 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
 
   const scopedProjects = useMemo(() => {
     let list = projects;
+    if (userAssignedOrganizationIds && userAssignedOrganizationIds.length > 0) {
+      const allowedOrgSet = new Set(userAssignedOrganizationIds);
+      list = list.filter((p) => !p.organizationId || allowedOrgSet.has(p.organizationId));
+    }
     if (userAssignedProjectIds) {
       const allowedSet = new Set(userAssignedProjectIds);
       list = list.filter((p) => allowedSet.has(p.id));
@@ -279,7 +294,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       list = list.filter((p) => p.organizationId === activeOrganizationId);
     }
     return list;
-  }, [projects, activeOrganizationId, userAssignedProjectIds]);
+  }, [projects, activeOrganizationId, userAssignedOrganizationIds, userAssignedProjectIds]);
 
   const lockedSingleProjectId = useMemo(() => {
     if (!userAssignedProjectIds || userAssignedProjectIds.length !== 1) return null;
@@ -344,7 +359,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
     try {
       const bundle = await listProjectsBundle(
         false,
-        lockedOrganizationId,
+        userAssignedOrganizationIds,
         userAssignedProjectIds,
         tenantAdminUid
       );
@@ -353,7 +368,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
     } catch {
       // Non-blocking refresh
     }
-  }, [profile, tenantAdminUid, lockedOrganizationId, userAssignedProjectIds]);
+  }, [profile, tenantAdminUid, userAssignedOrganizationIds, userAssignedProjectIds]);
 
   useEffect(() => {
     if (!profile || !tenantAdminUid) {
@@ -392,7 +407,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
         // Also refresh locations when project list updates
         void listProjectsBundle(
           false,
-          lockedOrganizationId,
+          userAssignedOrganizationIds,
           userAssignedProjectIds,
           tenantAdminUid
         )
@@ -400,7 +415,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
           .catch(() => {});
       },
       () => {},
-      lockedOrganizationId,
+      userAssignedOrganizationIds,
       userAssignedProjectIds,
       tenantAdminUid
     );
@@ -456,7 +471,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
     tenantAdminUid,
     canManageDropdowns,
     refreshConfig,
-    lockedOrganizationId,
+    userAssignedOrganizationIds,
     userAssignedProjectIds,
   ]);
 
@@ -660,6 +675,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
     projectLocations,
     scopedProjects,
     scopedProjectLocations,
+    userAssignedOrganizationIds,
     activeOrganizationId,
     activeOrganization,
     isOrganizationLocked,
