@@ -277,10 +277,10 @@ export default function SidebarCategoryDropdown({
         <button
           type="button"
           onClick={onToggleOpen}
-          className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+          className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
             isOpen || hasAnyActiveItem
-              ? 'bg-white/15 text-white'
-              : 'hover:bg-white/10 text-white'
+              ? 'bg-black/25 text-white'
+              : 'hover:bg-black/15 text-white'
           }`}
           title={
             activeCategoryLabel
@@ -288,9 +288,9 @@ export default function SidebarCategoryDropdown({
               : 'Browse all 16 Form Categories'
           }
         >
-          <FolderTree className="w-4 h-4 text-slate-200 shrink-0" />
+          <FolderTree className="w-4 h-4 text-white/90 shrink-0" />
           <div className="min-w-0">
-            <div className="text-[10px] font-medium text-slate-300 leading-none">
+            <div className="text-[10px] font-medium text-white/80 leading-none">
               Category
             </div>
             <div className="text-xs font-semibold text-white truncate max-w-[155px] xl:max-w-[195px] mt-0.5 flex items-center gap-1">
@@ -298,7 +298,7 @@ export default function SidebarCategoryDropdown({
                 {activeCategoryLabel || `All Categories (${allowedCategories.length})`}
               </span>
               <ChevronDown
-                className={`w-3 h-3 text-slate-300 shrink-0 transition-transform duration-150 ${
+                className={`w-3 h-3 text-white/85 shrink-0 transition-transform duration-150 ${
                   isOpen ? 'rotate-180 text-white' : ''
                 }`}
               />
