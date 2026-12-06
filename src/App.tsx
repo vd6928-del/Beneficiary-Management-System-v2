@@ -212,6 +212,32 @@ export default function App() {
   const tenantAdminUid = profile ? resolveTenantAdminUid(profile) : '';
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+  const [linkedProjectFocus, setLinkedProjectFocus] = useState<{
+    orgId?: string;
+    projectId?: string;
+  }>({});
+  const [linkedSecurityFilter, setLinkedSecurityFilter] = useState<{
+    orgId?: string;
+    projectId?: string;
+  }>({});
+
+  const handleNavigateToProjects = useCallback(
+    (orgId?: string, projectId?: string) => {
+      setLinkedProjectFocus({ orgId: orgId || 'ALL', projectId });
+      setActiveTab('projects');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    []
+  );
+
+  const handleNavigateToSecurity = useCallback(
+    (orgId?: string, projectId?: string) => {
+      setLinkedSecurityFilter({ orgId: orgId || 'ALL', projectId: projectId || 'ALL' });
+      setActiveTab('security');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    []
+  );
 
   // Core Domain States (Loaded from authenticated Firebase Cloud Firestore)
   const [beneficiaries, setBeneficiaries] = useState<Beneficiary[]>([]);
@@ -1731,30 +1757,30 @@ export default function App() {
       {/* Workspace Body: Sidebar + Main Content */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
       {/* Sidebar Navigation */}
-      <aside className="w-64 bg-[#808080] text-white flex flex-col shrink-0 h-full border-r border-[#666666]">
-        <div className="p-5 border-b border-white/20">
+      <aside className="w-64 bg-[#0f172a] text-white flex flex-col shrink-0 h-full border-r border-slate-800">
+        <div className="p-5 border-b border-slate-800">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#5c5c5c] border border-white/25 flex items-center justify-center text-white font-bold">
+            <div className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-white font-bold">
               <Sprout className="w-5 h-5" />
             </div>
             <div>
               <h1 className="text-base font-bold tracking-tight text-white">
                 Beneficiary Master
               </h1>
-              <p className="text-[10px] text-white/85 font-semibold tracking-widest uppercase mt-0.5">
+              <p className="text-[10px] text-slate-400 font-semibold tracking-widest uppercase mt-0.5">
                 RBAC Portal v3.0
               </p>
             </div>
           </div>
 
           {/* Signed-in User Role Card */}
-          <div className="mt-4 p-3 rounded-lg bg-[#6e6e6e] border border-white/20 space-y-1.5">
+          <div className="mt-4 p-3 rounded-lg bg-slate-800/80 border border-slate-700/80 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-white truncate">
                 {profile.displayName || profile.email}
               </span>
             </div>
-            <p className="text-[10px] text-white/85 truncate">{profile.email}</p>
+            <p className="text-[10px] text-slate-300 truncate">{profile.email}</p>
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
               <span
                 className={`text-[10px] font-bold px-2 py-0.5 rounded border ${roleMeta.badgeColor}`}
@@ -1768,22 +1794,22 @@ export default function App() {
                 </span>
               )}
               <span
-                className="inline-flex items-center gap-1 text-[10px] text-white bg-[#5c5c5c] px-2 py-0.5 rounded border border-white/20"
+                className="inline-flex items-center gap-1 text-[10px] text-slate-100 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-700"
                 title={
                   profile.role === 'field_worker' && profile.assignedVillages.length > 0
                     ? `Can view all project villages. Editable villages: ${profile.assignedVillages.join(', ')}`
                     : villageScopeLabel
                 }
               >
-                <MapPin className="w-2.5 h-2.5 text-white" />
+                <MapPin className="w-2.5 h-2.5 text-slate-300" />
                 {villageScopeLabel}
               </span>
               {userAssignedProjectIds && userAssignedProjectIds.length > 0 && (
                 <span
-                  className="inline-flex items-center gap-1 text-[10px] text-white bg-[#525252] px-2 py-0.5 rounded border border-white/25"
+                  className="inline-flex items-center gap-1 text-[10px] text-slate-100 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-700"
                   title={`Assigned to ${userAssignedProjectIds.length} project(s)`}
                 >
-                  <FolderKanban className="w-2.5 h-2.5 text-sky-200 shrink-0" />
+                  <FolderKanban className="w-2.5 h-2.5 text-sky-300 shrink-0" />
                   <span>
                     {userAssignedProjectIds.length}{' '}
                     {userAssignedProjectIds.length === 1 ? 'Project' : 'Projects'}
@@ -1794,7 +1820,7 @@ export default function App() {
                 (userAssignedOrganizationIds && userAssignedOrganizationIds.length > 1) ||
                 profile.organizationName) && (
                 <span
-                  className="inline-flex items-center gap-1 text-[10px] text-white bg-[#525252] px-2 py-0.5 rounded border border-white/25 max-w-full truncate"
+                  className="inline-flex items-center gap-1 text-[10px] text-slate-100 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-700 max-w-full truncate"
                   title={
                     activeOrganization
                       ? `Active Organization: ${activeOrganization.name}`
@@ -1803,7 +1829,7 @@ export default function App() {
                         : `Isolated Organization: ${profile.organizationName}`
                   }
                 >
-                  <Building2 className="w-2.5 h-2.5 text-amber-200 shrink-0" />
+                  <Building2 className="w-2.5 h-2.5 text-amber-300 shrink-0" />
                   <span className="truncate">
                     {activeOrganization?.name ||
                       (userAssignedOrganizationIds && userAssignedOrganizationIds.length > 1
@@ -1816,8 +1842,8 @@ export default function App() {
 
             {/* Dual Workspace Mode Switcher: Own Admin Account <-> Assigned Role */}
             {assignedInvitation && assignedRoleMeta && !isAppOwner && (
-              <div className="pt-2 mt-2 border-t border-white/15 space-y-1.5">
-                <div className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-white/75">
+              <div className="pt-2 mt-2 border-t border-slate-700/80 space-y-1.5">
+                <div className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-slate-400">
                   <ArrowLeftRight className="w-2.5 h-2.5" />
                   <span>Workspace Mode</span>
                 </div>
@@ -1829,7 +1855,7 @@ export default function App() {
                     className={`px-2 py-1.5 rounded text-[10px] font-bold transition truncate ${
                       isInOwnAdminMode
                         ? 'bg-emerald-600 text-white shadow-sm'
-                        : 'bg-black/25 text-white/85 hover:bg-black/40'
+                        : 'bg-slate-900/80 text-slate-200 hover:bg-slate-700'
                     }`}
                     title={
                       profile.hasOwnAdminAccount
@@ -1846,7 +1872,7 @@ export default function App() {
                     className={`px-2 py-1.5 rounded text-[10px] font-bold transition truncate ${
                       !isInOwnAdminMode
                         ? 'bg-blue-600 text-white shadow-sm'
-                        : 'bg-black/25 text-white/85 hover:bg-black/40'
+                        : 'bg-slate-900/80 text-slate-200 hover:bg-slate-700'
                     }`}
                     title={`Switch to Assigned Role: ${assignedRoleMeta.label}`}
                   >
@@ -1862,7 +1888,7 @@ export default function App() {
         <nav className="flex-1 py-4 overflow-y-auto space-y-3">
           {/* DROPDOWN 0: Core Systems */}
           <div className="px-3">
-            <div className="rounded-xl border border-white/20 bg-[#6e6e6e] overflow-hidden">
+            <div className="rounded-xl border border-slate-800 bg-slate-800/50 overflow-hidden">
               <button
                 type="button"
                 onClick={() => setCoreSystemsDropdownOpen((prev) => !prev)}
@@ -1875,28 +1901,28 @@ export default function App() {
                     'projects',
                     'security',
                   ] as ActiveTab[]).includes(activeTab)
-                    ? 'bg-black/25 text-white'
-                    : 'text-white hover:bg-black/15'
+                    ? 'bg-slate-800 text-white'
+                    : 'text-slate-100 hover:bg-slate-800/80'
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <LayoutDashboard className="w-4 h-4 text-white shrink-0" />
+                  <LayoutDashboard className="w-4 h-4 text-slate-200 shrink-0" />
                   <span className="text-xs font-bold truncate">Core Systems</span>
                 </span>
                 <span className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/25 text-white">
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900/80 text-slate-200">
                     {coreSystemCount}
                   </span>
                   {coreSystemsDropdownOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-white/90" />
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-300" />
                   ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-white/90" />
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
                   )}
                 </span>
               </button>
 
               {coreSystemsDropdownOpen && (
-                <div className="border-t border-white/20 py-1.5 space-y-0.5 bg-[#666666]">
+                <div className="border-t border-slate-800 py-1.5 space-y-0.5 bg-[#0f172a]/70">
                   {tabs
                     .slice(0, 2)
                     .filter((tab) => tab.id === 'dashboard' || canOpenDirectory)
@@ -1910,7 +1936,7 @@ export default function App() {
                           className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
                             isActive
                               ? 'bg-blue-600 text-white'
-                              : 'text-white/90 hover:bg-black/20 hover:text-white'
+                              : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                           }`}
                         >
                           <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -1925,7 +1951,7 @@ export default function App() {
                       className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
                         activeTab === 'locationDirectory'
                           ? 'bg-blue-600 text-white'
-                          : 'text-white/90 hover:bg-black/20 hover:text-white'
+                          : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                       }`}
                     >
                       <MapPinned className="w-3.5 h-3.5 shrink-0" />
@@ -1938,7 +1964,7 @@ export default function App() {
                     className={`w-full flex items-center justify-between gap-2 px-4 py-2 text-left transition-colors ${
                       activeTab === 'allRecords'
                         ? 'bg-blue-600 text-white'
-                        : 'text-white/90 hover:bg-black/20 hover:text-white'
+                        : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
@@ -1949,7 +1975,7 @@ export default function App() {
                       className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${
                         activeTab === 'allRecords'
                           ? 'bg-blue-700 text-white'
-                          : 'bg-black/25 text-white'
+                          : 'bg-slate-800 text-slate-200'
                       }`}
                     >
                       {analytics.totals.totalFormEntries}
@@ -1962,7 +1988,7 @@ export default function App() {
                       className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
                         activeTab === 'projects'
                           ? 'bg-blue-600 text-white'
-                          : 'text-white/90 hover:bg-black/20 hover:text-white'
+                          : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                       }`}
                     >
                       <FolderKanban className="w-3.5 h-3.5 shrink-0" />
@@ -1978,7 +2004,7 @@ export default function App() {
                       className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
                         activeTab === 'security'
                           ? 'bg-blue-600 text-white'
-                          : 'text-white/90 hover:bg-black/20 hover:text-white'
+                          : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                       }`}
                     >
                       <Shield className="w-3.5 h-3.5 shrink-0" />
@@ -1999,34 +2025,34 @@ export default function App() {
           {/* DROPDOWN 1: Pre-defined Data Entry Forms */}
           {visiblePredefinedTabs.length > 0 && (
             <div className="px-3">
-              <div className="rounded-xl border border-white/20 bg-[#6e6e6e] overflow-hidden">
+              <div className="rounded-xl border border-slate-800 bg-slate-800/50 overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setPredefinedDropdownOpen((prev) => !prev)}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
                     visiblePredefinedTabs.some(({ tab }) => tab.id === activeTab)
-                      ? 'bg-black/25 text-white'
-                      : 'text-white hover:bg-black/15'
+                      ? 'bg-slate-800 text-white'
+                      : 'text-slate-100 hover:bg-slate-800/80'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
-                    <ClipboardList className="w-4 h-4 text-white shrink-0" />
+                    <ClipboardList className="w-4 h-4 text-slate-200 shrink-0" />
                     <span className="text-xs font-bold truncate">Pre-defined Forms</span>
                   </span>
                   <span className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/25 text-white">
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900/80 text-slate-200">
                       {visiblePredefinedTabs.length}
                     </span>
                     {predefinedDropdownOpen ? (
-                      <ChevronDown className="w-3.5 h-3.5 text-white/90" />
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-300" />
                     ) : (
-                      <ChevronRight className="w-3.5 h-3.5 text-white/90" />
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
                     )}
                   </span>
                 </button>
 
                 {predefinedDropdownOpen && (
-                  <div className="border-t border-white/20 py-1.5 space-y-0.5 bg-[#666666]">
+                  <div className="border-t border-slate-800 py-1.5 space-y-0.5 bg-[#0f172a]/70">
                     {visiblePredefinedTabs.map(({ tab, formNumber }) => {
                       const Icon = tab.icon;
                       const isActive = activeTab === tab.id;
@@ -2037,7 +2063,7 @@ export default function App() {
                           className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
                             isActive
                               ? 'bg-blue-600 text-white'
-                              : 'text-white/90 hover:bg-black/20 hover:text-white'
+                              : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                           }`}
                         >
                           <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -2056,40 +2082,40 @@ export default function App() {
           {/* DROPDOWN 2: Temporary Data Collection Forms */}
           {canOpenTempForms && (
           <div className="px-3">
-            <div className="rounded-xl border border-white/20 bg-[#6e6e6e] overflow-hidden">
+            <div className="rounded-xl border border-slate-800 bg-slate-800/50 overflow-hidden">
               <button
                 type="button"
                 onClick={() => setTempFormsDropdownOpen((prev) => !prev)}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
                   activeTab === 'tempForms'
-                    ? 'bg-black/25 text-white'
-                    : 'text-white hover:bg-black/15'
+                    ? 'bg-slate-800 text-white'
+                    : 'text-slate-100 hover:bg-slate-800/80'
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <FilePlus2 className="w-4 h-4 text-white shrink-0" />
+                  <FilePlus2 className="w-4 h-4 text-slate-200 shrink-0" />
                   <span className="text-xs font-bold truncate">Temporary Forms</span>
                 </span>
                 <span className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/25 text-white">
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900/80 text-slate-200">
                     {activeScopedTempForms.length}
                   </span>
                   {tempFormsDropdownOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-white/90" />
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-300" />
                   ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-white/90" />
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
                   )}
                 </span>
               </button>
 
               {tempFormsDropdownOpen && (
-                <div className="border-t border-white/20 py-1.5 space-y-0.5 bg-[#666666]">
+                <div className="border-t border-slate-800 py-1.5 space-y-0.5 bg-[#0f172a]/70">
                   <button
                     onClick={() => openTempFormsSection('list', null)}
                     className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
                       activeTab === 'tempForms' && tempFormInitialMode === 'list'
                         ? 'bg-indigo-600 text-white'
-                        : 'text-white/90 hover:bg-black/20 hover:text-white'
+                        : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                     }`}
                   >
                     <FileText className="w-3.5 h-3.5 shrink-0" />
@@ -2104,14 +2130,14 @@ export default function App() {
                       className={`w-full flex items-center justify-between gap-2 px-4 py-2 text-left transition-colors ${
                         activeTab === 'tempForms' && tempFormInitialMode === 'archived'
                           ? 'bg-amber-600 text-white'
-                          : 'text-white/90 hover:bg-black/20 hover:text-white'
+                          : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                       }`}
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
                         <Archive className="w-3.5 h-3.5 shrink-0" />
                         <span className="text-[11px] font-semibold truncate">Archived Forms</span>
                       </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/25 text-white shrink-0">
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 shrink-0">
                         {archivedScopedTempFormsCount}
                       </span>
                     </button>
@@ -2123,7 +2149,7 @@ export default function App() {
                       className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
                         activeTab === 'tempForms' && tempFormInitialMode === 'design'
                           ? 'bg-indigo-600 text-white'
-                          : 'text-white/90 hover:bg-black/20 hover:text-white'
+                          : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                       }`}
                     >
                       <Plus className="w-3.5 h-3.5 shrink-0" />
@@ -2137,7 +2163,7 @@ export default function App() {
                       className={`w-full flex items-center justify-between gap-2 px-4 py-2 text-left transition-colors ${
                         activeTab === 'tempForms' && tempFormInitialMode === 'import'
                           ? 'bg-emerald-600 text-white'
-                          : 'text-white/95 hover:bg-black/20 hover:text-white'
+                          : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                       }`}
                       title="Owner Only: Upload .xlsx or .csv file to design a form"
                     >
@@ -2147,20 +2173,20 @@ export default function App() {
                           Upload Excel / CSV
                         </span>
                       </span>
-                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-black/30 text-white border border-white/25 shrink-0">
+                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900/80 text-slate-200 border border-slate-700 shrink-0">
                         Owner
                       </span>
                     </button>
                   )}
 
                   {activeScopedTempForms.length === 0 ? (
-                    <div className="px-4 py-2 text-[10px] text-white/80 italic">
+                    <div className="px-4 py-2 text-[10px] text-slate-400 italic">
                       {selectedHeaderProjectId
                         ? 'No active temporary forms for this project'
                         : 'No active temporary forms yet'}
                     </div>
                   ) : (
-                    <div className="pt-1 mt-1 border-t border-white/15 max-h-48 overflow-y-auto space-y-0.5">
+                    <div className="pt-1 mt-1 border-t border-slate-800 max-h-48 overflow-y-auto space-y-0.5">
                       {activeScopedTempForms.map((tf) => {
                         const isSelected =
                           activeTab === 'tempForms' &&
@@ -2173,7 +2199,7 @@ export default function App() {
                             className={`w-full flex items-center justify-between gap-2 px-4 py-2 text-left transition-colors ${
                               isSelected
                                 ? 'bg-indigo-600 text-white'
-                                : 'text-white/90 hover:bg-black/20 hover:text-white'
+                                : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                             }`}
                             title={tf.title}
                           >
@@ -2182,7 +2208,7 @@ export default function App() {
                             </span>
                             <span
                               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                tf.isActive ? 'bg-emerald-300' : 'bg-white/40'
+                                tf.isActive ? 'bg-emerald-400' : 'bg-slate-500'
                               }`}
                             />
                           </button>
@@ -2198,10 +2224,10 @@ export default function App() {
         </nav>
 
         {/* Sidebar Footer */}
-        <div className="p-4 bg-[#737373] border-t border-white/20 space-y-2">
+        <div className="p-4 bg-[#0f172a] border-t border-slate-800 space-y-2">
           <button
             onClick={logout}
-            className="w-full py-2 bg-[#5c5c5c] hover:bg-[#4f4f4f] text-white border border-white/20 rounded text-xs font-semibold transition-colors flex items-center justify-center gap-2"
+            className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 rounded text-xs font-semibold transition-colors flex items-center justify-center gap-2"
           >
             <LogOut className="w-3.5 h-3.5" />
             Sign Out
@@ -2212,9 +2238,9 @@ export default function App() {
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col h-full overflow-hidden">
         {/* Header Bar */}
-        <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 lg:px-8 shrink-0">
+        <header className="h-16 bg-[#0f172a] text-white border-b border-slate-800 flex items-center justify-between px-6 lg:px-8 shrink-0">
           <div className="flex items-center space-x-3 min-w-0">
-            <span className="bg-blue-50 text-blue-700 border border-blue-200/80 px-2.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider shrink-0">
+            <span className="bg-slate-800 text-sky-300 border border-slate-700 px-2.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider shrink-0">
               {activeTab === 'dashboard'
                 ? 'SYS-DB'
                 : activeTab === 'directory'
@@ -2231,7 +2257,7 @@ export default function App() {
                             ? 'SEC-RBAC'
                             : `CRA-${String(tabs.findIndex((t) => t.id === activeTab) - 1).padStart(2, '0')}`}
             </span>
-            <h2 className="text-base font-bold text-slate-800 truncate">
+            <h2 className="text-base font-bold text-white truncate">
               {activeTab === 'dashboard' && 'System Dashboard & All Forms Summary'}
               {activeTab === 'directory' && 'Master Beneficiary Catalog Directory'}
               {activeTab === 'locationDirectory' &&
@@ -2265,19 +2291,19 @@ export default function App() {
             </h2>
             {activeOrganization && (
               <span
-                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-semibold shrink-0 max-w-[190px]"
+                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 border border-indigo-400/30 text-[11px] font-semibold shrink-0 max-w-[190px]"
                 title={`All records and forms are strictly isolated to ${activeOrganization.name}`}
               >
-                <Building2 className="w-3 h-3 text-indigo-600 shrink-0" />
+                <Building2 className="w-3 h-3 text-indigo-300 shrink-0" />
                 <span className="truncate">{activeOrganization.name}</span>
               </span>
             )}
             {selectedProjectObj && (
               <span
-                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold shrink-0 max-w-[190px]"
+                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 text-[11px] font-semibold shrink-0 max-w-[190px]"
                 title={`Project data strictly isolated to ${selectedProjectObj.name}`}
               >
-                <FolderKanban className="w-3 h-3 text-emerald-600 shrink-0" />
+                <FolderKanban className="w-3 h-3 text-emerald-300 shrink-0" />
                 <span className="truncate">{selectedProjectObj.name}</span>
               </span>
             )}
@@ -2293,7 +2319,7 @@ export default function App() {
                 void loadProjectsAndLocations();
               }}
               disabled={dataLoading}
-              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 font-semibold rounded transition flex items-center gap-1.5 whitespace-nowrap"
+              className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-100 border border-slate-700 font-semibold rounded transition flex items-center gap-1.5 whitespace-nowrap"
               title="Refresh live data from Cloud Firestore"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${dataLoading ? 'animate-spin' : ''}`} />
@@ -2309,12 +2335,12 @@ export default function App() {
 
             {permissions.canBackupDatabase && (
               <>
-                <span className="h-4 w-px bg-slate-200" />
+                <span className="h-4 w-px bg-slate-700" />
                 <button
                   type="button"
                   onClick={handleBackupData}
                   disabled={backingUp}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 font-semibold rounded transition flex items-center gap-1 whitespace-nowrap"
+                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-100 border border-slate-700 font-semibold rounded transition flex items-center gap-1 whitespace-nowrap"
                   title="Download full Cloud Firestore dataset backup (all forms, projects & temporary forms)"
                 >
                   <FolderDown className="w-3.5 h-3.5" />
@@ -2326,14 +2352,14 @@ export default function App() {
             {!effectiveIsViewOnly &&
               allFormTabIds.includes(activeTab) && (
                 <>
-                  <span className="h-4 w-px bg-slate-200" />
+                  <span className="h-4 w-px bg-slate-700" />
                   <button
                     type="button"
                     onClick={toggleEntryForm}
                     className={`px-2.5 py-1.5 rounded font-semibold transition flex items-center gap-1.5 whitespace-nowrap border ${
                       hideEntryForm
-                        ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
-                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                        ? 'bg-sky-500/20 border-sky-400/40 text-sky-200 hover:bg-sky-500/30'
+                        : 'bg-slate-800 border-slate-700 text-slate-100 hover:bg-slate-700'
                     }`}
                     title={
                       hideEntryForm
@@ -2355,8 +2381,8 @@ export default function App() {
                       onClick={toggleFormSummaryTable}
                       className={`px-2.5 py-1.5 rounded font-semibold transition flex items-center gap-1.5 whitespace-nowrap border ${
                         hideFormSummaryTable
-                          ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
-                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                          ? 'bg-sky-500/20 border-sky-400/40 text-sky-200 hover:bg-sky-500/30'
+                          : 'bg-slate-800 border-slate-700 text-slate-100 hover:bg-slate-700'
                       }`}
                       title={
                         hideFormSummaryTable
@@ -2375,14 +2401,14 @@ export default function App() {
                 </>
               )}
 
-            <span className="h-4 w-px bg-slate-200" />
+            <span className="h-4 w-px bg-slate-700" />
             <button
               type="button"
               onClick={() => setRightSidebarOpen((prev) => !prev)}
               className={`px-2.5 py-1.5 rounded font-semibold transition flex items-center gap-1.5 whitespace-nowrap border ${
                 rightSidebarOpen
-                  ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
-                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                  ? 'bg-sky-500/20 border-sky-400/40 text-sky-200 hover:bg-sky-500/30'
+                  : 'bg-slate-800 border-slate-700 text-slate-100 hover:bg-slate-700'
               }`}
               title={rightSidebarOpen ? 'Hide Farms & Analytics Sidebar' : 'Show Farms & Analytics Sidebar'}
             >
@@ -2577,7 +2603,15 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'projects' && permissions.canManageProjects && <ProjectManagement />}
+            {activeTab === 'projects' && permissions.canManageProjects && (
+              <ProjectManagement
+                initialOrgId={linkedProjectFocus.orgId}
+                initialProjectId={linkedProjectFocus.projectId}
+                onNavigateToSecurity={
+                  permissions.canViewUsers ? handleNavigateToSecurity : undefined
+                }
+              />
+            )}
 
             {activeTab === 'tempForms' && (
               <TempFormBuilder
@@ -2591,7 +2625,15 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'security' && permissions.canViewUsers && <SecurityAccessPanel />}
+            {activeTab === 'security' && permissions.canViewUsers && (
+              <SecurityAccessPanel
+                initialOrgFilter={linkedSecurityFilter.orgId}
+                initialProjectFilter={linkedSecurityFilter.projectId}
+                onNavigateToProjects={
+                  permissions.canManageProjects ? handleNavigateToProjects : undefined
+                }
+              />
+            )}
 
             {activeTab === 'locationDirectory' && (
               <LocationDirectory

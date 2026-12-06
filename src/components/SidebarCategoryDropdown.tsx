@@ -277,10 +277,10 @@ export default function SidebarCategoryDropdown({
         <button
           type="button"
           onClick={onToggleOpen}
-          className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+          className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
             isOpen || hasAnyActiveItem
-              ? 'bg-black/25 text-white'
-              : 'hover:bg-black/15 text-white'
+              ? 'bg-white/15 text-white'
+              : 'hover:bg-white/10 text-white'
           }`}
           title={
             activeCategoryLabel
@@ -288,9 +288,9 @@ export default function SidebarCategoryDropdown({
               : 'Browse all 16 Form Categories'
           }
         >
-          <FolderTree className="w-4 h-4 text-white shrink-0" />
+          <FolderTree className="w-4 h-4 text-slate-200 shrink-0" />
           <div className="min-w-0">
-            <div className="text-[10px] font-medium text-white/85 leading-none">
+            <div className="text-[10px] font-medium text-slate-300 leading-none">
               Category
             </div>
             <div className="text-xs font-semibold text-white truncate max-w-[155px] xl:max-w-[195px] mt-0.5 flex items-center gap-1">
@@ -298,7 +298,7 @@ export default function SidebarCategoryDropdown({
                 {activeCategoryLabel || `All Categories (${allowedCategories.length})`}
               </span>
               <ChevronDown
-                className={`w-3 h-3 text-white/85 shrink-0 transition-transform duration-150 ${
+                className={`w-3 h-3 text-slate-300 shrink-0 transition-transform duration-150 ${
                   isOpen ? 'rotate-180 text-white' : ''
                 }`}
               />
@@ -566,42 +566,42 @@ export default function SidebarCategoryDropdown({
 
   return (
     <div className="px-3">
-      <div className="rounded-xl border border-white/20 bg-[#6e6e6e] overflow-hidden">
+      <div className="rounded-xl border border-slate-800 bg-slate-800/50 overflow-hidden">
         {/* Top-level Category Dropdown Trigger */}
         <button
           type="button"
           onClick={onToggleOpen}
           className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
             hasAnyActiveItem
-              ? 'bg-black/25 text-white'
-              : 'text-white hover:bg-black/15'
+              ? 'bg-slate-800 text-white'
+              : 'text-slate-100 hover:bg-slate-800/80'
           }`}
         >
           <span className="flex items-center gap-2.5 min-w-0">
-            <Layers className="w-4 h-4 text-white shrink-0" />
+            <Layers className="w-4 h-4 text-slate-200 shrink-0" />
             <span className="text-xs font-bold truncate">Category</span>
           </span>
           <span className="flex items-center gap-1.5 shrink-0">
-            <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-black/25 text-white">
+            <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-slate-900/80 text-slate-200">
               {allowedCategories.length}
             </span>
             {isOpen ? (
-              <ChevronDown className="w-3.5 h-3.5 text-white/85" />
+              <ChevronDown className="w-3.5 h-3.5 text-slate-300" />
             ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-white/85" />
+              <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
             )}
           </span>
         </button>
 
         {/* Collapsible Body with Thematic Category Groups */}
         {isOpen && (
-          <div className="border-t border-white/15 bg-[#666666]">
+          <div className="border-t border-slate-800 bg-[#0f172a]/70">
             {/* Compact Toolbar: Expand/Collapse All + Organize Forms */}
-            <div className="px-3 py-1.5 border-b border-white/15 flex items-center justify-between gap-2 bg-black/15">
+            <div className="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/80">
               <button
                 type="button"
                 onClick={handleToggleExpandAll}
-                className="text-[10px] font-semibold text-white/90 hover:text-white transition-colors"
+                className="text-[10px] font-semibold text-slate-300 hover:text-white transition-colors"
               >
                 {allExpanded ? 'Collapse All' : 'Expand All'}
               </button>
@@ -610,7 +610,7 @@ export default function SidebarCategoryDropdown({
                   <button
                     type="button"
                     onClick={handleResetAssignments}
-                    className="text-[10px] font-medium text-amber-200 hover:text-white inline-flex items-center gap-1 transition-colors"
+                    className="text-[10px] font-medium text-amber-300 hover:text-white inline-flex items-center gap-1 transition-colors"
                     title="Reset all forms to their default categories"
                   >
                     <RotateCcw className="w-2.5 h-2.5" />
@@ -622,8 +622,8 @@ export default function SidebarCategoryDropdown({
                   onClick={() => setOrganizeMode((prev) => !prev)}
                   className={`text-[10px] font-semibold inline-flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors ${
                     organizeMode
-                      ? 'bg-black/35 text-white'
-                      : 'text-white/90 hover:text-white hover:bg-black/15'
+                      ? 'bg-slate-700 text-white'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-800'
                   }`}
                   title="Assign or move forms into any of the categories"
                 >
@@ -634,7 +634,7 @@ export default function SidebarCategoryDropdown({
             </div>
 
             {/* Collapsible Thematic Category Groups */}
-            <div className="py-1 divide-y divide-white/10">
+            <div className="py-1 divide-y divide-slate-800">
               {allowedCategories.map((category) => {
                 const items = groupedByCategory.get(category.id) || [];
                 const isCatOpen = Boolean(expandedCategories[category.id]);
@@ -647,16 +647,16 @@ export default function SidebarCategoryDropdown({
                       onClick={() => toggleCategory(category.id)}
                       className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left transition-colors ${
                         hasActiveChild
-                          ? 'bg-black/25 text-white'
-                          : 'text-white/95 hover:bg-black/15 hover:text-white'
+                          ? 'bg-slate-800 text-white'
+                          : 'text-slate-200 hover:bg-slate-800/80 hover:text-white'
                       }`}
                       title={category.label}
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         {isCatOpen ? (
-                          <ChevronDown className="w-3 h-3 text-white/85 shrink-0" />
+                          <ChevronDown className="w-3 h-3 text-slate-300 shrink-0" />
                         ) : (
-                          <ChevronRight className="w-3 h-3 text-white/75 shrink-0" />
+                          <ChevronRight className="w-3 h-3 text-slate-400 shrink-0" />
                         )}
                         <span className="text-[11px] font-medium truncate">
                           {category.label}
@@ -664,7 +664,7 @@ export default function SidebarCategoryDropdown({
                       </span>
                       <span
                         className={`text-[10px] font-mono tabular-nums shrink-0 ${
-                          items.length > 0 ? 'text-white' : 'text-white/60'
+                          items.length > 0 ? 'text-slate-200' : 'text-slate-500'
                         }`}
                       >
                         {items.length}
@@ -672,7 +672,7 @@ export default function SidebarCategoryDropdown({
                     </button>
 
                     {isCatOpen && (
-                      <div className="bg-[#5c5c5c] border-t border-white/10 py-1 space-y-0.5">
+                      <div className="bg-slate-900/90 border-t border-slate-800 py-1 space-y-0.5">
                         {items.length === 0 ? (
                           <div className="px-4 py-1.5 space-y-1.5">
                             <p className="text-[10px] text-white/75 italic">

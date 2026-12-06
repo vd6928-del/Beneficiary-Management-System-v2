@@ -20,6 +20,9 @@ import {
   FolderKanban,
   ClipboardList,
   Edit2,
+  Search,
+  ExternalLink,
+  GitBranch,
 } from 'lucide-react';
 import {
   ASSIGNABLE_FORMS,
@@ -38,6 +41,7 @@ import {
   type TeamWorkCapabilities,
 } from '../lib/roles';
 import { FORM_CATEGORIES } from '../data/formCategories';
+import { dedupeInEntryOrder, sortByEntryOrder } from '../lib/geoHierarchy';
 import {
   VILLAGES,
   type AuditLogEntry,
@@ -56,6 +60,7 @@ import {
   resolveTenantAdminUid,
   updateUserSecurityProfile,
 } from '../db/users';
+import { syncUserAssignmentToProjectTeams } from '../db/projects';
 import { formatFirestoreUserMessage } from '../services/firestoreService';
 import {
   TeamPermissionBadges,
@@ -76,7 +81,28 @@ const THEME_LABELS = new Map<string, string>(
   FORM_CATEGORIES.map((c) => [c.id, c.label])
 );
 
-export default function SecurityAccessPanel() {
+function uniqueHierarchyValues(values: Array<string | undefined | null>, includeCurrent?: string): string[] {
+  const out = dedupeInEntryOrder(
+    values.map((v) => String(v || '').trim()).filter(Boolean)
+  );
+  const cur = includeCurrent?.trim();
+  if (cur && !out.some((v) => v.toLowerCase() === cur.toLowerCase())) {
+    out.unshift(cur);
+  }
+  return out;
+}
+
+export interface SecurityAccessPanelProps {
+  initialOrgFilter?: string;
+  initialProjectFilter?: string;
+  onNavigateToProjects?: (orgId?: string, projectId?: string) => void;
+}
+
+export default function SecurityAccessPanel({
+  initialOrgFilter,
+  initialProjectFilter,
+  onNavigateToProjects,
+}: SecurityAccessPanelProps = {}) {
   const { profile, permissions, refreshProfile } = useAuth();
   const {
     organizations,
@@ -84,7 +110,11 @@ export default function SecurityAccessPanel() {
     scopedProjects,
     projectLocations,
     scopedProjectLocations,
+    locationDirectory,
+    allStates,
+    allDistricts,
     allVillages,
+    refreshConfig,
   } = usePortalConfig();
 
   const canManageUsers = Boolean(permissions?.canManageUsers);
@@ -137,6 +167,20 @@ export default function SecurityAccessPanel() {
     'team'
   );
 
+  // Directory filters linked with Organizations, Projects & Geographic Hierarchy
+  const [filterOrgId, setFilterOrgId] = useState<string>(initialOrgFilter || 'ALL');
+  const [filterProjectId, setFilterProjectId] = useState<string>(initialProjectFilter || 'ALL');
+  const [filterSearch, setFilterSearch] = useState<string>('');
+
+  useEffect(() => {
+    if (initialOrgFilter) {
+      setFilterOrgId(initialOrgFilter);
+    }
+    if (initialProjectFilter) {
+      setFilterProjectId(initialProjectFilter);
+    }
+  }, [initialOrgFilter, initialProjectFilter]);
+
   // Invite / Pre-assign Role Form
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
@@ -157,6 +201,10 @@ export default function SecurityAccessPanel() {
   const [inviteProjectIds, setInviteProjectIds] = useState<string[]>([]);
   const [inviteState, setInviteState] = useState('');
   const [inviteDistrict, setInviteDistrict] = useState('');
+  const [inviteTehsil, setInviteTehsil] = useState('');
+  const [inviteBlock, setInviteBlock] = useState('');
+  const [inviteCluster, setInviteCluster] = useState('');
+  const [inviteGramPanchayat, setInviteGramPanchayat] = useState('');
   const [inviteVillages, setInviteVillages] = useState<string[]>([]);
   const [inviteCustomVillage, setInviteCustomVillage] = useState('');
   const [savingInvite, setSavingInvite] = useState(false);
@@ -176,6 +224,10 @@ export default function SecurityAccessPanel() {
   const [editProjectIds, setEditProjectIds] = useState<string[]>([]);
   const [editState, setEditState] = useState('');
   const [editDistrict, setEditDistrict] = useState('');
+  const [editTehsil, setEditTehsil] = useState('');
+  const [editBlock, setEditBlock] = useState('');
+  const [editCluster, setEditCluster] = useState('');
+  const [editGramPanchayat, setEditGramPanchayat] = useState('');
   const [editVillages, setEditVillages] = useState<string[]>([]);
   const [editCustomVillage, setEditCustomVillage] = useState('');
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
@@ -230,19 +282,41 @@ export default function SecurityAccessPanel() {
   }, [fetchSecurityData]);
 
   // Available projects for Invite & Edit forms (filtered across ALL selected Organizations, or PM/L2.1 assigned projects)
+  const accessibleProjects = useMemo(
+    () => (isProjectScopedActor ? scopedProjects : projects),
+    [isProjectScopedActor, scopedProjects, projects]
+  );
+
+  const accessibleLocations = useMemo(
+    () => sortByEntryOrder(isProjectScopedActor ? scopedProjectLocations : projectLocations),
+    [isProjectScopedActor, scopedProjectLocations, projectLocations]
+  );
+
+  const orderedLocationDirectory = useMemo(
+    () => sortByEntryOrder(locationDirectory),
+    [locationDirectory]
+  );
+
   const inviteAvailableProjects = useMemo(() => {
-    const base = isProjectScopedActor ? scopedProjects : projects;
-    if (inviteOrgIds.length === 0) return base;
+    if (inviteOrgIds.length === 0) return accessibleProjects;
     const allowedOrgs = new Set(inviteOrgIds);
-    return base.filter((p) => p.organizationId && allowedOrgs.has(p.organizationId));
-  }, [isProjectScopedActor, scopedProjects, projects, inviteOrgIds]);
+    return accessibleProjects.filter(
+      (p) => p.organizationId && allowedOrgs.has(p.organizationId)
+    );
+  }, [accessibleProjects, inviteOrgIds]);
 
   const editAvailableProjects = useMemo(() => {
-    const base = isProjectScopedActor ? scopedProjects : projects;
-    if (editOrgIds.length === 0) return base;
+    if (editOrgIds.length === 0) return accessibleProjects;
     const allowedOrgs = new Set(editOrgIds);
-    return base.filter((p) => p.organizationId && allowedOrgs.has(p.organizationId));
-  }, [isProjectScopedActor, scopedProjects, projects, editOrgIds]);
+    return accessibleProjects.filter(
+      (p) => p.organizationId && allowedOrgs.has(p.organizationId)
+    );
+  }, [accessibleProjects, editOrgIds]);
+
+  const filterAvailableProjects = useMemo(() => {
+    if (filterOrgId === 'ALL') return accessibleProjects;
+    return accessibleProjects.filter((p) => p.organizationId === filterOrgId);
+  }, [accessibleProjects, filterOrgId]);
 
   const orgNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -252,43 +326,273 @@ export default function SecurityAccessPanel() {
     return map;
   }, [organizations]);
 
-  // Dynamic Village list from selected projects' locations + portal villages
-  const buildVillageOptions = useCallback(
-    (selectedProjIds: string[]) => {
-      const sourceLocs = isProjectScopedActor
-        ? scopedProjectLocations
-        : projectLocations;
-      const filteredLocs =
-        selectedProjIds.length > 0
-          ? sourceLocs.filter((l) => selectedProjIds.includes(l.projectId))
-          : sourceLocs;
-      const seen = new Set<string>();
-      const out: string[] = [];
-      for (const v of [
-        ...filteredLocs.map((l) => l.village),
-        ...(selectedProjIds.length === 0 ? allVillages : []),
-        ...VILLAGES,
-      ]) {
-        const trimmed = v.trim();
-        if (!trimmed) continue;
-        const key = trimmed.toLowerCase();
-        if (!seen.has(key)) {
-          seen.add(key);
-          out.push(trimmed);
-        }
-      }
-      return out;
+  const projectById = useMemo(() => {
+    const map = new Map<string, (typeof projects)[number]>();
+    for (const p of projects) map.set(p.id, p);
+    for (const p of scopedProjects) map.set(p.id, p);
+    return map;
+  }, [projects, scopedProjects]);
+
+  const locationCountByProject = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const l of accessibleLocations) {
+      map.set(l.projectId, (map.get(l.projectId) || 0) + 1);
+    }
+    return map;
+  }, [accessibleLocations]);
+
+  // Strict cascading Geographic Hierarchy builder linked to Organizations -> Projects -> Locations -> Location Directory
+  const buildGeoHierarchyScope = useCallback(
+    (params: {
+      orgIds: string[];
+      projectIds: string[];
+      state: string;
+      district: string;
+      tehsil: string;
+      block: string;
+      cluster: string;
+      gramPanchayat: string;
+    }) => {
+      const selectedProjs =
+        params.projectIds.length > 0
+          ? accessibleProjects.filter((p) => params.projectIds.includes(p.id))
+          : params.orgIds.length > 0
+            ? accessibleProjects.filter(
+                (p) => p.organizationId && params.orgIds.includes(p.organizationId)
+              )
+            : accessibleProjects;
+
+      const selectedOrgs =
+        params.orgIds.length > 0
+          ? organizations.filter((o) => params.orgIds.includes(o.id))
+          : organizations;
+
+      const scopedProjIds = new Set(selectedProjs.map((p) => p.id));
+      const matchedProjectLocs =
+        params.projectIds.length > 0
+          ? accessibleLocations.filter((l) => params.projectIds.includes(l.projectId))
+          : params.orgIds.length > 0
+            ? accessibleLocations.filter((l) => scopedProjIds.has(l.projectId))
+            : accessibleLocations;
+
+      const eq = (a?: string, b?: string) =>
+        !b || String(a || '').trim().toLowerCase() === b.trim().toLowerCase();
+
+      const useProjectLocs = matchedProjectLocs.length > 0;
+
+      const states = uniqueHierarchyValues(
+        [
+          ...selectedProjs.map((p) => p.stateName),
+          ...matchedProjectLocs.map((l) => l.stateName),
+          ...selectedOrgs.map((o) => o.stateName),
+          ...(useProjectLocs ? [] : orderedLocationDirectory.map((d) => d.stateName)),
+          ...(!useProjectLocs && orderedLocationDirectory.length === 0 ? allStates : []),
+        ],
+        params.state
+      );
+
+      const districts = uniqueHierarchyValues(
+        [
+          ...selectedProjs
+            .filter((p) => eq(p.stateName, params.state))
+            .map((p) => p.districtName),
+          ...matchedProjectLocs
+            .filter((l) => eq(l.stateName, params.state))
+            .map((l) => l.districtName),
+          ...selectedOrgs
+            .filter((o) => eq(o.stateName, params.state))
+            .map((o) => o.districtName),
+          ...(useProjectLocs
+            ? []
+            : orderedLocationDirectory
+                .filter((d) => eq(d.stateName, params.state))
+                .map((d) => d.districtName)),
+          ...(!useProjectLocs && orderedLocationDirectory.length === 0 ? allDistricts : []),
+        ],
+        params.district
+      );
+
+      const hierarchyRows = useProjectLocs
+        ? matchedProjectLocs.map((l) => {
+            const parentProj = projectById.get(l.projectId);
+            return {
+              state: l.stateName || parentProj?.stateName || '',
+              district: l.districtName || parentProj?.districtName || '',
+              tehsil: l.tehsil || '',
+              block: l.block || '',
+              cluster: l.cluster || '',
+              gramPanchayat: l.gramPanchayat || '',
+              village: l.village || '',
+            };
+          })
+        : orderedLocationDirectory.map((d) => ({
+            state: d.stateName || '',
+            district: d.districtName || '',
+            tehsil: d.tehsilName || '',
+            block: d.blockName || '',
+            cluster: d.clusterName || '',
+            gramPanchayat: d.gramPanchayat || '',
+            village: d.villageName || '',
+          }));
+
+      const byStateDistrict = hierarchyRows.filter(
+        (r) => eq(r.state, params.state) && eq(r.district, params.district)
+      );
+      const baseRows = byStateDistrict.length > 0 ? byStateDistrict : hierarchyRows;
+
+      const tehsils = uniqueHierarchyValues(
+        [
+          ...baseRows.map((r) => r.tehsil),
+          ...selectedProjs
+            .filter((p) => eq(p.stateName, params.state) && eq(p.districtName, params.district))
+            .map((p) => p.tehsil),
+        ],
+        params.tehsil
+      );
+
+      const blocks = uniqueHierarchyValues(
+        [
+          ...baseRows.filter((r) => eq(r.tehsil, params.tehsil)).map((r) => r.block),
+          ...selectedProjs
+            .filter(
+              (p) =>
+                eq(p.stateName, params.state) &&
+                eq(p.districtName, params.district) &&
+                eq(p.tehsil, params.tehsil)
+            )
+            .map((p) => p.blockName),
+        ],
+        params.block
+      );
+
+      const clusters = uniqueHierarchyValues(
+        [
+          ...baseRows
+            .filter((r) => eq(r.tehsil, params.tehsil) && eq(r.block, params.block))
+            .map((r) => r.cluster),
+          ...selectedProjs
+            .filter(
+              (p) =>
+                eq(p.stateName, params.state) &&
+                eq(p.districtName, params.district) &&
+                eq(p.tehsil, params.tehsil) &&
+                eq(p.blockName, params.block)
+            )
+            .map((p) => p.clusterName),
+        ],
+        params.cluster
+      );
+
+      const gramPanchayats = uniqueHierarchyValues(
+        baseRows
+          .filter(
+            (r) =>
+              eq(r.tehsil, params.tehsil) &&
+              eq(r.block, params.block) &&
+              eq(r.cluster, params.cluster)
+          )
+          .map((r) => r.gramPanchayat),
+        params.gramPanchayat
+      );
+
+      const filteredVillages = baseRows
+        .filter(
+          (r) =>
+            eq(r.tehsil, params.tehsil) &&
+            eq(r.block, params.block) &&
+            eq(r.cluster, params.cluster) &&
+            eq(r.gramPanchayat, params.gramPanchayat)
+        )
+        .map((r) => r.village);
+
+      const hasSubFilter = Boolean(
+        params.tehsil || params.block || params.cluster || params.gramPanchayat
+      );
+      const villages = uniqueHierarchyValues(
+        filteredVillages.length > 0 || hasSubFilter || params.projectIds.length > 0
+          ? filteredVillages
+          : [...allVillages, ...VILLAGES]
+      );
+
+      return {
+        states,
+        districts,
+        tehsils,
+        blocks,
+        clusters,
+        gramPanchayats,
+        villages,
+        matchedLocationCount: matchedProjectLocs.length,
+        sourceLabel:
+          params.projectIds.length > 0
+            ? `${params.projectIds.length} Selected Project${params.projectIds.length === 1 ? '' : 's'} Hierarchy (${matchedProjectLocs.length} locations)`
+            : params.orgIds.length > 0
+              ? `Selected Organization Hierarchy (${matchedProjectLocs.length} project locations)`
+              : matchedProjectLocs.length > 0
+                ? `Project Locations & Directory (${matchedProjectLocs.length} project locations)`
+                : 'Location Directory',
+      };
     },
-    [isProjectScopedActor, scopedProjectLocations, projectLocations, allVillages]
+    [
+      accessibleProjects,
+      accessibleLocations,
+      organizations,
+      orderedLocationDirectory,
+      projectById,
+      allStates,
+      allDistricts,
+      allVillages,
+    ]
   );
 
-  const inviteVillageOptions = useMemo(
-    () => buildVillageOptions(inviteProjectIds),
-    [buildVillageOptions, inviteProjectIds]
+  const inviteGeo = useMemo(
+    () =>
+      buildGeoHierarchyScope({
+        orgIds: inviteOrgIds,
+        projectIds: inviteProjectIds,
+        state: inviteState,
+        district: inviteDistrict,
+        tehsil: inviteTehsil,
+        block: inviteBlock,
+        cluster: inviteCluster,
+        gramPanchayat: inviteGramPanchayat,
+      }),
+    [
+      buildGeoHierarchyScope,
+      inviteOrgIds,
+      inviteProjectIds,
+      inviteState,
+      inviteDistrict,
+      inviteTehsil,
+      inviteBlock,
+      inviteCluster,
+      inviteGramPanchayat,
+    ]
   );
-  const editVillageOptions = useMemo(
-    () => buildVillageOptions(editProjectIds),
-    [buildVillageOptions, editProjectIds]
+
+  const editGeo = useMemo(
+    () =>
+      buildGeoHierarchyScope({
+        orgIds: editOrgIds,
+        projectIds: editProjectIds,
+        state: editState,
+        district: editDistrict,
+        tehsil: editTehsil,
+        block: editBlock,
+        cluster: editCluster,
+        gramPanchayat: editGramPanchayat,
+      }),
+    [
+      buildGeoHierarchyScope,
+      editOrgIds,
+      editProjectIds,
+      editState,
+      editDistrict,
+      editTehsil,
+      editBlock,
+      editCluster,
+      editGramPanchayat,
+    ]
   );
 
   const projectNameMap = useMemo(() => {
@@ -301,6 +605,30 @@ export default function SecurityAccessPanel() {
     }
     return map;
   }, [projects, scopedProjects]);
+
+  const summarizeMemberHierarchy = useCallback(
+    (assignedProjIds: string[], assignedVillagesList: string[]) => {
+      if (assignedVillagesList.length === 0) return '';
+      const vSet = new Set(assignedVillagesList.map((v) => v.trim().toLowerCase()));
+      const locs = accessibleLocations.filter(
+        (l) =>
+          (assignedProjIds.length === 0 || assignedProjIds.includes(l.projectId)) &&
+          vSet.has(l.village.trim().toLowerCase())
+      );
+      if (locs.length === 0) return '';
+      const tehsils = dedupeInEntryOrder(locs.map((l) => l.tehsil));
+      const blocks = dedupeInEntryOrder(locs.map((l) => l.block));
+      const clusters = dedupeInEntryOrder(locs.map((l) => l.cluster));
+      return [
+        tehsils.length > 0 ? `Tehsil: ${tehsils.slice(0, 2).join(', ')}${tehsils.length > 2 ? ` +${tehsils.length - 2}` : ''}` : '',
+        blocks.length > 0 ? `Block: ${blocks.slice(0, 2).join(', ')}${blocks.length > 2 ? ` +${blocks.length - 2}` : ''}` : '',
+        clusters.length > 0 ? `Cluster: ${clusters.slice(0, 2).join(', ')}${clusters.length > 2 ? ` +${clusters.length - 2}` : ''}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    },
+    [accessibleLocations]
+  );
 
   const teamMemberEntries = useMemo(() => {
     const activeUsers = users
@@ -352,6 +680,71 @@ export default function SecurityAccessPanel() {
     return [...activeUsers, ...pendingInvs];
   }, [users, invitations]);
 
+  const matchesDirectoryFilter = useCallback(
+    (item: {
+      displayName?: string;
+      name?: string;
+      email: string;
+      role?: SecurityRole;
+      stateName?: string;
+      districtName?: string;
+      assignedVillages?: string[];
+      assignedProjectIds?: string[];
+      organizationId?: string | null;
+      assignedOrganizationIds?: string[];
+    }) => {
+      if (filterOrgId !== 'ALL') {
+        const orgIds = getEffectiveAssignedOrgIds(item);
+        const projOrgMatch = (item.assignedProjectIds || []).some(
+          (pid) => projectById.get(pid)?.organizationId === filterOrgId
+        );
+        if (!orgIds.includes(filterOrgId) && !projOrgMatch) {
+          return false;
+        }
+      }
+      if (filterProjectId !== 'ALL') {
+        if (!(item.assignedProjectIds || []).includes(filterProjectId)) {
+          return false;
+        }
+      }
+      const q = filterSearch.trim().toLowerCase();
+      if (q) {
+        const haystack = [
+          item.displayName || item.name || '',
+          item.email,
+          item.stateName || '',
+          item.districtName || '',
+          ...(item.assignedVillages || []),
+          ...(item.assignedProjectIds || []).map((pid) => projectNameMap.get(pid) || ''),
+          ...getEffectiveAssignedOrgIds(item).map((oid) => orgNameMap.get(oid) || ''),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    },
+    [filterOrgId, filterProjectId, filterSearch, projectById, projectNameMap, orgNameMap]
+  );
+
+  const filteredUsers = useMemo(
+    () => users.filter((u) => matchesDirectoryFilter(u)),
+    [users, matchesDirectoryFilter]
+  );
+
+  const filteredInvitations = useMemo(
+    () => invitations.filter((inv) => matchesDirectoryFilter(inv)),
+    [invitations, matchesDirectoryFilter]
+  );
+
+  const filteredTeamMemberEntries = useMemo(
+    () => teamMemberEntries.filter((entry) => matchesDirectoryFilter(entry)),
+    [teamMemberEntries, matchesDirectoryFilter]
+  );
+
+  const hasActiveDirectoryFilter =
+    filterOrgId !== 'ALL' || filterProjectId !== 'ALL' || filterSearch.trim().length > 0;
+
   const toggleSelection = (
     list: string[],
     setter: React.Dispatch<React.SetStateAction<string[]>>,
@@ -379,22 +772,69 @@ export default function SecurityAccessPanel() {
     setOrgIds: React.Dispatch<React.SetStateAction<string[]>>,
     currentProjectIds: string[],
     setProjectIds: React.Dispatch<React.SetStateAction<string[]>>,
-    orgId: string
+    orgId: string,
+    onAutoGeo?: (stateName: string, districtName: string) => void
   ) => {
-    const nextOrgIds = currentOrgIds.includes(orgId)
-      ? currentOrgIds.filter((id) => id !== orgId)
-      : [...currentOrgIds, orgId];
+    const isAdding = !currentOrgIds.includes(orgId);
+    const nextOrgIds = isAdding
+      ? [...currentOrgIds, orgId]
+      : currentOrgIds.filter((id) => id !== orgId);
     setOrgIds(nextOrgIds);
+    if (isAdding && onAutoGeo) {
+      const org = organizations.find((o) => o.id === orgId);
+      if (org) onAutoGeo(org.stateName || '', org.districtName || '');
+    }
     if (nextOrgIds.length > 0 && currentProjectIds.length > 0) {
       const allowedOrgs = new Set(nextOrgIds);
       setProjectIds(
         currentProjectIds.filter((pid) => {
-          const proj =
-            projects.find((p) => p.id === pid) ||
-            scopedProjects.find((p) => p.id === pid);
+          const proj = projectById.get(pid);
           return !proj || !proj.organizationId || allowedOrgs.has(proj.organizationId);
         })
       );
+    }
+  };
+
+  const toggleProjectSelection = (
+    currentProjectIds: string[],
+    setProjectIds: React.Dispatch<React.SetStateAction<string[]>>,
+    projectId: string,
+    options?: {
+      currentOrgIds: string[];
+      setOrgIds: React.Dispatch<React.SetStateAction<string[]>>;
+      currentState: string;
+      setState: React.Dispatch<React.SetStateAction<string>>;
+      currentDistrict: string;
+      setDistrict: React.Dispatch<React.SetStateAction<string>>;
+      resetSubGeo: () => void;
+    }
+  ) => {
+    const isAdding = !currentProjectIds.includes(projectId);
+    const nextProjectIds = isAdding
+      ? [...currentProjectIds, projectId]
+      : currentProjectIds.filter((id) => id !== projectId);
+    setProjectIds(nextProjectIds);
+    if (options) {
+      options.resetSubGeo();
+      if (isAdding) {
+        const proj = projectById.get(projectId);
+        if (proj) {
+          if (!options.currentState && proj.stateName) {
+            options.setState(proj.stateName);
+          }
+          if (!options.currentDistrict && proj.districtName) {
+            options.setDistrict(proj.districtName);
+          }
+          if (
+            !isActorSingleOrgLocked &&
+            proj.organizationId &&
+            options.currentOrgIds.length > 0 &&
+            !options.currentOrgIds.includes(proj.organizationId)
+          ) {
+            options.setOrgIds([...options.currentOrgIds, proj.organizationId]);
+          }
+        }
+      }
     }
   };
 
@@ -525,6 +965,38 @@ export default function SecurityAccessPanel() {
         ownerAdminUid: tenantAdminUid,
       });
 
+      // Bidirectional sync into assigned projects' Team roster (projects/{projectId}/team)
+      let syncedProjectCount = 0;
+      if (effectiveRole !== 'admin' && effectiveProjectIds.length > 0) {
+        const syncRes = await syncUserAssignmentToProjectTeams({
+          memberEmail: normalizedEmail,
+          memberName: inviteName.trim() || normalizedEmail.split('@')[0],
+          role: effectiveRole,
+          accessMode: compiledL21 ? compiledL21.accessMode : inviteAccessMode,
+          assignedForms: compiledL21 ? compiledL21.assignedForms : inviteAssignedForms,
+          assignedThemes: compiledL21 ? compiledL21.assignedThemes : inviteAssignedThemes,
+          viewForms: compiledL21 ? compiledL21.viewForms : [],
+          editForms: compiledL21 ? compiledL21.editForms : [],
+          hiddenForms: compiledL21 ? compiledL21.hiddenForms : [],
+          canCreateTempForms: compiledL21 ? compiledL21.canCreateTempForms : false,
+          canCreateFieldWorkers: compiledL21 ? compiledL21.canCreateFieldWorkers : false,
+          canAssignVillagesToFieldWorkers: compiledL21
+            ? compiledL21.canAssignVillagesToFieldWorkers
+            : false,
+          workAssignmentRows: compiledL21 ? compiledL21.workAssignmentRows : [],
+          assignedProjectIds: effectiveProjectIds,
+          assignedTehsil: inviteTehsil,
+          assignedBlock: inviteBlock,
+          assignedCluster: inviteCluster,
+          assignedVillages:
+            effectiveRole === 'state_incharge' ? [] : inviteVillages,
+          districtName: inviteDistrict.trim() || profile.districtName,
+          actorUid: profile.uid,
+          actorEmail: profile.email,
+        });
+        syncedProjectCount = syncRes.syncedProjectIds.length;
+      }
+
       const accessSummary =
         effectiveRole === 'admin'
           ? 'Full Access'
@@ -563,8 +1035,12 @@ export default function SecurityAccessPanel() {
         type: 'success',
         text:
           result.kind === 'user_updated'
-            ? `Updated team access for ${normalizedEmail} (${accessSummary}).`
-            : `Created ${getRoleMetadata(effectiveRole).shortLabel} for ${normalizedEmail} (${accessSummary}).`,
+            ? `Updated team access for ${normalizedEmail} (${accessSummary})${
+                syncedProjectCount > 0 ? ` and synced to ${syncedProjectCount} project team(s).` : '.'
+              }`
+            : `Created ${getRoleMetadata(effectiveRole).shortLabel} for ${normalizedEmail} (${accessSummary})${
+                syncedProjectCount > 0 ? ` and linked to ${syncedProjectCount} project team(s).` : '.'
+              }`,
       });
       setInviteEmail('');
       setInviteName('');
@@ -577,10 +1053,13 @@ export default function SecurityAccessPanel() {
       setInviteProjectIds([]);
       setInviteState('');
       setInviteDistrict('');
+      setInviteTehsil('');
+      setInviteBlock('');
+      setInviteCluster('');
+      setInviteGramPanchayat('');
       setInviteVillages([]);
       setInviteCustomVillage('');
-      await fetchSecurityData();
-      await refreshProfile();
+      await Promise.all([fetchSecurityData(), refreshProfile(), refreshConfig()]);
     } catch (err: any) {
       setStatusMessage({
         type: 'error',
@@ -607,6 +1086,10 @@ export default function SecurityAccessPanel() {
     setEditProjectIds(u.assignedProjectIds || []);
     setEditState(u.stateName || '');
     setEditDistrict(u.districtName || '');
+    setEditTehsil('');
+    setEditBlock('');
+    setEditCluster('');
+    setEditGramPanchayat('');
     setEditVillages(u.assignedVillages || []);
     setEditCustomVillage('');
   };
@@ -634,10 +1117,25 @@ export default function SecurityAccessPanel() {
           setStatusMessage({ type: 'error', text: 'User not found.' });
           return;
         }
+        if ((targetUser.assignedProjectIds || []).length > 0) {
+          await syncUserAssignmentToProjectTeams({
+            memberEmail: targetUser.email,
+            memberName: targetUser.displayName || targetUser.email.split('@')[0],
+            role: 'field_worker',
+            assignedProjectIds: targetUser.assignedProjectIds || [],
+            assignedTehsil: editTehsil || undefined,
+            assignedBlock: editBlock || undefined,
+            assignedCluster: editCluster || undefined,
+            assignedVillages: editVillages,
+            actorUid: profile.uid,
+            actorEmail: profile.email,
+            onlyVillagesUpdate: true,
+          });
+        }
         setEditingUserId(null);
         setStatusMessage({
           type: 'success',
-          text: `Updated assigned villages for Field Worker ${targetUser.email}.`,
+          text: `Updated assigned villages for Field Worker ${targetUser.email} and synced project team rosters.`,
         });
         await fetchSecurityData();
         return;
@@ -708,6 +1206,53 @@ export default function SecurityAccessPanel() {
         return;
       }
 
+      // Bidirectional sync with assigned & previously assigned projects' Team subcollections
+      const syncRes = await syncUserAssignmentToProjectTeams({
+        memberEmail: updated.email,
+        memberName: updated.displayName || updated.email.split('@')[0],
+        role: effectiveRole,
+        accessMode:
+          effectiveRole === 'admin'
+            ? 'edit'
+            : compiledL21
+              ? compiledL21.accessMode
+              : editAccessMode,
+        assignedForms:
+          effectiveRole === 'admin'
+            ? []
+            : compiledL21
+              ? compiledL21.assignedForms
+              : editAssignedForms,
+        assignedThemes:
+          effectiveRole === 'admin'
+            ? []
+            : compiledL21
+              ? compiledL21.assignedThemes
+              : editAssignedThemes,
+        viewForms: compiledL21 ? compiledL21.viewForms : [],
+        editForms: compiledL21 ? compiledL21.editForms : [],
+        hiddenForms: compiledL21 ? compiledL21.hiddenForms : [],
+        canCreateTempForms: compiledL21 ? compiledL21.canCreateTempForms : false,
+        canCreateFieldWorkers: compiledL21 ? compiledL21.canCreateFieldWorkers : false,
+        canAssignVillagesToFieldWorkers: compiledL21
+          ? compiledL21.canAssignVillagesToFieldWorkers
+          : false,
+        workAssignmentRows: compiledL21 ? compiledL21.workAssignmentRows : [],
+        assignedProjectIds: effectiveProjectIds,
+        previousProjectIds: targetUser.assignedProjectIds || [],
+        assignedTehsil: editTehsil || undefined,
+        assignedBlock: editBlock || undefined,
+        assignedCluster: editCluster || undefined,
+        assignedVillages:
+          effectiveRole === 'admin' || effectiveRole === 'state_incharge'
+            ? []
+            : editVillages,
+        districtName: editDistrict.trim() || updated.districtName || profile.districtName,
+        actorUid: profile.uid,
+        actorEmail: profile.email,
+        canRemoveFromUnassignedProjects: !isTeamMemberDelegatedMode,
+      });
+
       void recordAuditLog({
         actorUid: profile.uid,
         actorEmail: profile.email,
@@ -724,10 +1269,13 @@ export default function SecurityAccessPanel() {
       setEditingUserId(null);
       setStatusMessage({
         type: 'success',
-        text: `Updated ${targetUser.email} (${getRoleMetadata(effectiveRole).shortLabel}).`,
+        text: `Updated ${targetUser.email} (${getRoleMetadata(effectiveRole).shortLabel})${
+          syncRes.syncedProjectIds.length > 0 || syncRes.removedProjectIds.length > 0
+            ? ` and synced ${syncRes.syncedProjectIds.length} project team(s).`
+            : '.'
+        }`,
       });
-      await fetchSecurityData();
-      await refreshProfile();
+      await Promise.all([fetchSecurityData(), refreshProfile(), refreshConfig()]);
     } catch (err: any) {
       setStatusMessage({
         type: 'error',
@@ -794,6 +1342,31 @@ export default function SecurityAccessPanel() {
         });
       }
 
+      if (entry.assignedProjectIds.length > 0) {
+        await syncUserAssignmentToProjectTeams({
+          memberEmail: entry.email,
+          memberName: entry.name,
+          role: 'team_member',
+          accessMode: compiled.accessMode,
+          assignedThemes: compiled.assignedThemes,
+          assignedForms: compiled.assignedForms,
+          viewForms: compiled.viewForms,
+          editForms: compiled.editForms,
+          hiddenForms: compiled.hiddenForms,
+          canCreateTempForms: compiled.canCreateTempForms,
+          canCreateFieldWorkers: compiled.canCreateFieldWorkers,
+          canAssignVillagesToFieldWorkers: compiled.canAssignVillagesToFieldWorkers,
+          workAssignmentRows: compiled.workAssignmentRows,
+          assignedProjectIds: entry.assignedProjectIds,
+          assignedVillages:
+            entry.user?.assignedVillages || entry.invitation?.assignedVillages || [],
+          districtName:
+            entry.user?.districtName || entry.invitation?.districtName || profile.districtName,
+          actorUid: profile.uid,
+          actorEmail: profile.email,
+        });
+      }
+
       void recordAuditLog({
         actorUid: profile.uid,
         actorEmail: profile.email,
@@ -808,10 +1381,11 @@ export default function SecurityAccessPanel() {
       setWaEditingKey(null);
       setStatusMessage({
         type: 'success',
-        text: `Saved Level 2.1 work assignment for ${entry.name}.`,
+        text: `Saved Level 2.1 work assignment for ${entry.name}${
+          entry.assignedProjectIds.length > 0 ? ' and synced to assigned project team(s).' : '.'
+        }`,
       });
-      await fetchSecurityData();
-      await refreshProfile();
+      await Promise.all([fetchSecurityData(), refreshProfile(), refreshConfig()]);
     } catch (err: unknown) {
       setStatusMessage({
         type: 'error',
@@ -912,9 +1486,25 @@ export default function SecurityAccessPanel() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {permissions?.canManageProjects && onNavigateToProjects && (
+            <button
+              type="button"
+              onClick={() =>
+                onNavigateToProjects(
+                  filterOrgId !== 'ALL' ? filterOrgId : undefined,
+                  filterProjectId !== 'ALL' ? filterProjectId : undefined
+                )
+              }
+              className="px-3 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition flex items-center gap-1.5"
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              Organizations &amp; Projects
+              <ExternalLink className="w-3 h-3" />
+            </button>
+          )}
           <button
-            onClick={fetchSecurityData}
+            onClick={() => void Promise.all([fetchSecurityData(), refreshConfig()])}
             className="px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition flex items-center gap-1.5"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -1175,7 +1765,11 @@ export default function SecurityAccessPanel() {
                                   setInviteOrgIds,
                                   inviteProjectIds,
                                   setInviteProjectIds,
-                                  org.id
+                                  org.id,
+                                  (orgState, orgDist) => {
+                                    if (!inviteState && orgState) setInviteState(orgState);
+                                    if (!inviteDistrict && orgDist) setInviteDistrict(orgDist);
+                                  }
                                 )
                               }
                               className={`px-2.5 py-1 rounded text-[11px] font-medium border transition inline-flex items-center gap-1 ${
@@ -1193,7 +1787,7 @@ export default function SecurityAccessPanel() {
                         })}
                       </div>
                       <p className="text-[10px] text-slate-500 mt-1">
-                        Select one or more organizations. Assigning multiple organizations lets this user work across all selected organizations and switch between them in the top workspace bar.
+                        Select one or more organizations. Assigned projects and Geographic Hierarchy below automatically cascade from the selected organization(s).
                       </p>
                     </div>
                   )}
@@ -1204,12 +1798,35 @@ export default function SecurityAccessPanel() {
                   inviteRole === 'field_worker') &&
                   inviteAvailableProjects.length > 0 && (
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1">
-                        <FolderKanban className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>
-                          Assigned Projects ({inviteProjectIds.length} selected — multi-project supported)
-                        </span>
-                      </label>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                          <FolderKanban className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>
+                            Assigned Projects ({inviteProjectIds.length} selected — synced with Project Team)
+                          </span>
+                        </label>
+                        {inviteAvailableProjects.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInviteProjectIds(
+                                inviteProjectIds.length === inviteAvailableProjects.length
+                                  ? []
+                                  : inviteAvailableProjects.map((p) => p.id)
+                              );
+                              setInviteTehsil('');
+                              setInviteBlock('');
+                              setInviteCluster('');
+                              setInviteGramPanchayat('');
+                            }}
+                            className="text-[10px] font-semibold text-emerald-700 hover:text-emerald-900"
+                          >
+                            {inviteProjectIds.length === inviteAvailableProjects.length
+                              ? 'Clear'
+                              : 'Select All'}
+                          </button>
+                        )}
+                      </div>
                       <div className="flex flex-wrap gap-1.5">
                         {inviteAvailableProjects.map((p) => {
                           const selected = inviteProjectIds.includes(p.id);
@@ -1217,12 +1834,31 @@ export default function SecurityAccessPanel() {
                             organizations.length > 1 && p.organizationId
                               ? orgNameMap.get(p.organizationId) || p.organizationName
                               : '';
+                          const locCount = locationCountByProject.get(p.id) || 0;
                           return (
                             <button
                               key={p.id}
                               type="button"
                               onClick={() =>
-                                toggleSelection(inviteProjectIds, setInviteProjectIds, p.id)
+                                toggleProjectSelection(
+                                  inviteProjectIds,
+                                  setInviteProjectIds,
+                                  p.id,
+                                  {
+                                    currentOrgIds: inviteOrgIds,
+                                    setOrgIds: setInviteOrgIds,
+                                    currentState: inviteState,
+                                    setState: setInviteState,
+                                    currentDistrict: inviteDistrict,
+                                    setDistrict: setInviteDistrict,
+                                    resetSubGeo: () => {
+                                      setInviteTehsil('');
+                                      setInviteBlock('');
+                                      setInviteCluster('');
+                                      setInviteGramPanchayat('');
+                                    },
+                                  }
+                                )
                               }
                               className={`px-2.5 py-1 rounded text-[11px] font-medium border transition inline-flex items-center gap-1 ${
                                 selected
@@ -1234,109 +1870,269 @@ export default function SecurityAccessPanel() {
                               <span>
                                 {p.name}
                                 {orgTag ? ` · ${orgTag}` : ''}
+                                {locCount > 0 ? ` (${locCount} loc)` : ''}
                               </span>
                             </button>
                           );
                         })}
                       </div>
                       <p className="text-[10px] text-slate-500 mt-1">
-                        Select one or more projects across the chosen organization(s). If left empty by a Project Manager, all of your assigned projects will be attached automatically.
+                        Saving automatically syncs this member into each selected project&apos;s Team &amp; Role Assignment tab and scopes the Geographic Hierarchy below.
                       </p>
                     </div>
                   )}
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      State
-                    </label>
-                    <input
-                      type="text"
-                      value={inviteState}
-                      onChange={(e) => setInviteState(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
+                {/* Linked Cascading Geographic Hierarchy */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                      <GitBranch className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Linked Geographic Hierarchy</span>
+                    </div>
+                    <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+                      {inviteGeo.sourceLabel}
+                    </span>
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      District
-                    </label>
-                    <input
-                      type="text"
-                      value={inviteDistrict}
-                      onChange={(e) => setInviteDistrict(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-                </div>
 
-                {(isProjectScopedActor ||
-                  inviteRole === 'project_manager' ||
-                  inviteRole === 'team_member' ||
-                  inviteRole === 'field_worker') && (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      {inviteRole === 'field_worker'
-                        ? `Assigned Editable Villages (${inviteVillages.length} selected)`
-                        : 'Assigned Villages (leave empty for all project villages)'}
-                    </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {Array.from(new Set([...inviteVillageOptions, ...inviteVillages])).map(
-                        (v) => {
-                          const selected = inviteVillages.some(
-                            (item) => item.toLowerCase() === v.toLowerCase()
-                          );
-                          return (
-                            <button
-                              key={v}
-                              type="button"
-                              onClick={() =>
-                                toggleSelection(inviteVillages, setInviteVillages, v, true)
-                              }
-                              className={`px-2.5 py-1 rounded text-[11px] font-medium border transition ${
-                                selected
-                                  ? 'bg-blue-600 text-white border-blue-600'
-                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                              }`}
-                            >
-                              {v}
-                            </button>
-                          );
-                        }
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 mt-2">
-                      <input
-                        type="text"
-                        value={inviteCustomVillage}
-                        onChange={(e) => setInviteCustomVillage(e.target.value)}
-                        placeholder="Add another village..."
-                        className="flex-1 px-2.5 py-1 border border-slate-200 rounded text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!inviteCustomVillage.trim()) return;
-                          toggleSelection(
-                            inviteVillages,
-                            setInviteVillages,
-                            inviteCustomVillage.trim(),
-                            true
-                          );
-                          setInviteCustomVillage('');
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        State
+                      </label>
+                      <select
+                        value={inviteState}
+                        onChange={(e) => {
+                          setInviteState(e.target.value);
+                          setInviteDistrict('');
+                          setInviteTehsil('');
+                          setInviteBlock('');
+                          setInviteCluster('');
+                          setInviteGramPanchayat('');
                         }}
-                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-xs font-semibold"
+                        className="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                       >
-                        + Add
-                      </button>
+                        <option value="">All States</option>
+                        {inviteGeo.states.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                    {inviteRole === 'field_worker' && (
-                      <p className="text-[10px] text-slate-500 mt-1">
-                        Field Workers can view records across all villages of their assigned project(s), but can edit forms only for their assigned village(s).
-                      </p>
-                    )}
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        District
+                      </label>
+                      <select
+                        value={inviteDistrict}
+                        onChange={(e) => {
+                          setInviteDistrict(e.target.value);
+                          setInviteTehsil('');
+                          setInviteBlock('');
+                          setInviteCluster('');
+                          setInviteGramPanchayat('');
+                        }}
+                        className="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="">All Districts</option>
+                        {inviteGeo.districts.map((dist) => (
+                          <option key={dist} value={dist}>
+                            {dist}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
-                )}
+
+                  {(isProjectScopedActor ||
+                    inviteRole === 'project_manager' ||
+                    inviteRole === 'team_member' ||
+                    inviteRole === 'field_worker') && (
+                    <>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Tehsil Filter
+                          </label>
+                          <select
+                            value={inviteTehsil}
+                            onChange={(e) => {
+                              setInviteTehsil(e.target.value);
+                              setInviteBlock('');
+                              setInviteCluster('');
+                              setInviteGramPanchayat('');
+                            }}
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
+                          >
+                            <option value="">All Tehsils</option>
+                            {inviteGeo.tehsils.map((t) => (
+                              <option key={t} value={t}>
+                                {t}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Block Filter
+                          </label>
+                          <select
+                            value={inviteBlock}
+                            onChange={(e) => {
+                              setInviteBlock(e.target.value);
+                              setInviteCluster('');
+                              setInviteGramPanchayat('');
+                            }}
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
+                          >
+                            <option value="">All Blocks</option>
+                            {inviteGeo.blocks.map((b) => (
+                              <option key={b} value={b}>
+                                {b}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Cluster Filter
+                          </label>
+                          <select
+                            value={inviteCluster}
+                            onChange={(e) => {
+                              setInviteCluster(e.target.value);
+                              setInviteGramPanchayat('');
+                            }}
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
+                          >
+                            <option value="">All Clusters</option>
+                            {inviteGeo.clusters.map((c) => (
+                              <option key={c} value={c}>
+                                {c}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Gram Panchayat
+                          </label>
+                          <select
+                            value={inviteGramPanchayat}
+                            onChange={(e) => setInviteGramPanchayat(e.target.value)}
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
+                          >
+                            <option value="">All GPs</option>
+                            {inviteGeo.gramPanchayats.map((gp) => (
+                              <option key={gp} value={gp}>
+                                {gp}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                          <label className="text-xs font-semibold text-slate-700">
+                            {inviteRole === 'field_worker'
+                              ? `Assigned Editable Villages (${inviteVillages.length} selected)`
+                              : `Assigned Villages (${inviteVillages.length} selected — empty = all project villages)`}
+                          </label>
+                          <div className="flex items-center gap-2 text-[11px]">
+                            {inviteGeo.villages.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setInviteVillages((prev) =>
+                                    uniqueHierarchyValues([...prev, ...inviteGeo.villages])
+                                  )
+                                }
+                                className="text-blue-600 hover:underline font-semibold"
+                              >
+                                Select Filtered ({inviteGeo.villages.length})
+                              </button>
+                            )}
+                            {inviteVillages.length > 0 && (
+                              <>
+                                <span className="text-slate-300">|</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setInviteVillages([])}
+                                  className="text-slate-500 hover:underline font-semibold"
+                                >
+                                  Clear
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {Array.from(new Set([...inviteGeo.villages, ...inviteVillages])).map(
+                            (v) => {
+                              const selected = inviteVillages.some(
+                                (item) => item.toLowerCase() === v.toLowerCase()
+                              );
+                              return (
+                                <button
+                                  key={v}
+                                  type="button"
+                                  onClick={() =>
+                                    toggleSelection(inviteVillages, setInviteVillages, v, true)
+                                  }
+                                  className={`px-2.5 py-1 rounded text-[11px] font-medium border transition inline-flex items-center gap-1 ${
+                                    selected
+                                      ? 'bg-blue-600 text-white border-blue-600'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  {selected && <Check className="w-3 h-3" />}
+                                  {v}
+                                </button>
+                              );
+                            }
+                          )}
+                          {inviteGeo.villages.length === 0 && inviteVillages.length === 0 && (
+                            <span className="text-[11px] text-slate-400">
+                              No villages match the selected Tehsil/Block/Cluster filter.
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 mt-2">
+                          <input
+                            type="text"
+                            value={inviteCustomVillage}
+                            onChange={(e) => setInviteCustomVillage(e.target.value)}
+                            placeholder="Add another village..."
+                            className="flex-1 px-2.5 py-1 border border-slate-200 rounded text-xs bg-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!inviteCustomVillage.trim()) return;
+                              toggleSelection(
+                                inviteVillages,
+                                setInviteVillages,
+                                inviteCustomVillage.trim(),
+                                true
+                              );
+                              setInviteCustomVillage('');
+                            }}
+                            className="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded text-xs font-semibold"
+                          >
+                            + Add
+                          </button>
+                        </div>
+                        {inviteRole === 'field_worker' && (
+                          <p className="text-[10px] text-slate-500 mt-1">
+                            Field Workers can view records across all villages of their assigned project(s), but can edit forms only for their assigned village(s).
+                          </p>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
 
                 <button
                   type="submit"
@@ -1365,29 +2161,107 @@ export default function SecurityAccessPanel() {
             } space-y-6`}
           >
             <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-              <div className="flex items-center justify-between mb-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
                     {isTeamMemberDelegatedMode
-                      ? `Registered Field Workers (${users.length})`
+                      ? `Registered Field Workers (${filteredUsers.length}${hasActiveDirectoryFilter ? ` / ${users.length}` : ''})`
                       : isPmScopedMode
-                        ? `Registered Team Members (L2.1) & Field Workers (${users.length})`
-                        : `Registered Accounts (${users.length})`}
+                        ? `Registered Team Members (L2.1) & Field Workers (${filteredUsers.length}${hasActiveDirectoryFilter ? ` / ${users.length}` : ''})`
+                        : `Registered Accounts (${filteredUsers.length}${hasActiveDirectoryFilter ? ` / ${users.length}` : ''})`}
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     {isTeamMemberVillagesOnlyMode
                       ? 'Click "Assign Villages" on any Field Worker to update their editable village assignments.'
                       : canManageUsers
-                        ? 'Update any account role, Level 2.1 work assignment table, forms, themes, projects, or villages.'
+                        ? 'Filter by Organization, Project, or Village. Click any Organization or Project badge to open its Geographic Hierarchy.'
                         : isStateInchargeMode
-                          ? 'Manage State Incharge, Project Manager, Team Member (L2.1), and Field Worker accounts.'
+                          ? 'Manage State Incharge, Project Manager, Team Member (L2.1), and Field Worker accounts linked to your Organizations & Projects.'
                           : 'Manage Team Members (Level 2.1) and Field Workers assigned to your project(s).'}
                   </p>
                 </div>
               </div>
 
+              {/* Linked Organization, Project & Hierarchy Filter Bar */}
+              <div className="mb-4 p-3 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+                {organizations.length > 0 && (
+                  <div className="sm:col-span-4">
+                    <select
+                      value={filterOrgId}
+                      onChange={(e) => {
+                        setFilterOrgId(e.target.value);
+                        setFilterProjectId('ALL');
+                      }}
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="ALL">All Organizations ({organizations.length})</option>
+                      {organizations.map((org) => (
+                        <option key={org.id} value={org.id}>
+                          Org: {org.name} ({org.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {accessibleProjects.length > 0 && (
+                  <div className="sm:col-span-4">
+                    <select
+                      value={filterProjectId}
+                      onChange={(e) => setFilterProjectId(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="ALL">
+                        All Projects ({filterAvailableProjects.length})
+                      </option>
+                      {filterAvailableProjects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          Project: {p.name} ({p.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div
+                  className={
+                    organizations.length > 0 && accessibleProjects.length > 0
+                      ? 'sm:col-span-4 flex items-center gap-1.5'
+                      : 'sm:col-span-12 flex items-center gap-1.5'
+                  }
+                >
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={filterSearch}
+                      onChange={(e) => setFilterSearch(e.target.value)}
+                      placeholder="Search name, email, village..."
+                      className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  {hasActiveDirectoryFilter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterOrgId('ALL');
+                        setFilterProjectId('ALL');
+                        setFilterSearch('');
+                      }}
+                      className="px-2 py-1.5 text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-lg shrink-0"
+                      title="Clear filters"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div className="space-y-3">
-                {users.map((u) => {
+                {filteredUsers.length === 0 ? (
+                  <div className="p-8 text-center rounded-xl border border-dashed border-slate-200 text-xs text-slate-500">
+                    No registered accounts match the selected Organization / Project filter.
+                  </div>
+                ) : (
+                  filteredUsers.map((u) => {
                   const meta = getRoleMetadata(u.role);
                   const isEditing = editingUserId === u.id;
                   const isSelf = profile?.uid === u.uid;
@@ -1399,9 +2273,15 @@ export default function SecurityAccessPanel() {
                   );
                   const canToggleActiveUser =
                     canEditThisUser && !isTeamMemberDelegatedMode;
-                  const assignedProjNames = (u.assignedProjectIds || [])
-                    .map((pid) => projectNameMap.get(pid) || pid)
-                    .filter(Boolean);
+                  const assignedProjItems = (u.assignedProjectIds || []).map((pid) => ({
+                    id: pid,
+                    name: projectNameMap.get(pid) || pid,
+                    orgId: projectById.get(pid)?.organizationId || undefined,
+                  }));
+                  const memberGeoSummary = summarizeMemberHierarchy(
+                    u.assignedProjectIds || [],
+                    u.assignedVillages || []
+                  );
 
                   return (
                     <div
@@ -1441,25 +2321,54 @@ export default function SecurityAccessPanel() {
                                 {[u.districtName, u.stateName].filter(Boolean).join(', ')}
                               </span>
                             )}
-                            {getEffectiveAssignedOrgIds(u).map((oid, idx) => (
-                              <span
-                                key={oid}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold"
-                              >
-                                <Building2 className="w-3 h-3 text-indigo-600" />
-                                {orgNameMap.get(oid) ||
-                                  (idx === 0 && u.organizationName ? u.organizationName : 'Assigned Org')}
-                              </span>
-                            ))}
-                            {assignedProjNames.map((pName) => (
-                              <span
-                                key={pName}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold"
-                              >
-                                <FolderKanban className="w-3 h-3 text-emerald-600" />
-                                {pName}
-                              </span>
-                            ))}
+                            {getEffectiveAssignedOrgIds(u).map((oid, idx) =>
+                              permissions?.canManageProjects && onNavigateToProjects ? (
+                                <button
+                                  key={oid}
+                                  type="button"
+                                  onClick={() => onNavigateToProjects(oid, undefined)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-semibold transition"
+                                  title="Open Organization in Organizations & Projects"
+                                >
+                                  <Building2 className="w-3 h-3 text-indigo-600" />
+                                  {orgNameMap.get(oid) ||
+                                    (idx === 0 && u.organizationName ? u.organizationName : 'Assigned Org')}
+                                </button>
+                              ) : (
+                                <span
+                                  key={oid}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold"
+                                >
+                                  <Building2 className="w-3 h-3 text-indigo-600" />
+                                  {orgNameMap.get(oid) ||
+                                    (idx === 0 && u.organizationName ? u.organizationName : 'Assigned Org')}
+                                </span>
+                              )
+                            )}
+                            {assignedProjItems.map((projItem) =>
+                              permissions?.canManageProjects && onNavigateToProjects ? (
+                                <button
+                                  key={projItem.id}
+                                  type="button"
+                                  onClick={() =>
+                                    onNavigateToProjects(projItem.orgId, projItem.id)
+                                  }
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold transition"
+                                  title="Open Project & Geographic Hierarchy"
+                                >
+                                  <FolderKanban className="w-3 h-3 text-emerald-600" />
+                                  {projItem.name}
+                                </button>
+                              ) : (
+                                <span
+                                  key={projItem.id}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold"
+                                >
+                                  <FolderKanban className="w-3 h-3 text-emerald-600" />
+                                  {projItem.name}
+                                </span>
+                              )
+                            )}
                             <span className="inline-flex items-center gap-1">
                               <MapPin className="w-3 h-3 text-blue-500" />
                               {u.role === 'field_worker' && u.assignedVillages.length > 0
@@ -1470,6 +2379,12 @@ export default function SecurityAccessPanel() {
                                   : u.assignedVillages.join(', ')}
                             </span>
                           </div>
+                          {memberGeoSummary && (
+                            <p className="text-[10px] text-slate-500 flex items-center gap-1">
+                              <GitBranch className="w-3 h-3 text-slate-400 shrink-0" />
+                              <span>{memberGeoSummary}</span>
+                            </p>
+                          )}
                           <div className="pt-1">
                             <TeamPermissionBadges
                               role={u.role}
@@ -1543,23 +2458,48 @@ export default function SecurityAccessPanel() {
                                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                                     State
                                   </label>
-                                  <input
-                                    type="text"
+                                  <select
                                     value={editState}
-                                    onChange={(e) => setEditState(e.target.value)}
-                                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs"
-                                  />
+                                    onChange={(e) => {
+                                      setEditState(e.target.value);
+                                      setEditDistrict('');
+                                      setEditTehsil('');
+                                      setEditBlock('');
+                                      setEditCluster('');
+                                      setEditGramPanchayat('');
+                                    }}
+                                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
+                                  >
+                                    <option value="">All States</option>
+                                    {editGeo.states.map((st) => (
+                                      <option key={st} value={st}>
+                                        {st}
+                                      </option>
+                                    ))}
+                                  </select>
                                 </div>
                                 <div>
                                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                                     District
                                   </label>
-                                  <input
-                                    type="text"
+                                  <select
                                     value={editDistrict}
-                                    onChange={(e) => setEditDistrict(e.target.value)}
-                                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs"
-                                  />
+                                    onChange={(e) => {
+                                      setEditDistrict(e.target.value);
+                                      setEditTehsil('');
+                                      setEditBlock('');
+                                      setEditCluster('');
+                                      setEditGramPanchayat('');
+                                    }}
+                                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
+                                  >
+                                    <option value="">All Districts</option>
+                                    {editGeo.districts.map((dist) => (
+                                      <option key={dist} value={dist}>
+                                        {dist}
+                                      </option>
+                                    ))}
+                                  </select>
                                 </div>
                               </div>
 
@@ -1647,7 +2587,11 @@ export default function SecurityAccessPanel() {
                                                 setEditOrgIds,
                                                 editProjectIds,
                                                 setEditProjectIds,
-                                                org.id
+                                                org.id,
+                                                (orgState, orgDist) => {
+                                                  if (!editState && orgState) setEditState(orgState);
+                                                  if (!editDistrict && orgDist) setEditDistrict(orgDist);
+                                                }
                                               )
                                             }
                                             className={`px-2 py-1 rounded text-[11px] font-medium border transition inline-flex items-center gap-1 ${
@@ -1676,7 +2620,7 @@ export default function SecurityAccessPanel() {
                                     <label className="block text-[11px] font-semibold text-slate-600 mb-1.5 flex items-center gap-1">
                                       <FolderKanban className="w-3 h-3 text-emerald-600" />
                                       <span>
-                                        Assigned Projects ({editProjectIds.length} selected)
+                                        Assigned Projects ({editProjectIds.length} selected — synced with Project Team)
                                       </span>
                                     </label>
                                     <div className="flex flex-wrap gap-1.5">
@@ -1686,25 +2630,42 @@ export default function SecurityAccessPanel() {
                                           organizations.length > 1 && p.organizationId
                                             ? orgNameMap.get(p.organizationId) || p.organizationName
                                             : '';
+                                        const locCount = locationCountByProject.get(p.id) || 0;
                                         return (
                                           <button
                                             key={p.id}
                                             type="button"
                                             onClick={() =>
-                                              toggleSelection(
+                                              toggleProjectSelection(
                                                 editProjectIds,
                                                 setEditProjectIds,
-                                                p.id
+                                                p.id,
+                                                {
+                                                  currentOrgIds: editOrgIds,
+                                                  setOrgIds: setEditOrgIds,
+                                                  currentState: editState,
+                                                  setState: setEditState,
+                                                  currentDistrict: editDistrict,
+                                                  setDistrict: setEditDistrict,
+                                                  resetSubGeo: () => {
+                                                    setEditTehsil('');
+                                                    setEditBlock('');
+                                                    setEditCluster('');
+                                                    setEditGramPanchayat('');
+                                                  },
+                                                }
                                               )
                                             }
-                                            className={`px-2 py-1 rounded text-[11px] font-medium border transition ${
+                                            className={`px-2 py-1 rounded text-[11px] font-medium border transition inline-flex items-center gap-1 ${
                                               selected
                                                 ? 'bg-emerald-600 text-white border-emerald-600'
                                                 : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                                             }`}
                                           >
+                                            {selected && <Check className="w-3 h-3" />}
                                             {p.name}
                                             {orgTag ? ` · ${orgTag}` : ''}
+                                            {locCount > 0 ? ` (${locCount} loc)` : ''}
                                           </button>
                                         );
                                       })}
@@ -1718,15 +2679,109 @@ export default function SecurityAccessPanel() {
                             editRole === 'project_manager' ||
                             editRole === 'team_member' ||
                             editRole === 'field_worker') && (
-                            <div>
-                              <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">
-                                {editRole === 'field_worker'
-                                  ? `Assigned Editable Villages (${editVillages.length} selected)`
-                                  : 'Assigned Villages (empty = all project villages)'}
-                              </label>
+                            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                                  <GitBranch className="w-3 h-3 text-blue-600" />
+                                  {editRole === 'field_worker'
+                                    ? `Geographic Hierarchy & Assigned Editable Villages (${editVillages.length} selected)`
+                                    : `Geographic Hierarchy & Assigned Villages (${editVillages.length} selected)`}
+                                </span>
+                                <div className="flex items-center gap-2 text-[11px]">
+                                  {editGeo.villages.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setEditVillages((prev) =>
+                                          uniqueHierarchyValues([...prev, ...editGeo.villages])
+                                        )
+                                      }
+                                      className="text-blue-600 hover:underline font-semibold"
+                                    >
+                                      Select Filtered ({editGeo.villages.length})
+                                    </button>
+                                  )}
+                                  {editVillages.length > 0 && (
+                                    <>
+                                      <span className="text-slate-300">|</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditVillages([])}
+                                        className="text-slate-500 hover:underline font-semibold"
+                                      >
+                                        Clear
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                <select
+                                  value={editTehsil}
+                                  onChange={(e) => {
+                                    setEditTehsil(e.target.value);
+                                    setEditBlock('');
+                                    setEditCluster('');
+                                    setEditGramPanchayat('');
+                                  }}
+                                  className="px-2 py-1 border border-slate-200 rounded text-[11px] bg-white"
+                                >
+                                  <option value="">All Tehsils</option>
+                                  {editGeo.tehsils.map((t) => (
+                                    <option key={t} value={t}>
+                                      {t}
+                                    </option>
+                                  ))}
+                                </select>
+                                <select
+                                  value={editBlock}
+                                  onChange={(e) => {
+                                    setEditBlock(e.target.value);
+                                    setEditCluster('');
+                                    setEditGramPanchayat('');
+                                  }}
+                                  className="px-2 py-1 border border-slate-200 rounded text-[11px] bg-white"
+                                >
+                                  <option value="">All Blocks</option>
+                                  {editGeo.blocks.map((b) => (
+                                    <option key={b} value={b}>
+                                      {b}
+                                    </option>
+                                  ))}
+                                </select>
+                                <select
+                                  value={editCluster}
+                                  onChange={(e) => {
+                                    setEditCluster(e.target.value);
+                                    setEditGramPanchayat('');
+                                  }}
+                                  className="px-2 py-1 border border-slate-200 rounded text-[11px] bg-white"
+                                >
+                                  <option value="">All Clusters</option>
+                                  {editGeo.clusters.map((c) => (
+                                    <option key={c} value={c}>
+                                      {c}
+                                    </option>
+                                  ))}
+                                </select>
+                                <select
+                                  value={editGramPanchayat}
+                                  onChange={(e) => setEditGramPanchayat(e.target.value)}
+                                  className="px-2 py-1 border border-slate-200 rounded text-[11px] bg-white"
+                                >
+                                  <option value="">All GPs</option>
+                                  {editGeo.gramPanchayats.map((gp) => (
+                                    <option key={gp} value={gp}>
+                                      {gp}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
                               <div className="flex flex-wrap gap-1.5">
                                 {Array.from(
-                                  new Set([...editVillageOptions, ...editVillages])
+                                  new Set([...editGeo.villages, ...editVillages])
                                 ).map((v) => {
                                   const selected = editVillages.some(
                                     (item) => item.toLowerCase() === v.toLowerCase()
@@ -1738,12 +2793,13 @@ export default function SecurityAccessPanel() {
                                       onClick={() =>
                                         toggleSelection(editVillages, setEditVillages, v, true)
                                       }
-                                      className={`px-2 py-1 rounded text-[11px] font-medium border transition ${
+                                      className={`px-2 py-1 rounded text-[11px] font-medium border transition inline-flex items-center gap-1 ${
                                         selected
                                           ? 'bg-blue-600 text-white border-blue-600'
-                                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                                       }`}
                                     >
+                                      {selected && <Check className="w-3 h-3" />}
                                       {v}
                                     </button>
                                   );
@@ -1755,7 +2811,7 @@ export default function SecurityAccessPanel() {
                                   value={editCustomVillage}
                                   onChange={(e) => setEditCustomVillage(e.target.value)}
                                   placeholder="Add another village..."
-                                  className="flex-1 px-2 py-1 border border-slate-200 rounded text-xs"
+                                  className="flex-1 px-2 py-1 border border-slate-200 rounded text-xs bg-white"
                                 />
                                 <button
                                   type="button"
@@ -1769,7 +2825,7 @@ export default function SecurityAccessPanel() {
                                     );
                                     setEditCustomVillage('');
                                   }}
-                                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-xs font-semibold"
+                                  className="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded text-xs font-semibold"
                                 >
                                   + Add
                                 </button>
@@ -1801,31 +2857,40 @@ export default function SecurityAccessPanel() {
                       )}
                     </div>
                   );
-                })}
+                })
+                )}
               </div>
             </div>
 
             {/* Pending Pre-Authorized Invitations */}
-            {invitations.length > 0 && (
+            {filteredInvitations.length > 0 && (
               <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
                 <h3 className="text-sm font-bold text-slate-900 mb-1">
-                  Pre-Authorized Role Invitations ({invitations.length})
+                  Pre-Authorized Role Invitations ({filteredInvitations.length}
+                  {hasActiveDirectoryFilter ? ` / ${invitations.length}` : ''})
                 </h3>
                 <p className="text-[11px] text-slate-500 mb-4">
-                  Automatically applied the moment these users sign in with Google.
+                  Automatically applied the moment these users sign in and synced with their assigned Project Team(s).
                 </p>
                 <div className="space-y-2.5">
-                  {invitations.map((inv) => {
+                  {filteredInvitations.map((inv) => {
                     const meta = getRoleMetadata(inv.role);
-                    const invProjNames = (inv.assignedProjectIds || [])
-                      .map((pid) => projectNameMap.get(pid) || pid)
-                      .filter(Boolean);
+                    const invOrgIds = getEffectiveAssignedOrgIds(inv);
+                    const invProjItems = (inv.assignedProjectIds || []).map((pid) => ({
+                      id: pid,
+                      name: projectNameMap.get(pid) || pid,
+                      orgId: projectById.get(pid)?.organizationId || undefined,
+                    }));
+                    const invGeoSummary = summarizeMemberHierarchy(
+                      inv.assignedProjectIds || [],
+                      inv.assignedVillages || []
+                    );
                     return (
                       <div
                         key={inv.id}
                         className="p-3.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 flex items-center justify-between gap-3"
                       >
-                        <div>
+                        <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-xs font-bold text-slate-800">
                               {inv.email}
@@ -1835,28 +2900,78 @@ export default function SecurityAccessPanel() {
                             >
                               {meta.shortLabel}
                             </span>
+                            {inv.displayName && (
+                              <span className="text-[11px] text-slate-500">
+                                {inv.displayName}
+                              </span>
+                            )}
                           </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
-                            {inv.displayName ? `${inv.displayName} · ` : ''}
-                            {(() => {
-                              const invOrgIds = getEffectiveAssignedOrgIds(inv);
-                              if (invOrgIds.length === 0) return '';
-                              const names = invOrgIds.map(
-                                (oid, idx) =>
-                                  orgNameMap.get(oid) ||
-                                  (idx === 0 && inv.organizationName ? inv.organizationName : oid)
-                              );
-                              return `${invOrgIds.length > 1 ? 'Orgs' : 'Org'}: ${names.join(', ')} · `;
-                            })()}
-                            {invProjNames.length > 0
-                              ? `Projects: ${invProjNames.join(', ')} · `
-                              : ''}
-                            Villages:{' '}
-                            {inv.assignedVillages.length === 0
-                              ? 'All Villages'
-                              : inv.assignedVillages.join(', ')}
-                          </p>
-                          <div className="pt-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                            {(inv.districtName || inv.stateName) && (
+                              <span>
+                                {[inv.districtName, inv.stateName].filter(Boolean).join(', ')}
+                              </span>
+                            )}
+                            {invOrgIds.map((oid, idx) =>
+                              permissions?.canManageProjects && onNavigateToProjects ? (
+                                <button
+                                  key={oid}
+                                  type="button"
+                                  onClick={() => onNavigateToProjects(oid, undefined)}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-semibold text-[10px] transition"
+                                >
+                                  <Building2 className="w-2.5 h-2.5" />
+                                  {orgNameMap.get(oid) ||
+                                    (idx === 0 && inv.organizationName ? inv.organizationName : oid)}
+                                </button>
+                              ) : (
+                                <span
+                                  key={oid}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold text-[10px]"
+                                >
+                                  <Building2 className="w-2.5 h-2.5" />
+                                  {orgNameMap.get(oid) ||
+                                    (idx === 0 && inv.organizationName ? inv.organizationName : oid)}
+                                </span>
+                              )
+                            )}
+                            {invProjItems.map((projItem) =>
+                              permissions?.canManageProjects && onNavigateToProjects ? (
+                                <button
+                                  key={projItem.id}
+                                  type="button"
+                                  onClick={() =>
+                                    onNavigateToProjects(projItem.orgId, projItem.id)
+                                  }
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold text-[10px] transition"
+                                >
+                                  <FolderKanban className="w-2.5 h-2.5" />
+                                  {projItem.name}
+                                </button>
+                              ) : (
+                                <span
+                                  key={projItem.id}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold text-[10px]"
+                                >
+                                  <FolderKanban className="w-2.5 h-2.5" />
+                                  {projItem.name}
+                                </span>
+                              )
+                            )}
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="w-3 h-3 text-blue-500" />
+                              {inv.assignedVillages.length === 0
+                                ? 'All Villages'
+                                : inv.assignedVillages.join(', ')}
+                            </span>
+                          </div>
+                          {invGeoSummary && (
+                            <p className="text-[10px] text-slate-500 flex items-center gap-1">
+                              <GitBranch className="w-3 h-3 text-slate-400 shrink-0" />
+                              <span>{invGeoSummary}</span>
+                            </p>
+                          )}
+                          <div className="pt-1">
                             <TeamPermissionBadges
                               role={inv.role}
                               accessMode={inv.accessMode}
@@ -1924,11 +3039,13 @@ export default function SecurityAccessPanel() {
             </button>
           </div>
 
-          {teamMemberEntries.length === 0 ? (
+          {filteredTeamMemberEntries.length === 0 ? (
             <div className="p-12 text-center space-y-3">
               <ClipboardList className="w-8 h-8 text-cyan-500 mx-auto" />
               <p className="text-xs font-semibold text-slate-700">
-                No Level 2.1 Team Members assigned yet.
+                {hasActiveDirectoryFilter
+                  ? 'No Level 2.1 Team Members match the current Organization / Project filter.'
+                  : 'No Level 2.1 Team Members assigned yet.'}
               </p>
               <p className="text-[11px] text-slate-500 max-w-md mx-auto">
                 Click &quot;+ Add Team Member (L2.1)&quot; above to create a Team Member and configure their Theme, Form, View/Edit/Hide, and delegated permissions.
@@ -1952,7 +3069,7 @@ export default function SecurityAccessPanel() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {teamMemberEntries.map((entry) => {
+                  {filteredTeamMemberEntries.map((entry) => {
                     const isEditing = waEditingKey === entry.key;
                     const themeNames = entry.assignedThemes.map(
                       (id) => THEME_LABELS.get(id) || id
@@ -1972,22 +3089,49 @@ export default function SecurityAccessPanel() {
                                   Pending Invite
                                 </span>
                               )}
-                              {entry.assignedOrganizationIds.map((oid) => (
-                                <span
-                                  key={oid}
-                                  className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-semibold"
-                                >
-                                  {orgNameMap.get(oid) || oid}
-                                </span>
-                              ))}
-                              {entry.assignedProjectIds.map((pid) => (
-                                <span
-                                  key={pid}
-                                  className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-semibold"
-                                >
-                                  {projectNameMap.get(pid) || pid}
-                                </span>
-                              ))}
+                              {entry.assignedOrganizationIds.map((oid) =>
+                                permissions?.canManageProjects && onNavigateToProjects ? (
+                                  <button
+                                    key={oid}
+                                    type="button"
+                                    onClick={() => onNavigateToProjects(oid, undefined)}
+                                    className="px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[9px] font-semibold transition"
+                                  >
+                                    {orgNameMap.get(oid) || oid}
+                                  </button>
+                                ) : (
+                                  <span
+                                    key={oid}
+                                    className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-semibold"
+                                  >
+                                    {orgNameMap.get(oid) || oid}
+                                  </span>
+                                )
+                              )}
+                              {entry.assignedProjectIds.map((pid) =>
+                                permissions?.canManageProjects && onNavigateToProjects ? (
+                                  <button
+                                    key={pid}
+                                    type="button"
+                                    onClick={() =>
+                                      onNavigateToProjects(
+                                        projectById.get(pid)?.organizationId || undefined,
+                                        pid
+                                      )
+                                    }
+                                    className="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[9px] font-semibold transition"
+                                  >
+                                    {projectNameMap.get(pid) || pid}
+                                  </button>
+                                ) : (
+                                  <span
+                                    key={pid}
+                                    className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-semibold"
+                                  >
+                                    {projectNameMap.get(pid) || pid}
+                                  </span>
+                                )
+                              )}
                             </div>
                           </td>
                           <td className="py-3 px-3 max-w-[180px]">

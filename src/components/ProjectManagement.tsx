@@ -17,6 +17,8 @@ import {
   AlertCircle,
   Building2,
   UserPlus,
+  Shield,
+  ExternalLink,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
@@ -65,8 +67,10 @@ import {
   updateProjectTeamMemberRecord,
 } from '../db/projects';
 import {
+  listInvitationsForActor,
   listUsersForActor,
   recordAuditLog,
+  removeProjectFromUserAssignment,
   resolveTenantAdminUid,
   syncProjectAssignmentToUser,
 } from '../db/users';
@@ -89,10 +93,21 @@ interface StaffSuggestion {
   displayName: string;
   email: string;
   role: SecurityRole;
+  accountStatus: 'active' | 'suspended' | 'invited';
   organizationId: string | null;
   assignedOrganizationIds: string[];
   assignedProjectIds: string[];
   assignedVillages: string[];
+  accessMode?: AccessMode;
+  assignedForms?: string[];
+  assignedThemes?: string[];
+  viewForms?: string[];
+  editForms?: string[];
+  hiddenForms?: string[];
+  canCreateTempForms?: boolean;
+  canCreateFieldWorkers?: boolean;
+  canAssignVillagesToFieldWorkers?: boolean;
+  workAssignmentRows?: TeamWorkAssignmentRow[];
 }
 
 function uniqueSortedStrings(values: string[], includeCurrent?: string): string[] {
@@ -104,7 +119,17 @@ function uniqueSortedStrings(values: string[], includeCurrent?: string): string[
   return out;
 }
 
-export default function ProjectManagement() {
+export interface ProjectManagementProps {
+  initialOrgId?: string;
+  initialProjectId?: string;
+  onNavigateToSecurity?: (orgId?: string, projectId?: string) => void;
+}
+
+export default function ProjectManagement({
+  initialOrgId,
+  initialProjectId,
+  onNavigateToSecurity,
+}: ProjectManagementProps = {}) {
   const { profile, permissions } = useAuth();
   const {
     userAssignedOrganizationIds,
@@ -156,11 +181,21 @@ export default function ProjectManagement() {
     isTeamMemberDelegated ? 'team' : 'locations'
   );
 
-  // Keep selectedOrgId synchronized with top-header active organization workspace
+  // Keep selectedOrgId synchronized with top-header active organization workspace & deep-link props
   useEffect(() => {
+    if (initialOrgId && !singleLockedOrgId) {
+      setSelectedOrgId(initialOrgId);
+      return;
+    }
     const target = singleLockedOrgId || activeOrganizationId || 'ALL';
     setSelectedOrgId(target);
-  }, [singleLockedOrgId, activeOrganizationId]);
+  }, [singleLockedOrgId, activeOrganizationId, initialOrgId]);
+
+  useEffect(() => {
+    if (initialProjectId) {
+      setSelectedProjectId(initialProjectId);
+    }
+  }, [initialProjectId]);
 
   const handleSelectOrg = useCallback(
     (orgId: string) => {
@@ -272,8 +307,10 @@ export default function ProjectManagement() {
     type: 'organization' | 'project' | 'location' | 'team';
     id: string;
     projectId?: string;
+    memberEmail?: string;
     label: string;
   } | null>(null);
+  const [syncingSecurityTeam, setSyncingSecurityTeam] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!profile || !tenantAdminUid) {
@@ -282,10 +319,11 @@ export default function ProjectManagement() {
     }
     setLoading(true);
     try {
-      const [orgsList, bundle, actorUsers] = await Promise.all([
+      const [orgsList, bundle, actorUsers, actorInvitations] = await Promise.all([
         listOrganizations(tenantAdminUid).catch(() => [] as OrganizationRecord[]),
         listProjectsBundle(true, userAssignedOrganizationIds, userAssignedProjectIds, tenantAdminUid),
         profile ? listUsersForActor(profile).catch(() => []) : Promise.resolve([]),
+        profile ? listInvitationsForActor(profile).catch(() => []) : Promise.resolve([]),
       ]);
       const allowedOrgSet = userAssignedOrganizationIds
         ? new Set(userAssignedOrganizationIds)
@@ -299,30 +337,78 @@ export default function ProjectManagement() {
       setLocations(bundle.locations || []);
       setTeamMembers(bundle.teamMembers || []);
       setSelectedProjectId((prev) => {
+        if (initialProjectId && nextProjects.some((p) => p.id === initialProjectId)) {
+          return initialProjectId;
+        }
         if (prev && nextProjects.some((p) => p.id === prev)) return prev;
         return nextProjects[0]?.id ?? null;
       });
-      setStaffList(
-        actorUsers
-          .filter(
-            (u) =>
-              u.isActive &&
-              (!userAssignedOrganizationIds ||
-                hasOverlappingOrgScope(
-                  userAssignedOrganizationIds,
-                  getEffectiveAssignedOrgIds(u)
-                ))
-          )
-          .map((u) => ({
-            displayName: u.displayName,
-            email: u.email,
-            role: u.role,
-            organizationId: u.organizationId || null,
-            assignedOrganizationIds: getEffectiveAssignedOrgIds(u),
-            assignedProjectIds: u.assignedProjectIds || [],
-            assignedVillages: u.assignedVillages || [],
-          }))
-      );
+
+      const mergedStaff: StaffSuggestion[] = [];
+      const seenEmails = new Set<string>();
+      for (const u of actorUsers) {
+        if (
+          userAssignedOrganizationIds &&
+          !hasOverlappingOrgScope(userAssignedOrganizationIds, getEffectiveAssignedOrgIds(u))
+        ) {
+          continue;
+        }
+        const normEmail = u.email.trim().toLowerCase();
+        if (!normEmail || seenEmails.has(normEmail)) continue;
+        seenEmails.add(normEmail);
+        mergedStaff.push({
+          displayName: u.displayName || normEmail.split('@')[0],
+          email: normEmail,
+          role: u.role,
+          accountStatus: u.isActive ? 'active' : 'suspended',
+          organizationId: u.organizationId || null,
+          assignedOrganizationIds: getEffectiveAssignedOrgIds(u),
+          assignedProjectIds: u.assignedProjectIds || [],
+          assignedVillages: u.assignedVillages || [],
+          accessMode: u.accessMode,
+          assignedForms: u.assignedForms || [],
+          assignedThemes: u.assignedThemes || [],
+          viewForms: u.viewForms || [],
+          editForms: u.editForms || [],
+          hiddenForms: u.hiddenForms || [],
+          canCreateTempForms: Boolean(u.canCreateTempForms),
+          canCreateFieldWorkers: Boolean(u.canCreateFieldWorkers),
+          canAssignVillagesToFieldWorkers: Boolean(u.canAssignVillagesToFieldWorkers),
+          workAssignmentRows: u.workAssignmentRows || [],
+        });
+      }
+      for (const inv of actorInvitations) {
+        if (
+          userAssignedOrganizationIds &&
+          !hasOverlappingOrgScope(userAssignedOrganizationIds, getEffectiveAssignedOrgIds(inv))
+        ) {
+          continue;
+        }
+        const normEmail = inv.email.trim().toLowerCase();
+        if (!normEmail || seenEmails.has(normEmail)) continue;
+        seenEmails.add(normEmail);
+        mergedStaff.push({
+          displayName: inv.displayName || normEmail.split('@')[0],
+          email: normEmail,
+          role: inv.role,
+          accountStatus: 'invited',
+          organizationId: inv.organizationId || null,
+          assignedOrganizationIds: getEffectiveAssignedOrgIds(inv),
+          assignedProjectIds: inv.assignedProjectIds || [],
+          assignedVillages: inv.assignedVillages || [],
+          accessMode: inv.accessMode,
+          assignedForms: inv.assignedForms || [],
+          assignedThemes: inv.assignedThemes || [],
+          viewForms: inv.viewForms || [],
+          editForms: inv.editForms || [],
+          hiddenForms: inv.hiddenForms || [],
+          canCreateTempForms: Boolean(inv.canCreateTempForms),
+          canCreateFieldWorkers: Boolean(inv.canCreateFieldWorkers),
+          canAssignVillagesToFieldWorkers: Boolean(inv.canAssignVillagesToFieldWorkers),
+          workAssignmentRows: inv.workAssignmentRows || [],
+        });
+      }
+      setStaffList(mergedStaff);
     } catch (err: unknown) {
       console.error('Failed to load organization & project workspace:', err);
       setNotice({
@@ -332,7 +418,7 @@ export default function ProjectManagement() {
     } finally {
       setLoading(false);
     }
-  }, [userAssignedOrganizationIds, userAssignedProjectIds, profile, tenantAdminUid]);
+  }, [userAssignedOrganizationIds, userAssignedProjectIds, profile, tenantAdminUid, initialProjectId]);
 
   useEffect(() => {
     void loadData();
@@ -653,12 +739,86 @@ export default function ProjectManagement() {
     const effectiveOrg = singleLockedOrgId || projOrgId;
     return staffList.filter(
       (s) =>
+        s.accountStatus !== 'suspended' &&
         s.role === 'project_manager' &&
         (!effectiveOrg ||
           s.assignedOrganizationIds.length === 0 ||
           s.assignedOrganizationIds.includes(effectiveOrg))
     );
   }, [staffList, singleLockedOrgId, projOrgId]);
+
+  const securityStaffByEmail = useMemo(() => {
+    const map = new Map<string, StaffSuggestion>();
+    for (const s of staffList) {
+      map.set(s.email.trim().toLowerCase(), s);
+    }
+    return map;
+  }, [staffList]);
+
+  // Users/Invitations assigned to this project in Security & Team Access that are not yet mirrored in projects/{id}/team
+  const unsyncedSecurityMembersForProject = useMemo(() => {
+    if (!selectedProjectId) return [];
+    const teamEmailSet = new Set(
+      projectTeam.map((m) => m.memberEmail.trim().toLowerCase())
+    );
+    return staffList.filter(
+      (s) =>
+        s.assignedProjectIds.includes(selectedProjectId) &&
+        !teamEmailSet.has(s.email.trim().toLowerCase())
+    );
+  }, [selectedProjectId, projectTeam, staffList]);
+
+  const handleSyncSecurityMembersToProject = async () => {
+    if (!selectedProjectId || !profile || unsyncedSecurityMembersForProject.length === 0) {
+      return;
+    }
+    setSyncingSecurityTeam(true);
+    setNotice(null);
+    let syncedCount = 0;
+    try {
+      for (const s of unsyncedSecurityMembersForProject) {
+        if (!canManageTargetRole(profile.role, s.role, profile)) continue;
+        try {
+          await addProjectTeamMemberRecord({
+            projectId: selectedProjectId,
+            memberName: s.displayName || s.email.split('@')[0],
+            memberEmail: s.email,
+            role: s.role,
+            accessMode: s.accessMode,
+            assignedForms: s.assignedForms,
+            assignedThemes: s.assignedThemes,
+            viewForms: s.viewForms,
+            editForms: s.editForms,
+            hiddenForms: s.hiddenForms,
+            canCreateTempForms: s.canCreateTempForms,
+            canCreateFieldWorkers: s.canCreateFieldWorkers,
+            canAssignVillagesToFieldWorkers: s.canAssignVillagesToFieldWorkers,
+            workAssignmentRows: s.workAssignmentRows,
+            assignedTehsil: selectedProject?.tehsil || '',
+            assignedBlock: selectedProject?.blockName || '',
+            assignedCluster: selectedProject?.clusterName || '',
+            assignedVillage: s.assignedVillages.join(', '),
+            assignedVillages: s.assignedVillages,
+            assignedByUid: profile.uid,
+            createdByEmail: profile.email,
+            districtName: selectedProject?.districtName || profile.districtName,
+          });
+          syncedCount += 1;
+        } catch (err) {
+          console.warn(`Could not mirror ${s.email} into project team:`, err);
+        }
+      }
+      if (syncedCount > 0) {
+        setNotice({
+          type: 'success',
+          text: `Synced ${syncedCount} member(s) from Security & Team Access into ${selectedProject?.name || 'project'}.`,
+        });
+        await loadData();
+      }
+    } finally {
+      setSyncingSecurityTeam(false);
+    }
+  };
 
   const toggleVillageSelection = (
     list: string[],
@@ -1405,6 +1565,26 @@ export default function ProjectManagement() {
         return;
       }
 
+      // Sync role update back to Security & Team Access (users / role_invitations)
+      try {
+        await syncProjectAssignmentToUser({
+          email: member.memberEmail,
+          displayName: member.memberName,
+          role: nextRole,
+          organizationId: selectedProject?.organizationId || profile.organizationId || undefined,
+          organizationName:
+            selectedProject?.organizationName || profile.organizationName || undefined,
+          projectId: member.projectId,
+          assignedVillages: member.assignedVillages || [],
+          stateName: selectedProject?.stateName || profile.stateName,
+          districtName: selectedProject?.districtName || profile.districtName,
+          assignedByUid: profile.uid,
+          ownerAdminUid: tenantAdminUid,
+        });
+      } catch (syncErr) {
+        console.warn('Could not sync updated role to Security profile:', syncErr);
+      }
+
       void recordAuditLog({
         actorUid: profile.uid,
         actorEmail: profile.email,
@@ -1419,7 +1599,7 @@ export default function ProjectManagement() {
       setTeamMembers((prev) => prev.map((m) => (m.id === member.id ? updated : m)));
       setNotice({
         type: 'success',
-        text: `Updated ${member.memberName}'s project role to ${getRoleMetadata(nextRole).shortLabel}.`,
+        text: `Updated ${member.memberName}'s project role to ${getRoleMetadata(nextRole).shortLabel} and synced with Security & Team Access.`,
       });
     } catch (err: unknown) {
       setNotice({
@@ -1637,6 +1817,15 @@ export default function ProjectManagement() {
         const pid = deleteTarget.projectId || selectedProjectId;
         if (pid) {
           await deleteProjectTeamMemberRecord(pid, deleteTarget.id);
+          if (deleteTarget.memberEmail) {
+            await removeProjectFromUserAssignment({
+              email: deleteTarget.memberEmail,
+              projectId: pid,
+              ownerAdminUid: tenantAdminUid,
+              allowEmptyProjectIds:
+                profile.role === 'admin' || profile.role === 'state_incharge',
+            });
+          }
         }
         setTeamMembers((prev) => prev.filter((t) => t.id !== deleteTarget.id));
       }
@@ -1671,6 +1860,22 @@ export default function ProjectManagement() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {permissions?.canViewUsers && onNavigateToSecurity && (
+            <button
+              type="button"
+              onClick={() =>
+                onNavigateToSecurity(
+                  selectedOrgId !== 'ALL' ? selectedOrgId : selectedProject?.organizationId || undefined,
+                  selectedProject?.id || undefined
+                )
+              }
+              className="px-3 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition flex items-center gap-1.5"
+            >
+              <Shield className="w-3.5 h-3.5 text-indigo-600" />
+              Security &amp; Team Access
+              <ExternalLink className="w-3 h-3 text-slate-500" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void loadData()}
@@ -1731,36 +1936,50 @@ export default function ProjectManagement() {
 
       {/* Organizations Strip */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
             {isOrganizationLocked
               ? 'Your Assigned Organization (Isolated Workspace)'
               : `Registered Organizations (${organizations.length})`}
           </h3>
-          {selectedOrganization && canManageOrgs && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => openEditOrg(selectedOrganization)}
-                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold inline-flex items-center gap-1"
-              >
-                <Edit2 className="w-3 h-3" />
-                Edit Organization
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setDeleteTarget({
-                    type: 'organization',
-                    id: selectedOrganization.id,
-                    label: selectedOrganization.name,
-                  })
-                }
-                className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded text-[11px] font-semibold inline-flex items-center gap-1"
-              >
-                <Trash2 className="w-3 h-3" />
-                Delete
-              </button>
+          {selectedOrganization && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {permissions?.canViewUsers && onNavigateToSecurity && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateToSecurity(selectedOrganization.id, undefined)}
+                  className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded text-[11px] font-semibold inline-flex items-center gap-1"
+                >
+                  <Shield className="w-3 h-3" />
+                  Org Security Access
+                </button>
+              )}
+              {canManageOrgs && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openEditOrg(selectedOrganization)}
+                    className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold inline-flex items-center gap-1"
+                  >
+                    <Edit2 className="w-3 h-3" />
+                    Edit Organization
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDeleteTarget({
+                        type: 'organization',
+                        id: selectedOrganization.id,
+                        label: selectedOrganization.name,
+                      })
+                    }
+                    className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded text-[11px] font-semibold inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    Delete
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -2464,34 +2683,51 @@ export default function ProjectManagement() {
                       <p className="text-xs text-slate-600 mt-2">{selectedProject.description}</p>
                     )}
                   </div>
-                  {canManageProjectDetailsAndLocations && (
-                    <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {permissions?.canViewUsers && onNavigateToSecurity && (
                       <button
                         type="button"
-                        onClick={() => openEditProject(selectedProject)}
-                        className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-semibold flex items-center gap-1"
+                        onClick={() =>
+                          onNavigateToSecurity(
+                            selectedProject.organizationId || undefined,
+                            selectedProject.id
+                          )
+                        }
+                        className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-semibold flex items-center gap-1"
                       >
-                        <Edit2 className="w-3.5 h-3.5" />
-                        Update Project Details
+                        <Shield className="w-3.5 h-3.5" />
+                        Security &amp; Access
                       </button>
-                      {canCreateOrDeleteProject && (
+                    )}
+                    {canManageProjectDetailsAndLocations && (
+                      <>
                         <button
                           type="button"
-                          onClick={() =>
-                            setDeleteTarget({
-                              type: 'project',
-                              id: selectedProject.id,
-                              label: selectedProject.name,
-                            })
-                          }
-                          className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold flex items-center gap-1"
+                          onClick={() => openEditProject(selectedProject)}
+                          className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-semibold flex items-center gap-1"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Delete
+                          <Edit2 className="w-3.5 h-3.5" />
+                          Update Project Details
                         </button>
-                      )}
-                    </div>
-                  )}
+                        {canCreateOrDeleteProject && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeleteTarget({
+                                type: 'project',
+                                id: selectedProject.id,
+                                label: selectedProject.name,
+                              })
+                            }
+                            className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Delete
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {/* Inner Tabs */}
@@ -2982,13 +3218,67 @@ export default function ProjectManagement() {
                   </div>
                   )}
 
+                  {/* Unsynced Security & Team Access Members Notice */}
+                  {unsyncedSecurityMembersForProject.length > 0 && (
+                    <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
+                          <Shield className="w-4 h-4 text-indigo-600" />
+                          <span>
+                            {unsyncedSecurityMembersForProject.length} Member
+                            {unsyncedSecurityMembersForProject.length === 1 ? '' : 's'} Linked in Security &amp; Team Access
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-indigo-700">
+                          {unsyncedSecurityMembersForProject
+                            .map((s) => `${s.displayName} (${getRoleMetadata(s.role).shortLabel})`)
+                            .join(', ')}{' '}
+                          already have project access in Security &amp; Team Access. Sync them into this project&apos;s team roster so both views stay unified.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={syncingSecurityTeam}
+                        onClick={() => void handleSyncSecurityMembersToProject()}
+                        className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${syncingSecurityTeam ? 'animate-spin' : ''}`}
+                        />
+                        {syncingSecurityTeam ? 'Syncing...' : 'Sync into Project Team'}
+                      </button>
+                    </div>
+                  )}
+
                   {/* Team Table */}
                   <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-                    <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                        Project Team Members &amp; Field Workers
-                      </h4>
-                      <span className="text-xs text-slate-400">{projectTeam.length} assigned</span>
+                    <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                          Project Team Members &amp; Field Workers (Linked with Security &amp; Access)
+                        </h4>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Changes to roles, Level 2.1 permissions, or villages sync automatically with Security &amp; Team Access.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-slate-400">{projectTeam.length} assigned</span>
+                        {permissions?.canViewUsers && onNavigateToSecurity && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onNavigateToSecurity(
+                                selectedProject.organizationId || undefined,
+                                selectedProject.id
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1"
+                          >
+                            <Shield className="w-3 h-3 text-indigo-600" />
+                            Manage in Security
+                          </button>
+                        )}
+                      </div>
                     </div>
                     {projectTeam.length === 0 ? (
                       <div className="p-10 text-center text-xs text-slate-400">
@@ -2999,7 +3289,7 @@ export default function ProjectManagement() {
                         <table className="w-full text-left border-collapse text-xs">
                           <thead>
                             <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                              <th className="py-2.5 px-4 font-bold">Member</th>
+                              <th className="py-2.5 px-4 font-bold">Member &amp; Security Status</th>
                               <th className="py-2.5 px-4 font-bold">Role</th>
                               <th className="py-2.5 px-4 font-bold">Assigned Villages &amp; Area</th>
                               <th className="py-2.5 px-4 font-bold text-right">Action</th>
@@ -3026,17 +3316,59 @@ export default function ProjectManagement() {
                                 assignableRoles.includes(m.role) &&
                                 assignableRoles.length > 1;
                               const canDeleteRow = canEditRow && !isTeamMemberDelegated;
+                              const securityInfo = securityStaffByEmail.get(
+                                m.memberEmail.trim().toLowerCase()
+                              );
 
                               return (
                                 <React.Fragment key={m.id}>
                                   <tr className="hover:bg-slate-50">
                                     <td className="py-2.5 px-4">
-                                      <div className="font-semibold text-slate-800">
-                                        {m.memberName}
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-semibold text-slate-800">
+                                          {m.memberName}
+                                        </span>
+                                        {securityInfo ? (
+                                          <span
+                                            className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${
+                                              securityInfo.accountStatus === 'active'
+                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                : securityInfo.accountStatus === 'invited'
+                                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                                  : 'bg-rose-50 text-rose-700 border-rose-200'
+                                            }`}
+                                          >
+                                            {securityInfo.accountStatus === 'active'
+                                              ? 'Active Account'
+                                              : securityInfo.accountStatus === 'invited'
+                                                ? 'Pending Invite'
+                                                : 'Suspended'}
+                                          </span>
+                                        ) : (
+                                          <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">
+                                            Project Only
+                                          </span>
+                                        )}
                                       </div>
                                       <div className="text-[11px] text-slate-400">
                                         {m.memberEmail}
                                       </div>
+                                      {securityInfo &&
+                                        (securityInfo.assignedOrganizationIds.length > 1 ||
+                                          securityInfo.assignedProjectIds.length > 1) && (
+                                          <div className="text-[10px] text-indigo-600 font-medium mt-0.5">
+                                            {[
+                                              securityInfo.assignedOrganizationIds.length > 1
+                                                ? `${securityInfo.assignedOrganizationIds.length} Orgs`
+                                                : '',
+                                              securityInfo.assignedProjectIds.length > 1
+                                                ? `${securityInfo.assignedProjectIds.length} Projects`
+                                                : '',
+                                            ]
+                                              .filter(Boolean)
+                                              .join(' · ')}
+                                          </div>
+                                        )}
                                     </td>
                                     <td className="py-2.5 px-4">
                                       <div className="space-y-1.5">
@@ -3138,6 +3470,7 @@ export default function ProjectManagement() {
                                               type: 'team',
                                               id: m.id,
                                               projectId: m.projectId,
+                                              memberEmail: m.memberEmail,
                                               label: m.memberName,
                                             })
                                           }

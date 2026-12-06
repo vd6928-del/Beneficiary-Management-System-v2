@@ -1563,6 +1563,72 @@ export async function syncProjectAssignmentToUser(params: {
   });
 }
 
+/**
+ * Removes a projectId from an existing user's and/or invitation's assignedProjectIds
+ * when that member is removed from a project's Team tab in Project Management.
+ */
+export async function removeProjectFromUserAssignment(params: {
+  email: string;
+  projectId: string;
+  ownerAdminUid: string;
+  allowEmptyProjectIds?: boolean;
+}): Promise<boolean> {
+  const normalizedEmail = params.email.trim().toLowerCase();
+  const cleanProjectId = params.projectId.trim();
+  const tenantUid = sanitizeDocId(params.ownerAdminUid);
+  if (!normalizedEmail || !cleanProjectId) return false;
+
+  let changed = false;
+  try {
+    const existingUser = await findTenantUserByEmail(tenantUid, normalizedEmail);
+    if (
+      existingUser &&
+      existingUser.role !== 'admin' &&
+      Array.isArray(existingUser.assignedProjectIds) &&
+      existingUser.assignedProjectIds.includes(cleanProjectId)
+    ) {
+      const remaining = existingUser.assignedProjectIds.filter(
+        (pid) => pid !== cleanProjectId
+      );
+      if (remaining.length > 0 || params.allowEmptyProjectIds) {
+        await updateUserSecurityProfile(existingUser.id, {
+          assignedProjectIds: remaining,
+        });
+        changed = true;
+      }
+    }
+  } catch (err) {
+    console.warn('Could not unlink project from user profile:', err);
+  }
+
+  try {
+    const emailKey = emailToDocId(normalizedEmail);
+    const invRef = doc(db, 'role_invitations', emailKey);
+    const invSnap = await getDoc(invRef);
+    if (invSnap.exists()) {
+      const inv = serializeInvitation(invSnap.id, invSnap.data());
+      if (
+        inv.role !== 'admin' &&
+        Array.isArray(inv.assignedProjectIds) &&
+        inv.assignedProjectIds.includes(cleanProjectId)
+      ) {
+        const remaining = inv.assignedProjectIds.filter((pid) => pid !== cleanProjectId);
+        if (remaining.length > 0 || params.allowEmptyProjectIds) {
+          await updateDoc(invRef, {
+            assignedProjectIds: remaining,
+            updatedAt: serverTimestamp(),
+          });
+          changed = true;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Could not unlink project from role invitation:', err);
+  }
+
+  return changed;
+}
+
 export async function recordAuditLog(params: {
   actorUid: string;
   actorEmail: string;

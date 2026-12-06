@@ -937,3 +937,194 @@ export async function deleteProjectTeamMemberRecord(
 ): Promise<boolean> {
   return deleteFirestoreDocument(`projects/${projectId}/team`, memberId);
 }
+
+/**
+ * Bidirectional sync: mirrors a user's or invitation's Security & Team Access assignment
+ * into each assigned project's `projects/{projectId}/team` subcollection, and removes
+ * stale memberships from previously assigned projects that were deselected.
+ */
+export async function syncUserAssignmentToProjectTeams(params: {
+  memberEmail: string;
+  memberName: string;
+  role: SecurityRole;
+  accessMode?: AccessMode;
+  assignedForms?: string[];
+  assignedThemes?: string[];
+  viewForms?: string[];
+  editForms?: string[];
+  hiddenForms?: string[];
+  canCreateTempForms?: boolean;
+  canCreateFieldWorkers?: boolean;
+  canAssignVillagesToFieldWorkers?: boolean;
+  workAssignmentRows?: TeamWorkAssignmentRow[];
+  assignedProjectIds: string[];
+  previousProjectIds?: string[];
+  assignedTehsil?: string;
+  assignedBlock?: string;
+  assignedCluster?: string;
+  assignedVillages?: string[];
+  districtName?: string;
+  actorUid: string;
+  actorEmail?: string;
+  onlyVillagesUpdate?: boolean;
+  canRemoveFromUnassignedProjects?: boolean;
+}): Promise<{
+  syncedProjectIds: string[];
+  removedProjectIds: string[];
+  skippedProjectIds: string[];
+}> {
+  const normalizedEmail = params.memberEmail.trim().toLowerCase();
+  if (!normalizedEmail) {
+    return { syncedProjectIds: [], removedProjectIds: [], skippedProjectIds: [] };
+  }
+  const safeName = (
+    params.memberName.trim() ||
+    normalizedEmail.split('@')[0] ||
+    'Team Member'
+  ).slice(0, 160);
+  const nextProjectIds = Array.from(
+    new Set(
+      (params.assignedProjectIds || [])
+        .map((id) => id.trim())
+        .filter(Boolean)
+    )
+  );
+  const prevProjectIds = Array.from(
+    new Set(
+      (params.previousProjectIds || [])
+        .map((id) => id.trim())
+        .filter(Boolean)
+    )
+  );
+  const nextSet = new Set(nextProjectIds);
+  const removedCandidates = params.canRemoveFromUnassignedProjects
+    ? prevProjectIds.filter((pid) => !nextSet.has(pid))
+    : [];
+
+  const syncedProjectIds: string[] = [];
+  const removedProjectIds: string[] = [];
+  const skippedProjectIds: string[] = [];
+
+  const cleanVillages = Array.from(
+    new Set(
+      (params.assignedVillages || [])
+        .map((v) => v.trim().slice(0, 120))
+        .filter(Boolean)
+    )
+  ).slice(0, 50);
+
+  // Upsert membership in each currently assigned project
+  for (const projectId of nextProjectIds) {
+    try {
+      const existingDocs = await fetchFirestoreDocuments(`projects/${projectId}/team`, {
+        filters: [{ field: 'projectId', op: '==', value: projectId }],
+      });
+      const matching = existingDocs
+        .map((d) => serializeTeamMember(d.id, d.data))
+        .find((m) => m.memberEmail.trim().toLowerCase() === normalizedEmail);
+
+      if (matching) {
+        if (params.onlyVillagesUpdate) {
+          await updateProjectTeamMemberRecord(projectId, matching.id, {
+            assignedTehsil:
+              params.assignedTehsil !== undefined
+                ? params.assignedTehsil
+                : matching.assignedTehsil,
+            assignedBlock:
+              params.assignedBlock !== undefined
+                ? params.assignedBlock
+                : matching.assignedBlock,
+            assignedCluster:
+              params.assignedCluster !== undefined
+                ? params.assignedCluster
+                : matching.assignedCluster,
+            assignedVillages: cleanVillages,
+            assignedVillage: cleanVillages.join(', '),
+            onlyVillagesUpdate: true,
+          });
+        } else {
+          await updateProjectTeamMemberRecord(projectId, matching.id, {
+            role: params.role,
+            accessMode: params.accessMode,
+            assignedForms: params.assignedForms,
+            assignedThemes: params.assignedThemes,
+            viewForms: params.viewForms,
+            editForms: params.editForms,
+            hiddenForms: params.hiddenForms,
+            canCreateTempForms: params.canCreateTempForms,
+            canCreateFieldWorkers: params.canCreateFieldWorkers,
+            canAssignVillagesToFieldWorkers: params.canAssignVillagesToFieldWorkers,
+            workAssignmentRows: params.workAssignmentRows,
+            assignedTehsil:
+              params.assignedTehsil !== undefined
+                ? params.assignedTehsil
+                : matching.assignedTehsil,
+            assignedBlock:
+              params.assignedBlock !== undefined
+                ? params.assignedBlock
+                : matching.assignedBlock,
+            assignedCluster:
+              params.assignedCluster !== undefined
+                ? params.assignedCluster
+                : matching.assignedCluster,
+            assignedVillages: cleanVillages,
+            assignedVillage: cleanVillages.join(', '),
+          });
+        }
+      } else if (!params.onlyVillagesUpdate) {
+        await addProjectTeamMemberRecord({
+          projectId,
+          memberName: safeName,
+          memberEmail: normalizedEmail,
+          role: params.role,
+          accessMode: params.accessMode,
+          assignedForms: params.assignedForms,
+          assignedThemes: params.assignedThemes,
+          viewForms: params.viewForms,
+          editForms: params.editForms,
+          hiddenForms: params.hiddenForms,
+          canCreateTempForms: params.canCreateTempForms,
+          canCreateFieldWorkers: params.canCreateFieldWorkers,
+          canAssignVillagesToFieldWorkers: params.canAssignVillagesToFieldWorkers,
+          workAssignmentRows: params.workAssignmentRows,
+          assignedTehsil: params.assignedTehsil || '',
+          assignedBlock: params.assignedBlock || '',
+          assignedCluster: params.assignedCluster || '',
+          assignedVillage: cleanVillages.join(', '),
+          assignedVillages: cleanVillages,
+          assignedByUid: params.actorUid,
+          createdByEmail: params.actorEmail,
+          districtName: params.districtName,
+        });
+      }
+      syncedProjectIds.push(projectId);
+    } catch (err) {
+      console.warn(`Skipped syncing team assignment for project ${projectId}:`, err);
+      skippedProjectIds.push(projectId);
+    }
+  }
+
+  // Remove stale memberships from unassigned projects
+  for (const oldProjectId of removedCandidates) {
+    try {
+      const existingDocs = await fetchFirestoreDocuments(`projects/${oldProjectId}/team`, {
+        filters: [{ field: 'projectId', op: '==', value: oldProjectId }],
+      });
+      const matches = existingDocs
+        .map((d) => serializeTeamMember(d.id, d.data))
+        .filter((m) => m.memberEmail.trim().toLowerCase() === normalizedEmail);
+      for (const m of matches) {
+        await deleteProjectTeamMemberRecord(oldProjectId, m.id);
+      }
+      if (matches.length > 0) {
+        removedProjectIds.push(oldProjectId);
+      }
+    } catch (err) {
+      console.warn(`Skipped removing stale team assignment from project ${oldProjectId}:`, err);
+      skippedProjectIds.push(oldProjectId);
+    }
+  }
+
+  return { syncedProjectIds, removedProjectIds, skippedProjectIds };
+}
+
