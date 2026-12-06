@@ -303,9 +303,20 @@ export function getFormsForThemes(themeIds: string[]): AssignableFormOption[] {
   if (normalized.length === 0) {
     return [...ASSIGNABLE_FORMS];
   }
-  const themeSet = new Set(normalized);
+  const knownThemeIds = new Set(FORM_CATEGORIES.map((c) => c.id.toLowerCase()));
+  const selectedKnownThemes = normalized.filter((t) => knownThemeIds.has(t));
+  const hasCustomThemes = normalized.some((t) => !knownThemeIds.has(t));
+
+  // If only custom theme(s) are selected, expose all assignable forms so any form can be linked to the new theme
+  if (selectedKnownThemes.length === 0 && hasCustomThemes) {
+    return [...ASSIGNABLE_FORMS];
+  }
+
+  const themeSet = new Set(selectedKnownThemes);
   return ASSIGNABLE_FORMS.filter(
-    (form) => form.categoryId !== null && themeSet.has(form.categoryId.toLowerCase())
+    (form) =>
+      (form.categoryId !== null && themeSet.has(form.categoryId.toLowerCase())) ||
+      (hasCustomThemes && form.categoryId === null)
   );
 }
 
@@ -323,23 +334,26 @@ export function createEmptyWorkAssignmentRow(index = 0): TeamWorkAssignmentRow {
 export function sanitizeWorkAssignmentRows(input: unknown): TeamWorkAssignmentRow[] {
   if (!Array.isArray(input)) return [];
   const validFormKeys = new Set(ASSIGNABLE_FORMS.map((f) => f.key));
-  const validThemeIds = new Set(FORM_CATEGORIES.map((c) => c.id));
   const out: TeamWorkAssignmentRow[] = [];
 
   for (let i = 0; i < input.length && out.length < 20; i++) {
     const raw = input[i];
     if (!raw || typeof raw !== 'object') continue;
     const row = raw as Record<string, unknown>;
-    const themes = Array.isArray(row.assignedThemes)
-      ? Array.from(
-          new Set(
-            row.assignedThemes
-              .filter((t): t is string => typeof t === 'string')
-              .map((t) => t.trim())
-              .filter((t) => validThemeIds.has(t as FormCategoryId))
-          )
-        ).slice(0, 30)
-      : [];
+    const seenThemes = new Set<string>();
+    const themes: string[] = [];
+    if (Array.isArray(row.assignedThemes)) {
+      for (const rawTheme of row.assignedThemes) {
+        if (typeof rawTheme !== 'string') continue;
+        const clean = rawTheme.trim().slice(0, 120);
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        if (seenThemes.has(key)) continue;
+        seenThemes.add(key);
+        themes.push(clean);
+        if (themes.length >= 30) break;
+      }
+    }
     const forms = Array.isArray(row.assignedForms)
       ? Array.from(
           new Set(

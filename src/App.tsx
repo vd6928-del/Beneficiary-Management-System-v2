@@ -168,7 +168,8 @@ type ActiveTab =
   | 'rainfall'
   | 'dugwell'
   | 'cropCutting'
-  | 'security';
+  | 'security'
+  | 'userDirectory';
 
 export default function App() {
   const {
@@ -234,6 +235,15 @@ export default function App() {
     (orgId?: string, projectId?: string) => {
       setLinkedSecurityFilter({ orgId: orgId || 'ALL', projectId: projectId || 'ALL' });
       setActiveTab('security');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    []
+  );
+
+  const handleNavigateToUserDirectory = useCallback(
+    (orgId?: string, projectId?: string) => {
+      setLinkedSecurityFilter({ orgId: orgId || 'ALL', projectId: projectId || 'ALL' });
+      setActiveTab('userDirectory');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     []
@@ -1015,7 +1025,11 @@ export default function App() {
 
   // Redirect away from restricted or unassigned tabs
   useEffect(() => {
-    if (activeTab === 'security' && permissions && !permissions.canViewUsers) {
+    if (
+      (activeTab === 'security' || activeTab === 'userDirectory') &&
+      permissions &&
+      !permissions.canViewUsers
+    ) {
       setActiveTab('dashboard');
       return;
     }
@@ -1886,6 +1900,28 @@ export default function App() {
 
         {/* Navigation list */}
         <nav className="flex-1 py-4 overflow-y-auto space-y-3">
+          {/* TOP STANDALONE MODULE: User Directory (Above Core Systems) */}
+          {permissions.canViewUsers && (
+            <div className="px-3">
+              <div className="rounded-xl border border-white/15 bg-black/15 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('userDirectory')}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                    activeTab === 'userDirectory'
+                      ? 'bg-black/25 text-white'
+                      : 'text-white hover:bg-black/20'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Users className="w-4 h-4 text-white/90 shrink-0" />
+                    <span className="text-xs font-bold truncate">User Directory</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* DROPDOWN 0: Core Systems */}
           <div className="px-3">
             <div className="rounded-xl border border-white/15 bg-black/15 overflow-hidden">
@@ -2255,7 +2291,9 @@ export default function App() {
                           ? 'TMP-FRM'
                           : activeTab === 'security'
                             ? 'SEC-RBAC'
-                            : `CRA-${String(tabs.findIndex((t) => t.id === activeTab) - 1).padStart(2, '0')}`}
+                            : activeTab === 'userDirectory'
+                              ? 'USR-DIR'
+                              : `CRA-${String(tabs.findIndex((t) => t.id === activeTab) - 1).padStart(2, '0')}`}
             </span>
             <h2 className="text-base font-bold text-white truncate">
               {activeTab === 'dashboard' && 'System Dashboard & All Forms Summary'}
@@ -2265,6 +2303,8 @@ export default function App() {
               {activeTab === 'allRecords' && 'All Forms Tabular Records & Data Explorer'}
               {activeTab === 'projects' && 'Organizations, Projects & Tehsil/Block/Cluster/Village Setup'}
               {activeTab === 'tempForms' && 'Temporary Data Collection Forms'}
+              {activeTab === 'userDirectory' &&
+                'User Directory — Registered Accounts & Pre-Authorized Role Invitations'}
               {activeTab === 'security' &&
                 (profile.role === 'project_manager'
                   ? 'Team Members (Level 2.1) & Field Workers'
@@ -2542,6 +2582,7 @@ export default function App() {
                 !scopedError ||
                 dataLoading ||
                 activeTab === 'security' ||
+                activeTab === 'userDirectory' ||
                 activeTab === 'projects' ||
                 activeTab === 'tempForms' ||
                 activeTab === 'locationDirectory'
@@ -2567,6 +2608,7 @@ export default function App() {
 
             {dataLoading &&
               activeTab !== 'security' &&
+              activeTab !== 'userDirectory' &&
               activeTab !== 'projects' &&
               activeTab !== 'tempForms' &&
               activeTab !== 'locationDirectory' && (
@@ -2625,13 +2667,26 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'security' && permissions.canViewUsers && (
+            {activeTab === 'userDirectory' && permissions.canViewUsers && (
               <SecurityAccessPanel
+                mode="directory"
                 initialOrgFilter={linkedSecurityFilter.orgId}
                 initialProjectFilter={linkedSecurityFilter.projectId}
                 onNavigateToProjects={
                   permissions.canManageProjects ? handleNavigateToProjects : undefined
                 }
+              />
+            )}
+
+            {activeTab === 'security' && permissions.canViewUsers && (
+              <SecurityAccessPanel
+                mode="security"
+                initialOrgFilter={linkedSecurityFilter.orgId}
+                initialProjectFilter={linkedSecurityFilter.projectId}
+                onNavigateToProjects={
+                  permissions.canManageProjects ? handleNavigateToProjects : undefined
+                }
+                onNavigateToUserDirectory={handleNavigateToUserDirectory}
               />
             )}
 

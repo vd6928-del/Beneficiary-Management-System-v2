@@ -312,26 +312,76 @@ export function TeamWorkAssignmentTable({
   compact = false,
 }: TeamWorkAssignmentTableProps) {
   const safeRows = rows.length > 0 ? rows : [createEmptyWorkAssignmentRow(0)];
+  const [customThemes, setCustomThemes] = useState<Array<{ id: string; label: string }>>([]);
+
+  // Include built-in FORM_CATEGORIES + any custom themes already saved on rows + newly added custom theme rows
+  const allCustomThemeNames = useMemo(() => {
+    const knownIds = new Set(FORM_CATEGORIES.map((c) => c.id.toLowerCase()));
+    const knownLabels = new Set(FORM_CATEGORIES.map((c) => c.label.toLowerCase()));
+    const seen = new Set<string>();
+    const out: string[] = [];
+
+    for (const r of safeRows) {
+      for (const t of r.assignedThemes) {
+        const clean = t.trim();
+        if (
+          !clean ||
+          knownIds.has(clean.toLowerCase()) ||
+          knownLabels.has(clean.toLowerCase()) ||
+          seen.has(clean.toLowerCase())
+        ) {
+          continue;
+        }
+        seen.add(clean.toLowerCase());
+        out.push(clean);
+      }
+    }
+    for (const ct of customThemes) {
+      const clean = ct.label.trim();
+      if (
+        !clean ||
+        knownIds.has(clean.toLowerCase()) ||
+        knownLabels.has(clean.toLowerCase()) ||
+        seen.has(clean.toLowerCase())
+      ) {
+        continue;
+      }
+      seen.add(clean.toLowerCase());
+      out.push(clean);
+    }
+    return out;
+  }, [safeRows, customThemes]);
 
   const themeOptions = useMemo<DropdownOption[]>(() => {
-    return FORM_CATEGORIES.map((cat) => {
+    const builtIn = FORM_CATEGORIES.map((cat) => {
       const formCount = ASSIGNABLE_FORMS.filter((f) => f.categoryId === cat.id).length;
       return {
         value: cat.id,
         label: cat.label,
         subLabel:
           formCount > 0 ? `${formCount} form${formCount > 1 ? 's' : ''}` : 'No linked forms yet',
+        group: 'Standard Themes',
       };
     });
-  }, []);
+    const customOpts = allCustomThemeNames.map((name) => ({
+      value: name,
+      label: name,
+      subLabel: 'Custom Theme',
+      group: 'Custom Themes',
+    }));
+    return [...builtIn, ...customOpts];
+  }, [allCustomThemeNames]);
 
   const categoryLabelMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const c of FORM_CATEGORIES) {
       map.set(c.id, c.label);
     }
+    for (const name of allCustomThemeNames) {
+      map.set(name, name);
+    }
     return map;
-  }, []);
+  }, [allCustomThemeNames]);
 
   const getFormOptionsForRow = (selectedThemes: string[]): DropdownOption[] => {
     const matching = getFormsForThemes(selectedThemes);
@@ -397,38 +447,182 @@ export function TeamWorkAssignmentTable({
     onChangeRows(safeRows.filter((_, i) => i !== index));
   };
 
+  const addCustomThemeRow = () => {
+    if (disabled) return;
+    setCustomThemes((prev) => [
+      ...prev,
+      {
+        id: `wa_theme_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        label: '',
+      },
+    ]);
+  };
+
+  const updateCustomThemeLabel = (id: string, nextLabel: string) => {
+    const existing = customThemes.find((t) => t.id === id);
+    const oldClean = existing?.label.trim() || '';
+    const newClean = nextLabel.trim();
+    setCustomThemes((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, label: nextLabel } : t))
+    );
+    // Keep row selections in sync if this custom theme is currently checked on row 0 (or any row)
+    if (oldClean || newClean) {
+      const nextRows = safeRows.map((row, idx) => {
+        const hadOld = oldClean
+          ? row.assignedThemes.some((x) => x.toLowerCase() === oldClean.toLowerCase())
+          : false;
+        let nextThemes = oldClean
+          ? row.assignedThemes.filter((x) => x.toLowerCase() !== oldClean.toLowerCase())
+          : [...row.assignedThemes];
+        if ((hadOld || (!oldClean && idx === 0)) && newClean) {
+          if (!nextThemes.some((x) => x.toLowerCase() === newClean.toLowerCase())) {
+            nextThemes = [...nextThemes, newClean];
+          }
+        }
+        return { ...row, assignedThemes: nextThemes };
+      });
+      onChangeRows(nextRows);
+    }
+  };
+
+  const toggleCustomThemeInFirstRow = (label: string, checked: boolean) => {
+    const clean = label.trim();
+    if (!clean) return;
+    const row0 = safeRows[0];
+    if (!row0) return;
+    const nextThemes = checked
+      ? Array.from(new Set([...row0.assignedThemes, clean]))
+      : row0.assignedThemes.filter((t) => t.toLowerCase() !== clean.toLowerCase());
+    updateRow(0, { assignedThemes: nextThemes });
+  };
+
+  const removeCustomThemeRow = (id: string) => {
+    const existing = customThemes.find((t) => t.id === id);
+    setCustomThemes((prev) => prev.filter((t) => t.id !== id));
+    if (existing?.label.trim()) {
+      const key = existing.label.trim().toLowerCase();
+      onChangeRows(
+        safeRows.map((row) => ({
+          ...row,
+          assignedThemes: row.assignedThemes.filter((t) => t.toLowerCase() !== key),
+        }))
+      );
+    }
+  };
+
   const compiled = useMemo(
     () => compileWorkAssignmentPayload(safeRows, capabilities),
     [safeRows, capabilities]
   );
 
   return (
-    <div className="rounded-xl border border-cyan-200 bg-cyan-50/30 overflow-hidden">
+    <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
       {/* Header */}
-      <div className="px-3.5 py-2.5 bg-gradient-to-r from-cyan-50 to-slate-50 border-b border-cyan-200 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center px-2 py-0.5 rounded bg-cyan-100 text-cyan-800 border border-cyan-200 text-[10px] font-bold">
-              Level 2.1
-            </span>
+            <Layers className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
             <h4 className="text-xs font-bold text-slate-900">
-              Team Member Work Assignment Table
+              Level 2.1 Theme &amp; Form Work Assignment Table
             </h4>
+            <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+              · {safeRows.length} row(s)
+            </span>
           </div>
-          <p className="text-[10px] text-slate-600 mt-0.5">
-            Select multiple Themes from dropdown — Assigned Forms automatically filter by selected Theme(s). Use checkboxes to set Form View, Edit/Fill, Hide, and Field Worker / Temp Form rights.
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            Select Themes and Theme-filtered Forms using checkboxes, add custom Themes, or add new assignment rows.
           </p>
         </div>
-        <button
-          type="button"
-          disabled={disabled || safeRows.length >= 20}
-          onClick={addRow}
-          className="px-2.5 py-1.5 rounded-lg bg-cyan-700 hover:bg-cyan-800 disabled:opacity-50 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition shadow-xs"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Add Row
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={addCustomThemeRow}
+            className="px-2.5 py-1.5 rounded-md bg-white hover:bg-purple-50 text-purple-700 border border-purple-200 disabled:opacity-50 text-[11px] font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add New Theme
+          </button>
+          <button
+            type="button"
+            disabled={disabled || safeRows.length >= 20}
+            onClick={addRow}
+            className="px-2.5 py-1.5 rounded-md bg-cyan-700 hover:bg-cyan-800 disabled:opacity-50 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Row
+          </button>
+        </div>
       </div>
+
+      {/* Inline Custom Themes Table (when "+ Add New Theme" is clicked) */}
+      {customThemes.length > 0 && (
+        <div className="border-b border-slate-200 bg-purple-50/30">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-purple-50/70 border-b border-purple-100 text-[11px] text-purple-900">
+                <th className="py-1.5 px-3 text-center w-12">Select</th>
+                <th className="py-1.5 px-2.5 text-center w-10">#</th>
+                <th className="py-1.5 px-3 font-semibold">New Custom Theme Name</th>
+                <th className="py-1.5 px-3 font-semibold text-right w-20">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-purple-100">
+              {customThemes.map((ct, idx) => {
+                const clean = ct.label.trim();
+                const isSelectedInRow0 = Boolean(
+                  clean &&
+                    safeRows[0]?.assignedThemes.some(
+                      (t) => t.toLowerCase() === clean.toLowerCase()
+                    )
+                );
+                return (
+                  <tr key={ct.id} className="bg-white/80">
+                    <td className="py-1.5 px-3 text-center">
+                      <input
+                        type="checkbox"
+                        disabled={disabled || !clean}
+                        checked={isSelectedInRow0}
+                        onChange={(e) =>
+                          toggleCustomThemeInFirstRow(ct.label, e.target.checked)
+                        }
+                        aria-label={`Assign custom theme ${ct.label || idx + 1}`}
+                        className="w-4 h-4 rounded border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer disabled:opacity-40"
+                      />
+                    </td>
+                    <td className="py-1.5 px-2.5 text-center font-mono tabular-nums text-[11px] text-slate-400">
+                      {idx + 1}
+                    </td>
+                    <td className="py-1.5 px-3">
+                      <input
+                        type="text"
+                        disabled={disabled}
+                        value={ct.label}
+                        onChange={(e) =>
+                          updateCustomThemeLabel(ct.id, e.target.value)
+                        }
+                        placeholder="Enter new theme name (available in dropdown below)..."
+                        className="w-full px-2.5 py-1 border border-purple-200 rounded text-xs bg-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                      />
+                    </td>
+                    <td className="py-1.5 px-3 text-right">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => removeCustomThemeRow(ct.id)}
+                        className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                        title="Remove custom theme"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {/* 8-Column Assignment Table */}
       <div className="overflow-x-auto bg-white">

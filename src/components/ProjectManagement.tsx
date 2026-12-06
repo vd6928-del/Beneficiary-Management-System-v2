@@ -263,6 +263,8 @@ export default function ProjectManagement({
   const [memberAccessMode, setMemberAccessMode] = useState<AccessMode>('edit');
   const [memberAssignedForms, setMemberAssignedForms] = useState<string[]>([]);
   const [memberAssignedThemes, setMemberAssignedThemes] = useState<string[]>([]);
+  const [memberViewForms, setMemberViewForms] = useState<string[]>([]);
+  const [memberEditForms, setMemberEditForms] = useState<string[]>([]);
   const [memberWorkRows, setMemberWorkRows] = useState<TeamWorkAssignmentRow[]>(() => [
     createEmptyWorkAssignmentRow(0),
   ]);
@@ -285,6 +287,8 @@ export default function ProjectManagement({
   const [editMemberAccessMode, setEditMemberAccessMode] = useState<AccessMode>('edit');
   const [editMemberAssignedForms, setEditMemberAssignedForms] = useState<string[]>([]);
   const [editMemberAssignedThemes, setEditMemberAssignedThemes] = useState<string[]>([]);
+  const [editMemberViewForms, setEditMemberViewForms] = useState<string[]>([]);
+  const [editMemberEditForms, setEditMemberEditForms] = useState<string[]>([]);
   const [editMemberWorkRows, setEditMemberWorkRows] = useState<TeamWorkAssignmentRow[]>(
     () => [createEmptyWorkAssignmentRow(0)]
   );
@@ -1425,8 +1429,18 @@ export default function ProjectManagement({
             : compiledL21
               ? compiledL21.assignedThemes
               : memberAssignedThemes,
-        viewForms: compiledL21 ? compiledL21.viewForms : [],
-        editForms: compiledL21 ? compiledL21.editForms : [],
+        viewForms:
+          effectiveRole === 'admin'
+            ? []
+            : compiledL21
+              ? compiledL21.viewForms
+              : memberViewForms,
+        editForms:
+          effectiveRole === 'admin'
+            ? []
+            : compiledL21
+              ? compiledL21.editForms
+              : memberEditForms,
         hiddenForms: compiledL21 ? compiledL21.hiddenForms : [],
         canCreateTempForms: compiledL21 ? compiledL21.canCreateTempForms : false,
         canCreateFieldWorkers: compiledL21 ? compiledL21.canCreateFieldWorkers : false,
@@ -1468,8 +1482,18 @@ export default function ProjectManagement({
               : compiledL21
                 ? compiledL21.assignedThemes
                 : memberAssignedThemes,
-          viewForms: compiledL21 ? compiledL21.viewForms : [],
-          editForms: compiledL21 ? compiledL21.editForms : [],
+          viewForms:
+            effectiveRole === 'admin'
+              ? []
+              : compiledL21
+                ? compiledL21.viewForms
+                : memberViewForms,
+          editForms:
+            effectiveRole === 'admin'
+              ? []
+              : compiledL21
+                ? compiledL21.editForms
+                : memberEditForms,
           hiddenForms: compiledL21 ? compiledL21.hiddenForms : [],
           canCreateTempForms: compiledL21 ? compiledL21.canCreateTempForms : false,
           canCreateFieldWorkers: compiledL21 ? compiledL21.canCreateFieldWorkers : false,
@@ -1513,6 +1537,8 @@ export default function ProjectManagement({
       setMemberAccessMode('edit');
       setMemberAssignedForms([]);
       setMemberAssignedThemes([]);
+      setMemberViewForms([]);
+      setMemberEditForms([]);
       setMemberWorkRows([createEmptyWorkAssignmentRow(0)]);
       setMemberWorkCaps({
         canCreateTempForms: false,
@@ -1621,9 +1647,29 @@ export default function ProjectManagement({
               .filter(Boolean)
           : [];
     setEditMemberVillages(currentList);
-    setEditMemberAccessMode(member.accessMode === 'view_only' ? 'view_only' : 'edit');
-    setEditMemberAssignedForms(member.assignedForms || []);
+    const existingMode: AccessMode =
+      member.accessMode === 'view_only' ? 'view_only' : 'edit';
+    const existingAssignedForms = member.assignedForms || [];
+    const existingViewForms = member.viewForms || [];
+    const existingEditForms = member.editForms || [];
+    const hasExplicitSplit = existingViewForms.length > 0 || existingEditForms.length > 0;
+    setEditMemberAccessMode(existingMode);
+    setEditMemberAssignedForms(existingAssignedForms);
     setEditMemberAssignedThemes(member.assignedThemes || []);
+    setEditMemberViewForms(
+      hasExplicitSplit
+        ? existingViewForms
+        : existingMode === 'view_only'
+          ? existingAssignedForms
+          : []
+    );
+    setEditMemberEditForms(
+      hasExplicitSplit
+        ? existingEditForms
+        : existingMode === 'edit'
+          ? existingAssignedForms
+          : []
+    );
     const built = buildWorkAssignmentFromProfile(member);
     setEditMemberWorkRows(built.rows);
     setEditMemberWorkCaps(built.capabilities);
@@ -1693,8 +1739,18 @@ export default function ProjectManagement({
             : compiledL21
               ? compiledL21.assignedThemes
               : editMemberAssignedThemes,
-        viewForms: compiledL21 ? compiledL21.viewForms : [],
-        editForms: compiledL21 ? compiledL21.editForms : [],
+        viewForms:
+          member.role === 'admin'
+            ? []
+            : compiledL21
+              ? compiledL21.viewForms
+              : editMemberViewForms,
+        editForms:
+          member.role === 'admin'
+            ? []
+            : compiledL21
+              ? compiledL21.editForms
+              : editMemberEditForms,
         hiddenForms: compiledL21 ? compiledL21.hiddenForms : [],
         canCreateTempForms: compiledL21 ? compiledL21.canCreateTempForms : false,
         canCreateFieldWorkers: compiledL21 ? compiledL21.canCreateFieldWorkers : false,
@@ -1733,8 +1789,18 @@ export default function ProjectManagement({
               : compiledL21
                 ? compiledL21.assignedThemes
                 : editMemberAssignedThemes,
-          viewForms: compiledL21 ? compiledL21.viewForms : [],
-          editForms: compiledL21 ? compiledL21.editForms : [],
+          viewForms:
+            member.role === 'admin'
+              ? []
+              : compiledL21
+                ? compiledL21.viewForms
+                : editMemberViewForms,
+          editForms:
+            member.role === 'admin'
+              ? []
+              : compiledL21
+                ? compiledL21.editForms
+                : editMemberEditForms,
           hiddenForms: compiledL21 ? compiledL21.hiddenForms : [],
           canCreateTempForms: compiledL21 ? compiledL21.canCreateTempForms : false,
           canCreateFieldWorkers: compiledL21 ? compiledL21.canCreateFieldWorkers : false,
@@ -3194,6 +3260,10 @@ export default function ProjectManagement({
                             onChangeAssignedForms={setMemberAssignedForms}
                             assignedThemes={memberAssignedThemes}
                             onChangeAssignedThemes={setMemberAssignedThemes}
+                            viewForms={memberViewForms}
+                            onChangeViewForms={setMemberViewForms}
+                            editForms={memberEditForms}
+                            onChangeEditForms={setMemberEditForms}
                           />
                         )
                       )}
@@ -3509,6 +3579,10 @@ export default function ProjectManagement({
                                                   onChangeAssignedThemes={
                                                     setEditMemberAssignedThemes
                                                   }
+                                                  viewForms={editMemberViewForms}
+                                                  onChangeViewForms={setEditMemberViewForms}
+                                                  editForms={editMemberEditForms}
+                                                  onChangeEditForms={setEditMemberEditForms}
                                                 />
                                               )
                                             ))}
