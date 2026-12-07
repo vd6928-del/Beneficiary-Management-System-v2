@@ -122,6 +122,7 @@ export interface AuditLogEntry {
   actorEmail: string;
   actorRole: SecurityRole;
   ownerAdminUid?: string;
+  projectId?: string | null;
   action: string;
   resourceType: string;
   resourceId?: string | null;

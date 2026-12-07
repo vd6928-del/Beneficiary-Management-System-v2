@@ -34,7 +34,7 @@ export interface AssignableFormOption {
 }
 
 export const ASSIGNABLE_FORMS: readonly AssignableFormOption[] = [
-  { key: 'directory', label: 'Farmer Catalog (Master Directory)', shortLabel: 'Farmer Catalog', categoryId: 'master_governance' },
+  { key: 'directory', label: 'Beneficiary Register (Master Directory)', shortLabel: 'Beneficiary Register', categoryId: 'master_governance' },
   { key: 'locationDirectory', label: 'Location Directory', shortLabel: 'Location Directory', categoryId: 'master_governance' },
   { key: 'cra', label: 'Form 1: CRA Activities', shortLabel: 'Form 1: CRA', categoryId: 'sustainable_agriculture' },
   { key: 'trainings', label: 'Form 2: Trainings & Meetings', shortLabel: 'Form 2: Trainings', categoryId: 'trainings_capacity_building' },
@@ -130,6 +130,7 @@ export interface RolePermissions {
   canAssignVillageToFieldWorker: boolean;
   canViewUsers: boolean;
   canViewAuditLogs: boolean;
+  canViewProjectAuditAndTeam: boolean;
   canSeedOrReset: boolean;
   canManageOrganizations: boolean;
   canManageProjects: boolean;
@@ -161,6 +162,7 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
       canAssignVillageToFieldWorker: true,
       canViewUsers: true,
       canViewAuditLogs: true,
+      canViewProjectAuditAndTeam: true,
       canSeedOrReset: true,
       canManageOrganizations: true,
       canManageProjects: true,
@@ -185,12 +187,13 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
       canDeleteRecords: true,
       canExportData: true,
       canBackupDatabase: true,
-      canManageUsers: false,
+      canManageUsers: true,
       canManageFieldWorkers: true,
       canCreateFieldWorker: true,
       canAssignVillageToFieldWorker: true,
       canViewUsers: true,
       canViewAuditLogs: true,
+      canViewProjectAuditAndTeam: true,
       canSeedOrReset: false,
       canManageOrganizations: false,
       canManageProjects: true,
@@ -221,6 +224,7 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
       canAssignVillageToFieldWorker: true,
       canViewUsers: true,
       canViewAuditLogs: false,
+      canViewProjectAuditAndTeam: true,
       canSeedOrReset: false,
       canManageOrganizations: false,
       canManageProjects: true,
@@ -244,13 +248,14 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
       canEditOwnRecords: true,
       canDeleteRecords: false,
       canExportData: true,
-      canBackupDatabase: true,
+      canBackupDatabase: false,
       canManageUsers: false,
       canManageFieldWorkers: false,
       canCreateFieldWorker: false,
       canAssignVillageToFieldWorker: false,
-      canViewUsers: false,
+      canViewUsers: true,
       canViewAuditLogs: false,
+      canViewProjectAuditAndTeam: true,
       canSeedOrReset: false,
       canManageOrganizations: false,
       canManageProjects: false,
@@ -265,8 +270,8 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
     shortLabel: 'L1 · Field Worker',
     badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
     description:
-      'Ground-level enumerator who can view records across all villages of their assigned project(s), download database backups of their authorized scope, and create or edit forms only for their own assigned village(s), forms, and themes (unless set to View Only).',
-    scopeSummary: 'View All Project Villages · Edit Own Assigned Village(s) & Backups',
+      'Ground-level enumerator who can view records across all villages of their assigned project(s) and create or edit forms only for their own assigned village(s), forms, and themes (unless set to View Only).',
+    scopeSummary: 'View All Project Villages · Edit Own Assigned Village(s)',
     permissions: {
       canViewAllVillages: false,
       canCreateRecords: true,
@@ -274,13 +279,14 @@ export const ROLE_HIERARCHY: Record<SecurityRole, RoleMetadata> = {
       canEditOwnRecords: true,
       canDeleteRecords: false,
       canExportData: false,
-      canBackupDatabase: true,
+      canBackupDatabase: false,
       canManageUsers: false,
       canManageFieldWorkers: false,
       canCreateFieldWorker: false,
       canAssignVillageToFieldWorker: false,
       canViewUsers: false,
       canViewAuditLogs: false,
+      canViewProjectAuditAndTeam: false,
       canSeedOrReset: false,
       canManageOrganizations: false,
       canManageProjects: false,
@@ -659,7 +665,8 @@ export function getEffectivePermissions(
       canCreateFieldWorker: canCreateFw,
       canAssignVillageToFieldWorker: canAssignVillageFw,
       canManageFieldWorkers: canManageFw,
-      canViewUsers: canManageFw,
+      canViewUsers: true,
+      canViewProjectAuditAndTeam: true,
       canManageProjects: canManageFw,
     };
   }
@@ -674,6 +681,7 @@ export function getEffectivePermissions(
       canDesignTempForms: false,
       canSeedOrReset: false,
       canManageOrganizations: false,
+      canManageUsers: false,
       canCreateFieldWorker: false,
       canAssignVillageToFieldWorker: false,
       canManageFieldWorkers: false,

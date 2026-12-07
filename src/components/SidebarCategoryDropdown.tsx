@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -78,6 +78,17 @@ export default function SidebarCategoryDropdown({
   const [customAssignments, setCustomAssignments] = useState<Record<string, FormCategoryId>>(() =>
     loadCustomCategoryAssignments()
   );
+  const headerMenuWrapperRef = useRef<HTMLDivElement | null>(null);
+  const categoryRowRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const flyoutRef = useRef<HTMLDivElement | null>(null);
+  const [flyoutTop, setFlyoutTop] = useState<number>(0);
+
+  useEffect(() => {
+    if (!isOpen && variant === 'header') {
+      setSelectedCategoryId(null);
+      setFlyoutTop(0);
+    }
+  }, [isOpen, variant]);
 
   // Combine pre-defined / master forms + temporary forms into unified items
   const allItems = useMemo<CategorizableFormItem[]>(() => {
@@ -258,6 +269,31 @@ export default function SidebarCategoryDropdown({
     [effectiveSelectedCategoryId, visibleCategories]
   );
 
+  const updateFlyoutPosition = useCallback(() => {
+    if (!isOpen || variant !== 'header' || !effectiveSelectedCategoryId) return;
+    const wrapperEl = headerMenuWrapperRef.current;
+    const rowEl = categoryRowRefs.current[effectiveSelectedCategoryId];
+    if (!wrapperEl || !rowEl) return;
+    const wrapperRect = wrapperEl.getBoundingClientRect();
+    const rowRect = rowEl.getBoundingClientRect();
+    const desiredTop = Math.max(0, rowRect.top - wrapperRect.top);
+    const flyoutHeight = flyoutRef.current?.offsetHeight || 180;
+    const maxTopInViewport = Math.max(
+      0,
+      window.innerHeight - 12 - wrapperRect.top - flyoutHeight
+    );
+    setFlyoutTop(Math.round(Math.min(desiredTop, maxTopInViewport)));
+  }, [isOpen, variant, effectiveSelectedCategoryId]);
+
+  useLayoutEffect(() => {
+    updateFlyoutPosition();
+  }, [
+    updateFlyoutPosition,
+    selectedCategoryEntry?.items.length,
+    organizeMode,
+    visibleCategories.length,
+  ]);
+
   const handleActivateItem = (item: CategorizableFormItem) => {
     if (item.kind === 'temporary' && item.tempFormId) {
       onOpenTempForm(item.tempFormId);
@@ -271,7 +307,6 @@ export default function SidebarCategoryDropdown({
   };
 
   if (variant === 'header') {
-    const hasSidePanel = Boolean(selectedCategoryEntry);
     return (
       <div className="relative">
         <button
@@ -284,8 +319,8 @@ export default function SidebarCategoryDropdown({
           }`}
           title={
             activeCategoryLabel
-              ? `Active Category: ${activeCategoryLabel} — Click to browse all 16 form categories`
-              : 'Browse all 16 Form Categories'
+              ? `Active Category: ${activeCategoryLabel} — Click to browse all ${allowedCategories.length} form categories`
+              : `Browse all ${allowedCategories.length} Form Categories`
           }
         >
           <FolderTree className="w-4 h-4 text-white/90 shrink-0" />
@@ -308,74 +343,72 @@ export default function SidebarCategoryDropdown({
 
         {isOpen && (
           <div
-            className={`absolute right-0 top-full mt-1.5 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl overflow-hidden z-50 max-w-[calc(100vw-1.5rem)] ${
-              hasSidePanel ? 'w-[560px] sm:w-[600px]' : 'w-72 sm:w-80'
-            }`}
+            ref={headerMenuWrapperRef}
+            className="absolute left-0 top-full mt-1.5 z-50 flex flex-col sm:block"
           >
-            {/* Popover Header */}
-            <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/80">
-              <span className="text-xs font-semibold text-slate-700">
-                Form Categories ({allowedCategories.length})
-              </span>
-              <div className="flex items-center gap-2">
-                {hasCustomOverrides && organizeMode && (
+            {/* Primary Vertical Panel: All Categories open straight down below header button */}
+            <div className="w-72 sm:w-[275px] max-w-[calc(100vw-1.5rem)] bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl overflow-hidden flex flex-col max-h-[calc(100vh-5.5rem)]">
+              {/* Popover Header */}
+              <div className="px-3.5 py-2 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/80 shrink-0">
+                <span className="text-xs font-semibold text-slate-700">
+                  Form Categories ({allowedCategories.length})
+                </span>
+                <div className="flex items-center gap-2">
+                  {hasCustomOverrides && organizeMode && (
+                    <button
+                      type="button"
+                      onClick={handleResetAssignments}
+                      className="text-[11px] font-medium text-amber-700 hover:text-amber-900 inline-flex items-center gap-1 transition-colors"
+                      title="Reset all forms to their default categories"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reset</span>
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={handleResetAssignments}
-                    className="text-[11px] font-medium text-amber-700 hover:text-amber-900 inline-flex items-center gap-1 transition-colors"
-                    title="Reset all forms to their default categories"
+                    onClick={() => setOrganizeMode((prev) => !prev)}
+                    className={`text-[11px] font-semibold inline-flex items-center gap-1 px-2 py-0.5 rounded transition-colors ${
+                      organizeMode
+                        ? 'bg-blue-600 text-white'
+                        : 'text-blue-600 hover:text-blue-700 hover:bg-blue-50'
+                    }`}
+                    title="Assign or move forms into any of the categories"
                   >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Reset</span>
+                    <SlidersHorizontal className="w-3 h-3" />
+                    <span>{organizeMode ? 'Done' : 'Organize'}</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setOrganizeMode((prev) => !prev)}
-                  className={`text-[11px] font-semibold inline-flex items-center gap-1 px-2 py-0.5 rounded transition-colors ${
-                    organizeMode
-                      ? 'bg-blue-600 text-white'
-                      : 'text-blue-600 hover:text-blue-700 hover:bg-blue-50'
-                  }`}
-                  title="Assign or move forms into any of the 16 categories"
-                >
-                  <SlidersHorizontal className="w-3 h-3" />
-                  <span>{organizeMode ? 'Done' : 'Organize'}</span>
-                </button>
+                </div>
               </div>
-            </div>
 
-            {/* Quick Search Input */}
-            <div className="px-3 py-2 border-b border-slate-100 bg-white">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search categories or forms..."
-                  className="w-full pl-8 pr-7 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                    aria-label="Clear search"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
+              {/* Quick Search Input */}
+              <div className="px-3 py-1.5 border-b border-slate-100 bg-white shrink-0">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search categories or forms..."
+                    className="w-full pl-8 pr-7 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      aria-label="Clear search"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
 
-            {/* Two-Column Split Body: Left = 16 Categories, Right = Selected Category Forms (#C9DEED) */}
-            <div className="flex max-h-[65vh] min-h-[260px]">
-              {/* Left Column: Categories List */}
+              {/* All Categories stacked downwards */}
               <div
-                className={`overflow-y-auto divide-y divide-slate-100 bg-white ${
-                  hasSidePanel ? 'w-[250px] sm:w-[270px] shrink-0' : 'w-full'
-                }`}
+                onScroll={updateFlyoutPosition}
+                className="overflow-y-auto divide-y divide-slate-100 bg-white flex-1"
               >
                 {visibleCategories.length === 0 ? (
                   <div className="px-4 py-6 text-center text-xs text-slate-500">
@@ -389,9 +422,14 @@ export default function SidebarCategoryDropdown({
                     return (
                       <button
                         key={category.id}
+                        ref={(el) => {
+                          categoryRowRefs.current[category.id] = el;
+                        }}
                         type="button"
+                        onMouseEnter={() => setSelectedCategoryId(category.id)}
+                        onFocus={() => setSelectedCategoryId(category.id)}
                         onClick={() => setSelectedCategoryId(category.id)}
-                        className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors ${
+                        className={`w-full flex items-center justify-between gap-2 px-3.5 py-1.5 text-left transition-colors ${
                           isSelected
                             ? 'bg-[#C9DEED] text-slate-900 font-semibold'
                             : hasActiveChild
@@ -425,9 +463,24 @@ export default function SidebarCategoryDropdown({
                 )}
               </div>
 
-              {/* Right Column: Side-by-side Forms List Panel (#C9DEED) */}
-              {selectedCategoryEntry && (
-                <div className="flex-1 min-w-0 bg-[#C9DEED] border-l border-[#a9c8df] flex flex-col overflow-hidden">
+              {organizeMode && (
+                <div className="px-3.5 py-2 border-t border-slate-100 bg-slate-50 flex items-start gap-1.5 shrink-0">
+                  <FolderKanban className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    Hover or select a category below, then reassign any form on the right.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Secondary Right-Side Flyout Panel: Opens directly opposite the selected category row */}
+            {selectedCategoryEntry && (
+              <div
+                ref={flyoutRef}
+                style={{ top: `${flyoutTop}px` }}
+                className="mt-1.5 sm:mt-0 sm:absolute sm:left-full sm:pl-1.5 z-50"
+              >
+                <div className="w-72 sm:w-[295px] max-w-[calc(100vw-1.5rem)] bg-[#C9DEED] border border-[#a9c8df] rounded-xl shadow-xl flex flex-col overflow-hidden max-h-[min(440px,72vh)]">
                   <div className="px-3.5 py-2.5 border-b border-[#a9c8df]/80 flex items-center justify-between gap-2 shrink-0">
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-slate-900 truncate">
@@ -547,15 +600,6 @@ export default function SidebarCategoryDropdown({
                     )}
                   </div>
                 </div>
-              )}
-            </div>
-
-            {organizeMode && (
-              <div className="px-3.5 py-2 border-t border-slate-100 bg-slate-50 flex items-start gap-1.5">
-                <FolderKanban className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
-                <p className="text-[11px] text-slate-600 leading-snug">
-                  Select a category on the left, then reassign any form on the right. Routes, permissions, and saved data stay unchanged.
-                </p>
               </div>
             )}
           </div>

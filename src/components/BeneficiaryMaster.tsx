@@ -3,16 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Beneficiary, VillageType } from '../types';
 import { generateId } from '../utils';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { canEditRecordForProfile } from '../lib/roles';
+import { applyGeoSelectionChange, buildLinkedGeoNodes } from '../lib/geoHierarchy';
 import {
   DropdownManagerButton,
   EMPTY_PROJECT_GEO,
-  ManagedDropdown,
   ProjectGeoLinkSelector,
   type ProjectGeoSelection,
 } from './FormFieldControls';
@@ -77,14 +77,13 @@ export default function BeneficiaryMaster({
   onClearExternalEdit,
 }: BeneficiaryMasterProps) {
   const { profile, permissions } = useAuth();
-  const { allVillages, allClusters, allGramPanchayats } = usePortalConfig();
-
-  const editableVillages = useMemo(() => {
-    if (profile?.role === 'field_worker' && profile.assignedVillages.length > 0) {
-      return profile.assignedVillages;
-    }
-    return allVillages;
-  }, [profile, allVillages]);
+  const {
+    allVillages,
+    organizations,
+    scopedProjects,
+    scopedProjectLocations,
+    locationDirectory,
+  } = usePortalConfig();
 
   // Form State
   const [isEditing, setIsEditing] = useState(false);
@@ -123,12 +122,12 @@ export default function BeneficiaryMaster({
   }, [isEditing, nextSerialId]);
 
   // Sync geo cluster/gramPanchayat/village selections into fields
-  const handleGeoChange = (next: ProjectGeoSelection) => {
+  const handleGeoChange = useCallback((next: ProjectGeoSelection) => {
     setGeo(next);
-    if (next.clusterName) setCluster(next.clusterName);
-    if (next.gramPanchayat) setGramPanchayat(next.gramPanchayat);
-    if (next.villageName) setVillage(next.villageName);
-  };
+    setCluster(next.clusterName || '');
+    setGramPanchayat(next.gramPanchayat || '');
+    setVillage(next.villageName || '');
+  }, []);
 
   const resetForm = () => {
     setIsEditing(false);
@@ -158,7 +157,7 @@ export default function BeneficiaryMaster({
     setIsEditing(true);
     setEditId(b.id);
     setFormError(null);
-    setGeo({
+    const initialGeo: ProjectGeoSelection = {
       organizationId: b.organizationId || '',
       organizationName: b.organizationName || '',
       projectId: b.projectId || '',
@@ -168,15 +167,47 @@ export default function BeneficiaryMaster({
       tehsilName: b.tehsilName || '',
       blockName: b.blockName || '',
       clusterName: b.clusterName || b.cluster || '',
+      gramPanchayat: b.gramPanchayat || '',
       villageName: b.village || '',
-    });
+    };
+
+    const resolvedGeo: ProjectGeoSelection =
+      b.village && (!b.projectId || !b.organizationId || !b.stateName || !b.districtName)
+        ? applyGeoSelectionChange({
+            nodes: buildLinkedGeoNodes({
+              organizations,
+              projects: scopedProjects,
+              projectLocations: scopedProjectLocations,
+              locationDirectory,
+              allowedVillages:
+                profile?.role === 'field_worker' && profile.assignedVillages.length > 0
+                  ? profile.assignedVillages
+                  : null,
+            }),
+            organizations,
+            projects: scopedProjects,
+            locationDirectory,
+            current: {
+              ...initialGeo,
+              gramPanchayat: initialGeo.gramPanchayat || '',
+            },
+            field: 'villageName',
+            nextValue: b.village,
+            allowedVillages:
+              profile?.role === 'field_worker' && profile.assignedVillages.length > 0
+                ? profile.assignedVillages
+                : null,
+          })
+        : initialGeo;
+
+    setGeo(resolvedGeo);
     setUniqueId(b.uniqueId);
     setName(b.name);
     setFatherHusbandName(b.fatherHusbandName);
     setGender(b.gender);
-    setVillage(b.village);
-    setCluster(b.cluster);
-    setGramPanchayat(b.gramPanchayat);
+    setVillage(resolvedGeo.villageName || b.village);
+    setCluster(resolvedGeo.clusterName || b.cluster);
+    setGramPanchayat(resolvedGeo.gramPanchayat || b.gramPanchayat);
     setSamagraId(b.samagraId || '');
     setMobileNo(b.mobileNo || '');
     setHamletTola(b.hamletTola || '');
@@ -197,7 +228,8 @@ export default function BeneficiaryMaster({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const resolvedUniqueId = isEditing ? uniqueId.trim() : nextSerialId;
-    if (!name.trim() || !resolvedUniqueId || !village) {
+    const resolvedVillage = (village || geo.villageName || '').trim();
+    if (!name.trim() || !resolvedUniqueId || !resolvedVillage) {
       setFormError('Please fill in Farmer Name, Numeric Unique ID, and Village.');
       return;
     }
@@ -233,14 +265,15 @@ export default function BeneficiaryMaster({
       districtName: geo.districtName || undefined,
       tehsilName: geo.tehsilName || undefined,
       blockName: geo.blockName || undefined,
-      clusterName: cluster.trim() || geo.clusterName || undefined,
+      clusterName: (cluster || geo.clusterName || '').trim() || undefined,
+      villageName: resolvedVillage,
       uniqueId: resolvedUniqueId,
       name: name.trim(),
       fatherHusbandName: fatherHusbandName.trim(),
       gender,
-      village,
-      cluster: cluster.trim() || geo.clusterName || '',
-      gramPanchayat: gramPanchayat.trim(),
+      village: resolvedVillage,
+      cluster: (cluster || geo.clusterName || '').trim(),
+      gramPanchayat: (gramPanchayat || geo.gramPanchayat || '').trim(),
       samagraId: samagraId.trim() || undefined,
       mobileNo: mobileNo.trim() || undefined,
       hamletTola: hamletTola.trim() || undefined,
@@ -300,7 +333,7 @@ export default function BeneficiaryMaster({
               </div>
               <div>
                 <h2 className="text-xl font-bold text-gray-900">
-                  {isEditing ? 'Edit Beneficiary' : 'Register Beneficiary'}
+                  {isEditing ? 'Edit Beneficiary' : 'Beneficiary Register'}
                 </h2>
                 <p className="text-xs text-gray-500 mt-0.5">
                   {isEditing
@@ -332,34 +365,22 @@ export default function BeneficiaryMaster({
           <form onSubmit={handleSubmit} className="space-y-4">
             <ProjectGeoLinkSelector value={geo} onChange={handleGeoChange} compact />
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <ManagedDropdown
-                fieldKey="village_name"
-                label="Village"
-                value={village}
-                onChange={(v) => setVillage(v)}
-                defaultOptions={editableVillages}
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
+                <Hash className="w-3 h-3 text-emerald-600" />
+                Numeric Unique ID (Serial No.) <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="text"
+                value={isEditing ? uniqueId : nextSerialId}
+                readOnly
+                className="w-full px-3 py-2 border border-emerald-200 rounded-lg text-sm bg-emerald-50/70 text-emerald-900 font-mono font-bold cursor-not-allowed"
+                title="Auto-assigned sequential numeric serial number"
                 required
-                accentRingClass="focus:ring-emerald-500"
               />
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
-                  <Hash className="w-3 h-3 text-emerald-600" />
-                  Numeric Unique ID (Serial No.) <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={isEditing ? uniqueId : nextSerialId}
-                  readOnly
-                  className="w-full px-3 py-2 border border-emerald-200 rounded-lg text-sm bg-emerald-50/70 text-emerald-900 font-mono font-bold cursor-not-allowed"
-                  title="Auto-assigned sequential numeric serial number"
-                  required
-                />
-                <p className="text-[10px] text-slate-400 mt-0.5">
-                  Auto-generated numeric ID by serial order
-                </p>
-              </div>
+              <p className="text-[10px] text-slate-400 mt-0.5">
+                Auto-generated numeric ID by serial order
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -396,71 +417,33 @@ export default function BeneficiaryMaster({
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
                   Gender <span className="text-red-500">*</span>
                 </label>
-                <div className="flex gap-2">
-                  {(['Male', 'Female', 'Other'] as const).map((g) => (
-                    <button
-                      key={g}
-                      type="button"
-                      onClick={() => setGender(g)}
-                      className={`flex-1 py-1.5 px-3 text-xs border rounded-lg font-medium transition-all ${
-                        gender === g
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
-                      }`}
-                    >
-                      {g}
-                    </button>
-                  ))}
-                </div>
+                <select
+                  value={gender}
+                  onChange={(e) => setGender(e.target.value as 'Male' | 'Female' | 'Other' | '')}
+                  required
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">-- Select Gender --</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Other">Other</option>
+                </select>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
                   Head of Household?
                 </label>
-                <div className="flex gap-2">
-                  {(['Yes', 'No'] as const).map((h) => (
-                    <button
-                      key={h}
-                      type="button"
-                      onClick={() => setHeadOfHH(h)}
-                      className={`flex-1 py-1.5 px-3 text-xs border rounded-lg font-medium transition-all ${
-                        headOfHH === h
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
-                      }`}
-                    >
-                      {h}
-                    </button>
-                  ))}
-                </div>
+                <select
+                  value={headOfHH}
+                  onChange={(e) => setHeadOfHH(e.target.value as 'Yes' | 'No' | '')}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">-- Select --</option>
+                  <option value="Yes">Yes</option>
+                  <option value="No">No</option>
+                </select>
               </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <ManagedDropdown
-                fieldKey="cluster_name"
-                label="Cluster Name"
-                value={cluster}
-                onChange={setCluster}
-                defaultOptions={allClusters}
-                placeholder="Select Cluster"
-                accentRingClass="focus:ring-emerald-500"
-              />
-
-              <ManagedDropdown
-                fieldKey="gram_panchayat"
-                label="Gram Panchayat (GP)"
-                value={gramPanchayat}
-                onChange={setGramPanchayat}
-                defaultOptions={
-                  allGramPanchayats.length > 0
-                    ? allGramPanchayats
-                    : allVillages.map((v) => `${v} GP`)
-                }
-                placeholder="Select Gram Panchayat"
-                accentRingClass="focus:ring-emerald-500"
-              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

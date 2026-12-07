@@ -507,7 +507,7 @@ export function ProjectGeoLinkSelector({
           <span>Project &amp; Geography Selection</span>
         </div>
         <span className="text-[10px] text-slate-500">
-          Organization &rarr; Project &rarr; District &rarr; Tehsil &rarr; Block &rarr; Cluster &rarr; GP &rarr; Village
+          Organization &rarr; Project &rarr; State &rarr; District &rarr; Tehsil &rarr; Block &rarr; Cluster &rarr; GP &rarr; Village
         </span>
       </div>
 

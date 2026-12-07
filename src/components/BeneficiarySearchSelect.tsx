@@ -193,7 +193,7 @@ export default function BeneficiarySearchSelect({
               <AlertCircle className="w-4 h-4 text-amber-500 mx-auto" />
               <p className="font-semibold">No matching Master Beneficiary found.</p>
               <p className="text-[11px] text-slate-500">
-                Please register the farmer in <strong>Farmer Catalog (Beneficiary Master)</strong> first.
+                Please register the farmer in <strong>Beneficiary Register</strong> first.
               </p>
             </div>
           )}

@@ -83,6 +83,7 @@
         "action": { "type": "string", "minLength": 1, "maxLength": 80 },
         "resourceType": { "type": "string", "minLength": 1, "maxLength": 80 },
         "resourceId": { "type": "string", "maxLength": 200 },
+        "projectId": { "type": "string", "maxLength": 128 },
         "village": { "type": "string", "maxLength": 120 },
         "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
         "ownerAdminUid": { "type": "string", "maxLength": 128 },

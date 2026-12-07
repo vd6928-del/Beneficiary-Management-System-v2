@@ -901,30 +901,66 @@ export async function listUsersForTenant(ownerAdminUid: string): Promise<DbUser[
 export async function listUsersForActor(actor: DbUser): Promise<DbUser[]> {
   const tenantUid = resolveTenantAdminUid(actor);
   const actorOrgIds = getEffectiveAssignedOrgIds(actor);
-  const actorProjectIds = actor.assignedProjectIds || [];
+  const actorProjectIds = Array.from(
+    new Set((actor.assignedProjectIds || []).map((pid) => pid.trim()).filter(Boolean))
+  );
 
-  if (
-    actor.role === 'team_member' &&
-    (actor.canCreateFieldWorkers || actor.canAssignVillagesToFieldWorkers)
-  ) {
-    const docs = await fetchFirestoreDocuments('users', {
-      filters: [
-        { field: 'ownerAdminUid', op: '==', value: tenantUid },
-        { field: 'role', op: '==', value: 'field_worker' },
-      ],
-      orderByField: 'createdAt',
-      orderDirection: 'desc',
-    });
-    return docs
-      .map((d) => serializeUser(d.id, d.data))
-      .filter((u) => {
-        if (u.role !== 'field_worker') return false;
-        if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(u))) return false;
-        if (actorProjectIds.length > 0 && u.assignedProjectIds && u.assignedProjectIds.length > 0) {
-          return u.assignedProjectIds.some((pid) => actorProjectIds.includes(pid));
+  if (actor.role === 'team_member') {
+    const canManageFw = Boolean(
+      actor.canCreateFieldWorkers || actor.canAssignVillagesToFieldWorkers
+    );
+    const mergedMap = new Map<string, DbUser>();
+    mergedMap.set(actor.id, actor);
+
+    if (actorProjectIds.length > 0) {
+      const chunks: string[][] = [];
+      for (let i = 0; i < actorProjectIds.length; i += 10) {
+        chunks.push(actorProjectIds.slice(i, i + 10));
+      }
+      const chunkResults = await Promise.all(
+        chunks.map((chunk) =>
+          fetchFirestoreDocuments('users', {
+            filters: [
+              { field: 'ownerAdminUid', op: '==', value: tenantUid },
+              { field: 'assignedProjectIds', op: 'array-contains-any', value: chunk },
+            ],
+            orderByField: 'createdAt',
+            orderDirection: 'desc',
+          })
+        )
+      );
+      for (const docs of chunkResults) {
+        for (const d of docs) {
+          const u = serializeUser(d.id, d.data);
+          if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(u))) continue;
+          mergedMap.set(u.id, u);
         }
-        return true;
+      }
+    }
+
+    if (canManageFw) {
+      const fwDocs = await fetchFirestoreDocuments('users', {
+        filters: [
+          { field: 'ownerAdminUid', op: '==', value: tenantUid },
+          { field: 'role', op: '==', value: 'field_worker' },
+        ],
+        orderByField: 'createdAt',
+        orderDirection: 'desc',
       });
+      for (const d of fwDocs) {
+        const u = serializeUser(d.id, d.data);
+        if (u.role !== 'field_worker') continue;
+        if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(u))) continue;
+        if (actorProjectIds.length > 0 && u.assignedProjectIds && u.assignedProjectIds.length > 0) {
+          if (!u.assignedProjectIds.some((pid) => actorProjectIds.includes(pid))) continue;
+        }
+        mergedMap.set(u.id, u);
+      }
+    }
+
+    return Array.from(mergedMap.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
   }
 
   if (
@@ -1008,30 +1044,67 @@ export async function listInvitationsForActor(actor: DbUser): Promise<RoleInvita
     });
   }
 
-  if (
-    actor.role === 'team_member' &&
-    (actor.canCreateFieldWorkers || actor.canAssignVillagesToFieldWorkers)
-  ) {
-    const docs = await fetchFirestoreDocuments('role_invitations', {
-      filters: [
-        { field: 'ownerAdminUid', op: '==', value: tenantUid },
-        { field: 'role', op: '==', value: 'field_worker' },
-      ],
-      orderByField: 'createdAt',
-      orderDirection: 'desc',
-    });
-    const list = docs.map((d) => serializeInvitation(d.id, d.data));
-    return list.filter((inv) => {
-      if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(inv))) return false;
-      if (
-        actorProjectIds.length > 0 &&
-        inv.assignedProjectIds &&
-        inv.assignedProjectIds.length > 0
-      ) {
-        return inv.assignedProjectIds.some((pid) => actorProjectIds.includes(pid));
+  if (actor.role === 'team_member') {
+    const canManageFw = Boolean(
+      actor.canCreateFieldWorkers || actor.canAssignVillagesToFieldWorkers
+    );
+    const cleanProjectIds = Array.from(
+      new Set(actorProjectIds.map((pid) => pid.trim()).filter(Boolean))
+    );
+    const mergedMap = new Map<string, RoleInvitation>();
+
+    if (cleanProjectIds.length > 0) {
+      const chunks: string[][] = [];
+      for (let i = 0; i < cleanProjectIds.length; i += 10) {
+        chunks.push(cleanProjectIds.slice(i, i + 10));
       }
-      return true;
-    });
+      const chunkResults = await Promise.all(
+        chunks.map((chunk) =>
+          fetchFirestoreDocuments('role_invitations', {
+            filters: [
+              { field: 'ownerAdminUid', op: '==', value: tenantUid },
+              { field: 'assignedProjectIds', op: 'array-contains-any', value: chunk },
+            ],
+            orderByField: 'createdAt',
+            orderDirection: 'desc',
+          })
+        )
+      );
+      for (const docs of chunkResults) {
+        for (const d of docs) {
+          const inv = serializeInvitation(d.id, d.data);
+          if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(inv))) continue;
+          mergedMap.set(inv.id, inv);
+        }
+      }
+    }
+
+    if (canManageFw) {
+      const docs = await fetchFirestoreDocuments('role_invitations', {
+        filters: [
+          { field: 'ownerAdminUid', op: '==', value: tenantUid },
+          { field: 'role', op: '==', value: 'field_worker' },
+        ],
+        orderByField: 'createdAt',
+        orderDirection: 'desc',
+      });
+      for (const d of docs) {
+        const inv = serializeInvitation(d.id, d.data);
+        if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(inv))) continue;
+        if (
+          cleanProjectIds.length > 0 &&
+          inv.assignedProjectIds &&
+          inv.assignedProjectIds.length > 0
+        ) {
+          if (!inv.assignedProjectIds.some((pid) => cleanProjectIds.includes(pid))) continue;
+        }
+        mergedMap.set(inv.id, inv);
+      }
+    }
+
+    return Array.from(mergedMap.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
   }
 
   return [];
@@ -1900,12 +1973,17 @@ export async function recordAuditLog(params: {
   action: string;
   resourceType: string;
   resourceId?: string | null;
+  projectId?: string | null;
   village?: string | null;
   summary: string;
   ownerAdminUid?: string;
 }) {
   try {
     const tenantUid = sanitizeDocId(params.ownerAdminUid || params.actorUid);
+    const cleanProjectId =
+      params.projectId && String(params.projectId).trim() && params.projectId !== 'ALL'
+        ? String(params.projectId).trim().slice(0, 128)
+        : null;
     await addFirestoreDocument(
       'audit_logs',
       {
@@ -1915,6 +1993,7 @@ export async function recordAuditLog(params: {
         action: params.action.trim().slice(0, 80),
         resourceType: params.resourceType.trim().slice(0, 80),
         resourceId: params.resourceId ? String(params.resourceId).slice(0, 200) : null,
+        projectId: cleanProjectId,
         village: params.village ? String(params.village).slice(0, 120) : null,
         summary: params.summary.trim().slice(0, 500),
         ownerAdminUid: tenantUid,
@@ -1925,6 +2004,25 @@ export async function recordAuditLog(params: {
     // Audit log failure should never crash the primary user workflow
     console.error('Failed to write audit log:', error);
   }
+}
+
+function serializeAuditLog(id: string, row: Record<string, any>): AuditLogEntry {
+  return {
+    id,
+    actorUid: String(row.actorUid || ''),
+    actorEmail: String(row.actorEmail || ''),
+    actorRole: (isValidSecurityRole(row.actorRole)
+      ? row.actorRole
+      : 'field_worker') as SecurityRole,
+    action: String(row.action || ''),
+    resourceType: String(row.resourceType || ''),
+    resourceId: typeof row.resourceId === 'string' ? row.resourceId : null,
+    projectId: typeof row.projectId === 'string' ? row.projectId : null,
+    village: typeof row.village === 'string' ? row.village : null,
+    summary: String(row.summary || ''),
+    ownerAdminUid: typeof row.ownerAdminUid === 'string' ? row.ownerAdminUid : undefined,
+    createdAt: toIsoString(row.createdAt),
+  };
 }
 
 export async function listAuditLogs(
@@ -1938,19 +2036,69 @@ export async function listAuditLogs(
     orderDirection: 'desc',
     maxResults: limitCount,
   });
-  return docs.map(({ id, data: row }) => ({
-    id,
-    actorUid: String(row.actorUid || ''),
-    actorEmail: String(row.actorEmail || ''),
-    actorRole: (isValidSecurityRole(row.actorRole)
-      ? row.actorRole
-      : 'field_worker') as SecurityRole,
-    action: String(row.action || ''),
-    resourceType: String(row.resourceType || ''),
-    resourceId: typeof row.resourceId === 'string' ? row.resourceId : null,
-    village: typeof row.village === 'string' ? row.village : null,
-    summary: String(row.summary || ''),
-    ownerAdminUid: typeof row.ownerAdminUid === 'string' ? row.ownerAdminUid : undefined,
-    createdAt: toIsoString(row.createdAt),
-  }));
+  return docs.map(({ id, data: row }) => serializeAuditLog(id, row));
+}
+
+export async function listAuditLogsForActor(
+  actor: DbUser,
+  ownerAdminUid: string,
+  limitCount = 100
+): Promise<AuditLogEntry[]> {
+  const tenantUid = sanitizeDocId(ownerAdminUid);
+  if (actor.role === 'admin' || actor.role === 'state_incharge') {
+    return listAuditLogs(tenantUid, limitCount);
+  }
+
+  const actorProjectIds = Array.from(
+    new Set((actor.assignedProjectIds || []).map((pid) => pid.trim()).filter(Boolean))
+  );
+
+  if (actor.role === 'project_manager' && actorProjectIds.length === 0) {
+    return listAuditLogs(tenantUid, limitCount);
+  }
+
+  if (actor.role !== 'project_manager' && actor.role !== 'team_member') {
+    return [];
+  }
+
+  const queryPromises: Array<Promise<Array<{ id: string; data: Record<string, any> }>>> = [];
+
+  for (let i = 0; i < actorProjectIds.length; i += 10) {
+    const chunk = actorProjectIds.slice(i, i + 10);
+    queryPromises.push(
+      fetchFirestoreDocuments('audit_logs', {
+        filters: [
+          { field: 'ownerAdminUid', op: '==', value: tenantUid },
+          { field: 'projectId', op: 'in', value: chunk },
+        ],
+        orderByField: 'createdAt',
+        orderDirection: 'desc',
+        maxResults: limitCount,
+      })
+    );
+  }
+
+  queryPromises.push(
+    fetchFirestoreDocuments('audit_logs', {
+      filters: [
+        { field: 'ownerAdminUid', op: '==', value: tenantUid },
+        { field: 'actorUid', op: '==', value: actor.uid },
+      ],
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
+      maxResults: limitCount,
+    })
+  );
+
+  const batches = await Promise.all(queryPromises);
+  const mergedMap = new Map<string, AuditLogEntry>();
+  for (const docs of batches) {
+    for (const { id, data } of docs) {
+      mergedMap.set(id, serializeAuditLog(id, data));
+    }
+  }
+
+  return Array.from(mergedMap.values())
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, limitCount);
 }

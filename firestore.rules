@@ -956,7 +956,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'actorUid', 'actorEmail', 'actorRole', 'action',
-          'resourceType', 'resourceId', 'village', 'summary',
+          'resourceType', 'resourceId', 'projectId', 'village', 'summary',
           'ownerAdminUid', 'createdAt'
         ]) &&
         data.actorUid == request.auth.uid &&
@@ -965,6 +965,7 @@ service cloud.firestore {
         isBoundedString(data.action, 1, 80) &&
         isBoundedString(data.resourceType, 1, 80) &&
         isOptionalBoundedString(data, 'resourceId', 200) &&
+        isOptionalBoundedString(data, 'projectId', 128) &&
         isOptionalBoundedString(data, 'village', 120) &&
         isBoundedString(data.summary, 1, 500) &&
         isOptionalBoundedString(data, 'ownerAdminUid', 128) &&
@@ -1684,12 +1685,14 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(userId) && (
         userId == request.auth.uid ||
         (isManagerOrAbove() && hasTenantUserScope(existing())) ||
-        (teamMemberCanManageFieldWorkers() && hasTenantUserScope(existing()) && existing().role == 'field_worker' && hasOverlappingUserOrgScope(existing()))
+        (teamMemberCanManageFieldWorkers() && hasTenantUserScope(existing()) && existing().role == 'field_worker' && hasOverlappingUserOrgScope(existing())) ||
+        (isTeamMember() && hasTenantUserScope(existing()) && uHasProjects(userDoc()) && ('assignedProjectIds' in existing()) && existing().assignedProjectIds is list && existing().assignedProjectIds.hasAny(userDoc().assignedProjectIds) && hasOverlappingUserOrgScope(existing()))
       );
       allow list: if isVerifiedUser() && (
         resource.data.uid == request.auth.uid ||
         (isManagerOrAbove() && ('ownerAdminUid' in resource.data) && resource.data.ownerAdminUid == userTenantAdminUid()) ||
-        (teamMemberCanManageFieldWorkers() && ('ownerAdminUid' in resource.data) && resource.data.ownerAdminUid == userTenantAdminUid() && resource.data.role == 'field_worker')
+        (teamMemberCanManageFieldWorkers() && ('ownerAdminUid' in resource.data) && resource.data.ownerAdminUid == userTenantAdminUid() && resource.data.role == 'field_worker') ||
+        (isTeamMember() && ('ownerAdminUid' in resource.data) && resource.data.ownerAdminUid == userTenantAdminUid() && uHasProjects(userDoc()) && ('assignedProjectIds' in resource.data) && resource.data.assignedProjectIds is list && resource.data.assignedProjectIds.hasAny(userDoc().assignedProjectIds))
       );
       allow create: if isVerifiedUser() &&
         isValidId(userId) &&
@@ -1763,14 +1766,16 @@ service cloud.firestore {
           existing().email == request.auth.token.email.lower() ||
           (isAdminOrStateIncharge() && hasTenantInvitationScope(existing())) ||
           (isProjectManager() && hasTenantInvitationScope(existing()) && existing().role in ['team_member', 'field_worker'] && hasOverlappingUserOrgScope(existing())) ||
-          (teamMemberCanManageFieldWorkers() && hasTenantInvitationScope(existing()) && existing().role == 'field_worker' && hasOverlappingUserOrgScope(existing()))
+          (teamMemberCanManageFieldWorkers() && hasTenantInvitationScope(existing()) && existing().role == 'field_worker' && hasOverlappingUserOrgScope(existing())) ||
+          (isTeamMember() && hasTenantInvitationScope(existing()) && uHasProjects(userDoc()) && ('assignedProjectIds' in existing()) && existing().assignedProjectIds is list && existing().assignedProjectIds.hasAny(userDoc().assignedProjectIds) && hasOverlappingUserOrgScope(existing()))
         ))
       );
       allow list: if isVerifiedUser() && (
         resource.data.email == request.auth.token.email.lower() ||
         (isAdminOrStateIncharge() && hasTenantInvitationListScope(resource.data)) ||
         (isProjectManager() && hasTenantInvitationListScope(resource.data) && resource.data.role in ['team_member', 'field_worker']) ||
-        (teamMemberCanManageFieldWorkers() && hasTenantInvitationListScope(resource.data) && resource.data.role == 'field_worker')
+        (teamMemberCanManageFieldWorkers() && hasTenantInvitationListScope(resource.data) && resource.data.role == 'field_worker') ||
+        (isTeamMember() && hasTenantInvitationListScope(resource.data) && uHasProjects(userDoc()) && ('assignedProjectIds' in resource.data) && resource.data.assignedProjectIds is list && resource.data.assignedProjectIds.hasAny(userDoc().assignedProjectIds))
       );
       allow create: if isVerifiedUser() &&
         isValidRoleInvitationId(emailKey) &&
@@ -1797,10 +1802,24 @@ service cloud.firestore {
       );
     }
 
-    // 3. Immutable Audit Logs (Create-only, Admin/State Incharge read within own Admin Tenant)
+    // 3. Immutable Audit Logs (Create-only; Admin/State Incharge full tenant, PM/Team Member assigned project(s) & own entries)
     match /audit_logs/{logId} {
-      allow get: if isVerifiedUser() && isValidId(logId) && isAdminOrStateIncharge() && hasAuditTenantScope(existing());
-      allow list: if isVerifiedUser() && isAdminOrStateIncharge() && hasAuditTenantListScope(resource.data);
+      allow get: if isVerifiedUser() && isValidId(logId) && (
+        (isAdminOrStateIncharge() && hasAuditTenantScope(existing())) ||
+        ((isProjectManager() || isTeamMember()) && hasAuditTenantScope(existing()) && (
+          existing().actorUid == request.auth.uid ||
+          (isProjectManager() && !uHasProjects(userDoc())) ||
+          (uHasProjects(userDoc()) && ('projectId' in existing()) && existing().projectId is string && existing().projectId in userDoc().assignedProjectIds)
+        ))
+      );
+      allow list: if isVerifiedUser() && (
+        (isAdminOrStateIncharge() && hasAuditTenantListScope(resource.data)) ||
+        ((isProjectManager() || isTeamMember()) && ('ownerAdminUid' in resource.data) && resource.data.ownerAdminUid == userTenantAdminUid() && (
+          resource.data.actorUid == request.auth.uid ||
+          (isProjectManager() && !uHasProjects(userDoc())) ||
+          (uHasProjects(userDoc()) && ('projectId' in resource.data) && resource.data.projectId in userDoc().assignedProjectIds)
+        ))
+      );
       allow create: if isVerifiedUser() &&
         isValidId(logId) &&
         isValidAuditLog(incoming()) &&
@@ -2455,14 +2474,14 @@ service cloud.firestore {
           canAccessParentProject(projectId);
       }
 
-      // Pillar 1 Master Gate: Team subcollection (contains staff emails -> restricted to Manager+ or delegated L2.1 Team Member in own tenant)
+      // Pillar 1 Master Gate: Team subcollection (contains staff emails -> restricted to Manager+ or L2.1 Team Member in assigned project within own tenant)
       match /team/{memberId} {
         allow get: if isVerifiedUser() && isValidId(projectId) && isValidId(memberId) &&
-          (isManagerOrAbove() || teamMemberCanManageFieldWorkers()) &&
+          (isManagerOrAbove() || isTeamMember()) &&
           isAssignedProject(projectId) &&
           canAccessParentProject(projectId);
         allow list: if isVerifiedUser() && isValidId(projectId) &&
-          (isManagerOrAbove() || teamMemberCanManageFieldWorkers()) &&
+          (isManagerOrAbove() || isTeamMember()) &&
           resource.data.projectId == projectId &&
           isAssignedProject(projectId) &&
           canAccessParentProject(projectId);

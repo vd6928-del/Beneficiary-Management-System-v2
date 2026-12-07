@@ -57,7 +57,7 @@ import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
   deleteRoleInvitationById,
   inviteOrUpdateUserRole,
-  listAuditLogs,
+  listAuditLogsForActor,
   listInvitationsForActor,
   listUsersForActor,
   recordAuditLog,
@@ -155,6 +155,7 @@ export default function SecurityAccessPanel({
   const canManageFieldWorkers = Boolean(permissions?.canManageFieldWorkers);
   const isPmScopedMode = profile?.role === 'project_manager';
   const isStateInchargeMode = profile?.role === 'state_incharge';
+  const isTeamMemberMode = profile?.role === 'team_member';
   const isTeamMemberDelegatedMode = Boolean(
     profile?.role === 'team_member' &&
       (profile.canCreateFieldWorkers || profile.canAssignVillagesToFieldWorkers)
@@ -164,7 +165,7 @@ export default function SecurityAccessPanel({
       !profile.canCreateFieldWorkers &&
       profile.canAssignVillagesToFieldWorkers
   );
-  const isProjectScopedActor = isPmScopedMode || isTeamMemberDelegatedMode;
+  const isProjectScopedActor = isPmScopedMode || isTeamMemberMode;
   const actorOrgIds = useMemo(
     () => (profile ? getEffectiveAssignedOrgIds(profile) : []),
     [profile]
@@ -184,7 +185,9 @@ export default function SecurityAccessPanel({
         profile.role === 'state_incharge' ||
         profile.role === 'project_manager')
   );
-  const canViewAuditLogs = Boolean(permissions?.canViewAuditLogs);
+  const canViewAuditLogs = Boolean(
+    permissions?.canViewAuditLogs || permissions?.canViewProjectAuditAndTeam
+  );
   const tenantAdminUid = profile ? resolveTenantAdminUid(profile) : '';
 
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -338,7 +341,7 @@ export default function SecurityAccessPanel({
         listUsersForActor(profile),
         listInvitationsForActor(profile),
         canViewAuditLogs
-          ? listAuditLogs(tenantAdminUid, 100)
+          ? listAuditLogsForActor(profile, tenantAdminUid, 100)
           : Promise.resolve([] as AuditLogEntry[]),
       ]);
       setUsers(userList);
@@ -1319,6 +1322,7 @@ export default function SecurityAccessPanel({
         actorEmail: profile.email,
         actorRole: profile.role,
         ownerAdminUid: tenantAdminUid,
+        projectId: effectiveProjectIds.length === 1 ? effectiveProjectIds[0] : null,
         action: 'INVITE_USER',
         resourceType: 'user_security',
         resourceId: normalizedEmail,
@@ -1613,6 +1617,7 @@ export default function SecurityAccessPanel({
         actorEmail: profile.email,
         actorRole: profile.role,
         ownerAdminUid: tenantAdminUid,
+        projectId: effectiveProjectIds.length === 1 ? effectiveProjectIds[0] : null,
         action: 'ROLE_CHANGE',
         resourceType: 'user_security',
         resourceId: updated.id,
@@ -1745,6 +1750,7 @@ export default function SecurityAccessPanel({
         actorEmail: profile.email,
         actorRole: profile.role,
         ownerAdminUid: tenantAdminUid,
+        projectId: effectiveProjectIds.length === 1 ? effectiveProjectIds[0] : null,
         action: 'ROLE_CHANGE',
         resourceType: 'user_security',
         resourceId: inv.email,
@@ -1887,6 +1893,8 @@ export default function SecurityAccessPanel({
         actorEmail: profile.email,
         actorRole: profile.role,
         ownerAdminUid: tenantAdminUid,
+        projectId:
+          entry.assignedProjectIds.length === 1 ? entry.assignedProjectIds[0] : null,
         action: 'ROLE_CHANGE',
         resourceType: 'user_security',
         resourceId: entry.email,
@@ -2393,7 +2401,9 @@ export default function SecurityAccessPanel({
                 </span>
               </div>
               <span className="text-[11px] text-slate-500">
-                Click Edit Access to update roles/forms/villages, or Unassign to clear assignments
+                {canAssignMembers
+                  ? 'Click Edit Access to update roles/forms/villages, or Unassign to clear assignments'
+                  : 'Assigned project team members (read-only directory)'}
               </span>
             </div>
 
@@ -3620,22 +3630,26 @@ export default function SecurityAccessPanel({
             <h2 className="text-lg font-bold text-slate-900">
               {isTeamMemberDelegatedMode
                 ? 'Field Worker Management (Delegated L2.1 Access)'
-                : isPmScopedMode
-                  ? 'Team Members (Level 2.1) & Field Workers Management'
-                  : isStateInchargeMode
-                    ? 'State Team Members & Role Assignment'
-                    : 'Security Levels, Team Members (L2.1) & Access Control'}
+                : isTeamMemberMode
+                  ? 'Assigned Project Team & Audit Logs'
+                  : isPmScopedMode
+                    ? 'Team Members (Level 2.1) & Field Workers Management'
+                    : isStateInchargeMode
+                      ? 'State Team Members & Role Assignment'
+                      : 'Security Levels & Access Control'}
             </h2>
             <p className="text-xs text-slate-500 mt-1">
               {isTeamMemberDelegatedMode
                 ? isTeamMemberVillagesOnlyMode
                   ? 'Your Project Manager has delegated village assignment rights for Field Workers in your assigned project(s).'
                   : 'Create Field Workers and assign editable villages for your assigned project(s) under delegated Level 2.1 permissions.'
-                : isPmScopedMode
-                  ? 'Create Team Members (Level 2.1) with granular theme/form View, Edit/Fill, Hide, Temp Form & Field Worker delegation checkboxes, or create Field Workers with multi-village scope.'
-                  : isStateInchargeMode
-                    ? 'Create Team Members and assign State Incharge, Project Manager, Team Member (Level 2.1), or Field Worker roles with custom forms, themes, and access controls.'
-                    : 'Create Team Members and assign roles across Admin (L4), State Incharge (L3), Project Manager (L2), Team Member (L2.1), and Field Worker (L1) with Organization/Project isolation.'}
+                : isTeamMemberMode
+                  ? 'View your assigned project team directory, security capability matrix, and assigned project audit logs.'
+                  : isPmScopedMode
+                    ? 'Create Team Members (Level 2.1) with granular theme/form View, Edit/Fill, Hide, Temp Form & Field Worker delegation checkboxes, or create Field Workers with multi-village scope.'
+                    : isStateInchargeMode
+                      ? 'Create Team Members and assign State Incharge, Project Manager, Team Member (Level 2.1), or Field Worker roles with custom forms, themes, and access controls.'
+                      : 'Create Team Members and assign roles across Admin (L4), State Incharge (L3), Project Manager (L2), Team Member (L2.1), and Field Worker (L1) with Organization/Project isolation.'}
             </p>
           </div>
         </div>
@@ -3722,9 +3736,11 @@ export default function SecurityAccessPanel({
           <Users className="w-3.5 h-3.5" />
           {isTeamMemberDelegatedMode
             ? `Field Workers (${users.length})`
-            : isPmScopedMode
-              ? `Team Members & Field Workers (${users.length})`
-              : `Team & Role Assignments (${users.length})`}
+            : isTeamMemberMode
+              ? `Assigned Project Team (${users.length})`
+              : isPmScopedMode
+                ? `Team Members & Field Workers (${users.length})`
+                : `Team & Role Assignments (${users.length})`}
         </button>
 
         {canManageWorkAssignmentTab && (
@@ -4507,7 +4523,7 @@ export default function SecurityAccessPanel({
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
           <div className="p-5 border-b border-slate-100">
             <h3 className="text-sm font-bold text-slate-900">
-              5-Tier Security Capability Matrix (Including Level 2.1 Team Member)
+              5-Tier Security Capability Matrix
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Every permission below is enforced directly by Firebase Cloud Firestore Security Rules. Level 2.1 Team Member capabilities marked &quot;By Table&quot; are controlled per member via the Project Manager&apos;s Work Assignment Table.
@@ -4602,6 +4618,11 @@ export default function SecurityAccessPanel({
                     l21Configurable: false,
                   },
                   {
+                    label: 'View Assigned Project Audit Logs & Team Directory',
+                    key: 'canViewProjectAuditAndTeam' as const,
+                    l21Configurable: false,
+                  },
+                  {
                     label: 'Assign Project Managers & Modify Any User Security Level',
                     key: 'canManageUsers' as const,
                     l21Configurable: false,
@@ -4655,7 +4676,9 @@ export default function SecurityAccessPanel({
               Recent Security &amp; Data Audit Trail
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Immutable Cloud Firestore audit record of data changes and security level updates.
+              {isPmScopedMode || isTeamMemberMode
+                ? 'Immutable Cloud Firestore audit record for your assigned project(s) and actions.'
+                : 'Immutable Cloud Firestore audit record of data changes and security level updates.'}
             </p>
           </div>
           {auditLogs.length === 0 ? (

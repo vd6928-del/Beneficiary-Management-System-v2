@@ -67,7 +67,7 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
 };
 
 export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
-  beneficiaries: 'Farmer Catalog',
+  beneficiaries: 'Beneficiary Register',
   activities: 'Form 1: CRA Activities',
   trainings: 'Form 2: Trainings & Meetings',
   nutritionLogs: 'Form 3: Health & Nutrition',

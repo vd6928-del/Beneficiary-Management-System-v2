@@ -1230,6 +1230,12 @@ export default function App() {
         actorEmail: profile.email,
         actorRole: profile.role,
         ownerAdminUid: tenantAdminUid,
+        projectId:
+          String(
+            (created as any).projectId ||
+              (activeProjectId && activeProjectId !== 'ALL' ? activeProjectId : '') ||
+              ''
+          ) || null,
         action: 'CREATE',
         resourceType: module,
         resourceId: String((created as any).id || ''),
@@ -1289,6 +1295,12 @@ export default function App() {
         actorEmail: profile.email,
         actorRole: profile.role,
         ownerAdminUid: tenantAdminUid,
+        projectId:
+          String(
+            (saved as any).projectId ||
+              (activeProjectId && activeProjectId !== 'ALL' ? activeProjectId : '') ||
+              ''
+          ) || null,
         action: 'UPDATE',
         resourceType: module,
         resourceId: updated.id,
@@ -1338,6 +1350,7 @@ export default function App() {
         actorEmail: profile.email,
         actorRole: profile.role,
         ownerAdminUid: tenantAdminUid,
+        projectId: activeProjectId && activeProjectId !== 'ALL' ? activeProjectId : null,
         action: 'DELETE',
         resourceType: module,
         resourceId: id,
@@ -1671,7 +1684,7 @@ export default function App() {
 
   const tabs = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'directory', label: 'Farmer Catalog', icon: Users },
+    { id: 'directory', label: 'Beneficiary Register', icon: Users },
     { id: 'cra', label: 'CRA Activities', icon: Sprout },
     { id: 'trainings', label: 'Trainings & meets', icon: Users2 },
     { id: 'nutrition', label: 'Health & nutrition', icon: Heart },
@@ -1723,7 +1736,7 @@ export default function App() {
       ? [
           {
             key: 'directory',
-            label: 'Farmer Catalog',
+            label: 'Beneficiary Register',
             icon: Users,
             kind: 'master' as const,
             tabId: 'directory',
@@ -2079,9 +2092,11 @@ export default function App() {
                       <span className="text-[11px] font-medium truncate">
                         {profile.role === 'project_manager'
                           ? 'Team & Field Workers'
-                          : profile.role === 'state_incharge'
-                            ? 'Team & Role Access'
-                            : 'Security & Team Access'}
+                          : profile.role === 'team_member'
+                            ? 'Team Directory & Audit Logs'
+                            : profile.role === 'state_incharge'
+                              ? 'Team & Role Access'
+                              : 'Security & Team Access'}
                       </span>
                     </button>
                   )}
@@ -2329,7 +2344,7 @@ export default function App() {
             </span>
             <h2 className="text-base font-bold text-white truncate">
               {activeTab === 'dashboard' && 'System Dashboard & All Forms Summary'}
-              {activeTab === 'directory' && 'Master Beneficiary Catalog Directory'}
+              {activeTab === 'directory' && 'Beneficiary Register'}
               {activeTab === 'locationDirectory' &&
                 'Location Directory (State, District, Tehsil, Block, Cluster, GP & Village)'}
               {activeTab === 'allRecords' && 'All Forms Tabular Records & Data Explorer'}
