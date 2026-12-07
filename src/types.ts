@@ -7,6 +7,7 @@ import type {
   AccessMode,
   SecurityRole,
   RolePermissions,
+  ScopedRoleAssignment,
   TeamWorkAssignmentRow,
   TeamWorkCapabilities,
   TeamWorkAssignmentPayload,
@@ -16,6 +17,7 @@ export type {
   AccessMode,
   SecurityRole,
   RolePermissions,
+  ScopedRoleAssignment,
   TeamWorkAssignmentRow,
   TeamWorkCapabilities,
   TeamWorkAssignmentPayload,
@@ -70,6 +72,7 @@ export interface UserProfile {
   canCreateFieldWorkers?: boolean;
   canAssignVillagesToFieldWorkers?: boolean;
   workAssignmentRows?: TeamWorkAssignmentRow[];
+  scopedRoleAssignments?: ScopedRoleAssignment[];
   organizationId?: string | null;
   organizationName?: string | null;
   assignedOrganizationIds?: string[];
@@ -100,6 +103,7 @@ export interface RoleInvitation {
   canCreateFieldWorkers?: boolean;
   canAssignVillagesToFieldWorkers?: boolean;
   workAssignmentRows?: TeamWorkAssignmentRow[];
+  scopedRoleAssignments?: ScopedRoleAssignment[];
   organizationId?: string | null;
   organizationName?: string | null;
   assignedOrganizationIds?: string[];

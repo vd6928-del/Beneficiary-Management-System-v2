@@ -30,11 +30,15 @@ import {
 } from '../services/firestoreService';
 import {
   getEffectiveAssignedOrgIds,
+  getHighestRoleFromAssignments,
   hasOverlappingOrgScope,
+  hasRoleInProfileOrScopes,
   isValidAccessMode,
   isValidSecurityRole,
+  sanitizeScopedRoleAssignments,
   sanitizeWorkAssignmentRows,
   type AccessMode,
+  type ScopedRoleAssignment,
   type SecurityRole,
   type TeamWorkAssignmentRow,
 } from '../lib/roles';
@@ -174,12 +178,21 @@ function serializeUser(id: string, data: Record<string, any>): DbUser {
     typeof data.organizationId === 'string' && data.organizationId.trim()
       ? data.organizationId.trim()
       : null;
+  const scopedRoleAssignments = Array.isArray(data.scopedRoleAssignments)
+    ? sanitizeScopedRoleAssignments(data.scopedRoleAssignments)
+    : [];
+  const hasTeamMemberRole = hasRoleInProfileOrScopes(
+    safeRole,
+    'team_member',
+    scopedRoleAssignments
+  );
   const assignedOrganizationIds =
     safeRole === 'admin'
       ? []
       : sanitizeOrganizationIds([
           ...(Array.isArray(data.assignedOrganizationIds) ? data.assignedOrganizationIds : []),
           ...(legacyOrgId ? [legacyOrgId] : []),
+          ...scopedRoleAssignments.map((a) => a.organizationId).filter(Boolean),
         ]);
   const primaryOrgId =
     safeRole === 'admin' ? null : legacyOrgId || assignedOrganizationIds[0] || null;
@@ -232,18 +245,16 @@ function serializeUser(id: string, data: Record<string, any>): DbUser {
         : Array.isArray(data.hiddenForms)
           ? sanitizeFormsList(data.hiddenForms)
           : [],
-    canCreateTempForms:
-      safeRole === 'team_member' ? Boolean(data.canCreateTempForms) : false,
-    canCreateFieldWorkers:
-      safeRole === 'team_member' ? Boolean(data.canCreateFieldWorkers) : false,
-    canAssignVillagesToFieldWorkers:
-      safeRole === 'team_member'
-        ? Boolean(data.canAssignVillagesToFieldWorkers)
-        : false,
+    canCreateTempForms: hasTeamMemberRole ? Boolean(data.canCreateTempForms) : false,
+    canCreateFieldWorkers: hasTeamMemberRole ? Boolean(data.canCreateFieldWorkers) : false,
+    canAssignVillagesToFieldWorkers: hasTeamMemberRole
+      ? Boolean(data.canAssignVillagesToFieldWorkers)
+      : false,
     workAssignmentRows:
-      safeRole === 'team_member' && Array.isArray(data.workAssignmentRows)
+      hasTeamMemberRole && Array.isArray(data.workAssignmentRows)
         ? sanitizeWorkAssignmentRows(data.workAssignmentRows)
         : [],
+    scopedRoleAssignments,
     organizationId: primaryOrgId,
     organizationName:
       primaryOrgId && typeof data.organizationName === 'string' && data.organizationName.trim()
@@ -251,8 +262,11 @@ function serializeUser(id: string, data: Record<string, any>): DbUser {
         : null,
     assignedOrganizationIds,
     assignedProjectIds: Array.isArray(data.assignedProjectIds)
-      ? sanitizeProjectIds(data.assignedProjectIds)
-      : [],
+      ? sanitizeProjectIds([
+          ...data.assignedProjectIds,
+          ...scopedRoleAssignments.map((a) => a.projectId).filter(Boolean),
+        ])
+      : sanitizeProjectIds(scopedRoleAssignments.map((a) => a.projectId).filter(Boolean)),
     stateName: typeof data.stateName === 'string' ? data.stateName : '',
     districtName: typeof data.districtName === 'string' ? data.districtName : '',
     assignedVillages: Array.isArray(data.assignedVillages)
@@ -276,6 +290,14 @@ function serializeInvitation(id: string, data: Record<string, any>): RoleInvitat
   const safeRole: SecurityRole = isValidSecurityRole(data.role)
     ? data.role
     : 'field_worker';
+  const scopedRoleAssignments = Array.isArray(data.scopedRoleAssignments)
+    ? sanitizeScopedRoleAssignments(data.scopedRoleAssignments)
+    : [];
+  const hasTeamMemberRole = hasRoleInProfileOrScopes(
+    safeRole,
+    'team_member',
+    scopedRoleAssignments
+  );
   return {
     id,
     email: String(data.email || ''),
@@ -312,18 +334,16 @@ function serializeInvitation(id: string, data: Record<string, any>): RoleInvitat
         : Array.isArray(data.hiddenForms)
           ? sanitizeFormsList(data.hiddenForms)
           : [],
-    canCreateTempForms:
-      safeRole === 'team_member' ? Boolean(data.canCreateTempForms) : false,
-    canCreateFieldWorkers:
-      safeRole === 'team_member' ? Boolean(data.canCreateFieldWorkers) : false,
-    canAssignVillagesToFieldWorkers:
-      safeRole === 'team_member'
-        ? Boolean(data.canAssignVillagesToFieldWorkers)
-        : false,
+    canCreateTempForms: hasTeamMemberRole ? Boolean(data.canCreateTempForms) : false,
+    canCreateFieldWorkers: hasTeamMemberRole ? Boolean(data.canCreateFieldWorkers) : false,
+    canAssignVillagesToFieldWorkers: hasTeamMemberRole
+      ? Boolean(data.canAssignVillagesToFieldWorkers)
+      : false,
     workAssignmentRows:
-      safeRole === 'team_member' && Array.isArray(data.workAssignmentRows)
+      hasTeamMemberRole && Array.isArray(data.workAssignmentRows)
         ? sanitizeWorkAssignmentRows(data.workAssignmentRows)
         : [],
+    scopedRoleAssignments,
     organizationId:
       safeRole === 'admin'
         ? null
@@ -331,7 +351,7 @@ function serializeInvitation(id: string, data: Record<string, any>): RoleInvitat
           ? data.organizationId.trim()
           : Array.isArray(data.assignedOrganizationIds) && data.assignedOrganizationIds[0]
             ? String(data.assignedOrganizationIds[0]).trim()
-            : null,
+            : scopedRoleAssignments.find((a) => a.organizationId)?.organizationId || null,
     organizationName:
       safeRole === 'admin'
         ? null
@@ -346,10 +366,14 @@ function serializeInvitation(id: string, data: Record<string, any>): RoleInvitat
             ...(typeof data.organizationId === 'string' && data.organizationId.trim()
               ? [data.organizationId.trim()]
               : []),
+            ...scopedRoleAssignments.map((a) => a.organizationId).filter(Boolean),
           ]),
     assignedProjectIds: Array.isArray(data.assignedProjectIds)
-      ? sanitizeProjectIds(data.assignedProjectIds)
-      : [],
+      ? sanitizeProjectIds([
+          ...data.assignedProjectIds,
+          ...scopedRoleAssignments.map((a) => a.projectId).filter(Boolean),
+        ])
+      : sanitizeProjectIds(scopedRoleAssignments.map((a) => a.projectId).filter(Boolean)),
     stateName: String(data.stateName || 'Madhya Pradesh'),
     districtName: String(data.districtName || 'Mandla'),
     assignedVillages: Array.isArray(data.assignedVillages)
@@ -376,12 +400,111 @@ export async function getUserProfileByUid(uidInput: string): Promise<DbUser | nu
   }
 }
 
-export async function getRoleInvitationForEmail(
+export function tenantInvitationDocId(
+  ownerAdminUid: string,
   email: string
+): string {
+  return `${sanitizeDocId(ownerAdminUid)}__${emailToDocId(email)}`;
+}
+
+async function resolveTenantInvitationRef(
+  tenantUid: string,
+  normalizedEmail: string
+): Promise<{
+  invRef: ReturnType<typeof doc>;
+  invExists: boolean;
+  existingInv: RoleInvitation | null;
+}> {
+  const emailKey = emailToDocId(normalizedEmail);
+  const scopedRef = doc(db, 'role_invitations', tenantInvitationDocId(tenantUid, normalizedEmail));
+  const legacyRef = doc(db, 'role_invitations', emailKey);
+
+  try {
+    const scopedSnap = await getDoc(scopedRef);
+    if (scopedSnap.exists()) {
+      return {
+        invRef: scopedRef,
+        invExists: true,
+        existingInv: serializeInvitation(scopedSnap.id, scopedSnap.data()),
+      };
+    }
+  } catch (err: any) {
+    if (err?.code !== 'permission-denied') {
+      throw err;
+    }
+  }
+
+  try {
+    const legacySnap = await getDoc(legacyRef);
+    if (legacySnap.exists()) {
+      return {
+        invRef: legacyRef,
+        invExists: true,
+        existingInv: serializeInvitation(legacySnap.id, legacySnap.data()),
+      };
+    }
+    return { invRef: legacyRef, invExists: false, existingInv: null };
+  } catch (invErr: any) {
+    if (invErr?.code === 'permission-denied') {
+      // Legacy doc belongs to another Administrator workspace (or another restricted scope).
+      // Store this workspace's assignment under its isolated tenant-scoped invitation doc ID.
+      return { invRef: scopedRef, invExists: false, existingInv: null };
+    }
+    throw invErr;
+  }
+}
+
+export async function getRoleInvitationForEmail(
+  email: string,
+  preferredOwnerAdminUid?: string | null
 ): Promise<RoleInvitation | null> {
   const normalizedEmail = email.trim().toLowerCase();
   if (!normalizedEmail) return null;
   const emailKey = emailToDocId(normalizedEmail);
+
+  try {
+    const q = query(
+      collection(db, 'role_invitations'),
+      where('email', '==', normalizedEmail),
+      limit(10)
+    );
+    const snap = await getDocs(q);
+    if (!snap.empty) {
+      const items = snap.docs
+        .map((d) => serializeInvitation(d.id, d.data()))
+        .filter((inv) => inv.email.trim().toLowerCase() === normalizedEmail);
+      if (preferredOwnerAdminUid) {
+        const cleanPref = sanitizeDocId(preferredOwnerAdminUid);
+        const preferred = items.find(
+          (inv) => (inv.ownerAdminUid || inv.invitedByUid) === cleanPref
+        );
+        if (preferred) return preferred;
+      }
+      if (items.length > 0) {
+        items.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        return items[0];
+      }
+    }
+  } catch {
+    // Fall back to direct document lookup
+  }
+
+  if (preferredOwnerAdminUid) {
+    try {
+      const scopedSnap = await getDoc(
+        doc(db, 'role_invitations', tenantInvitationDocId(preferredOwnerAdminUid, normalizedEmail))
+      );
+      if (scopedSnap.exists()) {
+        const invData = scopedSnap.data();
+        if (String(invData.email || '').trim().toLowerCase() === normalizedEmail) {
+          return serializeInvitation(scopedSnap.id, invData);
+        }
+      }
+    } catch {
+      // Ignore and try legacy doc
+    }
+  }
+
   const invRef = doc(db, 'role_invitations', emailKey);
   try {
     const invSnap = await getDoc(invRef);
@@ -429,7 +552,10 @@ export async function touchUserLogin(params: {
       if (existingData.role === 'admin' && existingData.activeAccountMode !== 'assigned_role') {
         loginUpdate.ownerAdminUid = uid;
       } else {
-        const inv = await getRoleInvitationForEmail(normalizedEmail);
+        const inv = await getRoleInvitationForEmail(
+          normalizedEmail,
+          existingData.ownerAdminUid || null
+        );
         if (inv) {
           const derivedOwner = inv.ownerAdminUid || inv.invitedByUid;
           if (derivedOwner) {
@@ -503,6 +629,7 @@ export async function createOrActivateOwnAdminAccount(params: {
         canCreateFieldWorkers: false,
         canAssignVillagesToFieldWorkers: false,
         workAssignmentRows: [],
+        scopedRoleAssignments: [],
         organizationId: null,
         organizationName: null,
         assignedOrganizationIds: [],
@@ -536,6 +663,7 @@ export async function createOrActivateOwnAdminAccount(params: {
       canCreateFieldWorkers: false,
       canAssignVillagesToFieldWorkers: false,
       workAssignmentRows: [],
+      scopedRoleAssignments: [],
       organizationId: null,
       organizationName: null,
       assignedOrganizationIds: [],
@@ -580,13 +708,16 @@ export async function createOrActivateAssignedRoleAccount(params: {
   const viewForms = role === 'admin' ? [] : sanitizeFormsList(inv.viewForms ?? []);
   const editForms = role === 'admin' ? [] : sanitizeFormsList(inv.editForms ?? []);
   const hiddenForms = role === 'admin' ? [] : sanitizeFormsList(inv.hiddenForms ?? []);
-  const canCreateTempForms = role === 'team_member' ? Boolean(inv.canCreateTempForms) : false;
-  const canCreateFieldWorkers =
-    role === 'team_member' ? Boolean(inv.canCreateFieldWorkers) : false;
-  const canAssignVillagesToFieldWorkers =
-    role === 'team_member' ? Boolean(inv.canAssignVillagesToFieldWorkers) : false;
-  const workAssignmentRows =
-    role === 'team_member' ? sanitizeWorkAssignmentRows(inv.workAssignmentRows ?? []) : [];
+  const scopedRoleAssignments = sanitizeScopedRoleAssignments(inv.scopedRoleAssignments ?? []);
+  const hasTeamMemberRole = hasRoleInProfileOrScopes(role, 'team_member', scopedRoleAssignments);
+  const canCreateTempForms = hasTeamMemberRole ? Boolean(inv.canCreateTempForms) : false;
+  const canCreateFieldWorkers = hasTeamMemberRole ? Boolean(inv.canCreateFieldWorkers) : false;
+  const canAssignVillagesToFieldWorkers = hasTeamMemberRole
+    ? Boolean(inv.canAssignVillagesToFieldWorkers)
+    : false;
+  const workAssignmentRows = hasTeamMemberRole
+    ? sanitizeWorkAssignmentRows(inv.workAssignmentRows ?? [])
+    : [];
   const assignedOrganizationIds =
     role === 'admin'
       ? []
@@ -595,6 +726,7 @@ export async function createOrActivateAssignedRoleAccount(params: {
           ...(typeof inv.organizationId === 'string' && inv.organizationId.trim()
             ? [inv.organizationId.trim()]
             : []),
+          ...scopedRoleAssignments.map((a) => a.organizationId).filter(Boolean),
         ]);
   const organizationId =
     role === 'admin'
@@ -606,7 +738,10 @@ export async function createOrActivateAssignedRoleAccount(params: {
     organizationId && typeof inv.organizationName === 'string' && inv.organizationName.trim()
       ? inv.organizationName.trim().slice(0, 200)
       : null;
-  const assignedProjectIds = sanitizeProjectIds(inv.assignedProjectIds ?? []);
+  const assignedProjectIds = sanitizeProjectIds([
+    ...(inv.assignedProjectIds ?? []),
+    ...scopedRoleAssignments.map((a) => a.projectId).filter(Boolean),
+  ]);
   const assignedVillages = sanitizeVillages(inv.assignedVillages ?? []);
   const resolvedDisplayName = (
     params.displayName?.trim() ||
@@ -655,6 +790,7 @@ export async function createOrActivateAssignedRoleAccount(params: {
         canCreateFieldWorkers,
         canAssignVillagesToFieldWorkers,
         workAssignmentRows,
+        scopedRoleAssignments,
         organizationId,
         organizationName,
         assignedOrganizationIds,
@@ -697,6 +833,7 @@ export async function createOrActivateAssignedRoleAccount(params: {
       canCreateFieldWorkers,
       canAssignVillagesToFieldWorkers,
       workAssignmentRows,
+      scopedRoleAssignments,
       organizationId,
       organizationName,
       assignedOrganizationIds,
@@ -948,6 +1085,7 @@ export async function inviteOrUpdateUserRole(params: {
   canCreateFieldWorkers?: boolean;
   canAssignVillagesToFieldWorkers?: boolean;
   workAssignmentRows?: TeamWorkAssignmentRow[];
+  scopedRoleAssignments?: ScopedRoleAssignment[];
   organizationId?: string | null;
   organizationName?: string | null;
   assignedOrganizationIds?: string[];
@@ -960,10 +1098,20 @@ export async function inviteOrUpdateUserRole(params: {
 }) {
   const normalizedEmail = params.email.trim().toLowerCase();
   const tenantUid = sanitizeDocId(params.ownerAdminUid || params.invitedByUid);
-  const cleanVillages =
-    params.role === 'field_worker' || params.role === 'team_member'
-      ? sanitizeVillages(params.assignedVillages)
-      : [];
+  const cleanScopedRoleAssignments = sanitizeScopedRoleAssignments(
+    params.scopedRoleAssignments ?? []
+  );
+  const hasTeamMemberRole = hasRoleInProfileOrScopes(
+    params.role,
+    'team_member',
+    cleanScopedRoleAssignments
+  );
+  const hasVillageScopedRole =
+    hasTeamMemberRole ||
+    hasRoleInProfileOrScopes(params.role, 'field_worker', cleanScopedRoleAssignments);
+  const cleanVillages = hasVillageScopedRole
+    ? sanitizeVillages(params.assignedVillages)
+    : [];
   const cleanOrgIds =
     params.role === 'admin'
       ? []
@@ -972,6 +1120,7 @@ export async function inviteOrUpdateUserRole(params: {
           ...(params.organizationId && params.organizationId.trim()
             ? [params.organizationId.trim()]
             : []),
+          ...cleanScopedRoleAssignments.map((a) => a.organizationId).filter(Boolean),
         ]);
   const cleanOrgId =
     params.role === 'admin'
@@ -984,7 +1133,10 @@ export async function inviteOrUpdateUserRole(params: {
   const cleanProjectIds =
     params.role === 'admin'
       ? []
-      : sanitizeProjectIds(params.assignedProjectIds ?? []);
+      : sanitizeProjectIds([
+          ...(params.assignedProjectIds ?? []),
+          ...cleanScopedRoleAssignments.map((a) => a.projectId).filter(Boolean),
+        ]);
   const cleanAccessMode: AccessMode =
     params.role === 'admin' ? 'edit' : sanitizeAccessMode(params.accessMode);
   const cleanForms =
@@ -997,36 +1149,26 @@ export async function inviteOrUpdateUserRole(params: {
     params.role === 'admin' ? [] : sanitizeFormsList(params.editForms ?? []);
   const cleanHiddenForms =
     params.role === 'admin' ? [] : sanitizeFormsList(params.hiddenForms ?? []);
-  const cleanCanCreateTempForms =
-    params.role === 'team_member' ? Boolean(params.canCreateTempForms) : false;
-  const cleanCanCreateFieldWorkers =
-    params.role === 'team_member' ? Boolean(params.canCreateFieldWorkers) : false;
-  const cleanCanAssignVillagesToFieldWorkers =
-    params.role === 'team_member'
-      ? Boolean(params.canAssignVillagesToFieldWorkers)
-      : false;
-  const cleanWorkAssignmentRows =
-    params.role === 'team_member'
-      ? sanitizeWorkAssignmentRows(params.workAssignmentRows ?? [])
-      : [];
+  const cleanCanCreateTempForms = hasTeamMemberRole
+    ? Boolean(params.canCreateTempForms)
+    : false;
+  const cleanCanCreateFieldWorkers = hasTeamMemberRole
+    ? Boolean(params.canCreateFieldWorkers)
+    : false;
+  const cleanCanAssignVillagesToFieldWorkers = hasTeamMemberRole
+    ? Boolean(params.canAssignVillagesToFieldWorkers)
+    : false;
+  const cleanWorkAssignmentRows = hasTeamMemberRole
+    ? sanitizeWorkAssignmentRows(params.workAssignmentRows ?? [])
+    : [];
 
   try {
     const existingUser = await findTenantUserByEmail(tenantUid, normalizedEmail);
 
-    const emailKey = emailToDocId(normalizedEmail);
-    const invRef = doc(db, 'role_invitations', emailKey);
-    let invExists = false;
-    try {
-      const invSnap = await getDoc(invRef);
-      invExists = invSnap.exists();
-    } catch (invErr: any) {
-      if (invErr?.code === 'permission-denied') {
-        throw new Error(
-          'This email address already has an active role assignment under another Administrator workspace.'
-        );
-      }
-      throw invErr;
-    }
+    const { invRef, invExists } = await resolveTenantInvitationRef(
+      tenantUid,
+      normalizedEmail
+    );
 
     const invCommon = {
       displayName: params.displayName.trim().slice(0, 160),
@@ -1041,6 +1183,7 @@ export async function inviteOrUpdateUserRole(params: {
       canCreateFieldWorkers: cleanCanCreateFieldWorkers,
       canAssignVillagesToFieldWorkers: cleanCanAssignVillagesToFieldWorkers,
       workAssignmentRows: cleanWorkAssignmentRows,
+      scopedRoleAssignments: cleanScopedRoleAssignments,
       organizationId: cleanOrgId,
       organizationName: cleanOrgName,
       assignedOrganizationIds: cleanOrgIds,
@@ -1097,6 +1240,7 @@ export async function inviteOrUpdateUserRole(params: {
         canCreateFieldWorkers: cleanCanCreateFieldWorkers,
         canAssignVillagesToFieldWorkers: cleanCanAssignVillagesToFieldWorkers,
         workAssignmentRows: cleanWorkAssignmentRows,
+        scopedRoleAssignments: cleanScopedRoleAssignments,
         organizationId: cleanOrgId,
         organizationName: cleanOrgName,
         assignedOrganizationIds: cleanOrgIds,
@@ -1156,6 +1300,7 @@ export async function updateUserSecurityProfile(
     canCreateFieldWorkers?: boolean;
     canAssignVillagesToFieldWorkers?: boolean;
     workAssignmentRows?: TeamWorkAssignmentRow[];
+    scopedRoleAssignments?: ScopedRoleAssignment[];
     organizationId?: string | null;
     organizationName?: string | null;
     assignedOrganizationIds?: string[];
@@ -1202,25 +1347,41 @@ export async function updateUserSecurityProfile(
       }
     }
 
+    const nextScopedRoleAssignments =
+      updates.scopedRoleAssignments !== undefined
+        ? sanitizeScopedRoleAssignments(updates.scopedRoleAssignments)
+        : current.scopedRoleAssignments ?? [];
+    const hasTeamMemberRole = hasRoleInProfileOrScopes(
+      nextRole,
+      'team_member',
+      nextScopedRoleAssignments
+    );
+    const hasVillageScopedRole =
+      hasTeamMemberRole ||
+      hasRoleInProfileOrScopes(nextRole, 'field_worker', nextScopedRoleAssignments);
+
     const nextVillages =
       updates.assignedVillages !== undefined
-        ? nextRole === 'field_worker' || nextRole === 'team_member'
+        ? hasVillageScopedRole
           ? sanitizeVillages(updates.assignedVillages)
           : []
-        : nextRole === 'field_worker' || nextRole === 'team_member'
+        : hasVillageScopedRole
           ? current.assignedVillages
           : [];
 
     const nextOrgIds =
       nextRole === 'admin'
         ? []
-        : updates.assignedOrganizationIds !== undefined
-          ? sanitizeOrganizationIds(updates.assignedOrganizationIds)
-          : updates.organizationId !== undefined
-            ? updates.organizationId && updates.organizationId.trim()
-              ? sanitizeOrganizationIds([updates.organizationId.trim()])
-              : []
-            : getEffectiveAssignedOrgIds(current);
+        : sanitizeOrganizationIds([
+            ...(updates.assignedOrganizationIds !== undefined
+              ? updates.assignedOrganizationIds
+              : updates.organizationId !== undefined
+                ? updates.organizationId && updates.organizationId.trim()
+                  ? [updates.organizationId.trim()]
+                  : []
+                : getEffectiveAssignedOrgIds(current)),
+            ...nextScopedRoleAssignments.map((a) => a.organizationId).filter(Boolean),
+          ]);
 
     const nextOrgId =
       nextRole === 'admin'
@@ -1239,9 +1400,12 @@ export async function updateUserSecurityProfile(
     const nextProjectIds =
       nextRole === 'admin'
         ? []
-        : updates.assignedProjectIds !== undefined
-          ? sanitizeProjectIds(updates.assignedProjectIds)
-          : current.assignedProjectIds ?? [];
+        : sanitizeProjectIds([
+            ...(updates.assignedProjectIds !== undefined
+              ? updates.assignedProjectIds
+              : current.assignedProjectIds ?? []),
+            ...nextScopedRoleAssignments.map((a) => a.projectId).filter(Boolean),
+          ]);
 
     const nextAccessMode: AccessMode =
       nextRole === 'admin'
@@ -1285,33 +1449,29 @@ export async function updateUserSecurityProfile(
           ? sanitizeFormsList(updates.hiddenForms)
           : current.hiddenForms ?? [];
 
-    const nextCanCreateTempForms =
-      nextRole === 'team_member'
-        ? updates.canCreateTempForms !== undefined
-          ? Boolean(updates.canCreateTempForms)
-          : Boolean(current.canCreateTempForms)
-        : false;
+    const nextCanCreateTempForms = hasTeamMemberRole
+      ? updates.canCreateTempForms !== undefined
+        ? Boolean(updates.canCreateTempForms)
+        : Boolean(current.canCreateTempForms)
+      : false;
 
-    const nextCanCreateFieldWorkers =
-      nextRole === 'team_member'
-        ? updates.canCreateFieldWorkers !== undefined
-          ? Boolean(updates.canCreateFieldWorkers)
-          : Boolean(current.canCreateFieldWorkers)
-        : false;
+    const nextCanCreateFieldWorkers = hasTeamMemberRole
+      ? updates.canCreateFieldWorkers !== undefined
+        ? Boolean(updates.canCreateFieldWorkers)
+        : Boolean(current.canCreateFieldWorkers)
+      : false;
 
-    const nextCanAssignVillagesToFieldWorkers =
-      nextRole === 'team_member'
-        ? updates.canAssignVillagesToFieldWorkers !== undefined
-          ? Boolean(updates.canAssignVillagesToFieldWorkers)
-          : Boolean(current.canAssignVillagesToFieldWorkers)
-        : false;
+    const nextCanAssignVillagesToFieldWorkers = hasTeamMemberRole
+      ? updates.canAssignVillagesToFieldWorkers !== undefined
+        ? Boolean(updates.canAssignVillagesToFieldWorkers)
+        : Boolean(current.canAssignVillagesToFieldWorkers)
+      : false;
 
-    const nextWorkAssignmentRows =
-      nextRole === 'team_member'
-        ? updates.workAssignmentRows !== undefined
-          ? sanitizeWorkAssignmentRows(updates.workAssignmentRows)
-          : current.workAssignmentRows ?? []
-        : [];
+    const nextWorkAssignmentRows = hasTeamMemberRole
+      ? updates.workAssignmentRows !== undefined
+        ? sanitizeWorkAssignmentRows(updates.workAssignmentRows)
+        : current.workAssignmentRows ?? []
+      : [];
 
     const updatePayload: Record<string, unknown> = {
       accessMode: nextAccessMode,
@@ -1324,6 +1484,7 @@ export async function updateUserSecurityProfile(
       canCreateFieldWorkers: nextCanCreateFieldWorkers,
       canAssignVillagesToFieldWorkers: nextCanAssignVillagesToFieldWorkers,
       workAssignmentRows: nextWorkAssignmentRows,
+      scopedRoleAssignments: nextScopedRoleAssignments,
       organizationId: nextOrgId,
       organizationName: nextOrgName,
       assignedOrganizationIds: nextOrgIds,
@@ -1413,22 +1574,67 @@ export async function syncProjectAssignmentToUser(params: {
     }
 
     if (!(current.role === 'admin' && current.hasOwnAdminAccount && params.role !== 'admin')) {
+      const existingScoped = sanitizeScopedRoleAssignments(current.scopedRoleAssignments ?? []);
+      const cleanOrgForProject =
+        params.organizationId && params.organizationId.trim()
+          ? params.organizationId.trim().slice(0, 128)
+          : '';
+      const hasOtherProjects = (current.assignedProjectIds || []).some(
+        (pid) => pid !== cleanProjectId
+      );
+      const shouldStoreScoped =
+        existingScoped.length > 0 ||
+        (hasOtherProjects && current.role !== params.role);
+
+      let mergedScopedRoles = existingScoped;
+      if (shouldStoreScoped && cleanProjectId) {
+        const upserted: ScopedRoleAssignment = {
+          id: `scope_proj_${cleanProjectId}`,
+          organizationId: cleanOrgForProject,
+          organizationName: (params.organizationName || '').trim().slice(0, 200),
+          projectId: cleanProjectId,
+          projectName: '',
+          role: params.role,
+          accessMode: params.accessMode ?? current.accessMode ?? 'edit',
+        };
+        mergedScopedRoles = sanitizeScopedRoleAssignments([
+          ...existingScoped.filter((a) => a.projectId !== cleanProjectId),
+          upserted,
+        ]);
+      }
+
       const effectiveRole: SecurityRole =
         current.role === 'admin' || current.role === 'state_incharge'
           ? current.role
-          : params.role;
+          : getHighestRoleFromAssignments(params.role, [
+              ...mergedScopedRoles,
+              ...(hasOtherProjects
+                ? [
+                    {
+                      id: 'existing_base',
+                      organizationId: current.organizationId || '',
+                      projectId: '',
+                      role: current.role,
+                      accessMode: current.accessMode || 'edit',
+                    },
+                  ]
+                : []),
+            ]);
 
       const mergedProjectIds =
         effectiveRole === 'admin'
           ? []
           : sanitizeProjectIds([...(current.assignedProjectIds || []), cleanProjectId]);
 
-      const mergedVillages =
-        effectiveRole === 'field_worker' || effectiveRole === 'team_member'
-          ? params.replaceVillages
-            ? incomingVillages
-            : sanitizeVillages([...(current.assignedVillages || []), ...incomingVillages])
-          : [];
+      const hasVillageScopedRole =
+        hasRoleInProfileOrScopes(effectiveRole, 'field_worker', mergedScopedRoles) ||
+        hasRoleInProfileOrScopes(effectiveRole, 'team_member', mergedScopedRoles);
+
+      const mergedVillages = hasVillageScopedRole
+        ? params.replaceVillages
+          ? incomingVillages
+          : sanitizeVillages([...(current.assignedVillages || []), ...incomingVillages])
+        : [];
 
       const mergedOrgIds =
         effectiveRole === 'admin'
@@ -1442,6 +1648,7 @@ export async function syncProjectAssignmentToUser(params: {
 
       const updated = await updateUserSecurityProfile(current.id, {
         role: effectiveRole,
+        scopedRoleAssignments: mergedScopedRoles,
         accessMode: params.accessMode !== undefined ? params.accessMode : current.accessMode,
         assignedForms:
           params.assignedForms !== undefined ? params.assignedForms : current.assignedForms,
@@ -1482,14 +1689,12 @@ export async function syncProjectAssignmentToUser(params: {
     }
   }
 
-  const emailKey = emailToDocId(normalizedEmail);
-  const invRef = doc(db, 'role_invitations', emailKey);
+  let invRef = doc(db, 'role_invitations', emailToDocId(normalizedEmail));
   let existingInv: RoleInvitation | null = null;
   try {
-    const invSnap = await getDoc(invRef);
-    if (invSnap.exists()) {
-      existingInv = serializeInvitation(invSnap.id, invSnap.data());
-    }
+    const resolved = await resolveTenantInvitationRef(tenantUid, normalizedEmail);
+    invRef = resolved.invRef;
+    existingInv = resolved.existingInv;
   } catch {
     // Invitation may not exist or belong to another tenant
   }
@@ -1509,19 +1714,67 @@ export async function syncProjectAssignmentToUser(params: {
     };
   }
 
+  const existingInvScoped = sanitizeScopedRoleAssignments(
+    existingInv?.scopedRoleAssignments ?? []
+  );
+  const invHasOtherProjects = Boolean(
+    existingInv?.assignedProjectIds?.some((pid) => pid !== cleanProjectId)
+  );
+  const cleanOrgForInvProject =
+    params.organizationId && params.organizationId.trim()
+      ? params.organizationId.trim().slice(0, 128)
+      : '';
+  let mergedInvScoped = existingInvScoped;
+  if (
+    (existingInvScoped.length > 0 ||
+      (invHasOtherProjects && existingInv && existingInv.role !== params.role)) &&
+    cleanProjectId
+  ) {
+    mergedInvScoped = sanitizeScopedRoleAssignments([
+      ...existingInvScoped.filter((a) => a.projectId !== cleanProjectId),
+      {
+        id: `scope_proj_${cleanProjectId}`,
+        organizationId: cleanOrgForInvProject,
+        organizationName: (params.organizationName || '').trim().slice(0, 200),
+        projectId: cleanProjectId,
+        projectName: '',
+        role: params.role,
+        accessMode: params.accessMode ?? existingInv?.accessMode ?? 'edit',
+      },
+    ]);
+  }
+  const effectiveInvRole: SecurityRole = existingInv
+    ? getHighestRoleFromAssignments(params.role, [
+        ...mergedInvScoped,
+        ...(invHasOtherProjects
+          ? [
+              {
+                id: 'existing_inv_base',
+                organizationId: existingInv.organizationId || '',
+                projectId: '',
+                role: existingInv.role,
+                accessMode: existingInv.accessMode || 'edit',
+              },
+            ]
+          : []),
+      ])
+    : params.role;
+
   const mergedProjectIds = sanitizeProjectIds([
     ...(existingInv?.assignedProjectIds || []),
     cleanProjectId,
   ]);
-  const mergedVillages =
-    params.role === 'field_worker' || params.role === 'team_member'
-      ? params.replaceVillages
-        ? incomingVillages
-        : sanitizeVillages([...(existingInv?.assignedVillages || []), ...incomingVillages])
-      : [];
+  const hasInvVillageRole =
+    hasRoleInProfileOrScopes(effectiveInvRole, 'field_worker', mergedInvScoped) ||
+    hasRoleInProfileOrScopes(effectiveInvRole, 'team_member', mergedInvScoped);
+  const mergedVillages = hasInvVillageRole
+    ? params.replaceVillages
+      ? incomingVillages
+      : sanitizeVillages([...(existingInv?.assignedVillages || []), ...incomingVillages])
+    : [];
 
   const mergedOrgIds =
-    params.role === 'admin'
+    effectiveInvRole === 'admin'
       ? []
       : sanitizeOrganizationIds([
           ...getEffectiveAssignedOrgIds(existingInv),
@@ -1533,7 +1786,8 @@ export async function syncProjectAssignmentToUser(params: {
   return inviteOrUpdateUserRole({
     email: normalizedEmail,
     displayName: params.displayName || existingInv?.displayName || normalizedEmail.split('@')[0],
-    role: params.role,
+    role: effectiveInvRole,
+    scopedRoleAssignments: mergedInvScoped,
     accessMode: params.accessMode ?? existingInv?.accessMode ?? 'edit',
     assignedForms: params.assignedForms ?? existingInv?.assignedForms ?? [],
     assignedThemes: params.assignedThemes ?? existingInv?.assignedThemes ?? [],
@@ -1590,9 +1844,13 @@ export async function removeProjectFromUserAssignment(params: {
       const remaining = existingUser.assignedProjectIds.filter(
         (pid) => pid !== cleanProjectId
       );
+      const remainingScoped = (existingUser.scopedRoleAssignments || []).filter(
+        (a) => a.projectId !== cleanProjectId
+      );
       if (remaining.length > 0 || params.allowEmptyProjectIds) {
         await updateUserSecurityProfile(existingUser.id, {
           assignedProjectIds: remaining,
+          scopedRoleAssignments: remainingScoped,
         });
         changed = true;
       }
@@ -1602,20 +1860,26 @@ export async function removeProjectFromUserAssignment(params: {
   }
 
   try {
-    const emailKey = emailToDocId(normalizedEmail);
-    const invRef = doc(db, 'role_invitations', emailKey);
-    const invSnap = await getDoc(invRef);
-    if (invSnap.exists()) {
-      const inv = serializeInvitation(invSnap.id, invSnap.data());
+    const { invRef, invExists, existingInv } = await resolveTenantInvitationRef(
+      tenantUid,
+      normalizedEmail
+    );
+    if (invExists && existingInv) {
       if (
-        inv.role !== 'admin' &&
-        Array.isArray(inv.assignedProjectIds) &&
-        inv.assignedProjectIds.includes(cleanProjectId)
+        existingInv.role !== 'admin' &&
+        Array.isArray(existingInv.assignedProjectIds) &&
+        existingInv.assignedProjectIds.includes(cleanProjectId)
       ) {
-        const remaining = inv.assignedProjectIds.filter((pid) => pid !== cleanProjectId);
+        const remaining = existingInv.assignedProjectIds.filter(
+          (pid) => pid !== cleanProjectId
+        );
+        const remainingScoped = (existingInv.scopedRoleAssignments || []).filter(
+          (a) => a.projectId !== cleanProjectId
+        );
         if (remaining.length > 0 || params.allowEmptyProjectIds) {
           await updateDoc(invRef, {
             assignedProjectIds: remaining,
+            scopedRoleAssignments: remainingScoped,
             updatedAt: serverTimestamp(),
           });
           changed = true;

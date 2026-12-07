@@ -94,6 +94,16 @@ export interface TeamWorkAssignmentPayload extends TeamWorkCapabilities {
   workAssignmentRows: TeamWorkAssignmentRow[];
 }
 
+export interface ScopedRoleAssignment {
+  id: string;
+  organizationId: string;
+  organizationName?: string;
+  projectId: string;
+  projectName?: string;
+  role: SecurityRole;
+  accessMode: AccessMode;
+}
+
 export interface RoleMetadata {
   role: SecurityRole;
   level: 1 | 1.5 | 2 | 3 | 4;
@@ -845,6 +855,7 @@ export function getEffectiveAssignedOrgIds(
         role?: SecurityRole | string | null;
         organizationId?: string | null;
         assignedOrganizationIds?: string[] | null;
+        scopedRoleAssignments?: ScopedRoleAssignment[] | null;
       }
     | null
     | undefined
@@ -869,7 +880,219 @@ export function getEffectiveAssignedOrgIds(
       out.push(clean);
     }
   }
+  if (Array.isArray(profile.scopedRoleAssignments)) {
+    for (const item of profile.scopedRoleAssignments) {
+      const clean = typeof item?.organizationId === 'string' ? item.organizationId.trim() : '';
+      if (!clean || seen.has(clean) || out.length >= 30) continue;
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
   return out;
+}
+
+export function createEmptyScopedRoleAssignment(
+  defaultRole: SecurityRole = 'field_worker',
+  defaultAccessMode: AccessMode = 'edit',
+  index = 0
+): ScopedRoleAssignment {
+  return {
+    id: `scope_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 6)}`,
+    organizationId: '',
+    organizationName: '',
+    projectId: '',
+    projectName: '',
+    role: defaultRole,
+    accessMode: defaultRole === 'admin' ? 'edit' : defaultAccessMode,
+  };
+}
+
+export function sanitizeScopedRoleAssignments(input: unknown): ScopedRoleAssignment[] {
+  if (!Array.isArray(input)) return [];
+  const out: ScopedRoleAssignment[] = [];
+  const seenScopeKeys = new Set<string>();
+
+  for (let i = 0; i < input.length && out.length < 30; i++) {
+    const raw = input[i];
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    if (!isValidSecurityRole(item.role)) continue;
+
+    const rawOrgId = typeof item.organizationId === 'string' ? item.organizationId.trim().slice(0, 128) : '';
+    const organizationId = rawOrgId && /^[a-zA-Z0-9_-]+$/.test(rawOrgId) ? rawOrgId : '';
+
+    const rawProjId = typeof item.projectId === 'string' ? item.projectId.trim().slice(0, 128) : '';
+    const projectId = rawProjId && /^[a-zA-Z0-9_-]+$/.test(rawProjId) ? rawProjId : '';
+
+    // Must target at least a specific Organization or a specific Project
+    if (!organizationId && !projectId) continue;
+
+    const scopeKey = `${organizationId}::${projectId}`;
+    if (seenScopeKeys.has(scopeKey)) continue;
+    seenScopeKeys.add(scopeKey);
+
+    const role = item.role;
+    const accessMode: AccessMode =
+      role === 'admin'
+        ? 'edit'
+        : isValidAccessMode(item.accessMode)
+          ? item.accessMode
+          : 'edit';
+
+    const organizationName =
+      typeof item.organizationName === 'string'
+        ? item.organizationName.trim().slice(0, 200)
+        : '';
+    const projectName =
+      typeof item.projectName === 'string'
+        ? item.projectName.trim().slice(0, 200)
+        : '';
+
+    out.push({
+      id:
+        typeof item.id === 'string' && item.id.trim()
+          ? item.id.trim().slice(0, 64)
+          : `scope_${i + 1}`,
+      organizationId,
+      organizationName,
+      projectId,
+      projectName,
+      role,
+      accessMode,
+    });
+  }
+
+  return out;
+}
+
+export function getHighestRoleFromAssignments(
+  baseRole: SecurityRole,
+  assignments?: ScopedRoleAssignment[] | null,
+  allowedRoles?: SecurityRole[]
+): SecurityRole {
+  const candidates: SecurityRole[] = [baseRole];
+  if (Array.isArray(assignments)) {
+    for (const item of assignments) {
+      if (isValidSecurityRole(item.role)) {
+        candidates.push(item.role);
+      }
+    }
+  }
+  const filtered =
+    allowedRoles && allowedRoles.length > 0
+      ? candidates.filter((r) => allowedRoles.includes(r))
+      : candidates;
+  if (filtered.length === 0) return baseRole;
+  return filtered.reduce((highest, current) =>
+    ROLE_HIERARCHY[current].level > ROLE_HIERARCHY[highest].level ? current : highest
+  );
+}
+
+export function hasRoleInProfileOrScopes(
+  role: SecurityRole,
+  targetRole: SecurityRole,
+  scopedRoleAssignments?: ScopedRoleAssignment[] | null
+): boolean {
+  if (role === targetRole) return true;
+  if (!Array.isArray(scopedRoleAssignments)) return false;
+  return scopedRoleAssignments.some((a) => a.role === targetRole);
+}
+
+export function resolveScopedAssignmentForContext(
+  assignments: ScopedRoleAssignment[] | null | undefined,
+  activeOrganizationId?: string | null,
+  activeProjectId?: string | null
+): ScopedRoleAssignment | null {
+  if (!Array.isArray(assignments) || assignments.length === 0) return null;
+  const orgId =
+    activeOrganizationId && activeOrganizationId !== 'ALL'
+      ? activeOrganizationId.trim()
+      : '';
+  const projId =
+    activeProjectId && activeProjectId !== 'ALL'
+      ? activeProjectId.trim()
+      : '';
+
+  if (projId) {
+    // 1. Exact project + org match
+    if (orgId) {
+      const exactBoth = assignments.find(
+        (a) => a.projectId === projId && a.organizationId === orgId
+      );
+      if (exactBoth) return exactBoth;
+    }
+    // 2. Exact project match (any org)
+    const exactProj = assignments.find((a) => a.projectId === projId);
+    if (exactProj) return exactProj;
+
+    // 3. Fallback to org-level assignment (all projects in org)
+    if (orgId) {
+      const orgWide = assignments.find(
+        (a) => a.organizationId === orgId && !a.projectId
+      );
+      if (orgWide) return orgWide;
+    }
+    return null;
+  }
+
+  if (orgId) {
+    // 1. Exact org-wide assignment
+    const orgWide = assignments.find(
+      (a) => a.organizationId === orgId && !a.projectId
+    );
+    if (orgWide) return orgWide;
+
+    // 2. Highest-privilege assignment within that organization
+    const inOrg = assignments.filter((a) => a.organizationId === orgId);
+    if (inOrg.length > 0) {
+      return inOrg.reduce((best, curr) => {
+        const bestLevel = ROLE_HIERARCHY[best.role].level;
+        const currLevel = ROLE_HIERARCHY[curr.role].level;
+        if (currLevel !== bestLevel) {
+          return currLevel > bestLevel ? curr : best;
+        }
+        return curr.accessMode === 'edit' && best.accessMode !== 'edit' ? curr : best;
+      });
+    }
+  }
+
+  return null;
+}
+
+export function resolveEffectiveProfileForScope<
+  T extends {
+    role: SecurityRole;
+    accessMode?: AccessMode | null;
+    scopedRoleAssignments?: ScopedRoleAssignment[] | null;
+  }
+>(
+  profile: T | null | undefined,
+  activeOrganizationId?: string | null,
+  activeProjectId?: string | null
+): { profile: T | null; activeScopedAssignment: ScopedRoleAssignment | null } {
+  if (!profile) {
+    return { profile: null, activeScopedAssignment: null };
+  }
+  const assignments = profile.scopedRoleAssignments;
+  if (!Array.isArray(assignments) || assignments.length === 0) {
+    return { profile, activeScopedAssignment: null };
+  }
+  const matched = resolveScopedAssignmentForContext(
+    assignments,
+    activeOrganizationId,
+    activeProjectId
+  );
+  if (!matched) {
+    return { profile, activeScopedAssignment: null };
+  }
+  return {
+    profile: {
+      ...profile,
+      role: matched.role,
+      accessMode: matched.role === 'admin' ? 'edit' : matched.accessMode,
+    },
+    activeScopedAssignment: matched,
+  };
 }
 
 export function canAccessOrganization(

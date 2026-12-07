@@ -72,8 +72,10 @@ import {
   canAccessForm,
   canEditForm,
   canEditRecordForProfile,
+  getEffectivePermissions,
   getRoleMetadata,
   isViewOnlyProfile,
+  resolveEffectiveProfileForScope,
 } from './lib/roles';
 
 // Components
@@ -174,9 +176,9 @@ type ActiveTab =
 export default function App() {
   const {
     firebaseUser,
-    profile,
-    roleMeta,
-    permissions,
+    profile: rawProfile,
+    roleMeta: rawRoleMeta,
+    permissions: rawPermissions,
     isAppOwner,
     assignedInvitation,
     pendingRoleChoice,
@@ -205,6 +207,24 @@ export default function App() {
     isProjectLocked,
     setActiveProjectId,
   } = usePortalConfig();
+
+  const { profile, activeScopedAssignment } = useMemo(
+    () =>
+      resolveEffectiveProfileForScope(
+        rawProfile,
+        activeOrganizationId,
+        activeProjectId
+      ),
+    [rawProfile, activeOrganizationId, activeProjectId]
+  );
+  const roleMeta = useMemo(
+    () => (profile ? getRoleMetadata(profile.role) : rawRoleMeta),
+    [profile, rawRoleMeta]
+  );
+  const permissions = useMemo(
+    () => (profile ? getEffectivePermissions(profile) : rawPermissions),
+    [profile, rawPermissions]
+  );
 
   const singleLockedOrgId =
     userAssignedOrganizationIds && userAssignedOrganizationIds.length === 1
@@ -1798,8 +1818,20 @@ export default function App() {
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
               <span
                 className={`text-[10px] font-bold px-2 py-0.5 rounded border ${roleMeta.badgeColor}`}
+                title={
+                  activeScopedAssignment
+                    ? `Active Scoped Role for ${
+                        activeScopedAssignment.projectName ||
+                        activeProject?.name ||
+                        activeScopedAssignment.organizationName ||
+                        activeOrganization?.name ||
+                        'selected scope'
+                      }: ${roleMeta.label}`
+                    : roleMeta.description
+                }
               >
                 {roleMeta.shortLabel}
+                {activeScopedAssignment ? ' · Scoped' : ''}
               </span>
               {isViewOnly && (
                 <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded border bg-amber-100 text-amber-900 border-amber-300">
@@ -2368,9 +2400,20 @@ export default function App() {
 
             <span
               className={`px-2.5 py-1 rounded border text-[11px] font-bold whitespace-nowrap ${roleMeta.badgeColor}`}
-              title={roleMeta.description}
+              title={
+                activeScopedAssignment
+                  ? `Scoped Role for ${
+                      activeScopedAssignment.projectName ||
+                      activeProject?.name ||
+                      activeScopedAssignment.organizationName ||
+                      activeOrganization?.name ||
+                      'selected scope'
+                    }: ${roleMeta.description}`
+                  : roleMeta.description
+              }
             >
               {roleMeta.shortLabel}
+              {activeScopedAssignment ? ' · Scoped' : ''}
             </span>
 
             {permissions.canBackupDatabase && (

@@ -5,16 +5,25 @@
 
 import React, { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Building2,
   FolderKanban,
   GitBranch,
   MapPin,
   Plus,
+  RefreshCw,
   Search,
   Shield,
   Trash2,
+  X,
 } from 'lucide-react';
-import { ROLE_HIERARCHY, type SecurityRole } from '../lib/roles';
+import {
+  ROLE_HIERARCHY,
+  createEmptyScopedRoleAssignment,
+  type AccessMode,
+  type ScopedRoleAssignment,
+  type SecurityRole,
+} from '../lib/roles';
 
 /* ============================================================================
  * 1. TABULAR ROLE ASSIGNMENT TABLE (with Checkboxes & "+ Add Row")
@@ -1111,3 +1120,575 @@ export function ProjectSelectionTable({
     </div>
   );
 }
+
+/* ============================================================================
+ * 4. MULTI-ORGANIZATION / MULTI-PROJECT SCOPED ROLE ASSIGNMENT MATRIX
+ *    Assign the same or different role per Organization or Project
+ * ============================================================================ */
+
+export interface ScopedRoleAssignmentsTableProps {
+  organizations: Array<{
+    id: string;
+    name: string;
+    code?: string;
+  }>;
+  projects: Array<{
+    id: string;
+    name: string;
+    code?: string;
+    organizationId?: string | null;
+    organizationName?: string | null;
+  }>;
+  assignableRoles: SecurityRole[];
+  rows: ScopedRoleAssignment[];
+  onChangeRows: (next: ScopedRoleAssignment[]) => void;
+  defaultRole: SecurityRole;
+  defaultAccessMode?: AccessMode;
+  selectedOrgIds?: string[];
+  selectedProjectIds?: string[];
+  allowAllOrganizations?: boolean;
+  lockedOrgId?: string | null;
+  compact?: boolean;
+  disabled?: boolean;
+}
+
+export function ScopedRoleAssignmentsTable({
+  organizations,
+  projects,
+  assignableRoles,
+  rows,
+  onChangeRows,
+  defaultRole,
+  defaultAccessMode = 'edit',
+  selectedOrgIds = [],
+  selectedProjectIds = [],
+  allowAllOrganizations = true,
+  lockedOrgId = null,
+  compact = false,
+  disabled = false,
+}: ScopedRoleAssignmentsTableProps) {
+  const orgNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const o of organizations) m.set(o.id, o.name);
+    return m;
+  }, [organizations]);
+
+  const projectById = useMemo(() => {
+    const m = new Map<string, (typeof projects)[number]>();
+    for (const p of projects) m.set(p.id, p);
+    return m;
+  }, [projects]);
+
+  const duplicateRowIds = useMemo(() => {
+    const seen = new Set<string>();
+    const dupes = new Set<string>();
+    for (const row of rows) {
+      if (!row.organizationId && !row.projectId) continue;
+      const key = `${row.organizationId}::${row.projectId}`;
+      if (seen.has(key)) {
+        dupes.add(row.id);
+      } else {
+        seen.add(key);
+      }
+    }
+    return dupes;
+  }, [rows]);
+
+  const safeDefaultRole: SecurityRole = assignableRoles.includes(defaultRole)
+    ? defaultRole
+    : assignableRoles[0] || 'field_worker';
+
+  const handleAddRow = () => {
+    if (disabled || rows.length >= 30) return;
+    const base = createEmptyScopedRoleAssignment(
+      safeDefaultRole,
+      defaultAccessMode,
+      rows.length
+    );
+    if (lockedOrgId) {
+      base.organizationId = lockedOrgId;
+      base.organizationName = orgNameById.get(lockedOrgId) || '';
+    } else if (organizations.length === 1 && !allowAllOrganizations) {
+      base.organizationId = organizations[0].id;
+      base.organizationName = organizations[0].name;
+    }
+    onChangeRows([...rows, base]);
+  };
+
+  const handleAutoFillFromSelected = () => {
+    if (disabled) return;
+    const existingKeys = new Set(
+      rows
+        .filter((r) => r.organizationId || r.projectId)
+        .map((r) => `${r.organizationId}::${r.projectId}`)
+    );
+    const additions: ScopedRoleAssignment[] = [];
+    const orgsCoveredByProjects = new Set<string>();
+
+    for (const pid of selectedProjectIds) {
+      const proj = projectById.get(pid);
+      if (!proj) continue;
+      const orgId = lockedOrgId || proj.organizationId || '';
+      if (orgId) orgsCoveredByProjects.add(orgId);
+      const key = `${orgId}::${proj.id}`;
+      if (existingKeys.has(key)) continue;
+      existingKeys.add(key);
+      additions.push({
+        id: `scope_proj_${proj.id}_${Date.now()}_${additions.length}`,
+        organizationId: orgId,
+        organizationName: orgId ? orgNameById.get(orgId) || proj.organizationName || '' : '',
+        projectId: proj.id,
+        projectName: proj.name,
+        role: safeDefaultRole,
+        accessMode: safeDefaultRole === 'admin' ? 'edit' : defaultAccessMode,
+      });
+    }
+
+    for (const oid of selectedOrgIds) {
+      if (orgsCoveredByProjects.has(oid)) continue;
+      const key = `${oid}::`;
+      if (existingKeys.has(key)) continue;
+      existingKeys.add(key);
+      additions.push({
+        id: `scope_org_${oid}_${Date.now()}_${additions.length}`,
+        organizationId: oid,
+        organizationName: orgNameById.get(oid) || '',
+        projectId: '',
+        projectName: '',
+        role: safeDefaultRole,
+        accessMode: safeDefaultRole === 'admin' ? 'edit' : defaultAccessMode,
+      });
+    }
+
+    if (additions.length > 0) {
+      onChangeRows([...rows, ...additions].slice(0, 30));
+    }
+  };
+
+  const handleUpdateRow = (id: string, patch: Partial<ScopedRoleAssignment>) => {
+    onChangeRows(
+      rows.map((row) => {
+        if (row.id !== id) return row;
+        const next: ScopedRoleAssignment = { ...row, ...patch };
+        if (next.role === 'admin') {
+          next.accessMode = 'edit';
+        }
+        return next;
+      })
+    );
+  };
+
+  const generateDeleteMathCaptcha = () => {
+    const ops: Array<'+' | '-' | '×'> = ['+', '-', '×'];
+    const op = ops[Math.floor(Math.random() * ops.length)];
+    if (op === '+') {
+      const a = Math.floor(Math.random() * 18) + 4;
+      const b = Math.floor(Math.random() * 15) + 3;
+      return { expression: `${a} + ${b}`, answer: a + b };
+    }
+    if (op === '-') {
+      const a = Math.floor(Math.random() * 18) + 12;
+      const b = Math.floor(Math.random() * 10) + 2;
+      return { expression: `${a} - ${b}`, answer: a - b };
+    }
+    const a = Math.floor(Math.random() * 8) + 2;
+    const b = Math.floor(Math.random() * 8) + 2;
+    return { expression: `${a} × ${b}`, answer: a * b };
+  };
+
+  const [deleteTargetRow, setDeleteTargetRow] = useState<ScopedRoleAssignment | null>(null);
+  const [deleteCaptcha, setDeleteCaptcha] = useState<{ expression: string; answer: number }>(
+    () => generateDeleteMathCaptcha()
+  );
+  const [deleteCaptchaInput, setDeleteCaptchaInput] = useState('');
+  const [deleteCaptchaError, setDeleteCaptchaError] = useState<string | null>(null);
+
+  const requestDeleteRow = (row: ScopedRoleAssignment) => {
+    if (disabled) return;
+    setDeleteTargetRow(row);
+    setDeleteCaptcha(generateDeleteMathCaptcha());
+    setDeleteCaptchaInput('');
+    setDeleteCaptchaError(null);
+  };
+
+  const handleConfirmDeleteRow = () => {
+    if (!deleteTargetRow) return;
+    const trimmed = deleteCaptchaInput.trim();
+    const parsed = Number.parseInt(trimmed, 10);
+    if (!trimmed || Number.isNaN(parsed) || parsed !== deleteCaptcha.answer) {
+      setDeleteCaptchaError(
+        'Incorrect Math CAPTCHA answer. Please solve the new question to confirm delete.'
+      );
+      setDeleteCaptcha(generateDeleteMathCaptcha());
+      setDeleteCaptchaInput('');
+      return;
+    }
+    onChangeRows(rows.filter((r) => r.id !== deleteTargetRow.id));
+    setDeleteTargetRow(null);
+    setDeleteCaptchaInput('');
+    setDeleteCaptchaError(null);
+  };
+
+  const canAutoFill = selectedProjectIds.length > 0 || selectedOrgIds.length > 0;
+
+  return (
+    <div className="rounded-lg border border-indigo-200 bg-white overflow-hidden">
+      <div className="px-3.5 py-2.5 bg-indigo-50/60 border-b border-indigo-200 flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <GitBranch className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
+            <h4 className="text-xs font-bold text-slate-900">
+              Organization &amp; Project Wise Roles
+            </h4>
+            <span className="text-[11px] text-indigo-700 font-mono tabular-nums font-semibold">
+              · {rows.length > 0 ? `${rows.length} scope rule(s)` : 'Optional multi-scope override'}
+            </span>
+          </div>
+          {!compact && (
+            <p className="text-[11px] text-slate-600 mt-0.5">
+              Assign the <strong>same role or different roles</strong> to this user across different Organizations or Projects (e.g., Project Manager in Project A and Field Worker / Team Member in Project B).
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {canAutoFill && (
+            <button
+              type="button"
+              disabled={disabled || rows.length >= 30}
+              onClick={handleAutoFillFromSelected}
+              className="px-2.5 py-1.5 rounded-md bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-700 disabled:opacity-50 text-[11px] font-semibold transition whitespace-nowrap"
+              title="Populate rows for each checked Organization / Project above"
+            >
+              Load Selected ({selectedProjectIds.length > 0 ? selectedProjectIds.length : selectedOrgIds.length})
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={disabled || assignableRoles.length === 0 || rows.length >= 30}
+            onClick={handleAddRow}
+            className="px-2.5 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Org / Project Role
+          </button>
+        </div>
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="px-3.5 py-3 text-[11px] text-slate-500 bg-white">
+          Default role (<strong className="text-slate-700">{ROLE_HIERARCHY[safeDefaultRole].shortLabel}</strong>) applies to all assigned Organizations &amp; Projects. Click <strong>Add Org / Project Role</strong> to set a specific role (same or different) for individual Organizations or Projects.
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] text-slate-600">
+                <th className="py-2 px-2.5 font-semibold text-center w-9">#</th>
+                <th className="py-2 px-3 font-semibold min-w-[175px]">Organization</th>
+                <th className="py-2 px-3 font-semibold min-w-[195px]">Project</th>
+                <th className="py-2 px-3 font-semibold min-w-[170px]">Role for This Scope</th>
+                <th className="py-2 px-3 font-semibold min-w-[125px]">Access Mode</th>
+                <th className="py-2 px-3 font-semibold text-right w-16">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((row, idx) => {
+                const filteredProjects = row.organizationId
+                  ? projects.filter(
+                      (p) => !p.organizationId || p.organizationId === row.organizationId
+                    )
+                  : projects;
+                const isDuplicate = duplicateRowIds.has(row.id);
+                const isIncomplete = !row.organizationId && !row.projectId;
+                return (
+                  <tr
+                    key={row.id}
+                    className={
+                      isDuplicate
+                        ? 'bg-amber-50/70'
+                        : isIncomplete
+                          ? 'bg-slate-50/60'
+                          : 'hover:bg-slate-50/60'
+                    }
+                  >
+                    <td className="py-2 px-2.5 text-center font-mono tabular-nums text-[11px] text-slate-400">
+                      {idx + 1}
+                    </td>
+                    <td className="py-2 px-3">
+                      <select
+                        disabled={disabled || Boolean(lockedOrgId)}
+                        value={row.organizationId}
+                        onChange={(e) => {
+                          const nextOrgId = e.target.value;
+                          const nextOrgName = nextOrgId ? orgNameById.get(nextOrgId) || '' : '';
+                          const currentProj = row.projectId ? projectById.get(row.projectId) : null;
+                          const keepProject =
+                            currentProj &&
+                            (!nextOrgId ||
+                              !currentProj.organizationId ||
+                              currentProj.organizationId === nextOrgId);
+                          handleUpdateRow(row.id, {
+                            organizationId: nextOrgId,
+                            organizationName: nextOrgName,
+                            projectId: keepProject ? row.projectId : '',
+                            projectName: keepProject ? row.projectName : '',
+                          });
+                        }}
+                        aria-label={`Row ${idx + 1} Organization`}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-md text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100"
+                      >
+                        {allowAllOrganizations && !lockedOrgId && (
+                          <option value="">Select Organization...</option>
+                        )}
+                        {organizations.map((org) => (
+                          <option key={org.id} value={org.id}>
+                            {org.name}
+                            {org.code ? ` (${org.code})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="py-2 px-3">
+                      <select
+                        disabled={disabled}
+                        value={row.projectId}
+                        onChange={(e) => {
+                          const nextProjId = e.target.value;
+                          const proj = nextProjId ? projectById.get(nextProjId) : null;
+                          const inferredOrgId =
+                            proj?.organizationId && !row.organizationId
+                              ? proj.organizationId
+                              : row.organizationId;
+                          const inferredOrgName = inferredOrgId
+                            ? orgNameById.get(inferredOrgId) || proj?.organizationName || ''
+                            : '';
+                          handleUpdateRow(row.id, {
+                            organizationId: inferredOrgId,
+                            organizationName: inferredOrgName,
+                            projectId: nextProjId,
+                            projectName: proj?.name || '',
+                          });
+                        }}
+                        aria-label={`Row ${idx + 1} Project`}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-md text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="">
+                          {row.organizationId
+                            ? 'All Projects in Organization'
+                            : 'Select Project (optional)'}
+                        </option>
+                        {filteredProjects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                            {p.code ? ` (${p.code})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      {isDuplicate && (
+                        <div className="text-[10px] font-semibold text-amber-700 mt-0.5">
+                          Duplicate Organization/Project row
+                        </div>
+                      )}
+                      {isIncomplete && (
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          Select an Organization or Project to activate this row
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-2 px-3">
+                      <select
+                        disabled={disabled}
+                        value={row.role}
+                        onChange={(e) =>
+                          handleUpdateRow(row.id, {
+                            role: e.target.value as SecurityRole,
+                          })
+                        }
+                        aria-label={`Row ${idx + 1} Role`}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-md text-[11px] font-semibold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        {assignableRoles.map((roleKey) => (
+                          <option key={roleKey} value={roleKey}>
+                            {ROLE_HIERARCHY[roleKey].shortLabel}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="py-2 px-3">
+                      <select
+                        disabled={disabled || row.role === 'admin'}
+                        value={row.role === 'admin' ? 'edit' : row.accessMode}
+                        onChange={(e) =>
+                          handleUpdateRow(row.id, {
+                            accessMode: e.target.value as AccessMode,
+                          })
+                        }
+                        aria-label={`Row ${idx + 1} Access Mode`}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-md text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100"
+                      >
+                        <option value="edit">Data Edit</option>
+                        <option value="view_only">View Only</option>
+                      </select>
+                    </td>
+                    <td className="py-2 px-3 text-right">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => requestDeleteRow(row)}
+                        className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                        title="Delete scope role row (Math CAPTCHA required)"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Math CAPTCHA Verification Modal for Deleting a Scope Role Row */}
+      {deleteTargetRow && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => setDeleteTargetRow(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="scoped-role-delete-title"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full p-5 space-y-4 text-left"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h4
+                  id="scoped-role-delete-title"
+                  className="text-sm font-bold text-slate-900"
+                >
+                  Confirm Delete Scope Role
+                </h4>
+                <p className="text-xs text-slate-600 mt-1">
+                  Are you sure you want to delete the{' '}
+                  <strong className="text-slate-900">
+                    {ROLE_HIERARCHY[deleteTargetRow.role]?.shortLabel || deleteTargetRow.role}
+                  </strong>{' '}
+                  role rule for{' '}
+                  <strong className="text-slate-900">
+                    {(deleteTargetRow.organizationId &&
+                      orgNameById.get(deleteTargetRow.organizationId)) ||
+                      deleteTargetRow.organizationName ||
+                      'Unselected Organization'}
+                    {deleteTargetRow.projectId
+                      ? ` / ${
+                          projectById.get(deleteTargetRow.projectId)?.name ||
+                          deleteTargetRow.projectName ||
+                          deleteTargetRow.projectId
+                        }`
+                      : deleteTargetRow.organizationId
+                        ? ' (All Projects)'
+                        : ''}
+                  </strong>
+                  ?
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTargetRow(null)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="scoped-role-delete-captcha-input"
+                  className="text-xs font-semibold text-slate-700"
+                >
+                  Solve Math CAPTCHA to unlock Delete
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteCaptcha(generateDeleteMathCaptcha());
+                    setDeleteCaptchaInput('');
+                    setDeleteCaptchaError(null);
+                  }}
+                  className="px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded inline-flex items-center gap-1 transition"
+                  title="Generate a new math question"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  New Question
+                </button>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div className="px-3.5 py-2 bg-white border border-slate-300 rounded-lg font-mono tabular-nums text-sm font-bold text-slate-900 tracking-wider select-none whitespace-nowrap">
+                  {deleteCaptcha.expression} = ?
+                </div>
+                <input
+                  id="scoped-role-delete-captcha-input"
+                  type="text"
+                  inputMode="numeric"
+                  autoFocus
+                  value={deleteCaptchaInput}
+                  onChange={(e) => {
+                    setDeleteCaptchaInput(e.target.value);
+                    if (deleteCaptchaError) setDeleteCaptchaError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleConfirmDeleteRow();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setDeleteTargetRow(null);
+                    }
+                  }}
+                  placeholder="Enter answer"
+                  className="flex-1 min-w-0 px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                />
+              </div>
+
+              {deleteCaptchaError && (
+                <div className="flex items-start gap-1.5 text-[11px] font-medium text-rose-700">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>{deleteCaptchaError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetRow(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={
+                  deleteCaptchaInput.trim() === '' ||
+                  Number.parseInt(deleteCaptchaInput.trim(), 10) !== deleteCaptcha.answer
+                }
+                onClick={handleConfirmDeleteRow}
+                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:bg-rose-300 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 transition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Role Rule
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+

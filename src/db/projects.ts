@@ -32,8 +32,10 @@ import {
 import {
   isValidAccessMode,
   isValidSecurityRole,
+  resolveScopedAssignmentForContext,
   sanitizeWorkAssignmentRows,
   type AccessMode,
+  type ScopedRoleAssignment,
   type SecurityRole,
   type TeamWorkAssignmentRow,
 } from '../lib/roles';
@@ -957,6 +959,8 @@ export async function syncUserAssignmentToProjectTeams(params: {
   canCreateFieldWorkers?: boolean;
   canAssignVillagesToFieldWorkers?: boolean;
   workAssignmentRows?: TeamWorkAssignmentRow[];
+  scopedRoleAssignments?: ScopedRoleAssignment[];
+  projectOrgMap?: Record<string, string>;
   assignedProjectIds: string[];
   previousProjectIds?: string[];
   assignedTehsil?: string;
@@ -1016,6 +1020,18 @@ export async function syncUserAssignmentToProjectTeams(params: {
   // Upsert membership in each currently assigned project
   for (const projectId of nextProjectIds) {
     try {
+      const projectOrgId = params.projectOrgMap?.[projectId] || '';
+      const scopedMatch = resolveScopedAssignmentForContext(
+        params.scopedRoleAssignments,
+        projectOrgId,
+        projectId
+      );
+      const effectiveProjectRole: SecurityRole = scopedMatch?.role || params.role;
+      const effectiveProjectAccessMode: AccessMode | undefined =
+        effectiveProjectRole === 'admin'
+          ? 'edit'
+          : scopedMatch?.accessMode || params.accessMode;
+
       const existingDocs = await fetchFirestoreDocuments(`projects/${projectId}/team`, {
         filters: [{ field: 'projectId', op: '==', value: projectId }],
       });
@@ -1044,8 +1060,8 @@ export async function syncUserAssignmentToProjectTeams(params: {
           });
         } else {
           await updateProjectTeamMemberRecord(projectId, matching.id, {
-            role: params.role,
-            accessMode: params.accessMode,
+            role: effectiveProjectRole,
+            accessMode: effectiveProjectAccessMode,
             assignedForms: params.assignedForms,
             assignedThemes: params.assignedThemes,
             viewForms: params.viewForms,
@@ -1076,8 +1092,8 @@ export async function syncUserAssignmentToProjectTeams(params: {
           projectId,
           memberName: safeName,
           memberEmail: normalizedEmail,
-          role: params.role,
-          accessMode: params.accessMode,
+          role: effectiveProjectRole,
+          accessMode: effectiveProjectAccessMode,
           assignedForms: params.assignedForms,
           assignedThemes: params.assignedThemes,
           viewForms: params.viewForms,
