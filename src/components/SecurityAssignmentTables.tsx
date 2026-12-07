@@ -100,17 +100,17 @@ export function RoleAssignmentTable({
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-      <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3.5 py-2.5 bg-[#808080] border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <Shield className="w-3.5 h-3.5 text-slate-700 shrink-0" />
-            <h4 className="text-xs font-bold text-slate-900">{title}</h4>
-            <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+            <Shield className="w-3.5 h-3.5 text-white shrink-0" />
+            <h4 className="text-xs font-bold text-white">{title}</h4>
+            <span className="text-[11px] text-white/85 font-mono tabular-nums">
               · {assignableRoles.length + customRows.length} role(s)
             </span>
           </div>
           {!compact && (
-            <p className="text-[11px] text-slate-500 mt-0.5">
+            <p className="text-[11px] text-white/90 mt-0.5">
               Select a role using the checkbox, or click Add Row to define a custom designation mapped to a security level.
             </p>
           )}
@@ -313,16 +313,6 @@ export interface VillageHierarchyItem {
   source?: string;
 }
 
-interface CustomVillageDraftRow {
-  id: string;
-  village: string;
-  gramPanchayat: string;
-  cluster: string;
-  block: string;
-  tehsil: string;
-  selected: boolean;
-}
-
 export interface VillageGeoFilterConfig {
   sourceLabel?: string;
   states: string[];
@@ -383,7 +373,6 @@ export function VillageAssignmentTable({
   compact = false,
 }: VillageAssignmentTableProps) {
   const [search, setSearch] = useState('');
-  const [customRows, setCustomRows] = useState<CustomVillageDraftRow[]>([]);
 
   // Combine available hierarchy villages + any already-assigned villages not currently in filtered hierarchy
   const baseRows = useMemo<VillageHierarchyItem[]>(() => {
@@ -396,14 +385,11 @@ export function VillageAssignmentTable({
         map.set(key, { ...item, village: clean });
       }
     }
-    const customNameKeys = new Set(
-      customRows.map((r) => r.village.trim().toLowerCase()).filter(Boolean)
-    );
     for (const assigned of selectedVillages) {
       const clean = assigned.trim();
       if (!clean) continue;
       const key = clean.toLowerCase();
-      if (!map.has(key) && !customNameKeys.has(key)) {
+      if (!map.has(key)) {
         map.set(key, {
           village: clean,
           source: 'Assigned',
@@ -411,7 +397,7 @@ export function VillageAssignmentTable({
       }
     }
     return Array.from(map.values());
-  }, [availableVillages, selectedVillages, customRows]);
+  }, [availableVillages, selectedVillages]);
 
   const filteredBaseRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -467,104 +453,40 @@ export function VillageAssignmentTable({
     }
   };
 
-  const handleAddVillageRow = () => {
-    if (disabled) return;
-    setCustomRows((prev) => [
-      ...prev,
-      {
-        id: `custom_village_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        village: '',
-        gramPanchayat: geoFilters?.gramPanchayat || '',
-        cluster: geoFilters?.cluster || '',
-        block: geoFilters?.block || '',
-        tehsil: geoFilters?.tehsil || '',
-        selected: true,
-      },
-    ]);
-  };
-
-  const handleCustomVillageChange = (
-    id: string,
-    patch: Partial<CustomVillageDraftRow>
-  ) => {
-    const existing = customRows.find((r) => r.id === id);
-    if (!existing) return;
-    const oldClean = existing.village.trim();
-    const updated = { ...existing, ...patch };
-    const newClean = updated.village.trim();
-
-    setCustomRows((prev) => prev.map((r) => (r.id === id ? updated : r)));
-
-    // Sync selection list cleanly when village name or checkbox changes
-    let nextSelected = [...selectedVillages];
-    if (oldClean) {
-      nextSelected = nextSelected.filter(
-        (v) => v.trim().toLowerCase() !== oldClean.toLowerCase()
-      );
-    }
-    if (updated.selected && newClean) {
-      nextSelected = dedupeVillagesList([...nextSelected, newClean]);
-    }
-    onChangeSelectedVillages(nextSelected);
-  };
-
-  const handleRemoveCustomRow = (id: string) => {
-    const existing = customRows.find((r) => r.id === id);
-    setCustomRows((prev) => prev.filter((r) => r.id !== id));
-    if (existing?.village.trim()) {
-      const key = existing.village.trim().toLowerCase();
-      onChangeSelectedVillages(
-        selectedVillages.filter((v) => v.trim().toLowerCase() !== key)
-      );
-    }
-  };
-
   return (
     <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
       {/* Header Toolbar */}
-      <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3.5 py-2.5 bg-[#808080] border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-            <h4 className="text-xs font-bold text-slate-900">{title}</h4>
-            <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+            <MapPin className="w-3.5 h-3.5 text-white shrink-0" />
+            <h4 className="text-xs font-bold text-white">{title}</h4>
+            <span className="text-[11px] text-white/85 font-mono tabular-nums">
               · {selectedVillages.length} selected
             </span>
             {geoFilters?.sourceLabel && (
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-white/85">
                 · {geoFilters.sourceLabel}
               </span>
             )}
           </div>
           {subtitle && !compact && (
-            <p className="text-[11px] text-slate-500 mt-0.5">{subtitle}</p>
+            <p className="text-[11px] text-white/90 mt-0.5">{subtitle}</p>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {selectedVillages.length > 0 && (
+        {selectedVillages.length > 0 && (
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               disabled={disabled}
-              onClick={() => {
-                setCustomRows((prev) => prev.map((r) => ({ ...r, selected: false })));
-                onChangeSelectedVillages([]);
-              }}
-              className="px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 rounded transition whitespace-nowrap"
+              onClick={() => onChangeSelectedVillages([])}
+              className="px-2 py-1 text-[11px] font-semibold bg-white/90 hover:bg-white text-slate-800 rounded transition whitespace-nowrap"
             >
               Clear All
             </button>
-          )}
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={handleAddVillageRow}
-            className="px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add Row
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Cascading Geographic Hierarchy Filter Strip */}
@@ -680,7 +602,7 @@ export function VillageAssignmentTable({
           />
         </div>
         <span className="text-[11px] text-slate-500 font-mono tabular-nums">
-          Showing {filteredBaseRows.length + customRows.length} row(s)
+          Showing {filteredBaseRows.length} row(s)
         </span>
       </div>
 
@@ -758,94 +680,10 @@ export function VillageAssignmentTable({
               );
             })}
 
-            {customRows.map((cRow, cIdx) => (
-              <tr
-                key={cRow.id}
-                className={cRow.selected ? 'bg-blue-50/60' : 'hover:bg-slate-50'}
-              >
-                <td className="py-2 px-3 text-center align-middle">
-                  <input
-                    type="checkbox"
-                    disabled={disabled}
-                    checked={cRow.selected}
-                    onChange={(e) =>
-                      handleCustomVillageChange(cRow.id, { selected: e.target.checked })
-                    }
-                    aria-label={`Select new village row ${cIdx + 1}`}
-                    className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer disabled:opacity-50"
-                  />
-                </td>
-                <td className="py-2 px-2.5 text-center font-mono tabular-nums text-[11px] text-slate-400">
-                  {filteredBaseRows.length + cIdx + 1}
-                </td>
-                <td className="py-2 px-3">
-                  <input
-                    type="text"
-                    disabled={disabled}
-                    value={cRow.village}
-                    onChange={(e) =>
-                      handleCustomVillageChange(cRow.id, { village: e.target.value })
-                    }
-                    placeholder="Enter new village name..."
-                    className="w-full px-2 py-1 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </td>
-                <td className="py-2 px-3">
-                  <input
-                    type="text"
-                    disabled={disabled}
-                    value={cRow.gramPanchayat}
-                    onChange={(e) =>
-                      handleCustomVillageChange(cRow.id, {
-                        gramPanchayat: e.target.value,
-                      })
-                    }
-                    placeholder="GP (optional)"
-                    className="w-full px-2 py-1 border border-slate-200 rounded text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </td>
-                <td className="py-2 px-3">
-                  <input
-                    type="text"
-                    disabled={disabled}
-                    value={cRow.cluster}
-                    onChange={(e) =>
-                      handleCustomVillageChange(cRow.id, { cluster: e.target.value })
-                    }
-                    placeholder="Cluster / Block"
-                    className="w-full px-2 py-1 border border-slate-200 rounded text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </td>
-                <td className="py-2 px-3">
-                  <input
-                    type="text"
-                    disabled={disabled}
-                    value={cRow.tehsil}
-                    onChange={(e) =>
-                      handleCustomVillageChange(cRow.id, { tehsil: e.target.value })
-                    }
-                    placeholder="Tehsil"
-                    className="w-full px-2 py-1 border border-slate-200 rounded text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </td>
-                <td className="py-2 px-3 text-right">
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => handleRemoveCustomRow(cRow.id)}
-                    className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
-                    title="Remove village row"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-
-            {filteredBaseRows.length === 0 && customRows.length === 0 && (
+            {filteredBaseRows.length === 0 && (
               <tr>
                 <td colSpan={7} className="py-6 px-4 text-center text-[11px] text-slate-500">
-                  No villages match the current filter. Click &quot;Add Row&quot; to add a new village directly.
+                  No villages match the current filter.
                 </td>
               </tr>
             )}
@@ -899,11 +737,11 @@ export function OrganizationSelectionTable({
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-      <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3.5 py-2 bg-[#808080] border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-          <h4 className="text-xs font-bold text-slate-900">Organization Assignment</h4>
-          <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+          <Building2 className="w-3.5 h-3.5 text-white shrink-0" />
+          <h4 className="text-xs font-bold text-white">Organization Assignment</h4>
+          <span className="text-[11px] text-white/85 font-mono tabular-nums">
             ·{' '}
             {selectedOrgIds.length > 0
               ? `${selectedOrgIds.length} selected`
@@ -918,7 +756,7 @@ export function OrganizationSelectionTable({
               type="button"
               disabled={disabled}
               onClick={allSelected ? onClearAll : onSelectAll}
-              className="font-semibold text-indigo-600 hover:underline whitespace-nowrap"
+              className="font-semibold text-white hover:underline whitespace-nowrap"
             >
               {allSelected ? 'Clear' : 'Select All'}
             </button>
@@ -1027,11 +865,11 @@ export function ProjectSelectionTable({
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-      <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3.5 py-2 bg-[#808080] border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <FolderKanban className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-          <h4 className="text-xs font-bold text-slate-900">Project Assignment</h4>
-          <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+          <FolderKanban className="w-3.5 h-3.5 text-white shrink-0" />
+          <h4 className="text-xs font-bold text-white">Project Assignment</h4>
+          <span className="text-[11px] text-white/85 font-mono tabular-nums">
             · {selectedProjectIds.length} selected · synced with Project Team
           </span>
         </div>
@@ -1040,7 +878,7 @@ export function ProjectSelectionTable({
             type="button"
             disabled={disabled}
             onClick={allSelected ? onClearAll : onSelectAll}
-            className="text-[11px] font-semibold text-emerald-700 hover:underline whitespace-nowrap"
+            className="text-[11px] font-semibold text-white hover:underline whitespace-nowrap"
           >
             {allSelected ? 'Clear' : 'Select All'}
           </button>

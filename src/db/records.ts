@@ -47,6 +47,7 @@ import {
   getEffectivePermissions,
   MODULE_TO_FORM_KEY,
 } from '../lib/roles';
+import { validateBeneficiaryCombinationUniqueId } from '../lib/beneficiaryId';
 
 const VALID_MODULES = Object.keys(FORM_COLLECTIONS) as ModuleKey[];
 
@@ -183,7 +184,15 @@ function buildMutableFields(
   body: Record<string, unknown>
 ): Record<string, unknown> {
   switch (module) {
-    case 'beneficiaries':
+    case 'beneficiaries': {
+      const aadhaarVal = asOptionalString(body.aadhaarNo, 20);
+      if (aadhaarVal && !/^\d{12}$/.test(aadhaarVal)) {
+        throw new Error('Aadhaar Number must be exactly 12 digits.');
+      }
+      const mobileVal = asOptionalString(body.mobileNo, 30);
+      if (mobileVal && !/^\d{10}$/.test(mobileVal)) {
+        throw new Error('Mobile Number must be exactly 10 digits.');
+      }
       return {
         uniqueId: asString(body.uniqueId, '', 120) || sanitizeDocId(),
         name: asString(body.name, '', 160),
@@ -193,10 +202,13 @@ function buildMutableFields(
         cluster: asString(body.cluster, '', 120),
         gramPanchayat: asString(body.gramPanchayat, '', 120),
         samagraId: asOptionalString(body.samagraId, 100),
-        mobileNo: asOptionalString(body.mobileNo, 30),
+        aadhaarNo: aadhaarVal,
+        mobileNo: mobileVal,
         hamletTola: asOptionalString(body.hamletTola, 120),
         headOfHH: asOptionalString(body.headOfHH, 20),
+        category: asOptionalString(body.category, 120),
       };
+    }
 
     case 'activities':
       return {
@@ -829,6 +841,67 @@ export async function getAllModuleDataForUser(user: DbUser) {
   };
 }
 
+async function ensureUniqueBeneficiaryAadhaar(
+  aadhaarNo: unknown,
+  actor: DbUser,
+  excludeDocId?: string
+): Promise<void> {
+  if (typeof aadhaarNo !== 'string' || !/^\d{12}$/.test(aadhaarNo.trim())) {
+    return;
+  }
+  const cleanAadhaar = aadhaarNo.trim();
+  const tenantAdminUid = resolveTenantAdminUid(actor);
+  const filters = buildRecordQueryFilters(
+    actor,
+    tenantAdminUid,
+    getProjectFilter(actor),
+    getOrganizationFilter(actor)
+  );
+  const docs = await fetchFormDocuments('beneficiaries', { filters });
+  const duplicate = docs.find(
+    (d) =>
+      d.id !== excludeDocId &&
+      String(d.data?.aadhaarNo || '').trim() === cleanAadhaar
+  );
+  if (duplicate) {
+    const existingName = String(duplicate.data?.name || 'another beneficiary').trim();
+    const existingUniqueId = String(duplicate.data?.uniqueId || '').trim();
+    throw new Error(
+      `Duplicate Beneficiary: Aadhaar Number ${cleanAadhaar} is already registered to ${existingName}${existingUniqueId ? ` (ID #${existingUniqueId})` : ''}.`
+    );
+  }
+}
+
+async function ensureUniqueBeneficiaryUniqueId(
+  uniqueId: unknown,
+  actor: DbUser,
+  excludeDocId?: string
+): Promise<void> {
+  if (typeof uniqueId !== 'string' || !uniqueId.trim()) {
+    return;
+  }
+  const cleanUniqueId = uniqueId.trim().toUpperCase();
+  const tenantAdminUid = resolveTenantAdminUid(actor);
+  const filters = buildRecordQueryFilters(
+    actor,
+    tenantAdminUid,
+    getProjectFilter(actor),
+    getOrganizationFilter(actor)
+  );
+  const docs = await fetchFormDocuments('beneficiaries', { filters });
+  const duplicate = docs.find(
+    (d) =>
+      d.id !== excludeDocId &&
+      String(d.data?.uniqueId || '').trim().toUpperCase() === cleanUniqueId
+  );
+  if (duplicate) {
+    const existingName = String(duplicate.data?.name || 'another beneficiary').trim();
+    throw new Error(
+      `Duplicate Unique ID: ${cleanUniqueId} is already assigned to ${existingName}.`
+    );
+  }
+}
+
 export async function createModuleRecord(
   module: ModuleKey,
   body: Record<string, unknown>,
@@ -873,6 +946,26 @@ export async function createModuleRecord(
 
   const colName = getCollectionName(module);
   const mutableFields = buildMutableFields(module, body);
+
+  if (module === 'beneficiaries') {
+    const comboErr = validateBeneficiaryCombinationUniqueId(
+      String(mutableFields.uniqueId || ''),
+      {
+        stateName: asString(body.stateName, '', 120),
+        districtName: asString(body.districtName, '', 120),
+        blockName: asString(body.blockName, '', 120),
+        villageName: village,
+      }
+    );
+    if (comboErr) {
+      throw new Error(comboErr);
+    }
+    mutableFields.uniqueId = String(mutableFields.uniqueId || '').trim().toUpperCase();
+    await ensureUniqueBeneficiaryUniqueId(mutableFields.uniqueId, actor);
+    if (mutableFields.aadhaarNo) {
+      await ensureUniqueBeneficiaryAadhaar(mutableFields.aadhaarNo, actor);
+    }
+  }
 
   const saved = await createFormDocument(colName, mutableFields, actor, {
     rawBody: { ...body, village },
@@ -978,6 +1071,26 @@ export async function updateModuleRecord(
     ...buildMutableFields(module, safeBody),
     ...buildGeoUpdateMetadata(actor, safeBody),
   };
+  if (module === 'beneficiaries') {
+    const incomingUniqueId = String(updatePayload.uniqueId || '').trim().toUpperCase();
+    const existingUniqueId = String(existing.uniqueId || '').trim().toUpperCase();
+    if (incomingUniqueId && incomingUniqueId !== existingUniqueId) {
+      const comboErr = validateBeneficiaryCombinationUniqueId(incomingUniqueId, {
+        stateName: asString(safeBody.stateName, String(existing.stateName || ''), 120),
+        districtName: asString(safeBody.districtName, String(existing.districtName || ''), 120),
+        blockName: asString(safeBody.blockName, String(existing.blockName || ''), 120),
+        villageName: targetVillage,
+      });
+      if (comboErr) {
+        throw new Error(comboErr);
+      }
+      updatePayload.uniqueId = incomingUniqueId;
+    }
+    await ensureUniqueBeneficiaryUniqueId(updatePayload.uniqueId, actor, docId);
+    if (updatePayload.aadhaarNo) {
+      await ensureUniqueBeneficiaryAadhaar(updatePayload.aadhaarNo, actor, docId);
+    }
+  }
   const refreshed = await updateFormDocument(colName, docId, updatePayload);
   return serializeDoc(refreshed.id, refreshed.data);
 }

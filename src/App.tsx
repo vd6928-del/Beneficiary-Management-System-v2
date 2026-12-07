@@ -2754,6 +2754,7 @@ export default function App() {
             {activeTab === 'directory' && (
               <BeneficiaryMaster
                 beneficiaries={orgScopedBeneficiaries}
+                allBeneficiaries={beneficiaries}
                 onAdd={(b) => handleCreateRecord('beneficiaries', b, setBeneficiaries)}
                 onUpdate={(updated) =>
                   handleUpdateRecord('beneficiaries', updated, setBeneficiaries)

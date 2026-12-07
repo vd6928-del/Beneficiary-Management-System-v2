@@ -320,9 +320,11 @@ export interface Beneficiary extends RecordAuditGeoMetadata {
   cluster: string;
   gramPanchayat: string;
   samagraId?: string;
+  aadhaarNo?: string;
   mobileNo?: string;
   hamletTola?: string;
   headOfHH?: 'Yes' | 'No';
+  category?: string;
 }
 
 export interface Form1CRAActivity extends RecordAuditGeoMetadata {

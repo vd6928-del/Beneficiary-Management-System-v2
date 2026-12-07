@@ -2194,31 +2194,31 @@ export default function SecurityAccessPanel({
     return (
       <div className="space-y-6">
         {/* Top Banner */}
-        <div className="bg-white rounded-xl border border-slate-200 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+        <div className="bg-[#666362] rounded-xl border border-[#555251] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
           <div className="flex items-start gap-4">
-            <div className="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-xl bg-white/90 text-slate-900 flex items-center justify-center shrink-0 shadow-xs">
               <Users className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-900">User Directory</h2>
-              <p className="text-xs text-slate-500 mt-1">
+              <h2 className="text-lg font-bold text-white">User Directory</h2>
+              <p className="text-xs text-white/90 mt-1">
                 Complete tabular record of all Registered Accounts and Pre-Authorized Role Invitations with Organization, Project, Location, Theme/Form permissions, and Unassign controls.
               </p>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 mt-2 font-mono tabular-nums">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-white/85 mt-2 font-mono tabular-nums">
                 <span>
-                  Total: <strong className="text-slate-900">{totalDirectoryCount}</strong>
+                  Total: <strong className="text-white">{totalDirectoryCount}</strong>
                 </span>
-                <span aria-hidden="true" className="text-slate-300">·</span>
+                <span aria-hidden="true" className="text-white/50">·</span>
                 <span>
-                  Registered: <strong className="text-emerald-700">{users.length}</strong>
+                  Registered: <strong className="text-emerald-200">{users.length}</strong>
                 </span>
-                <span aria-hidden="true" className="text-slate-300">·</span>
+                <span aria-hidden="true" className="text-white/50">·</span>
                 <span>
-                  Active: <strong className="text-slate-900">{activeUsersCount}</strong>
+                  Active: <strong className="text-white">{activeUsersCount}</strong>
                 </span>
-                <span aria-hidden="true" className="text-slate-300">·</span>
+                <span aria-hidden="true" className="text-white/50">·</span>
                 <span>
-                  Pre-Authorized: <strong className="text-blue-700">{invitations.length}</strong>
+                  Pre-Authorized: <strong className="text-sky-200">{invitations.length}</strong>
                 </span>
               </div>
             </div>
@@ -2228,7 +2228,7 @@ export default function SecurityAccessPanel({
             <button
               type="button"
               onClick={() => void Promise.all([fetchSecurityData(), refreshConfig()])}
-              className="px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="px-3 py-2 text-xs font-semibold text-slate-800 bg-white/90 hover:bg-white rounded-lg transition inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
@@ -2386,21 +2386,21 @@ export default function SecurityAccessPanel({
         {/* TABLE 1: REGISTERED ACCOUNTS */}
         {directoryViewTab !== 'invitations' && (
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-            <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="px-5 py-3.5 bg-[#666362] border-b border-[#555251] flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold text-white">
                   {isTeamMemberDelegatedMode
                     ? 'Registered Field Workers'
                     : isPmScopedMode
                       ? 'Registered Team Members (L2.1) & Field Workers'
                       : 'Registered Accounts'}
                 </h3>
-                <span className="text-xs text-slate-500 font-mono tabular-nums">
+                <span className="text-xs text-white/85 font-mono tabular-nums">
                   · {filteredUsers.length}
                   {hasActiveDirectoryFilter ? ` / ${users.length}` : ''} account(s)
                 </span>
               </div>
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-white/85">
                 {canAssignMembers
                   ? 'Click Edit Access to update roles/forms/villages, or Unassign to clear assignments'
                   : 'Assigned project team members (read-only directory)'}
@@ -3022,17 +3022,17 @@ export default function SecurityAccessPanel({
         {/* TABLE 2: PRE-AUTHORIZED ROLE INVITATIONS */}
         {directoryViewTab !== 'registered' && (
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-            <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="px-5 py-3.5 bg-[#666362] border-b border-[#555251] flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold text-white">
                   Pre-Authorized Role Invitations
                 </h3>
-                <span className="text-xs text-slate-500 font-mono tabular-nums">
+                <span className="text-xs text-white/85 font-mono tabular-nums">
                   · {filteredInvitations.length}
                   {hasActiveDirectoryFilter ? ` / ${invitations.length}` : ''} pending
                 </span>
               </div>
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-white/85">
                 Automatically applied on first sign-in and synced with assigned Project Teams
               </span>
             </div>
@@ -3621,13 +3621,13 @@ export default function SecurityAccessPanel({
   return (
     <div className="space-y-6">
       {/* Top Banner */}
-      <div className="bg-white rounded-xl border border-slate-200 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+      <div className="bg-[#808080] rounded-xl border border-[#6e6e6e] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
         <div className="flex items-start gap-4">
-          <div className="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+          <div className="w-11 h-11 rounded-xl bg-white/90 text-slate-900 flex items-center justify-center shrink-0 shadow-xs">
             <Shield className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-slate-900">
+            <h2 className="text-lg font-bold text-white">
               {isTeamMemberDelegatedMode
                 ? 'Field Worker Management (Delegated L2.1 Access)'
                 : isTeamMemberMode
@@ -3638,7 +3638,7 @@ export default function SecurityAccessPanel({
                       ? 'State Team Members & Role Assignment'
                       : 'Security Levels & Access Control'}
             </h2>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-xs text-white/90 mt-1">
               {isTeamMemberDelegatedMode
                 ? isTeamMemberVillagesOnlyMode
                   ? 'Your Project Manager has delegated village assignment rights for Field Workers in your assigned project(s).'
@@ -3664,7 +3664,7 @@ export default function SecurityAccessPanel({
                   filterProjectId !== 'ALL' ? filterProjectId : undefined
                 )
               }
-              className="px-3 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="px-3 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs"
             >
               <Users className="w-3.5 h-3.5" />
               User Directory ({totalDirectoryCount})
@@ -3680,7 +3680,7 @@ export default function SecurityAccessPanel({
                   filterProjectId !== 'ALL' ? filterProjectId : undefined
                 )
               }
-              className="px-3 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition flex items-center gap-1.5"
+              className="px-3 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition flex items-center gap-1.5 shadow-xs"
             >
               <Building2 className="w-3.5 h-3.5" />
               Organizations &amp; Projects
@@ -3689,7 +3689,7 @@ export default function SecurityAccessPanel({
           )}
           <button
             onClick={() => void Promise.all([fetchSecurityData(), refreshConfig()])}
-            className="px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition flex items-center gap-1.5"
+            className="px-3 py-2 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-100 rounded-lg transition flex items-center gap-1.5 shadow-xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -3794,19 +3794,19 @@ export default function SecurityAccessPanel({
                 inviteFormFullWidth ? 'lg:col-span-12' : 'lg:col-span-5'
               } bg-white rounded-xl border border-slate-200 p-6 shadow-sm`}
             >
-              <div className="flex items-center gap-2.5 mb-5">
-                <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center">
+              <div className="flex items-center gap-2.5 -mx-6 -mt-6 px-6 py-4 rounded-t-xl mb-5 bg-[#808080] border-b border-[#6e6e6e]">
+                <div className="w-9 h-9 rounded-lg bg-white/90 text-blue-700 flex items-center justify-center shrink-0 shadow-xs">
                   <UserPlus className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <h3 className="text-sm font-bold text-white">
                     {isTeamMemberDelegatedMode
                       ? 'Create Field Worker'
                       : isPmScopedMode
                         ? 'Create Team Member (Level 2.1) or Field Worker'
                         : 'Create Team Member & Assign Role'}
                   </h3>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-white/90 mt-0.5">
                     {inviteRole === 'team_member'
                       ? 'Use the Level 2.1 Work Assignment Table below to assign Themes, Theme-filtered Forms, View/Edit/Hide checkboxes, and delegated permissions.'
                       : 'Create a new account or update an existing member with Role, Forms, Themes, and Village access.'}
@@ -4013,8 +4013,8 @@ export default function SecurityAccessPanel({
                     }
                     subtitle={
                       inviteRole === 'field_worker'
-                        ? 'Field Workers can view all project villages, and edit forms only for checked villages. Click Add Row to add a new village.'
-                        : 'Select villages with checkboxes or click Add Row to add a new village row.'
+                        ? 'Field Workers can view all project villages, and edit forms only for checked villages.'
+                        : 'Select villages with checkboxes.'
                     }
                     geoFilters={{
                       sourceLabel: inviteGeo.sourceLabel,
@@ -4521,11 +4521,11 @@ export default function SecurityAccessPanel({
       {/* SUB-TAB 3: 5-LEVEL PERMISSION MATRIX */}
       {subTab === 'matrix' && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-          <div className="p-5 border-b border-slate-100">
-            <h3 className="text-sm font-bold text-slate-900">
+          <div className="p-5 bg-[#808080] border-b border-[#6e6e6e]">
+            <h3 className="text-sm font-bold text-white">
               5-Tier Security Capability Matrix
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-white/90 mt-0.5">
               Every permission below is enforced directly by Firebase Cloud Firestore Security Rules. Level 2.1 Team Member capabilities marked &quot;By Table&quot; are controlled per member via the Project Manager&apos;s Work Assignment Table.
             </p>
           </div>

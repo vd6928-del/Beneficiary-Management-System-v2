@@ -57,6 +57,7 @@ export default function BeneficiarySearchSelect({
             b.uniqueId.toLowerCase().includes(q) ||
             (b.fatherHusbandName && b.fatherHusbandName.toLowerCase().includes(q)) ||
             (b.mobileNo && b.mobileNo.includes(q)) ||
+            (b.aadhaarNo && b.aadhaarNo.toLowerCase().includes(q)) ||
             (b.samagraId && b.samagraId.toLowerCase().includes(q)) ||
             b.village.toLowerCase().includes(q)
         );
@@ -134,7 +135,7 @@ export default function BeneficiarySearchSelect({
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-emerald-500" />
           <input
             type="text"
-            placeholder="Search by Numeric ID, Farmer Name, Village, Mobile, or Samagra ID..."
+            placeholder="Search by Numeric ID, Beneficiary Name, Village, Mobile, or Aadhaar..."
             value={searchTerm}
             onChange={(e) => {
               setSearchTerm(e.target.value);

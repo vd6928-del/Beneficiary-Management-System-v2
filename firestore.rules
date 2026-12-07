@@ -980,8 +980,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'uniqueId', 'name', 'fatherHusbandName', 'gender', 'village',
-          'cluster', 'gramPanchayat', 'samagraId', 'mobileNo', 'hamletTola',
-          'headOfHH', 'role', 'organizationId', 'organizationName', 'projectId',
+          'cluster', 'gramPanchayat', 'samagraId', 'aadhaarNo', 'mobileNo', 'hamletTola',
+          'headOfHH', 'category', 'role', 'organizationId', 'organizationName', 'projectId',
           'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
           'clusterName', 'villageName', 'month', 'entryDate', 'assignedVillages',
           'ownerAdminUid', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
@@ -994,9 +994,11 @@ service cloud.firestore {
         isBoundedString(data.cluster, 0, 120) &&
         isBoundedString(data.gramPanchayat, 0, 120) &&
         isOptionalBoundedString(data, 'samagraId', 100) &&
+        (!('aadhaarNo' in data) || data.aadhaarNo == null || (data.aadhaarNo is string && data.aadhaarNo.size() <= 20 && data.aadhaarNo.matches('^[0-9]{12}$'))) &&
         isOptionalBoundedString(data, 'mobileNo', 30) &&
         isOptionalBoundedString(data, 'hamletTola', 120) &&
         isOptionalBoundedString(data, 'headOfHH', 20) &&
+        isOptionalBoundedString(data, 'category', 120) &&
         hasValidAuditGeoMetadata(data);
     }
 
@@ -1847,8 +1849,8 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'uniqueId', 'name', 'fatherHusbandName', 'gender', 'village',
-          'cluster', 'gramPanchayat', 'samagraId', 'mobileNo', 'hamletTola',
-          'headOfHH', 'organizationId', 'organizationName', 'projectId', 'projectName',
+          'cluster', 'gramPanchayat', 'samagraId', 'aadhaarNo', 'mobileNo', 'hamletTola',
+          'headOfHH', 'category', 'organizationId', 'organizationName', 'projectId', 'projectName',
           'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
           'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
         ]) &&

@@ -9,18 +9,10 @@ import {
   Edit3,
   Eye,
   Layers,
-  Plus,
   Search,
-  Trash2,
 } from 'lucide-react';
 import { ASSIGNABLE_FORMS, getFormsForThemes, type AccessMode } from '../lib/roles';
 import { FORM_CATEGORIES } from '../data/formCategories';
-
-interface CustomThemeDraftRow {
-  id: string;
-  label: string;
-  selected: boolean;
-}
 
 interface TeamPermissionsFieldsProps {
   accessMode: AccessMode;
@@ -72,14 +64,13 @@ export function TeamPermissionsFields({
   const [themeSearch, setThemeSearch] = useState('');
   const [formSearch, setFormSearch] = useState('');
   const [filterFormsByTheme, setFilterFormsByTheme] = useState(true);
-  const [customThemeRows, setCustomThemeRows] = useState<CustomThemeDraftRow[]>([]);
 
   const selectedThemeKeySet = useMemo(
     () => new Set(assignedThemes.map((t) => t.trim().toLowerCase()).filter(Boolean)),
     [assignedThemes]
   );
 
-  // Built-in themes + any already-assigned custom themes not currently in draft rows
+  // Built-in themes + any already-assigned custom themes
   const baseThemeRows = useMemo(() => {
     const builtIn = FORM_CATEGORIES.map((cat) => ({
       id: cat.id,
@@ -89,17 +80,13 @@ export function TeamPermissionsFields({
     }));
     const knownIds = new Set(FORM_CATEGORIES.map((c) => c.id.toLowerCase()));
     const knownLabels = new Set(FORM_CATEGORIES.map((c) => c.label.toLowerCase()));
-    const draftKeys = new Set(
-      customThemeRows.map((r) => r.label.trim().toLowerCase()).filter(Boolean)
-    );
     const savedCustom = assignedThemes
       .map((t) => t.trim())
       .filter(
         (t) =>
           t &&
           !knownIds.has(t.toLowerCase()) &&
-          !knownLabels.has(t.toLowerCase()) &&
-          !draftKeys.has(t.toLowerCase())
+          !knownLabels.has(t.toLowerCase())
       )
       .map((t) => ({
         id: t,
@@ -108,7 +95,7 @@ export function TeamPermissionsFields({
         source: 'Custom' as const,
       }));
     return [...builtIn, ...savedCustom];
-  }, [assignedThemes, customThemeRows]);
+  }, [assignedThemes]);
 
   const filteredThemes = useMemo(() => {
     const q = themeSearch.trim().toLowerCase();
@@ -142,53 +129,6 @@ export function TeamPermissionsFields({
     } else {
       onChangeAssignedThemes(
         dedupeStringsCI([...assignedThemes, ...filteredThemes.map((t) => t.id)])
-      );
-    }
-  };
-
-  const handleAddThemeRow = () => {
-    if (disabled) return;
-    setCustomThemeRows((prev) => [
-      ...prev,
-      {
-        id: `custom_theme_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        label: '',
-        selected: true,
-      },
-    ]);
-  };
-
-  const handleUpdateCustomThemeRow = (
-    id: string,
-    patch: Partial<CustomThemeDraftRow>
-  ) => {
-    const existing = customThemeRows.find((r) => r.id === id);
-    if (!existing) return;
-    const oldClean = existing.label.trim();
-    const updated = { ...existing, ...patch };
-    const newClean = updated.label.trim();
-
-    setCustomThemeRows((prev) => prev.map((r) => (r.id === id ? updated : r)));
-
-    let nextThemes = [...assignedThemes];
-    if (oldClean) {
-      nextThemes = nextThemes.filter(
-        (t) => t.trim().toLowerCase() !== oldClean.toLowerCase()
-      );
-    }
-    if (updated.selected && newClean) {
-      nextThemes = dedupeStringsCI([...nextThemes, newClean]);
-    }
-    onChangeAssignedThemes(nextThemes);
-  };
-
-  const handleRemoveCustomThemeRow = (id: string) => {
-    const existing = customThemeRows.find((r) => r.id === id);
-    setCustomThemeRows((prev) => prev.filter((r) => r.id !== id));
-    if (existing?.label.trim()) {
-      const key = existing.label.trim().toLowerCase();
-      onChangeAssignedThemes(
-        assignedThemes.filter((t) => t.trim().toLowerCase() !== key)
       );
     }
   };
@@ -442,45 +382,31 @@ export function TeamPermissionsFields({
 
   return (
     <div className={compact ? 'space-y-3' : 'space-y-4'}>
-      {/* 1. Theme Assignment Table (with Checkboxes & "+ Add Row") */}
+      {/* 1. Theme Assignment Table (with Checkboxes) */}
       <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-        <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div className="px-3.5 py-2.5 bg-[#808080] border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <Layers className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-            <h4 className="text-xs font-bold text-slate-900">Theme Assignment Table</h4>
-            <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+            <Layers className="w-3.5 h-3.5 text-white shrink-0" />
+            <h4 className="text-xs font-bold text-white">Theme Assignment Table</h4>
+            <span className="text-[11px] text-white/85 font-mono tabular-nums">
               ·{' '}
               {assignedThemes.length === 0
                 ? 'All Themes'
                 : `${assignedThemes.length} selected`}
             </span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {assignedThemes.length > 0 && (
+          {assignedThemes.length > 0 && (
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 disabled={disabled}
-                onClick={() => {
-                  setCustomThemeRows((prev) =>
-                    prev.map((r) => ({ ...r, selected: false }))
-                  );
-                  onChangeAssignedThemes([]);
-                }}
-                className="px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 rounded transition whitespace-nowrap"
+                onClick={() => onChangeAssignedThemes([])}
+                className="px-2 py-1 text-[11px] font-semibold bg-white/90 hover:bg-white text-slate-800 rounded transition whitespace-nowrap"
               >
                 Clear (All)
               </button>
-            )}
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={handleAddThemeRow}
-              className="px-2.5 py-1.5 rounded-md bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Row
-            </button>
-          </div>
+            </div>
+          )}
         </div>
 
         <div className="px-3.5 py-2 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-white">
@@ -495,7 +421,7 @@ export function TeamPermissionsFields({
             />
           </div>
           <span className="text-[11px] text-slate-500 font-mono tabular-nums">
-            {filteredThemes.length + customThemeRows.length} theme(s)
+            {filteredThemes.length} theme(s)
           </span>
         </div>
 
@@ -562,57 +488,6 @@ export function TeamPermissionsFields({
                   </tr>
                 );
               })}
-
-              {customThemeRows.map((cRow, cIdx) => (
-                <tr
-                  key={cRow.id}
-                  className={cRow.selected ? 'bg-purple-50/60' : 'hover:bg-slate-50'}
-                >
-                  <td className="py-2 px-3 text-center align-middle">
-                    <input
-                      type="checkbox"
-                      disabled={disabled}
-                      checked={cRow.selected}
-                      onChange={(e) =>
-                        handleUpdateCustomThemeRow(cRow.id, {
-                          selected: e.target.checked,
-                        })
-                      }
-                      aria-label={`Select custom theme row ${cIdx + 1}`}
-                      className="w-4 h-4 rounded border-slate-300 text-purple-600 focus:ring-purple-500 cursor-pointer"
-                    />
-                  </td>
-                  <td className="py-2 px-2.5 text-center font-mono tabular-nums text-[11px] text-slate-400">
-                    {filteredThemes.length + cIdx + 1}
-                  </td>
-                  <td className="py-2 px-3">
-                    <input
-                      type="text"
-                      disabled={disabled}
-                      value={cRow.label}
-                      onChange={(e) =>
-                        handleUpdateCustomThemeRow(cRow.id, { label: e.target.value })
-                      }
-                      placeholder="Enter new theme name..."
-                      className="w-full px-2.5 py-1 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-2 focus:ring-purple-500"
-                    />
-                  </td>
-                  <td className="py-2 px-3 text-right text-[11px] text-purple-700 font-medium">
-                    New Theme
-                  </td>
-                  <td className="py-2 px-3 text-right">
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => handleRemoveCustomThemeRow(cRow.id)}
-                      className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
-                      title="Remove custom theme row"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
             </tbody>
           </table>
         </div>
@@ -620,11 +495,11 @@ export function TeamPermissionsFields({
 
       {/* 2. Form Assignment Table (One-by-One Checkbox Selection + Per-Form Data Edit / View Only) */}
       <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-        <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div className="px-3.5 py-2.5 bg-[#808080] border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <ClipboardList className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-            <h4 className="text-xs font-bold text-slate-900">Form Assignment Table</h4>
-            <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+            <ClipboardList className="w-3.5 h-3.5 text-white shrink-0" />
+            <h4 className="text-xs font-bold text-white">Form Assignment Table</h4>
+            <span className="text-[11px] text-white/85 font-mono tabular-nums">
               ·{' '}
               {assignedForms.length === 0
                 ? 'All Forms'
@@ -632,29 +507,29 @@ export function TeamPermissionsFields({
             </span>
             {supportsPerFormMode && (effectiveEditSet.size > 0 || effectiveViewSet.size > 0) ? (
               <>
-                <span className="text-[11px] text-slate-400" aria-hidden="true">
+                <span className="text-[11px] text-white/50" aria-hidden="true">
                   ·
                 </span>
-                <span className="text-[11px] font-semibold font-mono tabular-nums text-emerald-700">
+                <span className="text-[11px] font-semibold font-mono tabular-nums text-emerald-100">
                   {effectiveEditSet.size} Data Edit
                 </span>
-                <span className="text-[11px] text-slate-400" aria-hidden="true">
+                <span className="text-[11px] text-white/50" aria-hidden="true">
                   ·
                 </span>
-                <span className="text-[11px] font-semibold font-mono tabular-nums text-amber-700">
+                <span className="text-[11px] font-semibold font-mono tabular-nums text-amber-100">
                   {effectiveViewSet.size} View Only
                 </span>
               </>
             ) : (
               <>
-                <span className="text-[11px] text-slate-400" aria-hidden="true">
+                <span className="text-[11px] text-white/50" aria-hidden="true">
                   ·
                 </span>
-                <span className="text-[11px] font-semibold text-slate-600">
+                <span className="text-[11px] font-semibold text-white/90">
                   Default:{' '}
                   <span
                     className={
-                      accessMode === 'view_only' ? 'text-amber-700' : 'text-emerald-700'
+                      accessMode === 'view_only' ? 'text-amber-200' : 'text-emerald-200'
                     }
                   >
                     {accessMode === 'view_only' ? 'View Only' : 'Data Edit'}
@@ -665,7 +540,7 @@ export function TeamPermissionsFields({
           </div>
           <div className="flex items-center gap-3 text-[11px] shrink-0">
             {assignedThemes.length > 0 && (
-              <label className="inline-flex items-center gap-1.5 text-slate-600 cursor-pointer select-none whitespace-nowrap">
+              <label className="inline-flex items-center gap-1.5 text-white/95 cursor-pointer select-none whitespace-nowrap">
                 <input
                   type="checkbox"
                   checked={filterFormsByTheme}
@@ -680,7 +555,7 @@ export function TeamPermissionsFields({
                 type="button"
                 disabled={disabled}
                 onClick={handleClearAllForms}
-                className="font-semibold text-slate-600 hover:text-slate-900 hover:underline whitespace-nowrap"
+                className="font-semibold text-white hover:text-white/80 hover:underline whitespace-nowrap"
               >
                 Clear (All)
               </button>

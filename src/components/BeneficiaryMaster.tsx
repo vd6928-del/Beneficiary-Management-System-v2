@@ -11,6 +11,12 @@ import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { canEditRecordForProfile } from '../lib/roles';
 import { applyGeoSelectionChange, buildLinkedGeoNodes } from '../lib/geoHierarchy';
 import {
+  buildCombinationUniqueIdPrefix,
+  computeNextCombinationUniqueId,
+  getMissingGeoFieldsForUniqueId,
+  validateBeneficiaryCombinationUniqueId,
+} from '../lib/beneficiaryId';
+import {
   DropdownManagerButton,
   EMPTY_PROJECT_GEO,
   ProjectGeoLinkSelector,
@@ -35,6 +41,7 @@ import {
 
 interface BeneficiaryMasterProps {
   beneficiaries: Beneficiary[];
+  allBeneficiaries?: Beneficiary[];
   onAdd: (b: Beneficiary) => void;
   onUpdate: (b: Beneficiary) => void;
   onDelete: (id: string) => void;
@@ -46,26 +53,18 @@ interface BeneficiaryMasterProps {
   onClearExternalEdit?: () => void;
 }
 
-/**
- * Computes the next strictly numeric unique serial ID based on existing Master Beneficiaries.
- */
-function computeNextNumericSerialId(beneficiaries: Beneficiary[]): string {
-  let maxSerial = 0;
-  for (const b of beneficiaries) {
-    const raw = String(b.uniqueId || '').trim();
-    if (/^\d+$/.test(raw)) {
-      const n = parseInt(raw, 10);
-      if (Number.isFinite(n) && n > maxSerial) {
-        maxSerial = n;
-      }
-    }
-  }
-  const candidate = Math.max(maxSerial, beneficiaries.length) + 1;
-  return String(candidate);
-}
+
+
+const BENEFICIARY_CATEGORIES = [
+  'सामान्य वर्ग (General / Unreserved - UR)',
+  'अन्य पिछड़ा वर्ग (OBC - Other Backward Class)',
+  'अनुसूचित जाति (SC - Scheduled Castes)',
+  'अनुसूचित जनजाति (ST - Scheduled Tribes)',
+] as const;
 
 export default function BeneficiaryMaster({
   beneficiaries,
+  allBeneficiaries,
   onAdd,
   onUpdate,
   onDelete,
@@ -88,6 +87,7 @@ export default function BeneficiaryMaster({
   // Form State
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  const [originalEditUniqueId, setOriginalEditUniqueId] = useState<string | null>(null);
   const [viewRecord, setViewRecord] = useState<Beneficiary | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -99,27 +99,90 @@ export default function BeneficiaryMaster({
   const [village, setVillage] = useState<VillageType>('');
   const [cluster, setCluster] = useState('');
   const [gramPanchayat, setGramPanchayat] = useState('');
-  const [samagraId, setSamagraId] = useState('');
+  const [aadhaarNo, setAadhaarNo] = useState('');
   const [mobileNo, setMobileNo] = useState('');
   const [hamletTola, setHamletTola] = useState('');
   const [headOfHH, setHeadOfHH] = useState<'Yes' | 'No' | ''>('');
+  const [category, setCategory] = useState('');
 
   // Search & Filter State
   const [searchTerm, setSearchTerm] = useState('');
   const [villageFilter, setVillageFilter] = useState<string>('All');
   const [genderFilter, setGenderFilter] = useState<string>('All');
 
-  const nextSerialId = useMemo(
-    () => computeNextNumericSerialId(beneficiaries),
-    [beneficiaries]
+  const beneficiaryPool = useMemo(
+    () => (allBeneficiaries && allBeneficiaries.length > 0 ? allBeneficiaries : beneficiaries),
+    [allBeneficiaries, beneficiaries]
   );
 
-  // Keep numeric unique serial ID synchronized when creating a new beneficiary
+  const geoForUniqueId = useMemo(
+    () => ({
+      stateName: geo.stateName,
+      districtName: geo.districtName,
+      blockName: geo.blockName,
+      villageName: (village || geo.villageName || '').trim(),
+    }),
+    [geo.stateName, geo.districtName, geo.blockName, geo.villageName, village]
+  );
+
+  const missingGeoForUniqueId = useMemo(
+    () => getMissingGeoFieldsForUniqueId(geoForUniqueId),
+    [geoForUniqueId]
+  );
+
+  const expectedUniqueIdPrefix = useMemo(
+    () => buildCombinationUniqueIdPrefix(geoForUniqueId),
+    [geoForUniqueId]
+  );
+
+  const nextCombinationUniqueId = useMemo(
+    () =>
+      computeNextCombinationUniqueId(
+        beneficiaryPool,
+        geoForUniqueId,
+        isEditing ? editId : null
+      ),
+    [beneficiaryPool, geoForUniqueId, isEditing, editId]
+  );
+
+  const duplicateUniqueIdMatch = useMemo(() => {
+    const clean = (isEditing ? uniqueId : nextCombinationUniqueId).trim().toUpperCase();
+    if (!clean) return null;
+    return (
+      beneficiaryPool.find(
+        (b) =>
+          (!isEditing || b.id !== editId) &&
+          String(b.uniqueId || '').trim().toUpperCase() === clean
+      ) || null
+    );
+  }, [isEditing, uniqueId, nextCombinationUniqueId, beneficiaryPool, editId]);
+
+  const uniqueIdValidationError = useMemo(() => {
+    const activeUniqueId = (isEditing ? uniqueId : nextCombinationUniqueId).trim();
+    if (isEditing && originalEditUniqueId && activeUniqueId === originalEditUniqueId.trim()) {
+      return null;
+    }
+    return validateBeneficiaryCombinationUniqueId(activeUniqueId, geoForUniqueId);
+  }, [isEditing, uniqueId, nextCombinationUniqueId, originalEditUniqueId, geoForUniqueId]);
+
+  const duplicateAadhaarMatch = useMemo(() => {
+    const clean = aadhaarNo.trim();
+    if (!/^\d{12}$/.test(clean)) return null;
+    return (
+      beneficiaryPool.find(
+        (b) =>
+          (!isEditing || b.id !== editId) &&
+          String(b.aadhaarNo || '').trim() === clean
+      ) || null
+    );
+  }, [aadhaarNo, beneficiaryPool, isEditing, editId]);
+
+  // Keep combination Unique ID synchronized when creating a new beneficiary
   useEffect(() => {
     if (!isEditing) {
-      setUniqueId(nextSerialId);
+      setUniqueId(nextCombinationUniqueId);
     }
-  }, [isEditing, nextSerialId]);
+  }, [isEditing, nextCombinationUniqueId]);
 
   // Sync geo cluster/gramPanchayat/village selections into fields
   const handleGeoChange = useCallback((next: ProjectGeoSelection) => {
@@ -132,19 +195,21 @@ export default function BeneficiaryMaster({
   const resetForm = () => {
     setIsEditing(false);
     setEditId(null);
+    setOriginalEditUniqueId(null);
     setFormError(null);
     setGeo(EMPTY_PROJECT_GEO);
-    setUniqueId(computeNextNumericSerialId(beneficiaries));
+    setUniqueId('');
     setName('');
     setFatherHusbandName('');
     setGender('');
     setVillage('');
     setCluster('');
     setGramPanchayat('');
-    setSamagraId('');
+    setAadhaarNo('');
     setMobileNo('');
     setHamletTola('');
     setHeadOfHH('');
+    setCategory('');
   };
 
   const handleEdit = (b: Beneficiary) => {
@@ -156,6 +221,7 @@ export default function BeneficiaryMaster({
     }
     setIsEditing(true);
     setEditId(b.id);
+    setOriginalEditUniqueId(b.uniqueId);
     setFormError(null);
     const initialGeo: ProjectGeoSelection = {
       organizationId: b.organizationId || '',
@@ -172,7 +238,8 @@ export default function BeneficiaryMaster({
     };
 
     const resolvedGeo: ProjectGeoSelection =
-      b.village && (!b.projectId || !b.organizationId || !b.stateName || !b.districtName)
+      b.village &&
+      (!b.projectId || !b.organizationId || !b.stateName || !b.districtName || !b.blockName)
         ? applyGeoSelectionChange({
             nodes: buildLinkedGeoNodes({
               organizations,
@@ -208,10 +275,11 @@ export default function BeneficiaryMaster({
     setVillage(resolvedGeo.villageName || b.village);
     setCluster(resolvedGeo.clusterName || b.cluster);
     setGramPanchayat(resolvedGeo.gramPanchayat || b.gramPanchayat);
-    setSamagraId(b.samagraId || '');
+    setAadhaarNo(b.aadhaarNo || '');
     setMobileNo(b.mobileNo || '');
     setHamletTola(b.hamletTola || '');
     setHeadOfHH(b.headOfHH || '');
+    setCategory(b.category || '');
     onShowEntryForm?.();
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -227,10 +295,29 @@ export default function BeneficiaryMaster({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const resolvedUniqueId = isEditing ? uniqueId.trim() : nextSerialId;
+    const resolvedUniqueId = (
+      isEditing ? uniqueId.trim() : nextCombinationUniqueId.trim()
+    ).toUpperCase();
     const resolvedVillage = (village || geo.villageName || '').trim();
+
+    if (
+      !isEditing ||
+      (originalEditUniqueId && resolvedUniqueId !== originalEditUniqueId.trim().toUpperCase())
+    ) {
+      const comboError = validateBeneficiaryCombinationUniqueId(
+        resolvedUniqueId,
+        geoForUniqueId
+      );
+      if (comboError) {
+        setFormError(comboError);
+        return;
+      }
+    }
+
     if (!name.trim() || !resolvedUniqueId || !resolvedVillage) {
-      setFormError('Please fill in Farmer Name, Numeric Unique ID, and Village.');
+      setFormError(
+        'Please fill in Beneficiary Name with Surname, State/District/Block/Village, and Unique ID.'
+      );
       return;
     }
 
@@ -239,18 +326,29 @@ export default function BeneficiaryMaster({
       return;
     }
 
-    if (!isEditing && !/^\d+$/.test(resolvedUniqueId)) {
-      setFormError('Beneficiary Unique ID must be a numeric serial number.');
+    const cleanAadhaar = aadhaarNo.trim();
+    if (cleanAadhaar && !/^\d{12}$/.test(cleanAadhaar)) {
+      setFormError('Aadhaar Number must be exactly 12 digits.');
       return;
     }
 
-    if (
-      !isEditing &&
-      beneficiaries.some(
-        (b) => b.uniqueId.trim().toLowerCase() === resolvedUniqueId.toLowerCase()
-      )
-    ) {
-      setFormError('A beneficiary with this Unique ID already exists.');
+    if (duplicateAadhaarMatch) {
+      setFormError(
+        `Duplicate Beneficiary: Aadhaar Number ${cleanAadhaar} is already registered to ${duplicateAadhaarMatch.name} (ID #${duplicateAadhaarMatch.uniqueId}${duplicateAadhaarMatch.village ? `, Village: ${duplicateAadhaarMatch.village}` : ''}).`
+      );
+      return;
+    }
+
+    const cleanMobile = mobileNo.trim();
+    if (cleanMobile && !/^\d{10}$/.test(cleanMobile)) {
+      setFormError('Mobile Number must be exactly 10 digits.');
+      return;
+    }
+
+    if (duplicateUniqueIdMatch) {
+      setFormError(
+        `A beneficiary with Unique ID ${resolvedUniqueId} already exists (${duplicateUniqueIdMatch.name}).`
+      );
       return;
     }
 
@@ -274,10 +372,11 @@ export default function BeneficiaryMaster({
       village: resolvedVillage,
       cluster: (cluster || geo.clusterName || '').trim(),
       gramPanchayat: (gramPanchayat || geo.gramPanchayat || '').trim(),
-      samagraId: samagraId.trim() || undefined,
-      mobileNo: mobileNo.trim() || undefined,
+      aadhaarNo: cleanAadhaar || undefined,
+      mobileNo: cleanMobile || undefined,
       hamletTola: hamletTola.trim() || undefined,
       headOfHH: headOfHH || undefined,
+      category: category.trim() || undefined,
       createdAt:
         isEditing && editId
           ? beneficiaries.find((b) => b.id === editId)?.createdAt ||
@@ -301,7 +400,7 @@ export default function BeneficiaryMaster({
       (b.fatherHusbandName &&
         b.fatherHusbandName.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (b.mobileNo && b.mobileNo.includes(searchTerm)) ||
-      (b.samagraId && b.samagraId.includes(searchTerm));
+      (b.aadhaarNo && b.aadhaarNo.includes(searchTerm));
 
     const matchesVillage = villageFilter === 'All' || b.village === villageFilter;
     const matchesGender = genderFilter === 'All' || b.gender === genderFilter;
@@ -326,19 +425,19 @@ export default function BeneficiaryMaster({
             hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5'
           } bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}
         >
-          <div className="flex items-start justify-between gap-3 mb-5">
+          <div className="flex items-start justify-between gap-3 -mx-6 -mt-6 px-6 py-4 rounded-t-2xl mb-5 bg-[#8FBC8F] border-b border-[#7aa87a]">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-700 shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-white/85 flex items-center justify-center text-emerald-800 shrink-0 shadow-xs">
                 <UserPlus className="w-5 h-5" />
               </div>
               <div>
                 <h2 className="text-xl font-bold text-gray-900">
                   {isEditing ? 'Edit Beneficiary' : 'Beneficiary Register'}
                 </h2>
-                <p className="text-xs text-gray-500 mt-0.5">
+                <p className="text-xs text-gray-800 mt-0.5">
                   {isEditing
                     ? 'Modify the details of registered farmer.'
-                    : 'Auto-assigns numeric Unique ID strictly by serial number.'}
+                    : 'Auto-assigns Unique ID from State, District, Block, Village & 0001 combination.'}
                 </p>
               </div>
             </div>
@@ -366,33 +465,76 @@ export default function BeneficiaryMaster({
             <ProjectGeoLinkSelector value={geo} onChange={handleGeoChange} compact />
 
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
-                <Hash className="w-3 h-3 text-emerald-600" />
-                Numeric Unique ID (Serial No.) <span className="text-red-500">*</span>
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="text-xs font-semibold text-gray-700 flex items-center gap-1">
+                  <Hash className="w-3 h-3 text-emerald-600" />
+                  Beneficiary Unique ID (State-Dist-Block-Village-0001){' '}
+                  <span className="text-red-500">*</span>
+                </label>
+                {isEditing &&
+                  expectedUniqueIdPrefix &&
+                  uniqueId.trim().toUpperCase() !==
+                    nextCombinationUniqueId.trim().toUpperCase() &&
+                  (!expectedUniqueIdPrefix ||
+                    !uniqueId.trim().toUpperCase().startsWith(`${expectedUniqueIdPrefix}-`)) && (
+                    <button
+                      type="button"
+                      onClick={() => setUniqueId(nextCombinationUniqueId)}
+                      className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 underline"
+                    >
+                      Generate Combination ID
+                    </button>
+                  )}
+              </div>
               <input
                 type="text"
-                value={isEditing ? uniqueId : nextSerialId}
+                value={isEditing ? uniqueId : nextCombinationUniqueId}
                 readOnly
-                className="w-full px-3 py-2 border border-emerald-200 rounded-lg text-sm bg-emerald-50/70 text-emerald-900 font-mono font-bold cursor-not-allowed"
-                title="Auto-assigned sequential numeric serial number"
+                placeholder="Select State, District, Block & Village (e.g. MP-MAN-BIC-SUK-0001)"
+                className={`w-full px-3 py-2 border rounded-lg text-sm font-mono font-bold cursor-not-allowed ${
+                  duplicateUniqueIdMatch ||
+                  (!isEditing && missingGeoForUniqueId.length > 0) ||
+                  uniqueIdValidationError
+                    ? 'border-amber-300 bg-amber-50/70 text-amber-900'
+                    : 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                }`}
+                title="Auto-generated from State, District, Block, Village and 0001 sequence"
                 required
               />
-              <p className="text-[10px] text-slate-400 mt-0.5">
-                Auto-generated numeric ID by serial order
-              </p>
+              {duplicateUniqueIdMatch ? (
+                <p className="text-[10px] text-rose-600 font-semibold mt-0.5">
+                  Duplicate Unique ID: already assigned to {duplicateUniqueIdMatch.name}.
+                </p>
+              ) : !isEditing && missingGeoForUniqueId.length > 0 ? (
+                <p className="text-[10px] text-amber-700 font-medium mt-0.5">
+                  Select {missingGeoForUniqueId.join(', ')} above to generate Unique ID (Format:
+                  STATE-DIST-BLOCK-VILLAGE-0001).
+                </p>
+              ) : uniqueIdValidationError ? (
+                <p className="text-[10px] text-rose-600 font-medium mt-0.5">
+                  {uniqueIdValidationError}
+                </p>
+              ) : expectedUniqueIdPrefix ? (
+                <p className="text-[10px] text-emerald-700 font-medium mt-0.5">
+                  Valid combination ID ({expectedUniqueIdPrefix}-0001 series)
+                </p>
+              ) : (
+                <p className="text-[10px] text-slate-400 mt-0.5">
+                  Auto-generated from State, District, Block, Village + 0001 sequence
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Name of Farmer/Beneficiary <span className="text-red-500">*</span>
+                  Beneficiary Name with Surname <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Full Name"
+                  placeholder="Beneficiary Name with Surname"
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   required
                 />
@@ -449,15 +591,45 @@ export default function BeneficiaryMaster({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Samagra ID
+                  Aadhaar Number
                 </label>
                 <input
                   type="text"
-                  value={samagraId}
-                  onChange={(e) => setSamagraId(e.target.value)}
-                  placeholder="9-digit Samagra ID"
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  inputMode="numeric"
+                  value={aadhaarNo}
+                  onChange={(e) =>
+                    setAadhaarNo(e.target.value.replace(/\D/g, '').slice(0, 12))
+                  }
+                  minLength={12}
+                  maxLength={12}
+                  pattern="\d{12}"
+                  title="Aadhaar Number must be exactly 12 digits"
+                  placeholder="12-digit Aadhaar Number"
+                  className={`w-full px-3 py-2 border rounded-lg text-sm font-mono focus:outline-none focus:ring-2 ${
+                    duplicateAadhaarMatch || (aadhaarNo.length > 0 && aadhaarNo.length !== 12)
+                      ? 'border-rose-400 focus:ring-rose-500'
+                      : 'border-gray-200 focus:ring-emerald-500'
+                  }`}
                 />
+                {duplicateAadhaarMatch ? (
+                  <p className="text-[10px] mt-0.5 font-semibold text-rose-600">
+                    Already registered: {duplicateAadhaarMatch.name} (ID #
+                    {duplicateAadhaarMatch.uniqueId}
+                    {duplicateAadhaarMatch.village ? `, ${duplicateAadhaarMatch.village}` : ''})
+                  </p>
+                ) : (
+                  aadhaarNo.length > 0 && (
+                    <p
+                      className={`text-[10px] mt-0.5 font-medium ${
+                        aadhaarNo.length === 12 ? 'text-emerald-600' : 'text-rose-600'
+                      }`}
+                    >
+                      {aadhaarNo.length === 12
+                        ? 'Valid 12-digit Aadhaar Number'
+                        : `Enter 12 digits (${aadhaarNo.length}/12)`}
+                    </p>
+                  )
+                )}
               </div>
 
               <div>
@@ -466,25 +638,67 @@ export default function BeneficiaryMaster({
                 </label>
                 <input
                   type="tel"
+                  inputMode="numeric"
                   value={mobileNo}
-                  onChange={(e) => setMobileNo(e.target.value)}
+                  onChange={(e) =>
+                    setMobileNo(e.target.value.replace(/\D/g, '').slice(0, 10))
+                  }
+                  minLength={10}
+                  maxLength={10}
+                  pattern="\d{10}"
+                  title="Mobile Number must be exactly 10 digits"
                   placeholder="10-digit Mobile No."
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className={`w-full px-3 py-2 border rounded-lg text-sm font-mono focus:outline-none focus:ring-2 ${
+                    mobileNo.length > 0 && mobileNo.length !== 10
+                      ? 'border-rose-300 focus:ring-rose-500'
+                      : 'border-gray-200 focus:ring-emerald-500'
+                  }`}
                 />
+                {mobileNo.length > 0 && (
+                  <p
+                    className={`text-[10px] mt-0.5 font-medium ${
+                      mobileNo.length === 10 ? 'text-emerald-600' : 'text-rose-600'
+                    }`}
+                  >
+                    {mobileNo.length === 10
+                      ? 'Valid 10-digit Mobile Number'
+                      : `Enter 10 digits (${mobileNo.length}/10)`}
+                  </p>
+                )}
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Hamlet / Tola
-              </label>
-              <input
-                type="text"
-                value={hamletTola}
-                onChange={(e) => setHamletTola(e.target.value)}
-                placeholder="e.g., Patel Tola, Purana Ward"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Category
+                </label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">-- Select Category --</option>
+                  {BENEFICIARY_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Hamlet / Tola
+                </label>
+                <input
+                  type="text"
+                  value={hamletTola}
+                  onChange={(e) => setHamletTola(e.target.value)}
+                  placeholder="e.g., Patel Tola, Purana Ward"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
             </div>
 
             <div className="pt-4 flex gap-3">
@@ -540,7 +754,7 @@ export default function BeneficiaryMaster({
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
               <input
                 type="text"
-                placeholder="Search by name, numeric ID..."
+                placeholder="Search by name, ID, Aadhaar, mobile..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
@@ -633,10 +847,15 @@ export default function BeneficiaryMaster({
                           {b.mobileNo}
                         </span>
                       )}
-                      {b.samagraId && (
+                      {b.aadhaarNo && (
                         <span className="flex items-center gap-1">
                           <FileText className="w-3 h-3 text-gray-400" />
-                          Samagra: {b.samagraId}
+                          Aadhaar: {b.aadhaarNo}
+                        </span>
+                      )}
+                      {b.category && (
+                        <span>
+                          Category: <span className="font-semibold text-gray-600">{b.category}</span>
                         </span>
                       )}
                     </div>
@@ -694,7 +913,7 @@ export default function BeneficiaryMaster({
       <RecordDetailModal
         isOpen={Boolean(viewRecord)}
         title={viewRecord ? `Beneficiary: ${viewRecord.name}` : ''}
-        subtitle={viewRecord ? `Numeric Unique ID #${viewRecord.uniqueId} · ${viewRecord.village}` : ''}
+        subtitle={viewRecord ? `Unique ID #${viewRecord.uniqueId} · ${viewRecord.village}` : ''}
         record={viewRecord}
         onClose={() => setViewRecord(null)}
         onEdit={

@@ -480,23 +480,23 @@ export default function SidebarCategoryDropdown({
                 style={{ top: `${flyoutTop}px` }}
                 className="mt-1.5 sm:mt-0 sm:absolute sm:left-full sm:pl-1.5 z-50"
               >
-                <div className="w-72 sm:w-[295px] max-w-[calc(100vw-1.5rem)] bg-[#C9DEED] border border-[#a9c8df] rounded-xl shadow-xl flex flex-col overflow-hidden max-h-[min(440px,72vh)]">
-                  <div className="px-3.5 py-2.5 border-b border-[#a9c8df]/80 flex items-center justify-between gap-2 shrink-0">
+                <div className="w-72 sm:w-[295px] max-w-[calc(100vw-1.5rem)] bg-white border border-slate-200 rounded-xl shadow-xl flex flex-col overflow-hidden max-h-[min(440px,72vh)]">
+                  <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-slate-900 truncate">
                         {selectedCategoryEntry.category.label}
                       </div>
-                      <div className="text-[11px] text-slate-700">
+                      <div className="text-[11px] text-slate-500">
                         {selectedCategoryEntry.items.length}{' '}
                         {selectedCategoryEntry.items.length === 1 ? 'form' : 'forms'} available
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex-1 overflow-y-auto p-2 space-y-1">
+                  <div className="flex-1 overflow-y-auto p-2 space-y-1 bg-white">
                     {selectedCategoryEntry.items.length === 0 ? (
                       <div className="px-3 py-6 text-center space-y-2">
-                        <p className="text-xs text-slate-700">
+                        <p className="text-xs text-slate-500">
                           No forms in this category yet.
                         </p>
                         {canDesignTempForms && (
@@ -506,7 +506,7 @@ export default function SidebarCategoryDropdown({
                               onDesignNewTempForm();
                               onClose?.();
                             }}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/80 hover:bg-white text-xs font-semibold text-slate-900 border border-[#a9c8df] transition-colors"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-900 border border-slate-200 transition-colors"
                           >
                             <Plus className="w-3.5 h-3.5" />
                             <span>Design Temp Form</span>
@@ -525,14 +525,14 @@ export default function SidebarCategoryDropdown({
                               className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
                                 active
                                   ? 'bg-blue-600 text-white shadow-xs'
-                                  : 'text-slate-900 hover:bg-white/70'
+                                  : 'text-slate-800 hover:bg-slate-100'
                               }`}
                               title={item.label}
                             >
                               <span className="flex items-center gap-2 min-w-0">
                                 <Icon
                                   className={`w-3.5 h-3.5 shrink-0 ${
-                                    active ? 'text-white' : 'text-slate-700'
+                                    active ? 'text-white' : 'text-slate-600'
                                   }`}
                                 />
                                 <span className="text-xs font-medium truncate">
@@ -559,7 +559,7 @@ export default function SidebarCategoryDropdown({
                                       e.target.value as FormCategoryId
                                     )
                                   }
-                                  className="w-full px-2 py-1 rounded-md bg-white border border-[#96bcd6] text-[11px] text-slate-800 focus:outline-none focus:border-blue-600"
+                                  className="w-full px-2 py-1 rounded-md bg-white border border-slate-200 text-[11px] text-slate-800 focus:outline-none focus:border-blue-600"
                                 >
                                   {FORM_CATEGORIES.map((opt) => (
                                     <option key={opt.id} value={opt.id}>
@@ -575,7 +575,7 @@ export default function SidebarCategoryDropdown({
                     )}
 
                     {organizeMode && unassignedTempItems.length > 0 && (
-                      <div className="pt-2 mt-2 border-t border-[#a9c8df]/80 px-1">
+                      <div className="pt-2 mt-2 border-t border-slate-200 px-1">
                         <select
                           aria-label={`Add temporary form to ${selectedCategoryEntry.category.label}`}
                           value=""
@@ -587,7 +587,7 @@ export default function SidebarCategoryDropdown({
                               );
                             }
                           }}
-                          className="w-full px-2 py-1.5 rounded-md bg-white border border-[#96bcd6] text-[11px] text-slate-800 focus:outline-none focus:border-blue-600"
+                          className="w-full px-2 py-1.5 rounded-md bg-white border border-slate-200 text-[11px] text-slate-800 focus:outline-none focus:border-blue-600"
                         >
                           <option value="">+ Add Temp Form to this category...</option>
                           {unassignedTempItems.map((u) => (

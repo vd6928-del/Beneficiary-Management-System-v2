@@ -1297,18 +1297,18 @@ export default function LocationDirectory({
       {/* Multi-Row Tabular Entry Form (Project Manager level and above only) */}
       {!hideEntryForm && isManagerOrAbove && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
+          <div className="px-5 py-4 border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-3 bg-[#808080]">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-lg bg-white/90 text-blue-700 flex items-center justify-center shrink-0 shadow-xs">
                 <MapPinned className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-sm font-bold text-slate-900 truncate">
+                <h3 className="text-sm font-bold text-white truncate">
                   {editingId
                     ? 'Edit Location Directory Entry'
                     : 'Location Directory — Bulk Table Entry Form'}
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-white/90 mt-0.5">
                   {editingId
                     ? 'Update the selected village hierarchy and save changes.'
                     : 'Fill multiple villages row by row in the table below. Click + Add Row to add more villages and save all entries together.'}
@@ -1926,18 +1926,18 @@ export default function LocationDirectory({
       {!hideSummaryTable && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           {/* Saved Directory Section Header */}
-          <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+          <div className="px-5 py-3.5 border-b border-[#6e6e6e] bg-[#808080] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-white/90 text-emerald-700 flex items-center justify-center shrink-0 shadow-xs">
                 <MapPin className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-sm font-bold text-slate-900 truncate">
+                <h3 className="text-sm font-bold text-white truncate">
                   Saved Location Directory Entries
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-white/90 mt-0.5">
                   All saved entries remain stored below in tabular form · Same-date entries ({todayFormatted}) are marked{' '}
-                  <span className="font-semibold text-emerald-700">Newly Added</span>.
+                  <span className="font-semibold text-emerald-100">Newly Added</span>.
                 </p>
               </div>
             </div>
@@ -2074,7 +2074,7 @@ export default function LocationDirectory({
             <table className="w-full text-left border-collapse">
               <thead>
                 {/* Column Header Row (Sortable) */}
-                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                <tr className="bg-[#808080] border-b border-[#6e6e6e] text-[11px] font-semibold text-white">
                   <th className="py-2.5 px-3 w-12 text-center">#</th>
                   {DIRECTORY_COLUMNS.map((col) => {
                     const isSorted = sortKey === col.key;
@@ -2084,20 +2084,20 @@ export default function LocationDirectory({
                         <button
                           type="button"
                           onClick={() => handleToggleSort(col.key)}
-                          className={`inline-flex items-center gap-1 hover:text-slate-900 transition ${
-                            isFiltered ? 'text-blue-700' : ''
+                          className={`inline-flex items-center gap-1 hover:text-white/80 transition ${
+                            isFiltered ? 'text-blue-100 underline' : ''
                           }`}
                           title={`Sort by ${col.label}`}
                         >
                           <span>{col.label}</span>
                           {isSorted ? (
                             sortDir === 'asc' ? (
-                              <ArrowUp className="w-3 h-3 text-blue-600" />
+                              <ArrowUp className="w-3 h-3 text-white" />
                             ) : (
-                              <ArrowDown className="w-3 h-3 text-blue-600" />
+                              <ArrowDown className="w-3 h-3 text-white" />
                             )
                           ) : (
-                            <ArrowUpDown className="w-3 h-3 text-slate-300" />
+                            <ArrowUpDown className="w-3 h-3 text-white/60" />
                           )}
                         </button>
                       </th>
@@ -2107,8 +2107,8 @@ export default function LocationDirectory({
                     <button
                       type="button"
                       onClick={() => handleToggleSort('createdAt')}
-                      className={`inline-flex items-center gap-1 hover:text-slate-900 transition ${
-                        dateFilter ? 'text-emerald-700' : ''
+                      className={`inline-flex items-center gap-1 hover:text-white/80 transition ${
+                        dateFilter ? 'text-emerald-100 underline' : ''
                       }`}
                       title="Sort by Added Date"
                     >
@@ -2116,12 +2116,12 @@ export default function LocationDirectory({
                       <span>Added Date</span>
                       {sortKey === 'createdAt' ? (
                         sortDir === 'asc' ? (
-                          <ArrowUp className="w-3 h-3 text-blue-600" />
+                          <ArrowUp className="w-3 h-3 text-white" />
                         ) : (
-                          <ArrowDown className="w-3 h-3 text-blue-600" />
+                          <ArrowDown className="w-3 h-3 text-white" />
                         )
                       ) : (
-                        <ArrowUpDown className="w-3 h-3 text-slate-300" />
+                        <ArrowUpDown className="w-3 h-3 text-white/60" />
                       )}
                     </button>
                   </th>
@@ -2130,8 +2130,8 @@ export default function LocationDirectory({
 
                 {/* Per-Column Filter Row */}
                 {showColumnFilters && (
-                  <tr className="bg-slate-50/70 border-b border-slate-200">
-                    <td className="py-2 px-3 text-center text-[10px] font-medium text-slate-400">
+                  <tr className="bg-[#808080] border-b border-[#6e6e6e]">
+                    <td className="py-2 px-3 text-center text-[10px] font-medium text-white/90">
                       Filter
                     </td>
                     {DIRECTORY_COLUMNS.map((col) => {
@@ -2197,7 +2197,7 @@ export default function LocationDirectory({
                             setColumnFilters(EMPTY_COLUMN_FILTERS);
                             setDateFilter('');
                           }}
-                          className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 whitespace-nowrap"
+                          className="text-[11px] font-semibold text-white hover:text-white/80 underline whitespace-nowrap"
                         >
                           Reset
                         </button>
