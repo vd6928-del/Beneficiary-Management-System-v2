@@ -42,8 +42,8 @@ import {
 interface BeneficiaryMasterProps {
   beneficiaries: Beneficiary[];
   allBeneficiaries?: Beneficiary[];
-  onAdd: (b: Beneficiary) => void;
-  onUpdate: (b: Beneficiary) => void;
+  onAdd: (b: Beneficiary) => boolean | void | Promise<boolean | void>;
+  onUpdate: (b: Beneficiary) => boolean | void | Promise<boolean | void>;
   onDelete: (id: string) => void;
   onExportCSV: () => void;
   hideSummaryTable?: boolean;
@@ -90,6 +90,7 @@ export default function BeneficiaryMaster({
   const [originalEditUniqueId, setOriginalEditUniqueId] = useState<string | null>(null);
   const [viewRecord, setViewRecord] = useState<Beneficiary | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const [geo, setGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
   const [uniqueId, setUniqueId] = useState('');
@@ -293,8 +294,9 @@ export default function BeneficiaryMaster({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalEditRecord]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     const resolvedUniqueId = (
       isEditing ? uniqueId.trim() : nextCombinationUniqueId.trim()
     ).toUpperCase();
@@ -384,12 +386,25 @@ export default function BeneficiaryMaster({
           : new Date().toISOString(),
     };
 
-    if (isEditing) {
-      onUpdate(beneficiaryData);
-    } else {
-      onAdd(beneficiaryData);
+    setSubmitting(true);
+    try {
+      const result = isEditing
+        ? await onUpdate(beneficiaryData)
+        : await onAdd(beneficiaryData);
+      if (result !== false) {
+        resetForm();
+      } else {
+        setFormError(
+          'Beneficiary entry could not be saved. Please check the alert banner above for Firestore permission or validation details.'
+        );
+      }
+    } catch (err: unknown) {
+      setFormError(
+        err instanceof Error ? err.message : 'Unable to save beneficiary entry.'
+      );
+    } finally {
+      setSubmitting(false);
     }
-    resetForm();
   };
 
   // Filtered Beneficiaries
@@ -499,7 +514,6 @@ export default function BeneficiaryMaster({
                     : 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
                 }`}
                 title="Auto-generated from State, District, Block, Village and 0001 sequence"
-                required
               />
               {duplicateUniqueIdMatch ? (
                 <p className="text-[10px] text-rose-600 font-semibold mt-0.5">
@@ -713,10 +727,15 @@ export default function BeneficiaryMaster({
               )}
               <button
                 type="submit"
-                className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
+                disabled={submitting}
+                className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-lg text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
               >
                 <Check className="w-4 h-4" />
-                {isEditing ? 'Update Beneficiary' : 'Register Farmer'}
+                {submitting
+                  ? 'Saving...'
+                  : isEditing
+                    ? 'Update Beneficiary'
+                    : 'Register Farmer'}
               </button>
             </div>
           </form>

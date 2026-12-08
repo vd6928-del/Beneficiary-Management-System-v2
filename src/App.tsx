@@ -1103,19 +1103,28 @@ export default function App() {
 
       // 1. Resolve Project scope
       let rawProjectId = typeof next.projectId === 'string' ? next.projectId.trim() : '';
+      const rawOrgHint = typeof next.organizationId === 'string' ? next.organizationId.trim() : '';
       if (!rawProjectId && selectedProjectObj) {
         rawProjectId = selectedProjectObj.id;
         next.projectId = selectedProjectObj.id;
         if (!String(next.projectName || '').trim()) {
           next.projectName = selectedProjectObj.name;
         }
-      } else if (!rawProjectId && userAssignedProjectIds && userAssignedProjectIds.length === 1) {
-        const singleProj = projects.find((p) => p.id === userAssignedProjectIds[0]);
-        if (singleProj) {
-          rawProjectId = singleProj.id;
-          next.projectId = singleProj.id;
+      } else if (!rawProjectId && userAssignedProjectIds && userAssignedProjectIds.length > 0) {
+        const candidateProj =
+          (rawOrgHint
+            ? projects.find(
+                (p) =>
+                  userAssignedProjectIds.includes(p.id) &&
+                  p.organizationId === rawOrgHint
+              )
+            : undefined) ||
+          projects.find((p) => userAssignedProjectIds.includes(p.id));
+        if (candidateProj) {
+          rawProjectId = candidateProj.id;
+          next.projectId = candidateProj.id;
           if (!String(next.projectName || '').trim()) {
-            next.projectName = singleProj.name;
+            next.projectName = candidateProj.name;
           }
         }
       } else if (rawProjectId && !String(next.projectName || '').trim()) {
@@ -1191,14 +1200,14 @@ export default function App() {
     module: ModuleKey,
     item: T,
     setter: React.Dispatch<React.SetStateAction<T[]>>
-  ) => {
-    if (!profile) return;
+  ): Promise<boolean> => {
+    if (!profile) return false;
     if (isViewOnlyProfile(profile) || !permissions?.canCreateRecords) {
       showNotice(
         'error',
         'View-Only access: Your account does not have permission to add or edit data.'
       );
-      return;
+      return false;
     }
     const formKey = MODULE_TO_FORM_KEY[module];
     if (formKey && !canAccessForm(profile, formKey)) {
@@ -1206,14 +1215,14 @@ export default function App() {
         'error',
         'Access restricted: This form is not assigned to your account.'
       );
-      return;
+      return false;
     }
     if (formKey && !canEditForm(profile, formKey)) {
       showNotice(
         'error',
         'View-Only Form: You can view records on this form, but adding new entries is disabled.'
       );
-      return;
+      return false;
     }
     setSavingRecord(true);
     try {
@@ -1245,8 +1254,10 @@ export default function App() {
         }`,
       });
       showNotice('success', 'Record saved to Cloud Firestore.');
+      return true;
     } catch (err: unknown) {
       showNotice('error', formatFirestoreUserMessage(err, 'Could not save entry.'));
+      return false;
     } finally {
       setSavingRecord(false);
     }
@@ -1256,14 +1267,14 @@ export default function App() {
     module: ModuleKey,
     updated: T,
     setter: React.Dispatch<React.SetStateAction<T[]>>
-  ) => {
-    if (!profile) return;
+  ): Promise<boolean> => {
+    if (!profile) return false;
     if (isViewOnlyProfile(profile)) {
       showNotice(
         'error',
         'View-Only access: Your account cannot edit existing records.'
       );
-      return;
+      return false;
     }
     const formKey = MODULE_TO_FORM_KEY[module];
     if (formKey && !canAccessForm(profile, formKey)) {
@@ -1271,14 +1282,14 @@ export default function App() {
         'error',
         'Access restricted: This form is not assigned to your account.'
       );
-      return;
+      return false;
     }
     if (formKey && !canEditForm(profile, formKey)) {
       showNotice(
         'error',
         'View-Only Form: You can view records on this form, but editing entries is disabled.'
       );
-      return;
+      return false;
     }
     setSavingRecord(true);
     try {
@@ -1308,6 +1319,7 @@ export default function App() {
         summary: `Updated ${module} entry (${updated.id})`,
       });
       showNotice('success', 'Record updated in Cloud Firestore.');
+      return true;
     } catch (err: unknown) {
       showNotice(
         'error',
@@ -1316,6 +1328,7 @@ export default function App() {
           'You do not have permission to update this entry.'
         )
       );
+      return false;
     } finally {
       setSavingRecord(false);
     }
@@ -2962,10 +2975,12 @@ export default function App() {
             {activeTab === 'dugwell' && (
               <DugwellMonitoringForm
                 dugwellLogs={orgScopedDugwellLogs}
-                onAdd={(d) => handleCreateRecord('dugwellLogs', d, setDugwellLogs)}
-                onUpdate={(updated) =>
-                  handleUpdateRecord('dugwellLogs', updated, setDugwellLogs)
-                }
+                onAdd={async (d) => {
+                  await handleCreateRecord('dugwellLogs', d, setDugwellLogs);
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord('dugwellLogs', updated, setDugwellLogs);
+                }}
                 onDelete={(id) => handleDeleteRecord('dugwellLogs', id, setDugwellLogs)}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}
@@ -2984,10 +2999,12 @@ export default function App() {
               <CropCuttingForm
                 cropCuttingLogs={orgScopedCropCuttingLogs}
                 beneficiaries={orgScopedBeneficiaries}
-                onAdd={(c) => handleCreateRecord('cropCuttingLogs', c, setCropCuttingLogs)}
-                onUpdate={(updated) =>
-                  handleUpdateRecord('cropCuttingLogs', updated, setCropCuttingLogs)
-                }
+                onAdd={async (c) => {
+                  await handleCreateRecord('cropCuttingLogs', c, setCropCuttingLogs);
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord('cropCuttingLogs', updated, setCropCuttingLogs);
+                }}
                 onDelete={(id) => handleDeleteRecord('cropCuttingLogs', id, setCropCuttingLogs)}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}

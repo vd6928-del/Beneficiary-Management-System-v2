@@ -841,6 +841,34 @@ export async function getAllModuleDataForUser(user: DbUser) {
   };
 }
 
+async function fetchScopedBeneficiariesForUniqueness(actor: DbUser) {
+  const tenantAdminUid = resolveTenantAdminUid(actor);
+  const filters = buildRecordQueryFilters(
+    actor,
+    tenantAdminUid,
+    getProjectFilter(actor),
+    getOrganizationFilter(actor)
+  );
+  try {
+    return await fetchFormDocuments('beneficiaries', { filters });
+  } catch (err: any) {
+    const msg = String(err?.message || '').toLowerCase();
+    if (
+      msg.includes('permission') ||
+      msg.includes('insufficient')
+    ) {
+      try {
+        return await fetchFormDocuments('beneficiaries', {
+          filters: [{ field: 'createdByUid', op: '==' as const, value: actor.uid }],
+        });
+      } catch {
+        return [];
+      }
+    }
+    throw err;
+  }
+}
+
 async function ensureUniqueBeneficiaryAadhaar(
   aadhaarNo: unknown,
   actor: DbUser,
@@ -850,14 +878,7 @@ async function ensureUniqueBeneficiaryAadhaar(
     return;
   }
   const cleanAadhaar = aadhaarNo.trim();
-  const tenantAdminUid = resolveTenantAdminUid(actor);
-  const filters = buildRecordQueryFilters(
-    actor,
-    tenantAdminUid,
-    getProjectFilter(actor),
-    getOrganizationFilter(actor)
-  );
-  const docs = await fetchFormDocuments('beneficiaries', { filters });
+  const docs = await fetchScopedBeneficiariesForUniqueness(actor);
   const duplicate = docs.find(
     (d) =>
       d.id !== excludeDocId &&
@@ -881,14 +902,7 @@ async function ensureUniqueBeneficiaryUniqueId(
     return;
   }
   const cleanUniqueId = uniqueId.trim().toUpperCase();
-  const tenantAdminUid = resolveTenantAdminUid(actor);
-  const filters = buildRecordQueryFilters(
-    actor,
-    tenantAdminUid,
-    getProjectFilter(actor),
-    getOrganizationFilter(actor)
-  );
-  const docs = await fetchFormDocuments('beneficiaries', { filters });
+  const docs = await fetchScopedBeneficiariesForUniqueness(actor);
   const duplicate = docs.find(
     (d) =>
       d.id !== excludeDocId &&
@@ -967,7 +981,10 @@ export async function createModuleRecord(
     }
   }
 
-  const saved = await createFormDocument(colName, mutableFields, actor, {
+  const fieldsToSave =
+    module === 'beneficiaries' ? stripNulls(mutableFields) : mutableFields;
+
+  const saved = await createFormDocument(colName, fieldsToSave, actor, {
     rawBody: { ...body, village },
     includeAuditGeo: true,
     includeUpdatedAt: true,

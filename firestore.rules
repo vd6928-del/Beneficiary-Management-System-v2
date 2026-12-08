@@ -191,6 +191,8 @@ service cloud.firestore {
     function uHasEditVillage(u, village) {
       return uIsManagerOrAbove(u) || (
         u.isActive == true && (
+          !('assignedVillages' in u) ||
+          u.assignedVillages == null ||
           u.assignedVillages.size() == 0 ||
           village in u.assignedVillages
         )
@@ -374,6 +376,8 @@ service cloud.firestore {
               uHasProjects(u) ||
               uHasOrg(u) ||
               uIsManagerOrAbove(u) ||
+              !('assignedVillages' in u) ||
+              u.assignedVillages == null ||
               u.assignedVillages.size() == 0 ||
               data.village in u.assignedVillages
             )
@@ -474,8 +478,8 @@ service cloud.firestore {
         (
           u.role == 'admin' ||
           (isTm && formKey == 'tempForms' && ('canCreateTempForms' in u) && u.canCreateTempForms == true) ||
-          (isTm && hasEditList && formKey in u.editForms) ||
-          ((!isTm || (!hasEditList && !hasViewList)) && (!hasAssignedList || formKey in u.assignedForms))
+          ((hasEditList || hasViewList) && hasEditList && formKey in u.editForms) ||
+          (!hasEditList && !hasViewList && (!hasAssignedList || formKey in u.assignedForms))
         );
     }
 
@@ -514,7 +518,8 @@ service cloud.firestore {
         uHasProjectScope(u, oldData) &&
         uHasEditVillage(u, oldData.village) &&
         (isMgr || u.role == 'team_member' || (u.role == 'field_worker' && (
-          u.assignedVillages.size() > 0 || oldData.createdByUid == request.auth.uid
+          (('assignedVillages' in u) && u.assignedVillages is list && u.assignedVillages.size() > 0) ||
+          oldData.createdByUid == request.auth.uid
         ))) &&
         (isMgr || (
           (!('organizationId' in oldData) || newData.organizationId == oldData.organizationId) &&
