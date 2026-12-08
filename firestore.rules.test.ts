@@ -152,4 +152,33 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
     payload: { isArchived: true, isActive: true },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 15,
+    name: 'Beneficiary Invalid Non-12-Digit Aadhaar',
+    operation: 'create',
+    path: 'beneficiaries/ben_bad_aadhaar_1',
+    actor: { uid: 'fw_uid', email: 'fw@example.com', email_verified: true, role: 'field_worker' },
+    payload: {
+      uniqueId: 'MP-MAN-BIC-SUK-0001',
+      name: 'Test Farmer',
+      fatherHusbandName: 'Test Father',
+      gender: 'Male',
+      village: 'Sukhram',
+      cluster: 'Cluster-A',
+      gramPanchayat: 'Sukhram GP',
+      aadhaarNo: '12345',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 16,
+    name: 'Beneficiary Oversized Category Field',
+    operation: 'update',
+    path: 'beneficiaries/ben_oversized_cat_1',
+    actor: { uid: 'pm_uid', email: 'pm@example.com', email_verified: true, role: 'project_manager' },
+    payload: {
+      category: 'C'.repeat(121),
+    },
+    expected: 'PERMISSION_DENIED',
+  },
 ];
