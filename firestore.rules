@@ -193,6 +193,7 @@ service cloud.firestore {
         u.isActive == true && (
           !('assignedVillages' in u) ||
           u.assignedVillages == null ||
+          !(u.assignedVillages is list) ||
           u.assignedVillages.size() == 0 ||
           village in u.assignedVillages
         )
@@ -522,8 +523,8 @@ service cloud.firestore {
           oldData.createdByUid == request.auth.uid
         ))) &&
         (isMgr || (
-          (!('organizationId' in oldData) || newData.organizationId == oldData.organizationId) &&
-          (!('projectId' in oldData) || newData.projectId == oldData.projectId)
+          (!('organizationId' in oldData) || (('organizationId' in newData) && newData.organizationId == oldData.organizationId)) &&
+          (!('projectId' in oldData) || (('projectId' in newData) && newData.projectId == oldData.projectId))
         )) &&
         uHasOrgScope(u, newData) &&
         uHasProjectScope(u, newData) &&
@@ -2592,8 +2593,8 @@ service cloud.firestore {
         isDesignerRole() &&
         hasOrgScope(existing()) &&
         hasOrgScope(incoming()) &&
-        isAssignedProject(existing().projectId) &&
-        isAssignedProject(incoming().projectId) &&
+        (!('projectId' in existing()) || existing().projectId == null || existing().projectId == '' || isAssignedProject(existing().projectId)) &&
+        (!('projectId' in incoming()) || incoming().projectId == null || incoming().projectId == '' || isAssignedProject(incoming().projectId)) &&
         (
           // Action 1: Archive or Restore temporary form without losing any submissions/reports
           (
