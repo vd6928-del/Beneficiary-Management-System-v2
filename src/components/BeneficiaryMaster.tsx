@@ -37,6 +37,8 @@ import {
   Eye,
   Hash,
   Lock,
+  AlertCircle,
+  Copy,
 } from 'lucide-react';
 
 interface BeneficiaryMasterProps {
@@ -91,6 +93,8 @@ export default function BeneficiaryMaster({
   const [viewRecord, setViewRecord] = useState<Beneficiary | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [copiedCmd, setCopiedCmd] = useState(false);
+  const [copiedRules, setCopiedRules] = useState(false);
 
   const [geo, setGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
   const [uniqueId, setUniqueId] = useState('');
@@ -471,8 +475,107 @@ export default function BeneficiaryMaster({
           </div>
 
           {formError && (
-            <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
-              {formError}
+            <div className="mb-4 space-y-2.5">
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{formError}</span>
+              </div>
+              {(formError.toLowerCase().includes('permission') ||
+                formError.toLowerCase().includes('firestore.rules') ||
+                formError.toLowerCase().includes('(default)')) && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2">
+                  <p className="font-bold">
+                    Cloud Firestore <code className="font-mono bg-amber-100 px-1 py-0.5 rounded">(default)</code> database ko updated Beneficiary rules chahiye (Aadhaar &amp; Category fields ke liye)
+                  </p>
+                  <p className="text-[11px] text-amber-900">
+                    Workspace ki <code className="font-mono">firestore.rules</code> file update ho chuki hai. Agar aapka app <code className="font-mono">(default)</code> database se connected hai, to CLI ya Firebase Console → Firestore Database → <code className="font-mono">(default)</code> → Rules mein publish karein.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText('firebase deploy --only firestore:rules');
+                        setCopiedCmd(true);
+                        setTimeout(() => setCopiedCmd(false), 2500);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 font-semibold transition flex items-center gap-1.5"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>{copiedCmd ? 'Copied!' : 'Copy CLI Command'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const snippet = `function isValidBeneficiary(data) {
+      return data.keys().hasAll([
+          'uniqueId', 'name', 'fatherHusbandName', 'gender', 'village',
+          'cluster', 'gramPanchayat', 'createdByUid', 'createdByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uniqueId', 'name', 'fatherHusbandName', 'gender', 'village',
+          'cluster', 'gramPanchayat', 'samagraId', 'aadhaarNo', 'mobileNo', 'hamletTola',
+          'headOfHH', 'category', 'role', 'organizationId', 'organizationName', 'projectId',
+          'projectName', 'stateName', 'districtName', 'tehsilName', 'blockName',
+          'clusterName', 'villageName', 'month', 'entryDate', 'assignedVillages',
+          'ownerAdminUid', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.uniqueId, 1, 120) &&
+        isBoundedString(data.name, 1, 160) &&
+        isBoundedString(data.fatherHusbandName, 0, 160) &&
+        data.gender in ['Male', 'Female', 'Other'] &&
+        isBoundedString(data.village, 1, 120) &&
+        isBoundedString(data.cluster, 0, 120) &&
+        isBoundedString(data.gramPanchayat, 0, 120) &&
+        isOptionalBoundedString(data, 'samagraId', 100) &&
+        (!('aadhaarNo' in data) || data.aadhaarNo == null || (data.aadhaarNo is string && data.aadhaarNo.size() <= 20 && data.aadhaarNo.matches('^[0-9]{12}$'))) &&
+        isOptionalBoundedString(data, 'mobileNo', 30) &&
+        isOptionalBoundedString(data, 'hamletTola', 120) &&
+        isOptionalBoundedString(data, 'headOfHH', 20) &&
+        isOptionalBoundedString(data, 'category', 120) &&
+        hasValidAuditGeoMetadata(data);
+    }
+
+    match /beneficiaries/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && canReadDomainRecord(existing());
+      allow list: if isVerifiedUser() && canListDomainRecord(resource.data);
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidBeneficiary(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canCreateDomainRecord('directory', incoming());
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidBeneficiary(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'uniqueId', 'name', 'fatherHusbandName', 'gender', 'village',
+          'cluster', 'gramPanchayat', 'samagraId', 'aadhaarNo', 'mobileNo', 'hamletTola',
+          'headOfHH', 'category', 'organizationId', 'organizationName', 'projectId', 'projectName',
+          'stateName', 'districtName', 'tehsilName', 'blockName', 'clusterName',
+          'villageName', 'month', 'entryDate', 'ownerAdminUid', 'updatedAt'
+        ]) &&
+        canUpdateDomainRecord('directory', existing(), incoming());
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        canDeleteDomainRecord('directory', existing());
+    }`;
+                        void navigator.clipboard?.writeText(snippet);
+                        setCopiedRules(true);
+                        setTimeout(() => setCopiedRules(false), 2500);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 font-semibold transition flex items-center gap-1.5"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>{copiedRules ? 'Copied!' : 'Copy Beneficiary Rules'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

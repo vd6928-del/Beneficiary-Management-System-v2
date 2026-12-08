@@ -1108,7 +1108,15 @@ export async function updateModuleRecord(
       await ensureUniqueBeneficiaryAadhaar(updatePayload.aadhaarNo, actor, docId);
     }
   }
-  const refreshed = await updateFormDocument(colName, docId, updatePayload);
+  const finalUpdatePayload =
+    module === 'beneficiaries'
+      ? Object.fromEntries(
+          Object.entries(updatePayload).filter(
+            ([k, v]) => v !== null || k in existing
+          )
+        )
+      : updatePayload;
+  const refreshed = await updateFormDocument(colName, docId, finalUpdatePayload);
   return serializeDoc(refreshed.id, refreshed.data);
 }
 

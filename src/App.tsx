@@ -460,7 +460,10 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 4500);
+    const timer = setTimeout(
+      () => setToast(null),
+      toast.type === 'error' ? 9000 : 4500
+    );
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -1126,6 +1129,9 @@ export default function App() {
           if (!String(next.projectName || '').trim()) {
             next.projectName = candidateProj.name;
           }
+        } else {
+          rawProjectId = userAssignedProjectIds[0];
+          next.projectId = userAssignedProjectIds[0];
         }
       } else if (rawProjectId && !String(next.projectName || '').trim()) {
         const foundProj = projects.find((p) => p.id === rawProjectId);
@@ -1199,29 +1205,34 @@ export default function App() {
   const handleCreateRecord = async <T extends { id: string }>(
     module: ModuleKey,
     item: T,
-    setter: React.Dispatch<React.SetStateAction<T[]>>
+    setter: React.Dispatch<React.SetStateAction<T[]>>,
+    options?: { throwOnError?: boolean }
   ): Promise<boolean> => {
-    if (!profile) return false;
+    const throwOnError = Boolean(options?.throwOnError);
+    if (!profile) {
+      const msg = 'You must be signed in to save records.';
+      showNotice('error', msg);
+      if (throwOnError) throw new Error(msg);
+      return false;
+    }
     if (isViewOnlyProfile(profile) || !permissions?.canCreateRecords) {
-      showNotice(
-        'error',
-        'View-Only access: Your account does not have permission to add or edit data.'
-      );
+      const msg = 'View-Only access: Your account does not have permission to add or edit data.';
+      showNotice('error', msg);
+      if (throwOnError) throw new Error(msg);
       return false;
     }
     const formKey = MODULE_TO_FORM_KEY[module];
     if (formKey && !canAccessForm(profile, formKey)) {
-      showNotice(
-        'error',
-        'Access restricted: This form is not assigned to your account.'
-      );
+      const msg = 'Access restricted: This form is not assigned to your account.';
+      showNotice('error', msg);
+      if (throwOnError) throw new Error(msg);
       return false;
     }
     if (formKey && !canEditForm(profile, formKey)) {
-      showNotice(
-        'error',
-        'View-Only Form: You can view records on this form, but adding new entries is disabled.'
-      );
+      const msg =
+        'View-Only Form: You can view records on this form, but adding new entries is disabled.';
+      showNotice('error', msg);
+      if (throwOnError) throw new Error(msg);
       return false;
     }
     setSavingRecord(true);
@@ -1256,7 +1267,11 @@ export default function App() {
       showNotice('success', 'Record saved to Cloud Firestore.');
       return true;
     } catch (err: unknown) {
-      showNotice('error', formatFirestoreUserMessage(err, 'Could not save entry.'));
+      const userMsg = formatFirestoreUserMessage(err, 'Could not save entry.');
+      showNotice('error', userMsg);
+      if (throwOnError) {
+        throw new Error(userMsg);
+      }
       return false;
     } finally {
       setSavingRecord(false);
@@ -1266,29 +1281,34 @@ export default function App() {
   const handleUpdateRecord = async <T extends { id: string }>(
     module: ModuleKey,
     updated: T,
-    setter: React.Dispatch<React.SetStateAction<T[]>>
+    setter: React.Dispatch<React.SetStateAction<T[]>>,
+    options?: { throwOnError?: boolean }
   ): Promise<boolean> => {
-    if (!profile) return false;
+    const throwOnError = Boolean(options?.throwOnError);
+    if (!profile) {
+      const msg = 'You must be signed in to update records.';
+      showNotice('error', msg);
+      if (throwOnError) throw new Error(msg);
+      return false;
+    }
     if (isViewOnlyProfile(profile)) {
-      showNotice(
-        'error',
-        'View-Only access: Your account cannot edit existing records.'
-      );
+      const msg = 'View-Only access: Your account cannot edit existing records.';
+      showNotice('error', msg);
+      if (throwOnError) throw new Error(msg);
       return false;
     }
     const formKey = MODULE_TO_FORM_KEY[module];
     if (formKey && !canAccessForm(profile, formKey)) {
-      showNotice(
-        'error',
-        'Access restricted: This form is not assigned to your account.'
-      );
+      const msg = 'Access restricted: This form is not assigned to your account.';
+      showNotice('error', msg);
+      if (throwOnError) throw new Error(msg);
       return false;
     }
     if (formKey && !canEditForm(profile, formKey)) {
-      showNotice(
-        'error',
-        'View-Only Form: You can view records on this form, but editing entries is disabled.'
-      );
+      const msg =
+        'View-Only Form: You can view records on this form, but editing entries is disabled.';
+      showNotice('error', msg);
+      if (throwOnError) throw new Error(msg);
       return false;
     }
     setSavingRecord(true);
@@ -1321,13 +1341,14 @@ export default function App() {
       showNotice('success', 'Record updated in Cloud Firestore.');
       return true;
     } catch (err: unknown) {
-      showNotice(
-        'error',
-        formatFirestoreUserMessage(
-          err,
-          'You do not have permission to update this entry.'
-        )
+      const userMsg = formatFirestoreUserMessage(
+        err,
+        'You do not have permission to update this entry.'
       );
+      showNotice('error', userMsg);
+      if (throwOnError) {
+        throw new Error(userMsg);
+      }
       return false;
     } finally {
       setSavingRecord(false);
@@ -2768,9 +2789,15 @@ export default function App() {
               <BeneficiaryMaster
                 beneficiaries={orgScopedBeneficiaries}
                 allBeneficiaries={beneficiaries}
-                onAdd={(b) => handleCreateRecord('beneficiaries', b, setBeneficiaries)}
+                onAdd={(b) =>
+                  handleCreateRecord('beneficiaries', b, setBeneficiaries, {
+                    throwOnError: true,
+                  })
+                }
                 onUpdate={(updated) =>
-                  handleUpdateRecord('beneficiaries', updated, setBeneficiaries)
+                  handleUpdateRecord('beneficiaries', updated, setBeneficiaries, {
+                    throwOnError: true,
+                  })
                 }
                 onDelete={(id) => handleDeleteRecord('beneficiaries', id, setBeneficiaries)}
                 onExportCSV={() =>

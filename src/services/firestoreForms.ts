@@ -386,11 +386,18 @@ export async function createFormDocument<T extends DocumentData = DocumentData>(
 
   try {
     const docRef = await addDoc(colRef, payload);
-    const savedSnap = await getDoc(docRef);
-    return {
-      id: docRef.id,
-      data: (savedSnap.exists() ? savedSnap.data() : payload) as T,
-    };
+    try {
+      const savedSnap = await getDoc(docRef);
+      return {
+        id: docRef.id,
+        data: (savedSnap.exists() ? savedSnap.data() : payload) as T,
+      };
+    } catch {
+      return {
+        id: docRef.id,
+        data: payload as unknown as T,
+      };
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, collectionPath);
   }
@@ -511,11 +518,18 @@ export async function updateFormDocument<T extends DocumentData = DocumentData>(
 
   try {
     await updateDoc(ref, payload);
-    const refreshed = await getDoc(ref);
-    return {
-      id: docId,
-      data: (refreshed.exists() ? refreshed.data() : payload) as T,
-    };
+    try {
+      const refreshed = await getDoc(ref);
+      return {
+        id: docId,
+        data: (refreshed.exists() ? refreshed.data() : payload) as T,
+      };
+    } catch {
+      return {
+        id: docId,
+        data: payload as unknown as T,
+      };
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `${collectionPath}/${docId}`);
   }
