@@ -677,6 +677,7 @@ export default function App() {
       }
     };
 
+    let lastLoggedBatchErrMsg = '';
     const unsubModules = subscribeAllModuleDataForUser(
       profile,
       handleModuleUpdate,
@@ -695,8 +696,9 @@ export default function App() {
             msg.toLowerCase().includes('permission denied');
           if (isPermissionDenied) {
             console.warn(`Access notice for ${mod}:`, msg);
-          } else {
-            console.error(`Live Cloud Database sync failed for ${mod}:`, err);
+          } else if (msg !== lastLoggedBatchErrMsg) {
+            lastLoggedBatchErrMsg = msg;
+            console.error(`Live Cloud Database sync failed (${mod}):`, err);
           }
           setModuleErrors((prev) => ({ ...prev, [mod]: msg }));
           setDataLoading(false);

@@ -235,12 +235,44 @@ app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
   next(err);
 });
 
+function extractPgErrorCode(error: unknown): string {
+  let curr: any = error;
+  for (let depth = 0; depth < 4 && curr; depth++) {
+    if (typeof curr.code === 'string' && curr.code) {
+      return curr.code;
+    }
+    curr = curr.cause;
+  }
+  return '';
+}
+
 function handleRouteError(res: Response, error: unknown, fallbackMessage: string): void {
   if (error instanceof HttpStatusError) {
     res.status(error.status).json({ error: error.message });
     return;
   }
+  const code = extractPgErrorCode(error);
   console.error(fallbackMessage, error);
+  if (code === '42P01' || code === '42703') {
+    res.status(503).json({
+      error:
+        'Cloud SQL database tables or columns are not initialized yet. Grant CREATE/ALTER permissions on schema public (or run schema setup) and retry.',
+    });
+    return;
+  }
+  if (code === '42501') {
+    res.status(503).json({
+      error:
+        'Cloud SQL permission denied: database user lacks required SELECT/INSERT/UPDATE/CREATE privileges on public schema.',
+    });
+    return;
+  }
+  if (code === '28P01' || code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'ETIMEDOUT') {
+    res.status(503).json({
+      error: 'Unable to connect to Cloud SQL PostgreSQL. Verify Cloud SQL connection and credentials.',
+    });
+    return;
+  }
   res.status(500).json({ error: fallbackMessage });
 }
 

@@ -792,19 +792,23 @@ export async function listAllModulesForActorSql(
   const errors: Partial<Record<ModuleKey, string>> = {};
 
   const targetModules = ALL_MODULE_KEYS.filter((m) => !excluded.has(m));
-  await Promise.all(
-    targetModules.map(async (mod) => {
-      try {
-        if (mod === 'beneficiaries') {
-          result.beneficiaries = await listBeneficiariesForActor(actor);
-        } else {
-          result[mod] = await listFormRecordsSql(actor, mod);
+  const CONCURRENCY = 4;
+  for (let i = 0; i < targetModules.length; i += CONCURRENCY) {
+    const batch = targetModules.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      batch.map(async (mod) => {
+        try {
+          if (mod === 'beneficiaries') {
+            result.beneficiaries = await listBeneficiariesForActor(actor);
+          } else {
+            result[mod] = await listFormRecordsSql(actor, mod);
+          }
+        } catch (err: any) {
+          errors[mod] = err?.message || `Failed to load ${mod}`;
         }
-      } catch (err: any) {
-        errors[mod] = err?.message || `Failed to load ${mod}`;
-      }
-    })
-  );
+      })
+    );
+  }
 
   return { ...result, _errors: errors };
 }

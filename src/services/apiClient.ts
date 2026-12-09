@@ -82,6 +82,10 @@ export async function buildBearerHeaders(
   return headers;
 }
 
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function authorizedFetch(
   path: string,
   init: RequestInit = {},
@@ -89,7 +93,14 @@ export async function authorizedFetch(
 ): Promise<Response> {
   const includeJsonContentType = options.jsonBody ?? false;
   const acceptHeader = options.accept ?? 'application/json';
-  const url = apiUrl(path);
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const isSameOrigin =
+    typeof window !== 'undefined' &&
+    Boolean(window.location?.origin) &&
+    API_BASE_URL === window.location.origin.replace(/\/+$/, '');
+  const url = isSameOrigin ? normalizedPath : apiUrl(normalizedPath);
+  const method = (init.method || 'GET').toUpperCase();
+  const isIdempotentRead = method === 'GET' || method === 'HEAD';
 
   const performRequest = async (forceRefresh: boolean): Promise<Response> => {
     const authHeaders = await buildBearerHeaders(
@@ -102,16 +113,41 @@ export async function authorizedFetch(
       mergedHeaders.set(key, value);
     }
 
-    try {
-      return await fetch(url, {
-        ...init,
-        headers: mergedHeaders,
-      });
-    } catch {
-      throw new Error(
-        `Unable to reach the backend API (${API_BASE_URL}). Please verify network/CORS configuration and try again.`
-      );
+    const maxAttempts = isIdempotentRead ? 3 : 1;
+    let lastNetworkErr: unknown = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const response = await fetch(url, {
+          ...init,
+          credentials: isSameOrigin ? 'include' : init.credentials ?? 'omit',
+          headers: mergedHeaders,
+        });
+        if (
+          isIdempotentRead &&
+          attempt < maxAttempts &&
+          (response.status === 502 || response.status === 503 || response.status === 504)
+        ) {
+          await sleepMs(attempt * 450);
+          continue;
+        }
+        return response;
+      } catch (err) {
+        lastNetworkErr = err;
+        if (attempt < maxAttempts) {
+          await sleepMs(attempt * 450);
+          continue;
+        }
+      }
     }
+
+    const detail =
+      lastNetworkErr instanceof Error && lastNetworkErr.message
+        ? `: ${lastNetworkErr.message}`
+        : '';
+    throw new Error(
+      `Unable to reach the backend API (${API_BASE_URL})${detail}. Please verify network/CORS configuration and try again.`
+    );
   };
 
   let res = await performRequest(false);

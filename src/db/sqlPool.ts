@@ -265,13 +265,53 @@ const FORM_GEO_AUDIT_DDL = (tableName: string) => `
 `;
 
 const IDEMPOTENT_SCHEMA_DDL = `
+  CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    uid TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL DEFAULT '',
+    photo_url TEXT,
+    mobile_no TEXT,
+    role TEXT NOT NULL DEFAULT 'field_worker',
+    access_mode TEXT NOT NULL DEFAULT 'edit',
+    owner_uid TEXT,
+    organization_id TEXT,
+    organization_name TEXT,
+    assigned_organization_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    assigned_project_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    state_name TEXT NOT NULL DEFAULT 'Madhya Pradesh',
+    district_name TEXT NOT NULL DEFAULT 'Mandla',
+    assigned_villages JSONB NOT NULL DEFAULT '[]'::jsonb,
+    assigned_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
+    assigned_themes JSONB NOT NULL DEFAULT '[]'::jsonb,
+    view_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
+    edit_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
+    hidden_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
+    can_create_temp_forms BOOLEAN NOT NULL DEFAULT false,
+    can_create_field_workers BOOLEAN NOT NULL DEFAULT false,
+    can_assign_villages_to_field_workers BOOLEAN NOT NULL DEFAULT false,
+    work_assignment_rows JSONB NOT NULL DEFAULT '[]'::jsonb,
+    scoped_role_assignments JSONB NOT NULL DEFAULT '[]'::jsonb,
+    has_own_admin_account BOOLEAN NOT NULL DEFAULT false,
+    active_account_mode TEXT NOT NULL DEFAULT 'assigned_role',
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    last_login_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT '';
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_url TEXT;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS mobile_no TEXT;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'field_worker';
   ALTER TABLE users ADD COLUMN IF NOT EXISTS access_mode TEXT NOT NULL DEFAULT 'edit';
   ALTER TABLE users ADD COLUMN IF NOT EXISTS owner_uid TEXT;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS organization_id TEXT;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS organization_name TEXT;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_organization_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_project_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS state_name TEXT NOT NULL DEFAULT 'Madhya Pradesh';
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS district_name TEXT NOT NULL DEFAULT 'Mandla';
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_villages JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_forms JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_themes JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS view_forms JSONB NOT NULL DEFAULT '[]'::jsonb;
@@ -284,16 +324,53 @@ const IDEMPOTENT_SCHEMA_DDL = `
   ALTER TABLE users ADD COLUMN IF NOT EXISTS scoped_role_assignments JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS has_own_admin_account BOOLEAN NOT NULL DEFAULT false;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS active_account_mode TEXT NOT NULL DEFAULT 'assigned_role';
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMP NOT NULL DEFAULT NOW();
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMP NOT NULL DEFAULT NOW();
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT NOW();
   CREATE INDEX IF NOT EXISTS idx_users_owner_uid ON users (owner_uid);
   CREATE INDEX IF NOT EXISTS idx_users_email ON users (email);
 
+  CREATE TABLE IF NOT EXISTS role_invitations (
+    id SERIAL PRIMARY KEY,
+    email TEXT NOT NULL,
+    display_name TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'field_worker',
+    access_mode TEXT NOT NULL DEFAULT 'edit',
+    owner_uid TEXT,
+    organization_id TEXT,
+    organization_name TEXT,
+    assigned_organization_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    assigned_project_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    state_name TEXT NOT NULL DEFAULT 'Madhya Pradesh',
+    district_name TEXT NOT NULL DEFAULT 'Mandla',
+    assigned_villages JSONB NOT NULL DEFAULT '[]'::jsonb,
+    assigned_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
+    assigned_themes JSONB NOT NULL DEFAULT '[]'::jsonb,
+    view_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
+    edit_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
+    hidden_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
+    can_create_temp_forms BOOLEAN NOT NULL DEFAULT false,
+    can_create_field_workers BOOLEAN NOT NULL DEFAULT false,
+    can_assign_villages_to_field_workers BOOLEAN NOT NULL DEFAULT false,
+    work_assignment_rows JSONB NOT NULL DEFAULT '[]'::jsonb,
+    scoped_role_assignments JSONB NOT NULL DEFAULT '[]'::jsonb,
+    invited_by_uid TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
   ALTER TABLE role_invitations DROP CONSTRAINT IF EXISTS role_invitations_email_key;
+  ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT '';
+  ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'field_worker';
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS access_mode TEXT NOT NULL DEFAULT 'edit';
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS owner_uid TEXT;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS organization_id TEXT;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS organization_name TEXT;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS assigned_organization_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS assigned_project_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+  ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS state_name TEXT NOT NULL DEFAULT 'Madhya Pradesh';
+  ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS district_name TEXT NOT NULL DEFAULT 'Mandla';
+  ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS assigned_villages JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS assigned_forms JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS assigned_themes JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS view_forms JSONB NOT NULL DEFAULT '[]'::jsonb;
@@ -304,6 +381,8 @@ const IDEMPOTENT_SCHEMA_DDL = `
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS can_assign_villages_to_field_workers BOOLEAN NOT NULL DEFAULT false;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS work_assignment_rows JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS scoped_role_assignments JSONB NOT NULL DEFAULT '[]'::jsonb;
+  ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS invited_by_uid TEXT NOT NULL DEFAULT '';
+  ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS created_at TIMESTAMP NOT NULL DEFAULT NOW();
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT NOW();
   CREATE INDEX IF NOT EXISTS idx_role_invitations_owner_uid ON role_invitations (owner_uid);
   CREATE INDEX IF NOT EXISTS idx_role_invitations_email ON role_invitations (email);
@@ -498,15 +577,520 @@ const IDEMPOTENT_SCHEMA_DDL = `
   CREATE INDEX IF NOT EXISTS idx_portal_audit_logs_project_id ON portal_audit_logs (project_id);
   CREATE INDEX IF NOT EXISTS idx_portal_audit_logs_created_at ON portal_audit_logs (created_at);
 
+  CREATE TABLE IF NOT EXISTS beneficiaries (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT,
+    created_by_uid TEXT,
+    created_by_email TEXT,
+    role TEXT DEFAULT 'field_worker',
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    project_name TEXT,
+    state_name TEXT,
+    district_name TEXT,
+    tehsil_name TEXT,
+    block_name TEXT,
+    cluster_name TEXT,
+    village_name TEXT,
+    month TEXT,
+    entry_date TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    unique_id TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    father_husband_name TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL,
+    village TEXT NOT NULL,
+    cluster TEXT NOT NULL DEFAULT '',
+    gram_panchayat TEXT NOT NULL DEFAULT '',
+    samagra_id TEXT,
+    aadhaar_no TEXT,
+    mobile_no TEXT,
+    hamlet_tola TEXT,
+    head_of_hh TEXT,
+    category TEXT
+  );
   ${FORM_GEO_AUDIT_DDL('beneficiaries')}
+  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS samagra_id TEXT;
+  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS aadhaar_no TEXT;
+  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS mobile_no TEXT;
+  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS hamlet_tola TEXT;
+  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS head_of_hh TEXT;
+  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS category TEXT;
+  CREATE INDEX IF NOT EXISTS idx_beneficiaries_owner_village ON beneficiaries (owner_uid, village);
+  CREATE INDEX IF NOT EXISTS idx_beneficiaries_aadhaar_no ON beneficiaries (aadhaar_no);
+  CREATE INDEX IF NOT EXISTS idx_beneficiaries_created_at ON beneficiaries (created_at);
+
+  CREATE TABLE IF NOT EXISTS beneficiary_documents (
+    id TEXT PRIMARY KEY,
+    beneficiary_id TEXT NOT NULL REFERENCES beneficiaries(id) ON DELETE CASCADE,
+    owner_uid TEXT NOT NULL,
+    uploaded_by_uid TEXT NOT NULL,
+    uploaded_by_email TEXT NOT NULL,
+    uploaded_by_role TEXT NOT NULL DEFAULT 'field_worker',
+    village TEXT NOT NULL,
+    document_type TEXT NOT NULL DEFAULT 'supporting_document',
+    original_filename TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    gcs_bucket TEXT NOT NULL,
+    gcs_object_path TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_beneficiary_documents_beneficiary_id ON beneficiary_documents (beneficiary_id);
+  CREATE INDEX IF NOT EXISTS idx_beneficiary_documents_owner_uid ON beneficiary_documents (owner_uid);
+  CREATE INDEX IF NOT EXISTS idx_beneficiary_documents_owner_village ON beneficiary_documents (owner_uid, village);
+  CREATE INDEX IF NOT EXISTS idx_beneficiary_documents_gcs_path ON beneficiary_documents (gcs_bucket, gcs_object_path);
+
+  CREATE TABLE IF NOT EXISTS cra_activities (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT,
+    created_by_uid TEXT,
+    created_by_email TEXT,
+    role TEXT DEFAULT 'field_worker',
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    project_name TEXT,
+    state_name TEXT,
+    district_name TEXT,
+    tehsil_name TEXT,
+    block_name TEXT,
+    cluster_name TEXT,
+    village_name TEXT,
+    month TEXT,
+    entry_date TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    cluster TEXT NOT NULL DEFAULT '',
+    village TEXT NOT NULL,
+    unique_id TEXT NOT NULL,
+    name_of_farmer TEXT NOT NULL,
+    father_husband_name TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL,
+    beneficiary_type TEXT NOT NULL,
+    year TEXT NOT NULL,
+    season TEXT NOT NULL,
+    theme TEXT NOT NULL,
+    activity_name TEXT NOT NULL,
+    unit1_name TEXT NOT NULL,
+    unit1_value DOUBLE PRECISION NOT NULL,
+    unit2_name TEXT,
+    unit2_value DOUBLE PRECISION,
+    unit3_name TEXT,
+    unit3_value DOUBLE PRECISION,
+    remark TEXT
+  );
   ${FORM_GEO_AUDIT_DDL('cra_activities')}
+
+  CREATE TABLE IF NOT EXISTS trainings_meetings (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT,
+    created_by_uid TEXT,
+    created_by_email TEXT,
+    role TEXT DEFAULT 'field_worker',
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    project_name TEXT,
+    state_name TEXT,
+    district_name TEXT,
+    tehsil_name TEXT,
+    block_name TEXT,
+    cluster_name TEXT,
+    village_name TEXT,
+    month TEXT,
+    entry_date TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    cluster TEXT NOT NULL DEFAULT '',
+    gram_panchayat TEXT NOT NULL DEFAULT '',
+    village TEXT NOT NULL,
+    unique_id TEXT NOT NULL,
+    name_of_participant TEXT NOT NULL,
+    father_husband_name TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL,
+    mobile_no TEXT NOT NULL DEFAULT '',
+    theme TEXT NOT NULL,
+    activity_name TEXT NOT NULL,
+    date_of_training_meeting TEXT NOT NULL,
+    year TEXT NOT NULL,
+    beneficiary_type TEXT NOT NULL,
+    agenda TEXT NOT NULL DEFAULT '',
+    remarks TEXT
+  );
   ${FORM_GEO_AUDIT_DDL('trainings_meetings')}
+
+  CREATE TABLE IF NOT EXISTS health_nutrition (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT,
+    created_by_uid TEXT,
+    created_by_email TEXT,
+    role TEXT DEFAULT 'field_worker',
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    project_name TEXT,
+    state_name TEXT,
+    district_name TEXT,
+    tehsil_name TEXT,
+    block_name TEXT,
+    cluster_name TEXT,
+    village_name TEXT,
+    month TEXT,
+    entry_date TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    cluster TEXT NOT NULL DEFAULT '',
+    village TEXT NOT NULL,
+    unique_id TEXT NOT NULL,
+    name_of_farmer TEXT NOT NULL,
+    father_husband_name TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL,
+    beneficiary_type TEXT NOT NULL,
+    year TEXT NOT NULL,
+    season TEXT NOT NULL,
+    theme TEXT NOT NULL,
+    activity_name TEXT NOT NULL,
+    area_ha DOUBLE PRECISION NOT NULL,
+    remark TEXT
+  );
   ${FORM_GEO_AUDIT_DDL('health_nutrition')}
+
+  CREATE TABLE IF NOT EXISTS convergences (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT,
+    created_by_uid TEXT,
+    created_by_email TEXT,
+    role TEXT DEFAULT 'field_worker',
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    project_name TEXT,
+    state_name TEXT,
+    district_name TEXT,
+    tehsil_name TEXT,
+    block_name TEXT,
+    cluster_name TEXT,
+    village_name TEXT,
+    month TEXT,
+    entry_date TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    cluster TEXT NOT NULL DEFAULT '',
+    village TEXT NOT NULL,
+    samagra_id TEXT NOT NULL DEFAULT '',
+    name_of_beneficiary TEXT NOT NULL,
+    father_husband_name TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL,
+    beneficiary_type TEXT NOT NULL,
+    theme TEXT NOT NULL,
+    khasra_no TEXT NOT NULL DEFAULT '',
+    area_planned_ha DOUBLE PRECISION NOT NULL DEFAULT 0,
+    name_of_department TEXT NOT NULL DEFAULT '',
+    types_of_activities_work TEXT NOT NULL DEFAULT '',
+    activity_name TEXT NOT NULL,
+    length DOUBLE PRECISION,
+    width DOUBLE PRECISION,
+    height DOUBLE PRECISION,
+    volume_cum DOUBLE PRECISION,
+    capacity_cr_liter DOUBLE PRECISION,
+    lat DOUBLE PRECISION,
+    long DOUBLE PRECISION,
+    implementation_by TEXT NOT NULL DEFAULT '',
+    scheme TEXT NOT NULL DEFAULT '',
+    estimated_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+    plan_submitted_date TEXT,
+    sanction_date TEXT,
+    ts_as TEXT,
+    area_covered_ha DOUBLE PRECISION,
+    work_status TEXT NOT NULL DEFAULT 'Planned',
+    work_starting_date TEXT,
+    work_completion_date TEXT,
+    completion_year TEXT,
+    actual_expenses DOUBLE PRECISION,
+    evidence_photo TEXT,
+    evidence_proceedings TEXT,
+    evidence_letter TEXT
+  );
   ${FORM_GEO_AUDIT_DDL('convergences')}
+
+  CREATE TABLE IF NOT EXISTS sprinklers (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT,
+    created_by_uid TEXT,
+    created_by_email TEXT,
+    role TEXT DEFAULT 'field_worker',
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    project_name TEXT,
+    state_name TEXT,
+    district_name TEXT,
+    tehsil_name TEXT,
+    block_name TEXT,
+    cluster_name TEXT,
+    village_name TEXT,
+    month TEXT,
+    entry_date TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    cluster TEXT NOT NULL DEFAULT '',
+    gram_panchayat TEXT NOT NULL DEFAULT '',
+    village TEXT NOT NULL,
+    year TEXT NOT NULL,
+    name_of_farmer TEXT NOT NULL,
+    father_husband_name TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL,
+    theme TEXT NOT NULL,
+    activity TEXT NOT NULL,
+    beneficiary_type TEXT NOT NULL,
+    khasra_no TEXT NOT NULL DEFAULT '',
+    contribution_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+    receipt_no TEXT NOT NULL DEFAULT '',
+    unique_id TEXT NOT NULL,
+    mobile_no TEXT NOT NULL DEFAULT '',
+    area_covered_hac DOUBLE PRECISION NOT NULL DEFAULT 0,
+    photo1 TEXT,
+    photo2 TEXT,
+    related_documents TEXT
+  );
   ${FORM_GEO_AUDIT_DDL('sprinklers')}
+
+  CREATE TABLE IF NOT EXISTS ffs_logs (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT,
+    created_by_uid TEXT,
+    created_by_email TEXT,
+    role TEXT DEFAULT 'field_worker',
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    project_name TEXT,
+    state_name TEXT,
+    district_name TEXT,
+    tehsil_name TEXT,
+    block_name TEXT,
+    cluster_name TEXT,
+    village_name TEXT,
+    month TEXT,
+    entry_date TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    name_of_project TEXT NOT NULL DEFAULT '',
+    dist TEXT NOT NULL DEFAULT '',
+    block TEXT NOT NULL DEFAULT '',
+    cluster TEXT NOT NULL DEFAULT '',
+    gram_panchayat TEXT NOT NULL DEFAULT '',
+    village TEXT NOT NULL,
+    theme TEXT NOT NULL,
+    activity_name TEXT NOT NULL,
+    year TEXT NOT NULL,
+    season TEXT NOT NULL,
+    date_of_ffs TEXT NOT NULL,
+    name_of_farmer TEXT NOT NULL,
+    father_husband_name TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL,
+    unique_id TEXT NOT NULL,
+    beneficiary_type TEXT NOT NULL,
+    mobile_no TEXT NOT NULL DEFAULT '',
+    total_presence_including_previous INTEGER NOT NULL DEFAULT 0,
+    total_presence_in_exposure_visit INTEGER NOT NULL DEFAULT 0,
+    name_of_crop TEXT NOT NULL DEFAULT '',
+    topic_of_ffs TEXT NOT NULL DEFAULT ''
+  );
   ${FORM_GEO_AUDIT_DDL('ffs_logs')}
+
+  CREATE TABLE IF NOT EXISTS vdc_meetings (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT,
+    created_by_uid TEXT,
+    created_by_email TEXT,
+    role TEXT DEFAULT 'field_worker',
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    project_name TEXT,
+    state_name TEXT,
+    district_name TEXT,
+    tehsil_name TEXT,
+    block_name TEXT,
+    cluster_name TEXT,
+    village_name TEXT,
+    month TEXT,
+    entry_date TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    village TEXT NOT NULL,
+    place_of_meeting TEXT NOT NULL DEFAULT '',
+    year TEXT NOT NULL,
+    date TEXT NOT NULL,
+    name_of_participant TEXT NOT NULL,
+    head_of_hh TEXT NOT NULL DEFAULT 'Yes',
+    hamlet_tola TEXT NOT NULL DEFAULT '',
+    samagra_id_no TEXT NOT NULL DEFAULT '',
+    mobile_no TEXT NOT NULL DEFAULT '',
+    meetings_attended INTEGER NOT NULL DEFAULT 1,
+    agenda TEXT NOT NULL DEFAULT '',
+    decision_taken TEXT NOT NULL DEFAULT '',
+    activity_implementation TEXT NOT NULL DEFAULT ''
+  );
   ${FORM_GEO_AUDIT_DDL('vdc_meetings')}
+
+  CREATE TABLE IF NOT EXISTS crop_demo_records (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT,
+    created_by_uid TEXT,
+    created_by_email TEXT,
+    role TEXT DEFAULT 'field_worker',
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    project_name TEXT,
+    state_name TEXT,
+    district_name TEXT,
+    tehsil_name TEXT,
+    block_name TEXT,
+    cluster_name TEXT,
+    village_name TEXT,
+    month TEXT,
+    entry_date TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    sn TEXT,
+    name_of_project TEXT NOT NULL DEFAULT '',
+    dist TEXT NOT NULL DEFAULT '',
+    block TEXT NOT NULL DEFAULT '',
+    cluster TEXT NOT NULL DEFAULT '',
+    gram_panchayat TEXT NOT NULL DEFAULT '',
+    village TEXT NOT NULL,
+    theme TEXT NOT NULL DEFAULT '',
+    activity_name TEXT NOT NULL DEFAULT '',
+    year TEXT NOT NULL DEFAULT '',
+    season TEXT NOT NULL DEFAULT '',
+    farmer_id_samagra TEXT NOT NULL DEFAULT '',
+    name_of_farmer TEXT NOT NULL,
+    father_husband_name TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL DEFAULT 'Male',
+    beneficiary_type TEXT NOT NULL DEFAULT 'Direct',
+    total_area_ha DOUBLE PRECISION,
+    cultivable_land_ha DOUBLE PRECISION,
+    fallow_land_ha DOUBLE PRECISION,
+    area_in_kharif_ha DOUBLE PRECISION,
+    area_in_rabi_ha DOUBLE PRECISION,
+    demo_area_ha DOUBLE PRECISION,
+    is_sri_sci_demo_farmer TEXT NOT NULL DEFAULT 'No',
+    farm_precise_app_user TEXT NOT NULL DEFAULT 'No',
+    mobile_no TEXT NOT NULL DEFAULT '',
+    main_crop TEXT NOT NULL DEFAULT '',
+    demo_crop TEXT NOT NULL DEFAULT '',
+    sowing_transplanting_date TEXT,
+    name_of_intercrop TEXT,
+    plant_space_details TEXT,
+    soil_testing TEXT NOT NULL DEFAULT 'No',
+    crop_rotation_ha DOUBLE PRECISION,
+    mixed_cropping_ha DOUBLE PRECISION,
+    inter_cropping_ha DOUBLE PRECISION,
+    dashparni_ark_liter DOUBLE PRECISION,
+    nske_neemark_liter DOUBLE PRECISION,
+    neemastra_liter DOUBLE PRECISION,
+    trap_crop_name TEXT,
+    bird_perches_no INTEGER,
+    pheromone_trap_no INTEGER,
+    light_trap_no INTEGER,
+    yellow_trap_no INTEGER,
+    green_manure_cultivation_ha DOUBLE PRECISION,
+    use_of_fym TEXT NOT NULL DEFAULT 'No',
+    composting_pits_fym TEXT NOT NULL DEFAULT 'No',
+    tetra_vermi_bed TEXT NOT NULL DEFAULT 'No',
+    low_cost_vermi_bed TEXT NOT NULL DEFAULT 'No',
+    nadep TEXT NOT NULL DEFAULT 'No',
+    amrut_khad_pits TEXT NOT NULL DEFAULT 'No',
+    seed_root_treatment TEXT NOT NULL DEFAULT 'No',
+    use_of_waste_decomposer TEXT NOT NULL DEFAULT 'No',
+    jeevamrut_litre DOUBLE PRECISION,
+    amrut_pani_litre DOUBLE PRECISION,
+    vermi_wash_litre DOUBLE PRECISION,
+    crop_residue_mulching TEXT NOT NULL DEFAULT 'No',
+    bbf_area_ha DOUBLE PRECISION,
+    drip_area_ha DOUBLE PRECISION,
+    sprinkler_area_ha DOUBLE PRECISION,
+    water_budgeting_exercise TEXT,
+    livestock_health_camp_gp TEXT,
+    goat_rearing TEXT,
+    backyard_poultry TEXT,
+    cattle_sheep_penning TEXT,
+    promotion_of_fodder_crop TEXT,
+    silage TEXT,
+    kitchen_gardening_area_ha DOUBLE PRECISION,
+    multi_layer_farming_area_ha DOUBLE PRECISION,
+    cultivation_of_millets_area_ha DOUBLE PRECISION,
+    beneficiary_farmers_exposure TEXT NOT NULL DEFAULT 'No',
+    beneficiary_ffs TEXT NOT NULL DEFAULT 'No',
+    beneficiary_agro_met_advisory TEXT NOT NULL DEFAULT 'No',
+    beneficiary_brc TEXT NOT NULL DEFAULT 'No',
+    exp_on_seed DOUBLE PRECISION,
+    exp_on_sowing DOUBLE PRECISION,
+    exp_on_fertilizer DOUBLE PRECISION,
+    exp_on_weeding DOUBLE PRECISION,
+    exp_on_irrigation DOUBLE PRECISION,
+    exp_on_tools DOUBLE PRECISION,
+    exp_on_ipm DOUBLE PRECISION,
+    exp_on_npm DOUBLE PRECISION,
+    other_exp DOUBLE PRECISION,
+    total_exp DOUBLE PRECISION,
+    total_production_kg DOUBLE PRECISION,
+    sell_value DOUBLE PRECISION,
+    net_profit DOUBLE PRECISION,
+    photo1 TEXT,
+    photo2 TEXT,
+    related_documents TEXT
+  );
   ${FORM_GEO_AUDIT_DDL('crop_demo_records')}
+
+  CREATE TABLE IF NOT EXISTS water_budgets (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT,
+    created_by_uid TEXT,
+    created_by_email TEXT,
+    role TEXT DEFAULT 'field_worker',
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    project_name TEXT,
+    state_name TEXT,
+    district_name TEXT,
+    tehsil_name TEXT,
+    block_name TEXT,
+    cluster_name TEXT,
+    village_name TEXT,
+    month TEXT,
+    entry_date TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    village TEXT NOT NULL,
+    month_year TEXT NOT NULL DEFAULT '',
+    village_area_ha DOUBLE PRECISION NOT NULL DEFAULT 0,
+    rainfall_mm DOUBLE PRECISION NOT NULL DEFAULT 0,
+    total_rainfall_water DOUBLE PRECISION NOT NULL DEFAULT 0,
+    total_natural_water DOUBLE PRECISION NOT NULL DEFAULT 0,
+    structures_water DOUBLE PRECISION NOT NULL DEFAULT 0,
+    imported_water DOUBLE PRECISION NOT NULL DEFAULT 0,
+    total_available_water DOUBLE PRECISION NOT NULL DEFAULT 0,
+    drinking_water_need DOUBLE PRECISION NOT NULL DEFAULT 0,
+    non_agri_et_loss DOUBLE PRECISION NOT NULL DEFAULT 0,
+    water_left_for_crops DOUBLE PRECISION NOT NULL DEFAULT 0,
+    kharif_total_water DOUBLE PRECISION NOT NULL DEFAULT 0,
+    kharif_water_index DOUBLE PRECISION NOT NULL DEFAULT 0,
+    remaining_after_kharif DOUBLE PRECISION NOT NULL DEFAULT 0,
+    rabi_summer_total_water DOUBLE PRECISION NOT NULL DEFAULT 0,
+    final_water_balance DOUBLE PRECISION NOT NULL DEFAULT 0,
+    rabi_water_index DOUBLE PRECISION NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'Safe',
+    budget_data JSONB NOT NULL DEFAULT '{}'::jsonb
+  );
   ${FORM_GEO_AUDIT_DDL('water_budgets')}
 
   CREATE TABLE IF NOT EXISTS net_plans (
@@ -700,6 +1284,25 @@ async function schemaReadyInPublic(): Promise<boolean> {
   return true;
 }
 
+async function runDdlStatementsBestEffort(targetPool: Pool): Promise<void> {
+  const statements = IDEMPOTENT_SCHEMA_DDL.split(/;\s*(?:\r?\n|$)/)
+    .map((stmt) => stmt.trim())
+    .filter(Boolean);
+
+  for (const stmt of statements) {
+    try {
+      await targetPool.query(stmt);
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      // 42501: insufficient privilege; 42P01: table missing because CREATE lacked permission
+      if (code === '42501' || code === '42P01') {
+        continue;
+      }
+      console.warn('Schema DDL statement warning:', err?.message || err);
+    }
+  }
+}
+
 /**
  * Idempotent startup DDL initializer.
  * Checks read-only metadata first so least-privilege SQL_USER connections
@@ -727,24 +1330,26 @@ export async function initDatabase(): Promise<boolean> {
           })
         );
         try {
-          await adminPool.query(IDEMPOTENT_SCHEMA_DDL);
-          return true;
+          await runDdlStatementsBestEffort(adminPool);
+          if (await schemaReadyInPublic()) {
+            return true;
+          }
         } finally {
           await adminPool.end().catch(() => undefined);
         }
       }
 
-      const privRes = await pool.query<{ can_create: boolean }>(
-        `SELECT has_schema_privilege(current_user, 'public', 'CREATE') AS can_create`
-      );
-      if (privRes.rows[0]?.can_create) {
-        await pool.query(IDEMPOTENT_SCHEMA_DDL);
+      // Always attempt statement-by-statement DDL (ALTER TABLE on owned tables succeeds
+      // even in PostgreSQL 15+ when CREATE on schema public is restricted).
+      await runDdlStatementsBestEffort(pool);
+      if (await schemaReadyInPublic()) {
         return true;
       }
 
       console.warn(
-        'Cloud SQL schema DDL skipped at startup: current SQL_USER does not have CREATE privilege on schema public.'
+        'Cloud SQL schema DDL incomplete at startup: verify schema permissions or run schema migration on public.'
       );
+      initPromise = null;
       return false;
     } catch (error: any) {
       const code = String(error?.code || '');
