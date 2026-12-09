@@ -39,6 +39,18 @@ import {
   Hash,
   Lock,
   AlertCircle,
+  Filter,
+  RotateCcw,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  ChevronDown,
+  ChevronUp,
+  Plus,
 } from 'lucide-react';
 
 interface BeneficiaryMasterProps {
@@ -55,14 +67,57 @@ interface BeneficiaryMasterProps {
   onClearExternalEdit?: () => void;
 }
 
-
-
 const BENEFICIARY_CATEGORIES = [
   'सामान्य वर्ग (General / Unreserved - UR)',
   'अन्य पिछड़ा वर्ग (OBC - Other Backward Class)',
   'अनुसूचित जाति (SC - Scheduled Castes)',
   'अनुसूचित जनजाति (ST - Scheduled Tribes)',
 ] as const;
+
+const MAX_PAGE_SIZE = 200;
+const PAGE_SIZE_OPTIONS = [25, 50, 100, 150, 200] as const;
+
+type SortKey =
+  | 'default'
+  | 'uniqueId'
+  | 'name'
+  | 'fatherHusbandName'
+  | 'gender'
+  | 'category'
+  | 'stateName'
+  | 'districtName'
+  | 'blockName'
+  | 'cluster'
+  | 'gramPanchayat'
+  | 'village'
+  | 'createdAt';
+
+type SortDir = 'asc' | 'desc';
+
+function normText(v?: string | null): string {
+  return String(v || '').trim();
+}
+
+function sameText(a?: string | null, b?: string | null): boolean {
+  return normText(a).toLowerCase() === normText(b).toLowerCase();
+}
+
+function getPageNumbers(current: number, total: number): Array<number | 'ellipsis'> {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const pages: Array<number | 'ellipsis'> = [1];
+  const left = Math.max(2, current - 1);
+  const right = Math.min(total - 1, current + 1);
+
+  if (left > 2) pages.push('ellipsis');
+  for (let p = left; p <= right; p += 1) {
+    pages.push(p);
+  }
+  if (right < total - 1) pages.push('ellipsis');
+  pages.push(total);
+  return pages;
+}
 
 export default function BeneficiaryMaster({
   beneficiaries,
@@ -94,6 +149,7 @@ export default function BeneficiaryMaster({
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const formCardRef = useRef<HTMLDivElement | null>(null);
+  const directorySectionRef = useRef<HTMLDivElement | null>(null);
 
   const reportFormError = useCallback((message: string) => {
     setFormError(message);
@@ -114,10 +170,26 @@ export default function BeneficiaryMaster({
   const [headOfHH, setHeadOfHH] = useState<'Yes' | 'No' | ''>('');
   const [category, setCategory] = useState('');
 
-  // Search & Filter State
+  // Directory Search, Dropdown Selection Filters, Sorting & Pagination State
   const [searchTerm, setSearchTerm] = useState('');
+  const [showDropdownFilters, setShowDropdownFilters] = useState(true);
+  const [selectedBeneficiaryId, setSelectedBeneficiaryId] = useState<string>('All');
+  const [projectFilter, setProjectFilter] = useState<string>('All');
+  const [stateFilter, setStateFilter] = useState<string>('All');
+  const [districtFilter, setDistrictFilter] = useState<string>('All');
+  const [tehsilFilter, setTehsilFilter] = useState<string>('All');
+  const [blockFilter, setBlockFilter] = useState<string>('All');
+  const [clusterFilter, setClusterFilter] = useState<string>('All');
+  const [gramPanchayatFilter, setGramPanchayatFilter] = useState<string>('All');
   const [villageFilter, setVillageFilter] = useState<string>('All');
   const [genderFilter, setGenderFilter] = useState<string>('All');
+  const [categoryFilter, setCategoryFilter] = useState<string>('All');
+  const [headOfHHFilter, setHeadOfHHFilter] = useState<string>('All');
+
+  const [sortKey, setSortKey] = useState<SortKey>('default');
+  const [sortDir, setSortDir] = useState<SortDir>('asc');
+  const [pageSize, setPageSize] = useState<number>(MAX_PAGE_SIZE);
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   const beneficiaryPool = useMemo(
     () => (allBeneficiaries && allBeneficiaries.length > 0 ? allBeneficiaries : beneficiaries),
@@ -311,7 +383,7 @@ export default function BeneficiaryMaster({
     setCategory(b.category || '');
     onShowEntryForm?.();
 
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   useEffect(() => {
@@ -439,46 +511,411 @@ export default function BeneficiaryMaster({
     }
   };
 
+  // Dynamic Dropdown Options (Cascaded from beneficiaries + location directory)
+  const dropdownOptions = useMemo(() => {
+    const uniqSorted = (vals: Array<string | undefined | null>) =>
+      Array.from(new Set(vals.map(normText).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b, 'en', { sensitivity: 'base' })
+      );
+
+    const projectOpts = uniqSorted(beneficiaries.map((b) => b.projectName));
+
+    const byProject =
+      projectFilter === 'All'
+        ? beneficiaries
+        : beneficiaries.filter((b) => sameText(b.projectName, projectFilter));
+
+    const stateOpts = uniqSorted([
+      ...byProject.map((b) => b.stateName),
+      ...locationDirectory.map((l) => l.stateName),
+    ]);
+
+    const byState =
+      stateFilter === 'All'
+        ? byProject
+        : byProject.filter((b) => sameText(b.stateName, stateFilter));
+
+    const districtOpts = uniqSorted([
+      ...byState.map((b) => b.districtName),
+      ...locationDirectory
+        .filter((l) => stateFilter === 'All' || sameText(l.stateName, stateFilter))
+        .map((l) => l.districtName),
+    ]);
+
+    const byDistrict =
+      districtFilter === 'All'
+        ? byState
+        : byState.filter((b) => sameText(b.districtName, districtFilter));
+
+    const tehsilOpts = uniqSorted([
+      ...byDistrict.map((b) => b.tehsilName),
+      ...locationDirectory
+        .filter(
+          (l) =>
+            (stateFilter === 'All' || sameText(l.stateName, stateFilter)) &&
+            (districtFilter === 'All' || sameText(l.districtName, districtFilter))
+        )
+        .map((l) => l.tehsilName),
+    ]);
+
+    const byTehsil =
+      tehsilFilter === 'All'
+        ? byDistrict
+        : byDistrict.filter((b) => sameText(b.tehsilName, tehsilFilter));
+
+    const blockOpts = uniqSorted([
+      ...byTehsil.map((b) => b.blockName),
+      ...locationDirectory
+        .filter(
+          (l) =>
+            (stateFilter === 'All' || sameText(l.stateName, stateFilter)) &&
+            (districtFilter === 'All' || sameText(l.districtName, districtFilter)) &&
+            (tehsilFilter === 'All' || sameText(l.tehsilName, tehsilFilter))
+        )
+        .map((l) => l.blockName),
+    ]);
+
+    const byBlock =
+      blockFilter === 'All'
+        ? byTehsil
+        : byTehsil.filter((b) => sameText(b.blockName, blockFilter));
+
+    const clusterOpts = uniqSorted([
+      ...byBlock.map((b) => b.clusterName || b.cluster),
+      ...locationDirectory
+        .filter(
+          (l) =>
+            (stateFilter === 'All' || sameText(l.stateName, stateFilter)) &&
+            (districtFilter === 'All' || sameText(l.districtName, districtFilter)) &&
+            (blockFilter === 'All' || sameText(l.blockName, blockFilter))
+        )
+        .map((l) => l.clusterName),
+    ]);
+
+    const byCluster =
+      clusterFilter === 'All'
+        ? byBlock
+        : byBlock.filter((b) => sameText(b.clusterName || b.cluster, clusterFilter));
+
+    const gpOpts = uniqSorted([
+      ...byCluster.map((b) => b.gramPanchayat),
+      ...locationDirectory
+        .filter(
+          (l) =>
+            (stateFilter === 'All' || sameText(l.stateName, stateFilter)) &&
+            (districtFilter === 'All' || sameText(l.districtName, districtFilter)) &&
+            (blockFilter === 'All' || sameText(l.blockName, blockFilter)) &&
+            (clusterFilter === 'All' || sameText(l.clusterName, clusterFilter))
+        )
+        .map((l) => l.gramPanchayat),
+    ]);
+
+    const byGp =
+      gramPanchayatFilter === 'All'
+        ? byCluster
+        : byCluster.filter((b) => sameText(b.gramPanchayat, gramPanchayatFilter));
+
+    const villageOpts = uniqSorted([
+      ...byGp.map((b) => b.village || b.villageName),
+      ...(stateFilter === 'All' &&
+      districtFilter === 'All' &&
+      tehsilFilter === 'All' &&
+      blockFilter === 'All' &&
+      clusterFilter === 'All' &&
+      gramPanchayatFilter === 'All' &&
+      projectFilter === 'All'
+        ? allVillages
+        : []),
+    ]);
+
+    const categoryOpts = uniqSorted([
+      ...BENEFICIARY_CATEGORIES,
+      ...beneficiaries.map((b) => b.category),
+    ]);
+
+    const quickBeneficiaryOpts = byGp
+      .filter((b) => villageFilter === 'All' || sameText(b.village || b.villageName, villageFilter))
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+
+    return {
+      projectOpts,
+      stateOpts,
+      districtOpts,
+      tehsilOpts,
+      blockOpts,
+      clusterOpts,
+      gpOpts,
+      villageOpts,
+      categoryOpts,
+      quickBeneficiaryOpts,
+    };
+  }, [
+    beneficiaries,
+    locationDirectory,
+    allVillages,
+    projectFilter,
+    stateFilter,
+    districtFilter,
+    tehsilFilter,
+    blockFilter,
+    clusterFilter,
+    gramPanchayatFilter,
+    villageFilter,
+  ]);
+
+  const activeDropdownFilterCount = useMemo(() => {
+    let count = 0;
+    if (selectedBeneficiaryId !== 'All') count += 1;
+    if (projectFilter !== 'All') count += 1;
+    if (stateFilter !== 'All') count += 1;
+    if (districtFilter !== 'All') count += 1;
+    if (tehsilFilter !== 'All') count += 1;
+    if (blockFilter !== 'All') count += 1;
+    if (clusterFilter !== 'All') count += 1;
+    if (gramPanchayatFilter !== 'All') count += 1;
+    if (villageFilter !== 'All') count += 1;
+    if (genderFilter !== 'All') count += 1;
+    if (categoryFilter !== 'All') count += 1;
+    if (headOfHHFilter !== 'All') count += 1;
+    return count;
+  }, [
+    selectedBeneficiaryId,
+    projectFilter,
+    stateFilter,
+    districtFilter,
+    tehsilFilter,
+    blockFilter,
+    clusterFilter,
+    gramPanchayatFilter,
+    villageFilter,
+    genderFilter,
+    categoryFilter,
+    headOfHHFilter,
+  ]);
+
+  const hasAnyFilter = activeDropdownFilterCount > 0 || searchTerm.trim().length > 0;
+
+  const handleClearAllFilters = () => {
+    setSearchTerm('');
+    setSelectedBeneficiaryId('All');
+    setProjectFilter('All');
+    setStateFilter('All');
+    setDistrictFilter('All');
+    setTehsilFilter('All');
+    setBlockFilter('All');
+    setClusterFilter('All');
+    setGramPanchayatFilter('All');
+    setVillageFilter('All');
+    setGenderFilter('All');
+    setCategoryFilter('All');
+    setHeadOfHHFilter('All');
+    setCurrentPage(1);
+  };
+
   // Filtered Beneficiaries
-  const filtered = beneficiaries.filter((b) => {
-    const matchesSearch =
-      b.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      b.uniqueId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (b.fatherHusbandName &&
-        b.fatherHusbandName.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (b.mobileNo && b.mobileNo.includes(searchTerm)) ||
-      (b.aadhaarNo && b.aadhaarNo.includes(searchTerm));
+  const filtered = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return beneficiaries.filter((b) => {
+      if (selectedBeneficiaryId !== 'All' && b.id !== selectedBeneficiaryId) {
+        return false;
+      }
+      if (projectFilter !== 'All' && !sameText(b.projectName, projectFilter)) {
+        return false;
+      }
+      if (stateFilter !== 'All' && !sameText(b.stateName, stateFilter)) {
+        return false;
+      }
+      if (districtFilter !== 'All' && !sameText(b.districtName, districtFilter)) {
+        return false;
+      }
+      if (tehsilFilter !== 'All' && !sameText(b.tehsilName, tehsilFilter)) {
+        return false;
+      }
+      if (blockFilter !== 'All' && !sameText(b.blockName, blockFilter)) {
+        return false;
+      }
+      if (clusterFilter !== 'All' && !sameText(b.clusterName || b.cluster, clusterFilter)) {
+        return false;
+      }
+      if (gramPanchayatFilter !== 'All' && !sameText(b.gramPanchayat, gramPanchayatFilter)) {
+        return false;
+      }
+      if (villageFilter !== 'All' && !sameText(b.village || b.villageName, villageFilter)) {
+        return false;
+      }
+      if (genderFilter !== 'All' && b.gender !== genderFilter) {
+        return false;
+      }
+      if (categoryFilter !== 'All' && !sameText(b.category, categoryFilter)) {
+        return false;
+      }
+      if (headOfHHFilter !== 'All' && (b.headOfHH || '') !== headOfHHFilter) {
+        return false;
+      }
 
-    const rowVillage = (b.village || b.villageName || '').trim().toLowerCase();
-    const matchesVillage =
-      villageFilter === 'All' || rowVillage === villageFilter.trim().toLowerCase();
-    const matchesGender = genderFilter === 'All' || b.gender === genderFilter;
+      if (!q) return true;
+      return (
+        b.name.toLowerCase().includes(q) ||
+        b.uniqueId.toLowerCase().includes(q) ||
+        (b.fatherHusbandName && b.fatherHusbandName.toLowerCase().includes(q)) ||
+        (b.mobileNo && b.mobileNo.includes(q)) ||
+        (b.aadhaarNo && b.aadhaarNo.includes(q)) ||
+        (b.village && b.village.toLowerCase().includes(q)) ||
+        (b.villageName && b.villageName.toLowerCase().includes(q)) ||
+        (b.blockName && b.blockName.toLowerCase().includes(q)) ||
+        (b.districtName && b.districtName.toLowerCase().includes(q)) ||
+        (b.stateName && b.stateName.toLowerCase().includes(q)) ||
+        (b.cluster && b.cluster.toLowerCase().includes(q)) ||
+        (b.gramPanchayat && b.gramPanchayat.toLowerCase().includes(q)) ||
+        (b.projectName && b.projectName.toLowerCase().includes(q)) ||
+        (b.category && b.category.toLowerCase().includes(q))
+      );
+    });
+  }, [
+    beneficiaries,
+    searchTerm,
+    selectedBeneficiaryId,
+    projectFilter,
+    stateFilter,
+    districtFilter,
+    tehsilFilter,
+    blockFilter,
+    clusterFilter,
+    gramPanchayatFilter,
+    villageFilter,
+    genderFilter,
+    categoryFilter,
+    headOfHHFilter,
+  ]);
 
-    return matchesSearch && matchesVillage && matchesGender;
-  });
+  // Sorted Beneficiaries
+  const sortedFiltered = useMemo(() => {
+    if (sortKey === 'default') return filtered;
+    const copy = [...filtered];
+    const dir = sortDir === 'asc' ? 1 : -1;
+    copy.sort((a, b) => {
+      const getVal = (item: Beneficiary): string => {
+        switch (sortKey) {
+          case 'uniqueId':
+            return normText(item.uniqueId);
+          case 'name':
+            return normText(item.name);
+          case 'fatherHusbandName':
+            return normText(item.fatherHusbandName);
+          case 'gender':
+            return normText(item.gender);
+          case 'category':
+            return normText(item.category);
+          case 'stateName':
+            return normText(item.stateName);
+          case 'districtName':
+            return normText(item.districtName);
+          case 'blockName':
+            return normText(item.blockName);
+          case 'cluster':
+            return normText(item.clusterName || item.cluster);
+          case 'gramPanchayat':
+            return normText(item.gramPanchayat);
+          case 'village':
+            return normText(item.village || item.villageName);
+          case 'createdAt':
+            return normText(item.createdAt);
+          default:
+            return '';
+        }
+      };
+      return (
+        getVal(a).localeCompare(getVal(b), 'en', { numeric: true, sensitivity: 'base' }) * dir
+      );
+    });
+    return copy;
+  }, [filtered, sortKey, sortDir]);
 
-  const filterVillages = useMemo(
-    () =>
-      Array.from(
-        new Set([
-          ...allVillages,
-          ...beneficiaries.map((b) => (b.village || b.villageName || '').trim()).filter(Boolean),
-        ])
-      ),
-    [allVillages, beneficiaries]
+  const handleToggleSort = (key: SortKey) => {
+    setCurrentPage(1);
+    if (sortKey !== key) {
+      setSortKey(key);
+      setSortDir('asc');
+    } else if (sortDir === 'asc') {
+      setSortDir('desc');
+    } else {
+      setSortKey('default');
+      setSortDir('asc');
+    }
+  };
+
+  // Pagination (Strictly capped at MAX_PAGE_SIZE = 200 entries per page)
+  const effectivePageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, pageSize));
+  const totalEntries = sortedFiltered.length;
+  const totalPages = Math.max(1, Math.ceil(totalEntries / effectivePageSize));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+  const startIndex = (safePage - 1) * effectivePageSize;
+  const endIndex = Math.min(startIndex + effectivePageSize, totalEntries);
+
+  const paginatedRows = useMemo(
+    () => sortedFiltered.slice(startIndex, endIndex),
+    [sortedFiltered, startIndex, endIndex]
   );
 
+  // Reset to page 1 when filters or search change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    searchTerm,
+    selectedBeneficiaryId,
+    projectFilter,
+    stateFilter,
+    districtFilter,
+    tehsilFilter,
+    blockFilter,
+    clusterFilter,
+    gramPanchayatFilter,
+    villageFilter,
+    genderFilter,
+    categoryFilter,
+    headOfHHFilter,
+    effectivePageSize,
+  ]);
+
+  // Clamp currentPage if entries shrink
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const handlePageChange = (nextPage: number) => {
+    const clamped = Math.min(Math.max(1, nextPage), totalPages);
+    setCurrentPage(clamped);
+    directorySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const pageNumbers = useMemo(
+    () => getPageNumbers(safePage, totalPages),
+    [safePage, totalPages]
+  );
+
+  const renderSortIcon = (key: SortKey) => {
+    if (sortKey !== key) {
+      return <ArrowUpDown className="w-3 h-3 text-white/60 shrink-0" />;
+    }
+    return sortDir === 'asc' ? (
+      <ArrowUp className="w-3 h-3 text-white shrink-0" />
+    ) : (
+      <ArrowDown className="w-3 h-3 text-white shrink-0" />
+    );
+  };
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-      {/* Left Column: Register / Edit Form */}
+    <div className="space-y-6">
+      {/* Top Section: Beneficiary Register / Edit Form */}
       {!hideEntryForm && (
         <div
           ref={formCardRef}
-          className={`${
-            hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5'
-          } bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}
+          className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6"
         >
-          <div className="flex items-start justify-between gap-3 -mx-6 -mt-6 px-6 py-4 rounded-t-2xl mb-5 bg-[#8FBC8F] border-b border-[#7aa87a]">
+          <div className="flex flex-wrap items-start justify-between gap-3 -mx-6 -mt-6 px-6 py-4 rounded-t-2xl mb-5 bg-[#8FBC8F] border-b border-[#7aa87a]">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-white/85 flex items-center justify-center text-emerald-800 shrink-0 shadow-xs">
                 <UserPlus className="w-5 h-5" />
@@ -528,67 +965,65 @@ export default function BeneficiaryMaster({
               }}
             />
 
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label className="text-xs font-semibold text-gray-700 flex items-center gap-1">
-                  <Hash className="w-3 h-3 text-emerald-600" />
-                  Beneficiary Unique ID (State-Dist-Block-Village-0001){' '}
-                  <span className="text-red-500">*</span>
-                </label>
-                {isEditing &&
-                  expectedUniqueIdPrefix &&
-                  uniqueId.trim().toUpperCase() !==
-                    nextCombinationUniqueId.trim().toUpperCase() &&
-                  (!expectedUniqueIdPrefix ||
-                    !uniqueId.trim().toUpperCase().startsWith(`${expectedUniqueIdPrefix}-`)) && (
-                    <button
-                      type="button"
-                      onClick={() => setUniqueId(nextCombinationUniqueId)}
-                      className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 underline"
-                    >
-                      Generate Combination ID
-                    </button>
-                  )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="text-xs font-semibold text-gray-700 flex items-center gap-1">
+                    <Hash className="w-3 h-3 text-emerald-600" />
+                    Beneficiary Unique ID <span className="text-red-500">*</span>
+                  </label>
+                  {isEditing &&
+                    expectedUniqueIdPrefix &&
+                    uniqueId.trim().toUpperCase() !==
+                      nextCombinationUniqueId.trim().toUpperCase() &&
+                    (!expectedUniqueIdPrefix ||
+                      !uniqueId.trim().toUpperCase().startsWith(`${expectedUniqueIdPrefix}-`)) && (
+                      <button
+                        type="button"
+                        onClick={() => setUniqueId(nextCombinationUniqueId)}
+                        className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 underline"
+                      >
+                        Generate Combination ID
+                      </button>
+                    )}
+                </div>
+                <input
+                  type="text"
+                  value={isEditing ? uniqueId : nextCombinationUniqueId}
+                  readOnly
+                  placeholder="Select State, District, Block & Village (e.g. MP-MAN-BIC-SUK-0001)"
+                  className={`w-full px-3 py-2 border rounded-lg text-sm font-mono font-bold cursor-not-allowed ${
+                    duplicateUniqueIdMatch ||
+                    (!isEditing && missingGeoForUniqueId.length > 0) ||
+                    uniqueIdValidationError
+                      ? 'border-amber-300 bg-amber-50/70 text-amber-900'
+                      : 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                  }`}
+                  title="Auto-generated from State, District, Block, Village and 0001 sequence"
+                />
+                {duplicateUniqueIdMatch ? (
+                  <p className="text-[10px] text-rose-600 font-semibold mt-0.5">
+                    Duplicate Unique ID: already assigned to {duplicateUniqueIdMatch.name}.
+                  </p>
+                ) : !isEditing && missingGeoForUniqueId.length > 0 ? (
+                  <p className="text-[10px] text-amber-700 font-medium mt-0.5">
+                    Select {missingGeoForUniqueId.join(', ')} above to generate Unique ID.
+                  </p>
+                ) : uniqueIdValidationError ? (
+                  <p className="text-[10px] text-rose-600 font-medium mt-0.5">
+                    {uniqueIdValidationError}
+                  </p>
+                ) : expectedUniqueIdPrefix ? (
+                  <p className="text-[10px] text-emerald-700 font-medium mt-0.5">
+                    Valid combination ID ({expectedUniqueIdPrefix}-0001 series)
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    Auto-generated from State, District, Block, Village + 0001 sequence
+                  </p>
+                )}
               </div>
-              <input
-                type="text"
-                value={isEditing ? uniqueId : nextCombinationUniqueId}
-                readOnly
-                placeholder="Select State, District, Block & Village (e.g. MP-MAN-BIC-SUK-0001)"
-                className={`w-full px-3 py-2 border rounded-lg text-sm font-mono font-bold cursor-not-allowed ${
-                  duplicateUniqueIdMatch ||
-                  (!isEditing && missingGeoForUniqueId.length > 0) ||
-                  uniqueIdValidationError
-                    ? 'border-amber-300 bg-amber-50/70 text-amber-900'
-                    : 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                }`}
-                title="Auto-generated from State, District, Block, Village and 0001 sequence"
-              />
-              {duplicateUniqueIdMatch ? (
-                <p className="text-[10px] text-rose-600 font-semibold mt-0.5">
-                  Duplicate Unique ID: already assigned to {duplicateUniqueIdMatch.name}.
-                </p>
-              ) : !isEditing && missingGeoForUniqueId.length > 0 ? (
-                <p className="text-[10px] text-amber-700 font-medium mt-0.5">
-                  Select {missingGeoForUniqueId.join(', ')} above to generate Unique ID (Format:
-                  STATE-DIST-BLOCK-VILLAGE-0001).
-                </p>
-              ) : uniqueIdValidationError ? (
-                <p className="text-[10px] text-rose-600 font-medium mt-0.5">
-                  {uniqueIdValidationError}
-                </p>
-              ) : expectedUniqueIdPrefix ? (
-                <p className="text-[10px] text-emerald-700 font-medium mt-0.5">
-                  Valid combination ID ({expectedUniqueIdPrefix}-0001 series)
-                </p>
-              ) : (
-                <p className="text-[10px] text-slate-400 mt-0.5">
-                  Auto-generated from State, District, Block, Village + 0001 sequence
-                </p>
-              )}
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
                   Beneficiary Name with Surname <span className="text-red-500">*</span>
@@ -617,7 +1052,7 @@ export default function BeneficiaryMaster({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
                   Gender <span className="text-red-500">*</span>
@@ -649,9 +1084,27 @@ export default function BeneficiaryMaster({
                   <option value="No">No</option>
                 </select>
               </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Category
+                </label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">-- Select Category --</option>
+                  {BENEFICIARY_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
                   Aadhaar Number
@@ -729,26 +1182,6 @@ export default function BeneficiaryMaster({
                   </p>
                 )}
               </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Category
-                </label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                >
-                  <option value="">-- Select Category --</option>
-                  {BENEFICIARY_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
 
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
@@ -771,12 +1204,12 @@ export default function BeneficiaryMaster({
               </div>
             )}
 
-            <div className="pt-2 flex gap-3">
+            <div className="pt-2 flex flex-wrap justify-end gap-3">
               {isEditing && (
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="flex-1 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-sm font-semibold transition"
+                  className="px-5 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-sm font-semibold transition"
                 >
                   Cancel
                 </button>
@@ -784,7 +1217,7 @@ export default function BeneficiaryMaster({
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-lg text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
+                className="px-6 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-lg text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
               >
                 <Check className="w-4 h-4" />
                 {submitting
@@ -805,197 +1238,916 @@ export default function BeneficiaryMaster({
         </div>
       )}
 
-      {/* Right Column: Directory & Table */}
+      {/* Bottom Section (Below Form): Full Beneficiary Register Directory with Dropdown Selection & Pagination (Max 200/page) */}
       {!hideSummaryTable && (
         <div
-          className={`${
-            hideEntryForm ? 'lg:col-span-12' : 'lg:col-span-7'
-          } bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}
+          ref={directorySectionRef}
+          className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-            <div className="flex items-center gap-2">
-              <Users className="w-5 h-5 text-emerald-600" />
-              <h2 className="text-xl font-bold text-gray-900">Beneficiary Directory</h2>
-              <span className="bg-emerald-100 text-emerald-800 text-xs font-semibold px-2 py-0.5 rounded-full ml-1">
-                {filtered.length} entries
-              </span>
+          {/* Directory Header Bar */}
+          <div className="px-6 py-4 border-b border-gray-200 flex flex-wrap items-center justify-between gap-4 bg-slate-50/70">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                <Users className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-lg font-bold text-gray-900">
+                    Beneficiary Register Entries
+                  </h2>
+                  <span className="bg-emerald-100 text-emerald-800 text-xs font-semibold px-2.5 py-0.5 rounded-full font-mono tabular-nums">
+                    {totalEntries} {totalEntries === 1 ? 'entry' : 'entries'}
+                    {hasAnyFilter && totalEntries !== beneficiaries.length
+                      ? ` of ${beneficiaries.length}`
+                      : ''}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Showing{' '}
+                  <span className="font-semibold text-slate-700 font-mono tabular-nums">
+                    {totalEntries === 0 ? 0 : startIndex + 1}–{endIndex}
+                  </span>{' '}
+                  of{' '}
+                  <span className="font-semibold text-slate-700 font-mono tabular-nums">
+                    {totalEntries}
+                  </span>{' '}
+                  entries (Max {MAX_PAGE_SIZE} per page)
+                </p>
+              </div>
             </div>
 
-            <button
-              onClick={onExportCSV}
-              className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 transition"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Export CSV
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {hideEntryForm && onShowEntryForm && (
+                <button
+                  type="button"
+                  onClick={onShowEntryForm}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Register Beneficiary</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowDropdownFilters((prev) => !prev)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition ${
+                  showDropdownFilters || activeDropdownFilterCount > 0
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5" />
+                <span>
+                  Dropdown Filters
+                  {activeDropdownFilterCount > 0 ? ` (${activeDropdownFilterCount})` : ''}
+                </span>
+                {showDropdownFilters ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+
+              {hasAnyFilter && (
+                <button
+                  type="button"
+                  onClick={handleClearAllFilters}
+                  className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-gray-200 rounded-lg text-xs font-semibold text-slate-700 inline-flex items-center gap-1 transition"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Filters</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onExportCSV}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-gray-50 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export CSV</span>
+              </button>
+            </div>
           </div>
 
-          {/* Search & Filters Row */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6">
-            <div className="relative">
+          {/* Search & Page-Size Bar */}
+          <div className="px-6 py-3.5 border-b border-gray-200 bg-white flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[240px] max-w-md">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
               <input
                 type="text"
-                placeholder="Search by name, ID, Aadhaar, mobile..."
+                placeholder="Search by Name, Unique ID, Father/Husband, Aadhaar, Mobile, Village..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
               />
             </div>
 
-            <div>
-              <select
-                value={villageFilter}
-                onChange={(e) => setVillageFilter(e.target.value)}
-                className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
-              >
-                <option value="All">All Villages</option>
-                {filterVillages.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
+            <div className="flex flex-wrap items-center gap-3">
+              {/* Quick Beneficiary Dropdown Selector */}
+              <div className="flex items-center gap-1.5">
+                <label
+                  htmlFor="beneficiary-quick-select"
+                  className="text-[11px] font-semibold text-slate-600 whitespace-nowrap"
+                >
+                  Select Beneficiary:
+                </label>
+                <select
+                  id="beneficiary-quick-select"
+                  value={selectedBeneficiaryId}
+                  onChange={(e) => setSelectedBeneficiaryId(e.target.value)}
+                  className={`px-2.5 py-1.5 border rounded-lg text-xs max-w-[260px] focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                    selectedBeneficiaryId !== 'All'
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                      : 'bg-white border-gray-200 text-slate-700'
+                  }`}
+                >
+                  <option value="All">
+                    All Beneficiaries ({dropdownOptions.quickBeneficiaryOpts.length})
                   </option>
-                ))}
-              </select>
-            </div>
+                  {dropdownOptions.quickBeneficiaryOpts.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} — #{b.uniqueId} ({b.village || b.villageName || '—'})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            <div>
-              <select
-                value={genderFilter}
-                onChange={(e) => setGenderFilter(e.target.value)}
-                className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
-              >
-                <option value="All">All Genders</option>
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
-                <option value="Other">Other</option>
-              </select>
+              {/* Per-Page Dropdown (Max 200) */}
+              <div className="flex items-center gap-1.5">
+                <label
+                  htmlFor="beneficiary-page-size"
+                  className="text-[11px] font-semibold text-slate-600 whitespace-nowrap"
+                >
+                  Show / Page:
+                </label>
+                <select
+                  id="beneficiary-page-size"
+                  value={effectivePageSize}
+                  onChange={(e) => {
+                    const next = Math.min(
+                      MAX_PAGE_SIZE,
+                      Math.max(1, Number(e.target.value) || MAX_PAGE_SIZE)
+                    );
+                    setPageSize(next);
+                  }}
+                  className="px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs font-semibold bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  {PAGE_SIZE_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt} {opt === MAX_PAGE_SIZE ? '(Max 200)' : 'entries'}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
 
-          {/* Directory List / Cards */}
-          {filtered.length === 0 ? (
-            <div className="text-center py-12 border border-dashed border-gray-100 rounded-xl">
-              <Users className="w-8 h-8 text-gray-300 mx-auto mb-2" />
-              <p className="text-sm font-medium text-gray-500">No beneficiaries registered</p>
-              <p className="text-xs text-gray-400 mt-1">
-                Try registering a new farmer or resetting filters.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3 max-h-[600px] overflow-y-auto pr-1">
-              {filtered.map((b, idx) => (
-                <div
-                  key={b.id}
-                  className="p-4 border border-gray-100 hover:border-emerald-200 rounded-xl hover:shadow-sm transition bg-white flex flex-col sm:flex-row justify-between gap-4 items-start sm:items-center"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[10px] font-mono text-slate-400">
-                        S.N. {idx + 1}
-                      </span>
-                      <span className="bg-emerald-100 text-emerald-900 font-mono text-[11px] px-2 py-0.5 rounded font-bold">
-                        ID #{b.uniqueId}
-                      </span>
-                      <span className="font-bold text-gray-900 text-sm">{b.name}</span>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
-                          b.gender === 'Female'
-                            ? 'bg-pink-50 text-pink-700'
-                            : 'bg-blue-50 text-blue-700'
-                        }`}
-                      >
-                        {b.gender}
-                      </span>
-                    </div>
-
-                    <p className="text-xs text-gray-500 flex items-center gap-1">
-                      <span className="font-semibold">Father/Husband:</span>{' '}
-                      {b.fatherHusbandName || 'N/A'}
-                    </p>
-
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-400 pt-1">
-                      <span className="flex items-center gap-1">
-                        <MapPin className="w-3 h-3 text-emerald-600" />
-                        Village: <span className="font-semibold text-gray-600">{b.village || b.villageName || '—'}</span>
-                      </span>
-                      {b.projectName && (
-                        <span className="text-blue-700 font-medium">
-                          Project: {b.projectName}
-                        </span>
-                      )}
-                      {b.mobileNo && (
-                        <span className="flex items-center gap-1">
-                          <Phone className="w-3 h-3 text-gray-400" />
-                          {b.mobileNo}
-                        </span>
-                      )}
-                      {b.aadhaarNo && (
-                        <span className="flex items-center gap-1">
-                          <FileText className="w-3 h-3 text-gray-400" />
-                          Aadhaar: {b.aadhaarNo}
-                        </span>
-                      )}
-                      {b.category && (
-                        <span>
-                          Category: <span className="font-semibold text-gray-600">{b.category}</span>
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Card Actions */}
-                  <div className="flex items-center gap-1.5 w-full sm:w-auto justify-end border-t sm:border-t-0 pt-2 sm:pt-0 border-gray-50">
-                    <button
-                      type="button"
-                      onClick={() => setViewRecord(b)}
-                      className="p-1.5 bg-gray-50 hover:bg-blue-50 text-gray-500 hover:text-blue-700 rounded transition"
-                      title="Open & View Details"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                    </button>
-                    {canEditRecordForProfile(profile, b) ? (
-                      <button
-                        type="button"
-                        onClick={() => handleEdit(b)}
-                        className="p-1.5 bg-gray-50 hover:bg-emerald-50 text-gray-500 hover:text-emerald-700 rounded transition"
-                        title="Edit Beneficiary"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                    ) : (
-                      <span
-                        className="p-1.5 bg-slate-50 text-slate-300 rounded cursor-not-allowed"
-                        title="View-only: belongs to another village"
-                      >
-                        <Lock className="w-3.5 h-3.5" />
-                      </span>
-                    )}
-                    {permissions?.canDeleteRecords && canEditRecordForProfile(profile, b) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (window.confirm(`Are you sure you want to delete ${b.name}?`)) {
-                            onDelete(b.id);
-                          }
-                        }}
-                        className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 rounded transition"
-                        title="Delete Beneficiary"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
+          {/* Dropdown Selection Filters Panel */}
+          {showDropdownFilters && (
+            <div className="px-6 py-4 border-b border-gray-200 bg-slate-50/80">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+                {/* State */}
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                    State
+                  </label>
+                  <select
+                    value={stateFilter}
+                    onChange={(e) => {
+                      setStateFilter(e.target.value);
+                      setDistrictFilter('All');
+                      setTehsilFilter('All');
+                      setBlockFilter('All');
+                      setClusterFilter('All');
+                      setGramPanchayatFilter('All');
+                      setVillageFilter('All');
+                      setSelectedBeneficiaryId('All');
+                    }}
+                    className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      stateFilter !== 'All'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                        : 'bg-white border-gray-200 text-slate-700'
+                    }`}
+                  >
+                    <option value="All">All States ({dropdownOptions.stateOpts.length})</option>
+                    {dropdownOptions.stateOpts.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-              ))}
+
+                {/* District */}
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                    District
+                  </label>
+                  <select
+                    value={districtFilter}
+                    onChange={(e) => {
+                      setDistrictFilter(e.target.value);
+                      setTehsilFilter('All');
+                      setBlockFilter('All');
+                      setClusterFilter('All');
+                      setGramPanchayatFilter('All');
+                      setVillageFilter('All');
+                      setSelectedBeneficiaryId('All');
+                    }}
+                    className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      districtFilter !== 'All'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                        : 'bg-white border-gray-200 text-slate-700'
+                    }`}
+                  >
+                    <option value="All">
+                      All Districts ({dropdownOptions.districtOpts.length})
+                    </option>
+                    {dropdownOptions.districtOpts.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Tehsil */}
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                    Tehsil
+                  </label>
+                  <select
+                    value={tehsilFilter}
+                    onChange={(e) => {
+                      setTehsilFilter(e.target.value);
+                      setBlockFilter('All');
+                      setClusterFilter('All');
+                      setGramPanchayatFilter('All');
+                      setVillageFilter('All');
+                      setSelectedBeneficiaryId('All');
+                    }}
+                    className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      tehsilFilter !== 'All'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                        : 'bg-white border-gray-200 text-slate-700'
+                    }`}
+                  >
+                    <option value="All">
+                      All Tehsils ({dropdownOptions.tehsilOpts.length})
+                    </option>
+                    {dropdownOptions.tehsilOpts.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Block */}
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                    Block
+                  </label>
+                  <select
+                    value={blockFilter}
+                    onChange={(e) => {
+                      setBlockFilter(e.target.value);
+                      setClusterFilter('All');
+                      setGramPanchayatFilter('All');
+                      setVillageFilter('All');
+                      setSelectedBeneficiaryId('All');
+                    }}
+                    className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      blockFilter !== 'All'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                        : 'bg-white border-gray-200 text-slate-700'
+                    }`}
+                  >
+                    <option value="All">
+                      All Blocks ({dropdownOptions.blockOpts.length})
+                    </option>
+                    {dropdownOptions.blockOpts.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Cluster */}
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                    Cluster
+                  </label>
+                  <select
+                    value={clusterFilter}
+                    onChange={(e) => {
+                      setClusterFilter(e.target.value);
+                      setGramPanchayatFilter('All');
+                      setVillageFilter('All');
+                      setSelectedBeneficiaryId('All');
+                    }}
+                    className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      clusterFilter !== 'All'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                        : 'bg-white border-gray-200 text-slate-700'
+                    }`}
+                  >
+                    <option value="All">
+                      All Clusters ({dropdownOptions.clusterOpts.length})
+                    </option>
+                    {dropdownOptions.clusterOpts.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Gram Panchayat */}
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                    Gram Panchayat
+                  </label>
+                  <select
+                    value={gramPanchayatFilter}
+                    onChange={(e) => {
+                      setGramPanchayatFilter(e.target.value);
+                      setVillageFilter('All');
+                      setSelectedBeneficiaryId('All');
+                    }}
+                    className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      gramPanchayatFilter !== 'All'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                        : 'bg-white border-gray-200 text-slate-700'
+                    }`}
+                  >
+                    <option value="All">
+                      All GP ({dropdownOptions.gpOpts.length})
+                    </option>
+                    {dropdownOptions.gpOpts.map((gp) => (
+                      <option key={gp} value={gp}>
+                        {gp}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Village */}
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                    Village
+                  </label>
+                  <select
+                    value={villageFilter}
+                    onChange={(e) => {
+                      setVillageFilter(e.target.value);
+                      setSelectedBeneficiaryId('All');
+                    }}
+                    className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      villageFilter !== 'All'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                        : 'bg-white border-gray-200 text-slate-700'
+                    }`}
+                  >
+                    <option value="All">
+                      All Villages ({dropdownOptions.villageOpts.length})
+                    </option>
+                    {dropdownOptions.villageOpts.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Gender */}
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                    Gender
+                  </label>
+                  <select
+                    value={genderFilter}
+                    onChange={(e) => setGenderFilter(e.target.value)}
+                    className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      genderFilter !== 'All'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                        : 'bg-white border-gray-200 text-slate-700'
+                    }`}
+                  >
+                    <option value="All">All Genders</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+
+                {/* Category */}
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                    Category
+                  </label>
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      categoryFilter !== 'All'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                        : 'bg-white border-gray-200 text-slate-700'
+                    }`}
+                  >
+                    <option value="All">All Categories</option>
+                    {dropdownOptions.categoryOpts.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Head of Household */}
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                    Head of HH
+                  </label>
+                  <select
+                    value={headOfHHFilter}
+                    onChange={(e) => setHeadOfHHFilter(e.target.value)}
+                    className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      headOfHHFilter !== 'All'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                        : 'bg-white border-gray-200 text-slate-700'
+                    }`}
+                  >
+                    <option value="All">All (Yes / No)</option>
+                    <option value="Yes">Yes</option>
+                    <option value="No">No</option>
+                  </select>
+                </div>
+
+                {/* Project */}
+                {dropdownOptions.projectOpts.length > 0 && (
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                      Project
+                    </label>
+                    <select
+                      value={projectFilter}
+                      onChange={(e) => {
+                        setProjectFilter(e.target.value);
+                        setSelectedBeneficiaryId('All');
+                      }}
+                      className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                        projectFilter !== 'All'
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                          : 'bg-white border-gray-200 text-slate-700'
+                      }`}
+                    >
+                      <option value="All">
+                        All Projects ({dropdownOptions.projectOpts.length})
+                      </option>
+                      {dropdownOptions.projectOpts.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
             </div>
           )}
+
+          {/* Full-Width Paginated Beneficiaries Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-[#808080] border-b border-[#6e6e6e] text-[11px] font-semibold text-white">
+                  <th className="py-2.5 px-3 text-center w-14">S.N.</th>
+                  <th className="py-2.5 px-3 min-w-[165px]">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('uniqueId')}
+                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                    >
+                      <span>Unique ID</span>
+                      {renderSortIcon('uniqueId')}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 min-w-[175px]">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('name')}
+                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                    >
+                      <span>Beneficiary Name</span>
+                      {renderSortIcon('name')}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 min-w-[155px]">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('fatherHusbandName')}
+                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                    >
+                      <span>Father / Husband</span>
+                      {renderSortIcon('fatherHusbandName')}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 min-w-[95px]">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('gender')}
+                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                    >
+                      <span>Gender</span>
+                      {renderSortIcon('gender')}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 min-w-[145px]">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('category')}
+                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                    >
+                      <span>Category</span>
+                      {renderSortIcon('category')}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 min-w-[145px]">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('districtName')}
+                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                    >
+                      <span>State / District</span>
+                      {renderSortIcon('districtName')}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 min-w-[130px]">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('blockName')}
+                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                    >
+                      <span>Block / Tehsil</span>
+                      {renderSortIcon('blockName')}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 min-w-[145px]">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('cluster')}
+                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                    >
+                      <span>Cluster / GP</span>
+                      {renderSortIcon('cluster')}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 min-w-[140px]">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('village')}
+                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                    >
+                      <span>Village</span>
+                      {renderSortIcon('village')}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 min-w-[145px]">Mobile / Aadhaar</th>
+                  <th className="py-2.5 px-3 text-right w-28">Actions</th>
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-gray-100 text-xs">
+                {paginatedRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={12} className="px-6 py-12 text-center">
+                      <Users className="w-8 h-8 text-gray-300 mx-auto mb-2" />
+                      <p className="text-sm font-medium text-gray-600">
+                        {beneficiaries.length === 0
+                          ? 'No beneficiaries registered yet'
+                          : 'No beneficiaries match the selected filters'}
+                      </p>
+                      <p className="text-xs text-gray-400 mt-1">
+                        {beneficiaries.length === 0
+                          ? 'Use the Beneficiary Register form above to register farmers.'
+                          : 'Try adjusting your search or resetting the dropdown filters above.'}
+                      </p>
+                      {hasAnyFilter && (
+                        <button
+                          type="button"
+                          onClick={handleClearAllFilters}
+                          className="mt-3 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition"
+                        >
+                          Clear All Filters
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedRows.map((b, idx) => {
+                    const serialNumber = startIndex + idx + 1;
+                    const rowVillage = b.village || b.villageName || '—';
+                    const rowCluster = b.clusterName || b.cluster || '';
+                    const isRowEditable = canEditRecordForProfile(profile, b);
+
+                    return (
+                      <tr
+                        key={b.id}
+                        className={`transition-colors ${
+                          isEditing && editId === b.id
+                            ? 'bg-emerald-50/70 hover:bg-emerald-50'
+                            : 'hover:bg-slate-50/80'
+                        }`}
+                      >
+                        <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-400">
+                          {serialNumber}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="inline-block bg-emerald-100 text-emerald-900 font-mono text-[11px] px-2 py-0.5 rounded font-bold">
+                            {b.uniqueId}
+                          </span>
+                          {b.projectName && (
+                            <div
+                              className="text-[10px] text-blue-700 font-medium mt-0.5 truncate max-w-[165px]"
+                              title={b.projectName}
+                            >
+                              {b.projectName}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-bold text-gray-900">{b.name}</div>
+                          {b.headOfHH && (
+                            <span
+                              className={`inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                                b.headOfHH === 'Yes'
+                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              HoHH: {b.headOfHH}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">
+                          {b.fatherHusbandName || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                              b.gender === 'Female'
+                                ? 'bg-pink-50 text-pink-700 border border-pink-200'
+                                : b.gender === 'Male'
+                                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                  : 'bg-slate-100 text-slate-700 border border-slate-200'
+                            }`}
+                          >
+                            {b.gender}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">
+                          <span className="line-clamp-2" title={b.category || ''}>
+                            {b.category || '—'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-medium text-slate-800">
+                            {b.districtName || '—'}
+                          </div>
+                          {b.stateName && (
+                            <div className="text-[10px] text-slate-500">{b.stateName}</div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-medium text-slate-800">
+                            {b.blockName || '—'}
+                          </div>
+                          {b.tehsilName && (
+                            <div className="text-[10px] text-slate-500">
+                              Teh: {b.tehsilName}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="text-slate-800">{rowCluster || '—'}</div>
+                          {b.gramPanchayat && (
+                            <div className="text-[10px] text-slate-500">
+                              GP: {b.gramPanchayat}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-semibold text-slate-900 flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-emerald-600 shrink-0" />
+                            <span>{rowVillage}</span>
+                          </div>
+                          {b.hamletTola && (
+                            <div className="text-[10px] text-slate-500 pl-4">
+                              Tola: {b.hamletTola}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                          {b.mobileNo ? (
+                            <div className="flex items-center gap-1">
+                              <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                              <span>{b.mobileNo}</span>
+                            </div>
+                          ) : (
+                            <div className="text-slate-400">—</div>
+                          )}
+                          {b.aadhaarNo && (
+                            <div className="flex items-center gap-1 text-[10px] text-slate-500 mt-0.5">
+                              <FileText className="w-3 h-3 text-slate-400 shrink-0" />
+                              <span>{b.aadhaarNo}</span>
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setViewRecord(b)}
+                              className="p-1.5 bg-gray-50 hover:bg-blue-50 text-gray-500 hover:text-blue-700 rounded transition"
+                              title="Open & View Details"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            {isRowEditable ? (
+                              <button
+                                type="button"
+                                onClick={() => handleEdit(b)}
+                                className="p-1.5 bg-gray-50 hover:bg-emerald-50 text-gray-500 hover:text-emerald-700 rounded transition"
+                                title="Edit Beneficiary"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                            ) : (
+                              <span
+                                className="p-1.5 bg-slate-50 text-slate-300 rounded cursor-not-allowed inline-flex"
+                                title="View-only: belongs to another village"
+                              >
+                                <Lock className="w-3.5 h-3.5" />
+                              </span>
+                            )}
+                            {permissions?.canDeleteRecords && isRowEditable && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (window.confirm(`Are you sure you want to delete ${b.name}?`)) {
+                                    onDelete(b.id);
+                                  }
+                                }}
+                                className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 rounded transition"
+                                title="Delete Beneficiary"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination Footer (Max 200 entries per page) */}
+          <div className="px-6 py-3.5 border-t border-gray-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-slate-600">
+              Showing{' '}
+              <span className="font-semibold text-slate-900 font-mono tabular-nums">
+                {totalEntries === 0 ? 0 : startIndex + 1}
+              </span>{' '}
+              to{' '}
+              <span className="font-semibold text-slate-900 font-mono tabular-nums">
+                {endIndex}
+              </span>{' '}
+              of{' '}
+              <span className="font-semibold text-slate-900 font-mono tabular-nums">
+                {totalEntries}
+              </span>{' '}
+              entries · Page{' '}
+              <span className="font-semibold text-slate-900 font-mono tabular-nums">
+                {safePage}
+              </span>{' '}
+              of{' '}
+              <span className="font-semibold text-slate-900 font-mono tabular-nums">
+                {totalPages}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Go to Page Dropdown */}
+              {totalPages > 1 && (
+                <div className="flex items-center gap-1.5 mr-1">
+                  <label
+                    htmlFor="beneficiary-jump-page"
+                    className="text-[11px] font-semibold text-slate-600 whitespace-nowrap"
+                  >
+                    Go to Page:
+                  </label>
+                  <select
+                    id="beneficiary-jump-page"
+                    value={safePage}
+                    onChange={(e) => handlePageChange(Number(e.target.value) || 1)}
+                    className="px-2 py-1 border border-gray-200 rounded-lg text-xs font-mono bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+                      <option key={p} value={p}>
+                        Page {p}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => handlePageChange(1)}
+                  className="p-1.5 rounded-lg border border-gray-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                  title="First Page"
+                  aria-label="First Page"
+                >
+                  <ChevronsLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => handlePageChange(safePage - 1)}
+                  className="px-2 py-1.5 rounded-lg border border-gray-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold inline-flex items-center gap-1 transition"
+                  title="Previous Page"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Prev</span>
+                </button>
+
+                {pageNumbers.map((item, idx) =>
+                  item === 'ellipsis' ? (
+                    <span
+                      key={`ellipsis-${idx}`}
+                      className="px-1.5 text-xs text-slate-400 select-none"
+                    >
+                      ...
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => handlePageChange(item)}
+                      className={`min-w-[30px] h-7 px-2 rounded-lg text-xs font-semibold font-mono tabular-nums border transition ${
+                        item === safePage
+                          ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
+                          : 'bg-white border-gray-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => handlePageChange(safePage + 1)}
+                  className="px-2 py-1.5 rounded-lg border border-gray-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold inline-flex items-center gap-1 transition"
+                  title="Next Page"
+                >
+                  <span className="hidden sm:inline">Next</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => handlePageChange(totalPages)}
+                  className="p-1.5 rounded-lg border border-gray-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                  title="Last Page"
+                  aria-label="Last Page"
+                >
+                  <ChevronsRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
       <RecordDetailModal
         isOpen={Boolean(viewRecord)}
         title={viewRecord ? `Beneficiary: ${viewRecord.name}` : ''}
-        subtitle={viewRecord ? `Unique ID #${viewRecord.uniqueId} · ${viewRecord.village || viewRecord.villageName || ''}` : ''}
+        subtitle={
+          viewRecord
+            ? `Unique ID #${viewRecord.uniqueId} · ${viewRecord.village || viewRecord.villageName || ''}`
+            : ''
+        }
         record={viewRecord}
         onClose={() => setViewRecord(null)}
         onEdit={
