@@ -125,11 +125,16 @@ export function evaluateProjectLocationRows(
       return;
     }
 
-    if (!row.tehsil.trim() || !row.block.trim() || !row.cluster.trim()) {
+    if (
+      !row.tehsil.trim() ||
+      !row.block.trim() ||
+      !row.cluster.trim() ||
+      !row.gramPanchayat.trim()
+    ) {
       incompleteCount += 1;
       diagnostics[row.rowId] = {
         status: 'incomplete',
-        message: 'Tehsil, Block, and Cluster are required for this village.',
+        message: 'Tehsil, Block, Cluster, and Gram Panchayat are all mandatory for this village.',
       };
       return;
     }
@@ -607,7 +612,9 @@ export default function ProjectLocationTableForm({
                   <th className="py-2.5 px-2.5">
                     Cluster <span className="text-rose-500">*</span>
                   </th>
-                  <th className="py-2.5 px-2.5">Gram Panchayat</th>
+                  <th className="py-2.5 px-2.5">
+                    Gram Panchayat <span className="text-rose-500">*</span>
+                  </th>
                   <th className="py-2.5 px-2.5">
                     Village <span className="text-rose-500">*</span>
                   </th>

@@ -5,7 +5,6 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  VILLAGES,
   type CropWaterRow,
   type DrinkingWaterRow,
   type Form9WaterBudgetRecord,
@@ -1111,7 +1110,7 @@ export default function WaterBudgetForm({
               label="गाँव का नाम (Village)"
               value={village}
               onChange={(v) => setVillage(v as VillageType)}
-              defaultOptions={allVillages.length ? allVillages : VILLAGES}
+              defaultOptions={allVillages}
               required
             />
 

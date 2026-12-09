@@ -10,6 +10,7 @@ import {
   Check,
   FolderKanban,
   Lock,
+  MapPin,
   Plus,
   Settings2,
   Trash2,
@@ -22,6 +23,7 @@ import {
   buildLinkedGeoNodes,
   getCascadedGeoOptions,
   sortByEntryOrder,
+  type FallbackGeoDropdowns,
   type GeoHierarchyField,
   type GeoHierarchyState,
 } from '../lib/geoHierarchy';
@@ -304,6 +306,9 @@ interface ProjectGeoLinkSelectorProps {
   showVillage?: boolean;
   showGramPanchayat?: boolean;
   compact?: boolean;
+  requiredFields?: Partial<
+    Record<'stateName' | 'districtName' | 'blockName' | 'villageName', boolean>
+  >;
 }
 
 /**
@@ -316,6 +321,7 @@ export function ProjectGeoLinkSelector({
   showVillage = true,
   showGramPanchayat = true,
   compact = false,
+  requiredFields = {},
 }: ProjectGeoLinkSelectorProps) {
   const { profile } = useAuth();
   const {
@@ -323,6 +329,14 @@ export function ProjectGeoLinkSelector({
     scopedProjects,
     scopedProjectLocations,
     locationDirectory,
+    dropdownOptions,
+    allStates,
+    allDistricts,
+    allTehsils,
+    allBlocks,
+    allClusters,
+    allGramPanchayats,
+    allVillages,
     activeOrganizationId,
     activeOrganization,
     isOrganizationLocked,
@@ -394,7 +408,38 @@ export function ProjectGeoLinkSelector({
     ]
   );
 
+  const fallbackDropdowns = useMemo<FallbackGeoDropdowns>(() => {
+    const byKey = (key: string) =>
+      dropdownOptions.filter((d) => d.fieldKey === key).map((d) => d.value);
+    return {
+      states: allStates,
+      districts: allDistricts,
+      tehsils: allTehsils,
+      blocks: allBlocks,
+      clusters: allClusters,
+      gramPanchayats: allGramPanchayats,
+      villages: allVillages,
+      customStates: byKey('state_name'),
+      customDistricts: byKey('district_name'),
+      customTehsils: byKey('tehsil_name'),
+      customBlocks: byKey('block_name'),
+      customClusters: byKey('cluster_name'),
+      customGramPanchayats: byKey('gram_panchayat'),
+      customVillages: byKey('village_name'),
+    };
+  }, [
+    dropdownOptions,
+    allStates,
+    allDistricts,
+    allTehsils,
+    allBlocks,
+    allClusters,
+    allGramPanchayats,
+    allVillages,
+  ]);
+
   // Auto-sync form's Organization & Project selection with the active isolated workspace
+  // without wiping already-selected location/village fields
   useEffect(() => {
     const needsOrgSync =
       isOrgScopedWorkspace &&
@@ -425,6 +470,7 @@ export function ProjectGeoLinkSelector({
         field: 'organizationId',
         nextValue: activeOrganization.id,
         allowedVillages,
+        fallbackDropdowns,
       });
     }
 
@@ -438,12 +484,25 @@ export function ProjectGeoLinkSelector({
         field: 'projectId',
         nextValue: activeProject.id,
         allowedVillages,
+        fallbackDropdowns,
       });
+      // Keep locked organization scope authoritative if project lacks organizationId
+      if (isOrgScopedWorkspace && activeOrganization) {
+        synced.organizationId = activeOrganization.id;
+        synced.organizationName = activeOrganization.name;
+      }
     }
 
     onChange({
       ...value,
       ...synced,
+      stateName: synced.stateName || value.stateName || '',
+      districtName: synced.districtName || value.districtName || '',
+      tehsilName: synced.tehsilName || value.tehsilName || '',
+      blockName: synced.blockName || value.blockName || '',
+      clusterName: synced.clusterName || value.clusterName || '',
+      gramPanchayat: synced.gramPanchayat || value.gramPanchayat || '',
+      villageName: synced.villageName || value.villageName || '',
     });
   }, [
     isOrgScopedWorkspace,
@@ -457,6 +516,7 @@ export function ProjectGeoLinkSelector({
     scopedProjects,
     locationDirectory,
     allowedVillages,
+    fallbackDropdowns,
     onChange,
   ]);
 
@@ -468,8 +528,16 @@ export function ProjectGeoLinkSelector({
         locationDirectory,
         selection: currentGeoState,
         allowedVillages,
+        fallbackDropdowns,
       }),
-    [linkedNodes, scopedProjects, locationDirectory, currentGeoState, allowedVillages]
+    [
+      linkedNodes,
+      scopedProjects,
+      locationDirectory,
+      currentGeoState,
+      allowedVillages,
+      fallbackDropdowns,
+    ]
   );
 
   const handleFieldChange = (field: GeoHierarchyField, nextValue: string) => {
@@ -485,6 +553,7 @@ export function ProjectGeoLinkSelector({
       field,
       nextValue,
       allowedVillages,
+      fallbackDropdowns,
     });
     onChange({
       ...value,
@@ -510,6 +579,15 @@ export function ProjectGeoLinkSelector({
           Organization &rarr; Project &rarr; State &rarr; District &rarr; Tehsil &rarr; Block &rarr; Cluster &rarr; GP &rarr; Village
         </span>
       </div>
+
+      {locationDirectory.length === 0 && scopedProjectLocations.length === 0 && (
+        <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-center gap-2">
+          <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+          <span>
+            Location Directory abhi khali hai. Pehle <strong>Location Directory</strong> tab mein sabhi 7 mandatory fields (State se Village tak) save karein, tabhi sabhi dropdowns yahan automatically populate honge.
+          </span>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {orderedOrganizations.length > 0 && (
@@ -576,7 +654,7 @@ export function ProjectGeoLinkSelector({
 
         <div>
           <label className="block text-xs font-semibold text-gray-700 mb-1">
-            State
+            State {requiredFields.stateName && <span className="text-red-500">*</span>}
           </label>
           <select
             value={currentGeoState.stateName}
@@ -594,7 +672,7 @@ export function ProjectGeoLinkSelector({
 
         <div>
           <label className="block text-xs font-semibold text-gray-700 mb-1">
-            District
+            District {requiredFields.districtName && <span className="text-red-500">*</span>}
           </label>
           <select
             value={currentGeoState.districtName}
@@ -630,7 +708,7 @@ export function ProjectGeoLinkSelector({
 
         <div>
           <label className="block text-xs font-semibold text-gray-700 mb-1">
-            Block
+            Block {requiredFields.blockName && <span className="text-red-500">*</span>}
           </label>
           <select
             value={currentGeoState.blockName}
@@ -687,7 +765,7 @@ export function ProjectGeoLinkSelector({
         {showVillage && (
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1">
-              Village
+              Village {requiredFields.villageName && <span className="text-red-500">*</span>}
             </label>
             <select
               value={currentGeoState.villageName}

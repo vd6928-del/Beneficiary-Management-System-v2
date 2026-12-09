@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Form4Convergence, Beneficiary, VILLAGES, VillageType } from '../types';
+import { Form4Convergence, Beneficiary, VillageType } from '../types';
 import { generateId } from '../utils';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
 import {
@@ -611,7 +611,7 @@ export default function Convergence({
                   label="Village"
                   value={village}
                   onChange={setVillage}
-                  defaultOptions={allVillages.length ? allVillages : VILLAGES}
+                  defaultOptions={allVillages}
                   required
                   accentRingClass="focus:ring-orange-500"
                 />

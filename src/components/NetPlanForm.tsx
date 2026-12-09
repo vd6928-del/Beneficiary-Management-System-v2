@@ -13,7 +13,6 @@ import {
   NetPlanLandCapabilityColumn,
   NetPlanNalaWorkRow,
   NetPlanWastelandWorkRow,
-  VILLAGES,
   VillageType,
 } from '../types';
 import { generateId } from '../utils';
@@ -903,7 +902,7 @@ export default function NetPlanForm({
                     label="गाँव का नाम (Village)"
                     value={village}
                     onChange={(v) => setVillage(v as VillageType)}
-                    defaultOptions={allVillages.length ? allVillages : VILLAGES}
+                    defaultOptions={allVillages}
                     required
                   />
 
@@ -2076,11 +2075,18 @@ export default function NetPlanForm({
               className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none"
             >
               <option value="ALL">सभी गाँव</option>
-              {VILLAGES.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
+              {Array.from(
+                new Set([
+                  ...allVillages,
+                  ...netPlans.map((r) => (r.village || '').trim()).filter(Boolean),
+                ])
+              )
+                .sort((a, b) => a.localeCompare(b))
+                .map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
             </select>
 
             <button

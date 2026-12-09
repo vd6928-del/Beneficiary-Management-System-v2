@@ -5,7 +5,6 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  VILLAGES,
   type Form11RainfallRecord,
   type RainfallDayEntry,
   type VillageType,
@@ -230,7 +229,7 @@ export default function RainfallLogForm({
   const { allVillages, allClusters, allGramPanchayats, projectLocations } = usePortalConfig();
 
   const villageList = useMemo(() => {
-    const set = new Set<string>([...VILLAGES, ...allVillages]);
+    const set = new Set<string>(allVillages);
     rainfallLogs.forEach((r) => {
       if (r.village?.trim()) set.add(r.village.trim());
     });

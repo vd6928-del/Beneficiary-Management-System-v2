@@ -163,13 +163,13 @@ export function serializeBeneficiaryRow(row: SqlBeneficiaryRow) {
     tehsilName: row.tehsilName ?? undefined,
     blockName: row.blockName ?? undefined,
     clusterName: row.clusterName ?? undefined,
-    villageName: row.villageName ?? undefined,
+    villageName: row.villageName || row.village || undefined,
     uniqueId: row.uniqueId,
     name: row.name,
     fatherHusbandName: row.fatherHusbandName,
     gender: row.gender as 'Male' | 'Female' | 'Other',
-    village: row.village,
-    cluster: row.cluster,
+    village: row.village || row.villageName || '',
+    cluster: row.cluster || row.clusterName || '',
     gramPanchayat: row.gramPanchayat,
     samagraId: row.samagraId ?? undefined,
     aadhaarNo: row.aadhaarNo ?? undefined,
@@ -288,7 +288,7 @@ export async function createBeneficiaryForActor(
   }
 
   const name = cleanStr(body.name, 160);
-  const village = cleanStr(body.village ?? body.villageName, 120);
+  const village = cleanStr(body.village, 120) || cleanStr(body.villageName, 120);
   const uniqueId = cleanStr(body.uniqueId, 120).toUpperCase();
 
   if (!name || !village || !uniqueId) {
@@ -383,14 +383,14 @@ export async function createBeneficiaryForActor(
         districtName,
         tehsilName: cleanOptStr(body.tehsilName, 120),
         blockName,
-        clusterName: cleanOptStr(body.clusterName ?? body.cluster, 120),
+        clusterName: cleanOptStr(body.clusterName, 120) || cleanOptStr(body.cluster, 120),
         villageName: village,
         uniqueId,
         name,
         fatherHusbandName: cleanStr(body.fatherHusbandName, 160, ''),
         gender: normalizeGender(body.gender),
         village,
-        cluster: cleanStr(body.cluster ?? body.clusterName, 120, ''),
+        cluster: cleanStr(body.cluster, 120, '') || cleanStr(body.clusterName, 120, ''),
         gramPanchayat: cleanStr(body.gramPanchayat, 120, ''),
         samagraId: cleanOptStr(body.samagraId, 100),
         aadhaarNo,
@@ -423,7 +423,8 @@ export async function updateBeneficiaryForActor(
     throw new HttpStatusError(403, 'Access denied: You cannot edit this beneficiary record.');
   }
 
-  const village = cleanStr(body.village ?? body.villageName, 120, existing.village);
+  const village =
+    cleanStr(body.village, 120) || cleanStr(body.villageName, 120) || existing.village;
   if (!villageAllowedForActor(actor, village)) {
     throw new HttpStatusError(403, `Access denied: You cannot move this record to ${village}.`);
   }
@@ -530,7 +531,7 @@ export async function updateBeneficiaryForActor(
           body.blockName !== undefined ? cleanOptStr(body.blockName, 120) : existing.blockName,
         clusterName:
           body.clusterName !== undefined || body.cluster !== undefined
-            ? cleanOptStr(body.clusterName ?? body.cluster, 120)
+            ? cleanOptStr(body.clusterName, 120) || cleanOptStr(body.cluster, 120)
             : existing.clusterName,
         villageName: village,
         uniqueId,
@@ -543,7 +544,7 @@ export async function updateBeneficiaryForActor(
         village,
         cluster:
           body.cluster !== undefined || body.clusterName !== undefined
-            ? cleanStr(body.cluster ?? body.clusterName, 120, '')
+            ? cleanStr(body.cluster, 120, '') || cleanStr(body.clusterName, 120, '')
             : existing.cluster,
         gramPanchayat:
           body.gramPanchayat !== undefined

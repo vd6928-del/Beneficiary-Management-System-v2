@@ -99,10 +99,10 @@ const DIRECTORY_COLUMNS: Array<{
 }> = [
   { key: 'stateName', fieldKey: 'state_name', label: 'State', minWidth: 'min-w-[155px]', required: true },
   { key: 'districtName', fieldKey: 'district_name', label: 'District', minWidth: 'min-w-[145px]', required: true },
-  { key: 'tehsilName', fieldKey: 'tehsil_name', label: 'Tehsil', minWidth: 'min-w-[140px]' },
-  { key: 'blockName', fieldKey: 'block_name', label: 'Block', minWidth: 'min-w-[140px]' },
-  { key: 'clusterName', fieldKey: 'cluster_name', label: 'Cluster', minWidth: 'min-w-[140px]' },
-  { key: 'gramPanchayat', fieldKey: 'gram_panchayat', label: 'Gram Panchayat', minWidth: 'min-w-[155px]' },
+  { key: 'tehsilName', fieldKey: 'tehsil_name', label: 'Tehsil', minWidth: 'min-w-[140px]', required: true },
+  { key: 'blockName', fieldKey: 'block_name', label: 'Block', minWidth: 'min-w-[140px]', required: true },
+  { key: 'clusterName', fieldKey: 'cluster_name', label: 'Cluster', minWidth: 'min-w-[140px]', required: true },
+  { key: 'gramPanchayat', fieldKey: 'gram_panchayat', label: 'Gram Panchayat', minWidth: 'min-w-[155px]', required: true },
   { key: 'villageName', fieldKey: 'village_name', label: 'Village', minWidth: 'min-w-[155px]', required: true },
 ];
 
@@ -184,11 +184,13 @@ function buildVillageScopeSignature(loc: {
 
 function isRowTouched(row: LocationDraftRow): boolean {
   return Boolean(
-    row.villageName.trim() ||
-      row.gramPanchayat.trim() ||
-      row.clusterName.trim() ||
+    row.stateName.trim() ||
+      row.districtName.trim() ||
+      row.tehsilName.trim() ||
       row.blockName.trim() ||
-      row.tehsilName.trim()
+      row.clusterName.trim() ||
+      row.gramPanchayat.trim() ||
+      row.villageName.trim()
   );
 }
 
@@ -643,6 +645,10 @@ export default function LocationDirectory({
     draftRows.forEach((row, index) => {
       const hasState = Boolean(row.stateName.trim());
       const hasDistrict = Boolean(row.districtName.trim());
+      const hasTehsil = Boolean(row.tehsilName.trim());
+      const hasBlock = Boolean(row.blockName.trim());
+      const hasCluster = Boolean(row.clusterName.trim());
+      const hasGramPanchayat = Boolean(row.gramPanchayat.trim());
       const hasVillage = Boolean(row.villageName.trim());
 
       if (!editingId && !isRowTouched(row)) {
@@ -650,10 +656,22 @@ export default function LocationDirectory({
         return;
       }
 
-      if (!hasState || !hasDistrict || !hasVillage) {
+      if (
+        !hasState ||
+        !hasDistrict ||
+        !hasTehsil ||
+        !hasBlock ||
+        !hasCluster ||
+        !hasGramPanchayat ||
+        !hasVillage
+      ) {
         const missing: string[] = [];
         if (!hasState) missing.push('State');
         if (!hasDistrict) missing.push('District');
+        if (!hasTehsil) missing.push('Tehsil');
+        if (!hasBlock) missing.push('Block');
+        if (!hasCluster) missing.push('Cluster');
+        if (!hasGramPanchayat) missing.push('Gram Panchayat');
         if (!hasVillage) missing.push('Village');
         map.set(row.rowKey, {
           status: 'incomplete',
@@ -842,10 +860,20 @@ export default function LocationDirectory({
       const row = draftRows[0];
       if (!row) return;
       const diag = rowDiagnostics.get(row.rowKey);
-      if (diag?.status === 'incomplete' || !row.stateName.trim() || !row.districtName.trim() || !row.villageName.trim()) {
+      if (
+        diag?.status === 'incomplete' ||
+        !row.stateName.trim() ||
+        !row.districtName.trim() ||
+        !row.tehsilName.trim() ||
+        !row.blockName.trim() ||
+        !row.clusterName.trim() ||
+        !row.gramPanchayat.trim() ||
+        !row.villageName.trim()
+      ) {
         setNotice({
           type: 'error',
-          message: 'State, District, and Village are required fields.',
+          message:
+            'All 7 Location Directory fields (State, District, Tehsil, Block, Cluster, Gram Panchayat, and Village) are mandatory.',
         });
         return;
       }
@@ -894,7 +922,8 @@ export default function LocationDirectory({
     if (touchedRows.length === 0) {
       setNotice({
         type: 'error',
-        message: 'Please enter at least one village row (State, District, and Village are required).',
+        message:
+          'Please enter at least one complete location row (State, District, Tehsil, Block, Cluster, Gram Panchayat, and Village are all mandatory).',
       });
       return;
     }
@@ -905,7 +934,7 @@ export default function LocationDirectory({
     if (incompleteRows.length > 0) {
       setNotice({
         type: 'error',
-        message: `${incompleteRows.length} row(s) are incomplete. Please fill State, District, and Village on every filled row before saving.`,
+        message: `${incompleteRows.length} row(s) are incomplete. All 7 fields (State, District, Tehsil, Block, Cluster, Gram Panchayat, and Village) are mandatory on every filled row before saving.`,
       });
       return;
     }
@@ -945,22 +974,7 @@ export default function LocationDirectory({
         }))
       );
 
-      const lastSaved = rowsToSave[rowsToSave.length - 1];
-      const carryForwardSeed: Partial<LocationDraftRow> = {
-        stateName: lastSaved.stateName,
-        districtName: lastSaved.districtName,
-        tehsilName: lastSaved.tehsilName,
-        blockName: lastSaved.blockName,
-        clusterName: lastSaved.clusterName,
-        gramPanchayat: lastSaved.gramPanchayat,
-        villageName: '',
-      };
-
-      setDraftRows([
-        createDraftRow(carryForwardSeed),
-        createDraftRow(carryForwardSeed),
-        createDraftRow(carryForwardSeed),
-      ]);
+      setDraftRows(createInitialDraftRows());
       setNotice({
         type: 'success',
         message:
@@ -1310,8 +1324,8 @@ export default function LocationDirectory({
                 </h3>
                 <p className="text-xs text-white/90 mt-0.5">
                   {editingId
-                    ? 'Update the selected village hierarchy and save changes.'
-                    : 'Fill multiple villages row by row in the table below. Click + Add Row to add more villages and save all entries together.'}
+                    ? 'Update all 7 mandatory fields of the selected village hierarchy and save changes.'
+                    : 'All 7 fields (State, District, Tehsil, Block, Cluster, Gram Panchayat, and Village) are mandatory and drive every dropdown across the portal.'}
                 </p>
               </div>
             </div>

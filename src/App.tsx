@@ -213,6 +213,7 @@ export default function App() {
     activeProject,
     isProjectLocked,
     setActiveProjectId,
+    locationDirectory,
   } = usePortalConfig();
 
   const { profile, activeScopedAssignment } = useMemo(
@@ -892,6 +893,7 @@ export default function App() {
       organizations,
       projects,
       projectLocations,
+      locationDirectory,
       customForms: sidebarTempForms,
     }),
     [
@@ -912,6 +914,7 @@ export default function App() {
       organizations,
       projects,
       projectLocations,
+      locationDirectory,
       sidebarTempForms,
     ]
   );

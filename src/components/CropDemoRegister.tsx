@@ -7,7 +7,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Form8CropDemoRecord,
   Beneficiary,
-  VILLAGES,
   VillageType,
 } from '../types';
 import { generateId } from '../utils';
@@ -309,7 +308,7 @@ export default function CropDemoRegister({
   externalEditRecord,
   onClearExternalEdit,
 }: CropDemoRegisterProps) {
-  const { allVillages } = usePortalConfig();
+  const { allVillages, allClusters, allGramPanchayats } = usePortalConfig();
   const [form, setForm] = useState<FormState>(INITIAL_FORM_STATE);
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
   const [month, setMonth] = useState<string>('');
@@ -1000,7 +999,7 @@ export default function CropDemoRegister({
                   label="Cluster"
                   value={form.cluster}
                   onChange={(v) => setField('cluster', v)}
-                  defaultOptions={['Sukhram Cluster', 'Chicholi Cluster', 'Bhamhni Cluster']}
+                  defaultOptions={allClusters}
                   placeholder="Select Cluster"
                 />
                 <ManagedDropdown
@@ -1008,7 +1007,7 @@ export default function CropDemoRegister({
                   label="Gram Panchayat"
                   value={form.gramPanchayat}
                   onChange={(v) => setField('gramPanchayat', v)}
-                  defaultOptions={['Sukhram', 'Chicholi', 'Bhamhni']}
+                  defaultOptions={allGramPanchayats}
                   placeholder="Select Gram Panchayat"
                 />
                 <ManagedDropdown
@@ -1016,7 +1015,7 @@ export default function CropDemoRegister({
                   label="Village"
                   value={form.village}
                   onChange={(v) => setField('village', v as VillageType)}
-                  defaultOptions={allVillages.length ? allVillages : VILLAGES}
+                  defaultOptions={allVillages}
                   required
                 />
                 <ManagedDropdown

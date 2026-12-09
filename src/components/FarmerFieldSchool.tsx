@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Form6FarmerFieldSchool, Beneficiary, VILLAGES, VillageType } from '../types';
+import { Form6FarmerFieldSchool, Beneficiary, VillageType } from '../types';
 import { generateId } from '../utils';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
 import {
@@ -469,7 +469,7 @@ export default function FarmerFieldSchool({
                 label="Village"
                 value={village}
                 onChange={setVillage}
-                defaultOptions={allVillages.length ? allVillages : VILLAGES}
+                defaultOptions={allVillages}
                 required
                 accentRingClass="focus:ring-emerald-500"
               />

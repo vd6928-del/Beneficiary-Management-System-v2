@@ -459,7 +459,7 @@ export default function DugwellMonitoringForm({
     setSelectedProjectName(rec.projectName || '');
     setSelectedOrgId(rec.organizationId || '');
     setSelectedOrgName(rec.organizationName || '');
-    setSelectedState(rec.stateName || 'Madhya Pradesh');
+    setSelectedState(rec.stateName || '');
     setSelectedDistrict(rec.districtName || '');
     setSelectedTehsil(rec.tehsilName || '');
     setSelectedBlock(rec.blockName || '');

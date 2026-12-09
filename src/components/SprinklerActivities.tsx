@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Form5SprinklerActivity, Beneficiary, VILLAGES, VillageType } from '../types';
+import { Form5SprinklerActivity, Beneficiary, VillageType } from '../types';
 import { generateId } from '../utils';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
 import {
@@ -435,7 +435,7 @@ export default function SprinklerActivities({
                 label="Village"
                 value={village}
                 onChange={setVillage}
-                defaultOptions={allVillages.length ? allVillages : VILLAGES}
+                defaultOptions={allVillages}
                 required
                 accentRingClass="focus:ring-sky-500"
               />

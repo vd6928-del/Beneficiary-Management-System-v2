@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Form1CRAActivity, Beneficiary, VILLAGES, VillageType } from '../types';
+import { Form1CRAActivity, Beneficiary, VillageType } from '../types';
 import { generateId } from '../utils';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
 import {
@@ -429,7 +429,7 @@ export default function CRAActivities({
                 label="Village"
                 value={village}
                 onChange={(v) => setVillage(v)}
-                defaultOptions={allVillages.length ? allVillages : VILLAGES}
+                defaultOptions={allVillages}
                 required
                 accentRingClass="focus:ring-teal-500"
               />

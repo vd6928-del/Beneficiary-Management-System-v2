@@ -54,6 +54,23 @@ export type GeoHierarchyField =
   | 'gramPanchayat'
   | 'villageName';
 
+export interface FallbackGeoDropdowns {
+  states?: string[];
+  districts?: string[];
+  tehsils?: string[];
+  blocks?: string[];
+  clusters?: string[];
+  gramPanchayats?: string[];
+  villages?: string[];
+  customStates?: string[];
+  customDistricts?: string[];
+  customTehsils?: string[];
+  customBlocks?: string[];
+  customClusters?: string[];
+  customGramPanchayats?: string[];
+  customVillages?: string[];
+}
+
 export interface CascadedGeoOptions {
   projects: ProjectRecord[];
   states: string[];
@@ -185,23 +202,25 @@ export function buildLinkedGeoNodes(params: {
           organizationName: orgName,
           projectId: proj.id,
           projectName: proj.name,
-          stateName:
+          stateName: (
             loc.stateName?.trim() ||
             matchedDir?.stateName ||
             proj.stateName ||
             org?.stateName ||
-            '',
-          districtName:
+            ''
+          ).trim(),
+          districtName: (
             loc.districtName?.trim() ||
             matchedDir?.districtName ||
             proj.districtName ||
             org?.districtName ||
-            '',
-          tehsilName: loc.tehsil || matchedDir?.tehsilName || proj.tehsil || '',
-          blockName: loc.block || matchedDir?.blockName || proj.blockName || '',
-          clusterName: loc.cluster || matchedDir?.clusterName || proj.clusterName || '',
-          gramPanchayat: loc.gramPanchayat || matchedDir?.gramPanchayat || '',
-          villageName: loc.village || '',
+            ''
+          ).trim(),
+          tehsilName: (loc.tehsil || matchedDir?.tehsilName || proj.tehsil || '').trim(),
+          blockName: (loc.block || matchedDir?.blockName || proj.blockName || '').trim(),
+          clusterName: (loc.cluster || matchedDir?.clusterName || proj.clusterName || '').trim(),
+          gramPanchayat: (loc.gramPanchayat || matchedDir?.gramPanchayat || '').trim(),
+          villageName: (loc.village || '').trim(),
           createdAt: loc.createdAt || proj.createdAt,
         });
       }
@@ -235,13 +254,13 @@ export function buildLinkedGeoNodes(params: {
             organizationName: orgName,
             projectId: proj.id,
             projectName: proj.name,
-            stateName: d.stateName || proj.stateName || org?.stateName || '',
-            districtName: d.districtName || proj.districtName || org?.districtName || '',
-            tehsilName: d.tehsilName || proj.tehsil || '',
-            blockName: d.blockName || proj.blockName || '',
-            clusterName: d.clusterName || proj.clusterName || '',
-            gramPanchayat: d.gramPanchayat || '',
-            villageName: d.villageName || '',
+            stateName: (d.stateName || proj.stateName || org?.stateName || '').trim(),
+            districtName: (d.districtName || proj.districtName || org?.districtName || '').trim(),
+            tehsilName: (d.tehsilName || proj.tehsil || '').trim(),
+            blockName: (d.blockName || proj.blockName || '').trim(),
+            clusterName: (d.clusterName || proj.clusterName || '').trim(),
+            gramPanchayat: (d.gramPanchayat || '').trim(),
+            villageName: (d.villageName || '').trim(),
             createdAt: d.createdAt || proj.createdAt,
           });
         }
@@ -252,11 +271,11 @@ export function buildLinkedGeoNodes(params: {
           organizationName: orgName,
           projectId: proj.id,
           projectName: proj.name,
-          stateName: proj.stateName || org?.stateName || '',
-          districtName: proj.districtName || org?.districtName || '',
-          tehsilName: proj.tehsil || '',
-          blockName: proj.blockName || '',
-          clusterName: proj.clusterName || '',
+          stateName: (proj.stateName || org?.stateName || '').trim(),
+          districtName: (proj.districtName || org?.districtName || '').trim(),
+          tehsilName: (proj.tehsil || '').trim(),
+          blockName: (proj.blockName || '').trim(),
+          clusterName: (proj.clusterName || '').trim(),
           gramPanchayat: '',
           villageName: '',
           createdAt: proj.createdAt,
@@ -275,13 +294,13 @@ export function buildLinkedGeoNodes(params: {
         organizationName: '',
         projectId: '',
         projectName: '',
-        stateName: d.stateName || '',
-        districtName: d.districtName || '',
-        tehsilName: d.tehsilName || '',
-        blockName: d.blockName || '',
-        clusterName: d.clusterName || '',
-        gramPanchayat: d.gramPanchayat || '',
-        villageName: d.villageName || '',
+        stateName: (d.stateName || '').trim(),
+        districtName: (d.districtName || '').trim(),
+        tehsilName: (d.tehsilName || '').trim(),
+        blockName: (d.blockName || '').trim(),
+        clusterName: (d.clusterName || '').trim(),
+        gramPanchayat: (d.gramPanchayat || '').trim(),
+        villageName: (d.villageName || '').trim(),
         createdAt: d.createdAt,
       });
     }
@@ -300,9 +319,11 @@ export function getCascadedGeoOptions(params: {
   locationDirectory: LocationDirectoryEntry[];
   selection: Partial<GeoHierarchyState>;
   allowedVillages?: string[] | null;
+  fallbackDropdowns?: FallbackGeoDropdowns;
 }): CascadedGeoOptions {
   const orderedProjects = sortByEntryOrder(params.projects);
   const sel = params.selection;
+  const fb = params.fallbackDropdowns;
 
   const filteredProjects = sel.organizationId
     ? orderedProjects.filter((p) => p.organizationId === sel.organizationId)
@@ -338,58 +359,86 @@ export function getCascadedGeoOptions(params: {
             createdAt: d.createdAt,
           }));
 
+  const linkedStates = dedupeInEntryOrder(directoryNodesFallback.map((n) => n.stateName));
   const states = dedupeInEntryOrder(
-    directoryNodesFallback.map((n) => n.stateName),
+    [
+      ...(linkedStates.length > 0 ? linkedStates : fb?.states || []),
+      ...(fb?.customStates || []),
+    ],
     sel.stateName
   );
 
   const byState = sel.stateName
-    ? directoryNodesFallback.filter((n) => sameGeo(n.stateName, sel.stateName))
+    ? directoryNodesFallback.filter(
+        (n) => !n.stateName || sameGeo(n.stateName, sel.stateName)
+      )
     : directoryNodesFallback;
 
+  const linkedDistricts = dedupeInEntryOrder(byState.map((n) => n.districtName));
   const districts = dedupeInEntryOrder(
-    byState.map((n) => n.districtName),
+    [
+      ...(linkedDistricts.length > 0 ? linkedDistricts : fb?.districts || []),
+      ...(fb?.customDistricts || []),
+    ],
     sel.districtName
   );
 
   const byDistrict = sel.districtName
-    ? byState.filter((n) => sameGeo(n.districtName, sel.districtName))
+    ? byState.filter((n) => !n.districtName || sameGeo(n.districtName, sel.districtName))
     : byState;
 
+  const linkedTehsils = dedupeInEntryOrder(byDistrict.map((n) => n.tehsilName));
   const tehsils = dedupeInEntryOrder(
-    byDistrict.map((n) => n.tehsilName),
+    [
+      ...(linkedTehsils.length > 0 ? linkedTehsils : fb?.tehsils || []),
+      ...(fb?.customTehsils || []),
+    ],
     sel.tehsilName
   );
 
   const byTehsil = sel.tehsilName
-    ? byDistrict.filter((n) => sameGeo(n.tehsilName, sel.tehsilName))
+    ? byDistrict.filter((n) => !n.tehsilName || sameGeo(n.tehsilName, sel.tehsilName))
     : byDistrict;
 
+  const linkedBlocks = dedupeInEntryOrder(byTehsil.map((n) => n.blockName));
   const blocks = dedupeInEntryOrder(
-    byTehsil.map((n) => n.blockName),
+    [
+      ...(linkedBlocks.length > 0 ? linkedBlocks : fb?.blocks || []),
+      ...(fb?.customBlocks || []),
+    ],
     sel.blockName
   );
 
   const byBlock = sel.blockName
-    ? byTehsil.filter((n) => sameGeo(n.blockName, sel.blockName))
+    ? byTehsil.filter((n) => !n.blockName || sameGeo(n.blockName, sel.blockName))
     : byTehsil;
 
+  const linkedClusters = dedupeInEntryOrder(byBlock.map((n) => n.clusterName));
   const clusters = dedupeInEntryOrder(
-    byBlock.map((n) => n.clusterName),
+    [
+      ...(linkedClusters.length > 0 ? linkedClusters : fb?.clusters || []),
+      ...(fb?.customClusters || []),
+    ],
     sel.clusterName
   );
 
   const byCluster = sel.clusterName
-    ? byBlock.filter((n) => sameGeo(n.clusterName, sel.clusterName))
+    ? byBlock.filter((n) => !n.clusterName || sameGeo(n.clusterName, sel.clusterName))
     : byBlock;
 
+  const linkedGramPanchayats = dedupeInEntryOrder(byCluster.map((n) => n.gramPanchayat));
   const gramPanchayats = dedupeInEntryOrder(
-    byCluster.map((n) => n.gramPanchayat),
+    [
+      ...(linkedGramPanchayats.length > 0 ? linkedGramPanchayats : fb?.gramPanchayats || []),
+      ...(fb?.customGramPanchayats || []),
+    ],
     sel.gramPanchayat
   );
 
   const byGP = sel.gramPanchayat
-    ? byCluster.filter((n) => sameGeo(n.gramPanchayat, sel.gramPanchayat))
+    ? byCluster.filter(
+        (n) => !n.gramPanchayat || sameGeo(n.gramPanchayat, sel.gramPanchayat)
+      )
     : byCluster;
 
   const allowedSet =
@@ -397,11 +446,24 @@ export function getCascadedGeoOptions(params: {
       ? new Set(params.allowedVillages.map((v) => normGeo(v)).filter(Boolean))
       : null;
 
-  const rawVillages = byGP
-    .map((n) => n.villageName)
-    .filter((v) => !allowedSet || !v || allowedSet.has(normGeo(v)));
+  const linkedVillages = dedupeInEntryOrder(
+    byGP
+      .map((n) => n.villageName)
+      .filter((v) => !allowedSet || !v || allowedSet.has(normGeo(v)))
+  );
 
-  const villages = dedupeInEntryOrder(rawVillages, sel.villageName);
+  const fallbackVillagesFiltered = (
+    linkedVillages.length > 0 ? linkedVillages : fb?.villages || []
+  ).filter((v) => !allowedSet || !v || allowedSet.has(normGeo(v)));
+
+  const customVillagesFiltered = (fb?.customVillages || []).filter(
+    (v) => !allowedSet || !v || allowedSet.has(normGeo(v))
+  );
+
+  const villages = dedupeInEntryOrder(
+    [...fallbackVillagesFiltered, ...customVillagesFiltered],
+    sel.villageName
+  );
 
   return {
     projects: filteredProjects,
@@ -431,9 +493,19 @@ export function applyGeoSelectionChange(params: {
   field: GeoHierarchyField;
   nextValue: string;
   allowedVillages?: string[] | null;
+  fallbackDropdowns?: FallbackGeoDropdowns;
 }): GeoHierarchyState {
-  const { nodes, organizations, projects, locationDirectory, current, field, nextValue, allowedVillages } =
-    params;
+  const {
+    nodes,
+    organizations,
+    projects,
+    locationDirectory,
+    current,
+    field,
+    nextValue,
+    allowedVillages,
+    fallbackDropdowns,
+  } = params;
 
   const next: GeoHierarchyState = { ...current };
 
@@ -466,6 +538,7 @@ export function applyGeoSelectionChange(params: {
         locationDirectory,
         selection: out,
         allowedVillages,
+        fallbackDropdowns,
       });
       if (f === 'stateName' && !out.stateName) out.stateName = pickSingle(opts.states);
       else if (f === 'districtName' && !out.districtName) out.districtName = pickSingle(opts.districts);
@@ -510,6 +583,55 @@ export function applyGeoSelectionChange(params: {
     }
   };
 
+  const keepIfCompatible = (
+    draft: GeoHierarchyState,
+    prev: GeoHierarchyState,
+    fromField: GeoHierarchyField
+  ): GeoHierarchyState => {
+    const order: GeoHierarchyField[] = [
+      'organizationId',
+      'projectId',
+      'stateName',
+      'districtName',
+      'tehsilName',
+      'blockName',
+      'clusterName',
+      'gramPanchayat',
+      'villageName',
+    ];
+    const startIdx = order.indexOf(fromField);
+    const matchesUnderDraft = (n: LinkedGeoNode) =>
+      (!draft.organizationId || !n.organizationId || n.organizationId === draft.organizationId) &&
+      (!draft.projectId || !n.projectId || n.projectId === draft.projectId) &&
+      (!draft.stateName || !n.stateName || sameGeo(n.stateName, draft.stateName)) &&
+      (!draft.districtName || !n.districtName || sameGeo(n.districtName, draft.districtName)) &&
+      (!draft.tehsilName || !n.tehsilName || sameGeo(n.tehsilName, draft.tehsilName)) &&
+      (!draft.blockName || !n.blockName || sameGeo(n.blockName, draft.blockName)) &&
+      (!draft.clusterName || !n.clusterName || sameGeo(n.clusterName, draft.clusterName)) &&
+      (!draft.gramPanchayat || !n.gramPanchayat || sameGeo(n.gramPanchayat, draft.gramPanchayat));
+
+    const out: GeoHierarchyState = { ...draft };
+    for (let i = startIdx + 1; i < order.length; i++) {
+      const f = order[i];
+      if (f === 'projectId') continue;
+      const prevVal = String((prev as unknown as Record<string, string>)[f] || '').trim();
+      if (!prevVal) continue;
+      const underDraft = nodes.filter(matchesUnderDraft);
+      const hasLinkedValuesForField = underDraft.some((n) =>
+        Boolean(String((n as unknown as Record<string, string>)[f] || '').trim())
+      );
+      const valid =
+        !hasLinkedValuesForField ||
+        underDraft.some((n) =>
+          sameGeo(String((n as unknown as Record<string, string>)[f] || ''), prevVal)
+        );
+      if (valid) {
+        (out as unknown as Record<string, string>)[f] = prevVal;
+      }
+    }
+    return out;
+  };
+
   if (field === 'organizationId') {
     const org = organizations.find((o) => o.id === nextValue);
     next.organizationId = nextValue;
@@ -542,6 +664,9 @@ export function applyGeoSelectionChange(params: {
     next.gramPanchayat = '';
     next.villageName = '';
 
+    const preserved = keepIfCompatible(next, current, 'projectId');
+    Object.assign(next, preserved);
+
     if (!nextValue) return next;
 
     const opts = getCascadedGeoOptions({
@@ -550,9 +675,14 @@ export function applyGeoSelectionChange(params: {
       locationDirectory,
       selection: next,
       allowedVillages,
+      fallbackDropdowns,
     });
     if (!next.stateName) next.stateName = pickSingle(opts.states);
-    if (activeProj?.districtName && opts.districts.some((d) => sameGeo(d, activeProj.districtName))) {
+    if (
+      !next.districtName &&
+      activeProj?.districtName &&
+      opts.districts.some((d) => sameGeo(d, activeProj.districtName))
+    ) {
       next.districtName = activeProj.districtName;
     }
     return cascadeForward(next, 'projectId');
@@ -576,6 +706,9 @@ export function applyGeoSelectionChange(params: {
     next.gramPanchayat = '';
     next.villageName = '';
 
+    const preserved = keepIfCompatible(next, current, 'projectId');
+    Object.assign(next, preserved);
+
     if (!nextValue) return next;
 
     const opts = getCascadedGeoOptions({
@@ -584,16 +717,19 @@ export function applyGeoSelectionChange(params: {
       locationDirectory,
       selection: next,
       allowedVillages,
+      fallbackDropdowns,
     });
     if (!next.stateName) next.stateName = pickSingle(opts.states);
-    const singleDistrict = pickSingle(opts.districts);
-    if (singleDistrict) {
-      next.districtName = singleDistrict;
-    } else if (
-      proj?.districtName &&
-      opts.districts.some((d) => sameGeo(d, proj.districtName))
-    ) {
-      next.districtName = proj.districtName;
+    if (!next.districtName) {
+      const singleDistrict = pickSingle(opts.districts);
+      if (singleDistrict) {
+        next.districtName = singleDistrict;
+      } else if (
+        proj?.districtName &&
+        opts.districts.some((d) => sameGeo(d, proj.districtName))
+      ) {
+        next.districtName = proj.districtName;
+      }
     }
 
     return cascadeForward(next, 'projectId');
@@ -607,6 +743,7 @@ export function applyGeoSelectionChange(params: {
     next.clusterName = '';
     next.gramPanchayat = '';
     next.villageName = '';
+    Object.assign(next, keepIfCompatible(next, current, 'stateName'));
     if (!nextValue) return next;
 
     const matched = nodes.filter(
@@ -626,6 +763,7 @@ export function applyGeoSelectionChange(params: {
     next.clusterName = '';
     next.gramPanchayat = '';
     next.villageName = '';
+    Object.assign(next, keepIfCompatible(next, current, 'districtName'));
 
     if (!nextValue) return next;
 
@@ -649,6 +787,7 @@ export function applyGeoSelectionChange(params: {
     next.clusterName = '';
     next.gramPanchayat = '';
     next.villageName = '';
+    Object.assign(next, keepIfCompatible(next, current, 'tehsilName'));
 
     if (!nextValue) return next;
 
@@ -676,6 +815,7 @@ export function applyGeoSelectionChange(params: {
     next.clusterName = '';
     next.gramPanchayat = '';
     next.villageName = '';
+    Object.assign(next, keepIfCompatible(next, current, 'blockName'));
 
     if (!nextValue) return next;
 
@@ -707,6 +847,7 @@ export function applyGeoSelectionChange(params: {
     next.clusterName = nextValue;
     next.gramPanchayat = '';
     next.villageName = '';
+    Object.assign(next, keepIfCompatible(next, current, 'clusterName'));
 
     if (!nextValue) return next;
 
@@ -742,6 +883,7 @@ export function applyGeoSelectionChange(params: {
   if (field === 'gramPanchayat') {
     next.gramPanchayat = nextValue;
     next.villageName = '';
+    Object.assign(next, keepIfCompatible(next, current, 'gramPanchayat'));
 
     if (!nextValue) return next;
 
@@ -822,6 +964,31 @@ export function applyGeoSelectionChange(params: {
       if (!next.clusterName && clusters.length === 1) next.clusterName = clusters[0];
       if (!next.gramPanchayat && gps.length === 1) next.gramPanchayat = gps[0];
       if (exact.villageName) next.villageName = exact.villageName;
+    }
+
+    // If State or District is still empty (e.g. village came from fallback/dropdownOptions),
+    // auto-fill when there is a single unambiguous State / District in the active workspace.
+    if (!next.stateName || !next.districtName) {
+      const opts = getCascadedGeoOptions({
+        nodes,
+        projects,
+        locationDirectory,
+        selection: next,
+        allowedVillages,
+        fallbackDropdowns,
+      });
+      if (!next.stateName) next.stateName = pickSingle(opts.states);
+      if (!next.districtName) {
+        const afterStateOpts = getCascadedGeoOptions({
+          nodes,
+          projects,
+          locationDirectory,
+          selection: next,
+          allowedVillages,
+          fallbackDropdowns,
+        });
+        next.districtName = pickSingle(afterStateOpts.districts);
+      }
     }
   }
   return next;

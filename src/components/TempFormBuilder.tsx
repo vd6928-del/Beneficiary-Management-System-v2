@@ -43,7 +43,6 @@ import {
   type ParsedSpreadsheetRow,
 } from '../utils/excelFormParser';
 import {
-  VILLAGES,
   type CustomFieldType,
   type CustomForm,
   type CustomFormField,
@@ -105,6 +104,7 @@ export default function TempFormBuilder({
     activeOrganizationId,
     activeOrganization,
     userAssignedProjectIds,
+    allVillages,
   } = usePortalConfig();
   const singleLockedOrgId =
     userAssignedOrganizationIds && userAssignedOrganizationIds.length === 1
@@ -510,16 +510,23 @@ export default function TempFormBuilder({
     if (profile?.role === 'field_worker' && profile.assignedVillages.length > 0) {
       return profile.assignedVillages;
     }
-    const set = new Set<string>(VILLAGES);
+    const set = new Set<string>();
     if (activeForm?.projectId) {
       projectLocations
         .filter((l) => l.projectId === activeForm.projectId)
-        .forEach((l) => set.add(l.village));
+        .forEach((l) => {
+          if (l.village?.trim()) set.add(l.village.trim());
+        });
     } else {
-      projectLocations.forEach((l) => set.add(l.village));
+      projectLocations.forEach((l) => {
+        if (l.village?.trim()) set.add(l.village.trim());
+      });
+    }
+    if (set.size === 0) {
+      allVillages.forEach((v) => set.add(v));
     }
     return Array.from(set);
-  }, [profile, activeForm, projectLocations]);
+  }, [profile, activeForm, projectLocations, allVillages]);
 
   const clearExcelUpload = () => {
     setWorkbookCtx(null);

@@ -1315,10 +1315,25 @@ export async function createLocationDirectorySql(
   }
   const stateName = cleanStr(body.stateName, 120);
   const districtName = cleanStr(body.districtName, 120);
+  const tehsilName = cleanStr(body.tehsilName, 120);
   const blockName = cleanStr(body.blockName, 120);
+  const clusterName = cleanStr(body.clusterName, 120);
+  const gramPanchayat = cleanStr(body.gramPanchayat, 120);
   const villageName = cleanStr(body.villageName, 120);
-  if (!stateName || !districtName || !blockName || !villageName) {
-    throw new HttpStatusError(400, 'State, District, Block, and Village names are required.');
+
+  const missing: string[] = [];
+  if (!stateName) missing.push('State');
+  if (!districtName) missing.push('District');
+  if (!tehsilName) missing.push('Tehsil');
+  if (!blockName) missing.push('Block');
+  if (!clusterName) missing.push('Cluster');
+  if (!gramPanchayat) missing.push('Gram Panchayat');
+  if (!villageName) missing.push('Village');
+  if (missing.length > 0) {
+    throw new HttpStatusError(
+      400,
+      `All 7 Location Directory fields are mandatory. Missing: ${missing.join(', ')}.`
+    );
   }
 
   const now = new Date();
@@ -1329,10 +1344,10 @@ export async function createLocationDirectorySql(
       ownerUid: actor.ownerUid,
       stateName,
       districtName,
-      tehsilName: cleanStr(body.tehsilName, 120),
+      tehsilName,
       blockName,
-      clusterName: cleanStr(body.clusterName, 120),
-      gramPanchayat: cleanStr(body.gramPanchayat, 120),
+      clusterName,
+      gramPanchayat,
       villageName,
       createdByUid: actor.uid,
       createdByEmail: actor.email,
@@ -1355,30 +1370,63 @@ export async function createLocationDirectoryBatchSql(
   if (rawEntries.length === 0) return [];
 
   const now = new Date();
-  const values = rawEntries
-    .slice(0, 500)
-    .map((e) => {
-      if (!e || typeof e !== 'object') return null;
-      const item = e as Record<string, unknown>;
-      const villageName = cleanStr(item.villageName, 120);
-      if (!villageName) return null;
-      return {
-        id: crypto.randomUUID(),
-        ownerUid: actor.ownerUid,
-        stateName: cleanStr(item.stateName, 120, 'Madhya Pradesh'),
-        districtName: cleanStr(item.districtName, 120, 'Mandla'),
-        tehsilName: cleanStr(item.tehsilName, 120),
-        blockName: cleanStr(item.blockName, 120),
-        clusterName: cleanStr(item.clusterName, 120),
-        gramPanchayat: cleanStr(item.gramPanchayat, 120),
-        villageName,
-        createdByUid: actor.uid,
-        createdByEmail: actor.email,
-        createdAt: now,
-        updatedAt: now,
-      };
-    })
-    .filter((v): v is NonNullable<typeof v> => v !== null);
+  const values: Array<typeof locationDirectory.$inferInsert> = [];
+
+  for (let i = 0; i < Math.min(rawEntries.length, 500); i += 1) {
+    const e = rawEntries[i];
+    if (!e || typeof e !== 'object') continue;
+    const item = e as Record<string, unknown>;
+    const stateName = cleanStr(item.stateName, 120);
+    const districtName = cleanStr(item.districtName, 120);
+    const tehsilName = cleanStr(item.tehsilName, 120);
+    const blockName = cleanStr(item.blockName, 120);
+    const clusterName = cleanStr(item.clusterName, 120);
+    const gramPanchayat = cleanStr(item.gramPanchayat, 120);
+    const villageName = cleanStr(item.villageName, 120);
+
+    if (
+      !stateName &&
+      !districtName &&
+      !tehsilName &&
+      !blockName &&
+      !clusterName &&
+      !gramPanchayat &&
+      !villageName
+    ) {
+      continue;
+    }
+
+    const missing: string[] = [];
+    if (!stateName) missing.push('State');
+    if (!districtName) missing.push('District');
+    if (!tehsilName) missing.push('Tehsil');
+    if (!blockName) missing.push('Block');
+    if (!clusterName) missing.push('Cluster');
+    if (!gramPanchayat) missing.push('Gram Panchayat');
+    if (!villageName) missing.push('Village');
+    if (missing.length > 0) {
+      throw new HttpStatusError(
+        400,
+        `Row #${i + 1}: All 7 Location Directory fields are mandatory. Missing: ${missing.join(', ')}.`
+      );
+    }
+
+    values.push({
+      id: crypto.randomUUID(),
+      ownerUid: actor.ownerUid,
+      stateName,
+      districtName,
+      tehsilName,
+      blockName,
+      clusterName,
+      gramPanchayat,
+      villageName,
+      createdByUid: actor.uid,
+      createdByEmail: actor.email,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
 
   if (values.length === 0) return [];
   const inserted = await sqlDb.insert(locationDirectory).values(values).returning();
@@ -1403,37 +1451,50 @@ export async function updateLocationDirectorySql(
   const current = rows[0];
   if (!current) throw new HttpStatusError(404, 'Location entry not found.');
 
+  const stateName =
+    updates.stateName !== undefined ? cleanStr(updates.stateName, 120) : current.stateName;
+  const districtName =
+    updates.districtName !== undefined
+      ? cleanStr(updates.districtName, 120)
+      : current.districtName;
+  const tehsilName =
+    updates.tehsilName !== undefined ? cleanStr(updates.tehsilName, 120) : current.tehsilName;
+  const blockName =
+    updates.blockName !== undefined ? cleanStr(updates.blockName, 120) : current.blockName;
+  const clusterName =
+    updates.clusterName !== undefined ? cleanStr(updates.clusterName, 120) : current.clusterName;
+  const gramPanchayat =
+    updates.gramPanchayat !== undefined
+      ? cleanStr(updates.gramPanchayat, 120)
+      : current.gramPanchayat;
+  const villageName =
+    updates.villageName !== undefined ? cleanStr(updates.villageName, 120) : current.villageName;
+
+  const missing: string[] = [];
+  if (!stateName) missing.push('State');
+  if (!districtName) missing.push('District');
+  if (!tehsilName) missing.push('Tehsil');
+  if (!blockName) missing.push('Block');
+  if (!clusterName) missing.push('Cluster');
+  if (!gramPanchayat) missing.push('Gram Panchayat');
+  if (!villageName) missing.push('Village');
+  if (missing.length > 0) {
+    throw new HttpStatusError(
+      400,
+      `All 7 Location Directory fields are mandatory. Missing: ${missing.join(', ')}.`
+    );
+  }
+
   const [updated] = await sqlDb
     .update(locationDirectory)
     .set({
-      stateName:
-        updates.stateName !== undefined
-          ? cleanStr(updates.stateName, 120, current.stateName)
-          : current.stateName,
-      districtName:
-        updates.districtName !== undefined
-          ? cleanStr(updates.districtName, 120, current.districtName)
-          : current.districtName,
-      tehsilName:
-        updates.tehsilName !== undefined
-          ? cleanStr(updates.tehsilName, 120)
-          : current.tehsilName,
-      blockName:
-        updates.blockName !== undefined
-          ? cleanStr(updates.blockName, 120, current.blockName)
-          : current.blockName,
-      clusterName:
-        updates.clusterName !== undefined
-          ? cleanStr(updates.clusterName, 120)
-          : current.clusterName,
-      gramPanchayat:
-        updates.gramPanchayat !== undefined
-          ? cleanStr(updates.gramPanchayat, 120)
-          : current.gramPanchayat,
-      villageName:
-        updates.villageName !== undefined
-          ? cleanStr(updates.villageName, 120, current.villageName)
-          : current.villageName,
+      stateName,
+      districtName,
+      tehsilName,
+      blockName,
+      clusterName,
+      gramPanchayat,
+      villageName,
       updatedAt: new Date(),
     })
     .where(eq(locationDirectory.id, current.id))

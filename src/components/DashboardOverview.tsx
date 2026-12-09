@@ -4,7 +4,6 @@
  */
 
 import React, { useMemo } from 'react';
-import { VILLAGES } from '../types';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
   type FilteredAnalyticsResult,
@@ -65,7 +64,7 @@ export default function DashboardOverview({
   canSeedOrReset = false,
   roleLabel,
 }: DashboardOverviewProps) {
-  const { activeOrganization, isOrganizationLocked } = usePortalConfig();
+  const { activeOrganization, isOrganizationLocked, allVillages } = usePortalConfig();
   const { filtered, totals, formSummaries } = analytics;
 
   const hasActiveFilters =
@@ -89,7 +88,7 @@ export default function DashboardOverview({
   const villageData = useMemo(() => {
     const villageNames = Array.from(
       new Set<string>([
-        ...(filters.village !== 'ALL' ? [filters.village] : VILLAGES),
+        ...(filters.village !== 'ALL' ? [filters.village] : allVillages),
         ...totals.activeVillagesList,
       ])
     ).filter((v) =>

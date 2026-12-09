@@ -19,10 +19,10 @@ import {
   Form11RainfallRecord,
   Form12DugwellRecord,
   Form13CropCuttingRecord,
+  LocationDirectoryEntry,
   OrganizationRecord,
   ProjectLocation,
   ProjectRecord,
-  VILLAGES,
 } from '../types';
 
 export interface GeoProjectFilters {
@@ -59,6 +59,7 @@ export interface AllDomainData {
   cropCuttingLogs: Form13CropCuttingRecord[];
   projects: ProjectRecord[];
   projectLocations: ProjectLocation[];
+  locationDirectory?: LocationDirectoryEntry[];
   customForms: CustomForm[];
 }
 
@@ -131,9 +132,6 @@ export interface FilterOptions {
   projects: ProjectOption[];
   villages: string[];
 }
-
-const DEFAULT_STATE = 'Madhya Pradesh';
-const DEFAULT_DISTRICT = 'Mandla';
 
 const toNum = (v: unknown): number => {
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
@@ -249,23 +247,36 @@ export function buildFilterOptions(
   const statesSet = new Set<string>();
   const districtsByState = new Map<string, Set<string>>();
   const addGeo = (stRaw?: string, distRaw?: string) => {
-    const st = (stRaw || '').trim() || DEFAULT_STATE;
-    const dist = (distRaw || '').trim() || DEFAULT_DISTRICT;
-    statesSet.add(st);
-    if (!districtsByState.has(st)) districtsByState.set(st, new Set<string>());
-    districtsByState.get(st)!.add(dist);
+    const st = (stRaw || '').trim();
+    const dist = (distRaw || '').trim();
+    if (st) {
+      statesSet.add(st);
+      if (!districtsByState.has(st)) districtsByState.set(st, new Set<string>());
+      if (dist) districtsByState.get(st)!.add(dist);
+    } else if (dist) {
+      if (!districtsByState.has('')) districtsByState.set('', new Set<string>());
+      districtsByState.get('')!.add(dist);
+    }
   };
 
   if (orgCtx.selectedOrgId === 'ALL') {
-    addGeo(DEFAULT_STATE, DEFAULT_DISTRICT);
+    for (const loc of data.locationDirectory || []) {
+      addGeo(loc.stateName, loc.districtName);
+    }
+    for (const org of data.organizations || []) {
+      addGeo(org.stateName, org.districtName);
+    }
   } else {
     const selectedOrg = (data.organizations || []).find((o) => o.id === orgCtx.selectedOrgId);
     if (selectedOrg) addGeo(selectedOrg.stateName, selectedOrg.districtName);
   }
 
-  // From scoped projects
+  // From scoped projects and project locations
   for (const p of scopedProjects) {
     addGeo(p.stateName, p.districtName);
+  }
+  for (const loc of scopedLocations) {
+    addGeo(loc.stateName, loc.districtName);
   }
 
   // From organization-scoped records
@@ -301,10 +312,6 @@ export function buildFilterOptions(
     addGeo(r.stateName, r.districtName || r.dist);
   }
 
-  if (statesSet.size === 0) {
-    addGeo(DEFAULT_STATE, DEFAULT_DISTRICT);
-  }
-
   const states = Array.from(statesSet).sort((a, b) => a.localeCompare(b));
 
   const districtsSet = new Set<string>();
@@ -337,8 +344,8 @@ export function buildFilterOptions(
       value: p.id,
       label: p.code ? `${p.name} (${p.code})` : p.name,
       organizationId: p.organizationId || undefined,
-      stateName: p.stateName || DEFAULT_STATE,
-      districtName: p.districtName || DEFAULT_DISTRICT,
+      stateName: (p.stateName || '').trim(),
+      districtName: (p.districtName || '').trim(),
       villages: pVillages,
       matchNames: [p.name, p.code].filter(Boolean).map(norm),
     });
@@ -369,8 +376,8 @@ export function buildFilterOptions(
         value: key,
         label: clean,
         organizationId: orgId,
-        stateName: (st || '').trim() || DEFAULT_STATE,
-        districtName: (dist || '').trim() || DEFAULT_DISTRICT,
+        stateName: (st || '').trim(),
+        districtName: (dist || '').trim(),
         villages: vil ? [vil] : [],
         matchNames: [cleanNorm],
       });
@@ -399,8 +406,12 @@ export function buildFilterOptions(
     })
     .sort((a, b) => a.label.localeCompare(b.label));
 
-  // Villages list scoped to organization
-  const villagesSet = new Set<string>(orgCtx.selectedOrgId === 'ALL' ? VILLAGES : []);
+  // Villages list derived strictly from Location Directory, scoped project locations, and records
+  const villagesSet = new Set<string>(
+    orgCtx.selectedOrgId === 'ALL'
+      ? (data.locationDirectory || []).map((l) => l.villageName.trim()).filter(Boolean)
+      : []
+  );
   for (const loc of scopedLocations) {
     if (loc.village.trim()) villagesSet.add(loc.village.trim());
   }
@@ -452,12 +463,12 @@ function recordMatchesFilters(
 
   const village = (record.village || record.villageName || '').trim();
   const mappedGeo = village ? villageToProjectMeta.get(norm(village)) : undefined;
-  const recState = (record.stateName || mappedGeo?.stateName || DEFAULT_STATE).trim();
+  const recState = (record.stateName || mappedGeo?.stateName || '').trim();
   const recDistrict = (
     record.districtName ||
     record.dist ||
     mappedGeo?.districtName ||
-    DEFAULT_DISTRICT
+    ''
   ).trim();
 
   if (filters.state !== 'ALL' && norm(recState) !== norm(filters.state)) {
@@ -603,8 +614,16 @@ export function computeFilteredAnalytics(
       (orgCtx.selectedOrgId === 'ALL' || parent.organizationId === orgCtx.selectedOrgId)
     ) {
       villageToProjectMeta.set(norm(loc.village), {
-        stateName: parent.stateName || DEFAULT_STATE,
-        districtName: parent.districtName || DEFAULT_DISTRICT,
+        stateName: (loc.stateName || parent.stateName || '').trim(),
+        districtName: (loc.districtName || parent.districtName || '').trim(),
+      });
+    }
+  }
+  for (const dir of data.locationDirectory || []) {
+    if (dir.villageName.trim() && !villageToProjectMeta.has(norm(dir.villageName))) {
+      villageToProjectMeta.set(norm(dir.villageName), {
+        stateName: (dir.stateName || '').trim(),
+        districtName: (dir.districtName || '').trim(),
       });
     }
   }

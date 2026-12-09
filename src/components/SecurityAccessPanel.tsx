@@ -47,7 +47,6 @@ import {
 import { FORM_CATEGORIES } from '../data/formCategories';
 import { dedupeInEntryOrder, sortByEntryOrder } from '../lib/geoHierarchy';
 import {
-  VILLAGES,
   type AuditLogEntry,
   type RoleInvitation,
   type UserProfile,
@@ -602,7 +601,7 @@ export default function SecurityAccessPanel({
       const villages = uniqueHierarchyValues(
         filteredVillages.length > 0 || hasSubFilter || params.projectIds.length > 0
           ? filteredVillages
-          : [...allVillages, ...VILLAGES]
+          : allVillages
       );
 
       const villageItemMap = new Map<string, VillageHierarchyItem>();

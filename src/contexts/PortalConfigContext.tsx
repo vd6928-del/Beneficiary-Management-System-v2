@@ -13,13 +13,13 @@ import React, {
 } from 'react';
 import { useAuth } from './AuthContext';
 import {
-  VILLAGES,
   type DropdownOptionRecord,
   type LocationDirectoryEntry,
   type OrganizationRecord,
   type ProjectLocation,
   type ProjectRecord,
 } from '../types';
+import { sortByEntryOrder } from '../lib/geoHierarchy';
 import { subscribeOrganizations } from '../db/organizations';
 import {
   listProjectsBundle,
@@ -252,8 +252,8 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
             name: profile.organizationName,
             code: 'ORG',
             description: '',
-            stateName: profile.stateName || 'Madhya Pradesh',
-            districtName: profile.districtName || 'Mandla',
+            stateName: profile.stateName || '',
+            districtName: profile.districtName || '',
             status: 'Active' as const,
             createdByUid: '',
             createdByEmail: '',
@@ -564,109 +564,124 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
     [profile, tenantAdminUid, canManageDropdowns]
   );
 
+  const orderedLocationDirectory = useMemo(
+    () => sortByEntryOrder(locationDirectory),
+    [locationDirectory]
+  );
+
+  const orderedProjectLocations = useMemo(
+    () => sortByEntryOrder(projectLocations),
+    [projectLocations]
+  );
+
+  const orderedProjects = useMemo(() => sortByEntryOrder(projects), [projects]);
+
+  const orderedOrganizations = useMemo(
+    () => sortByEntryOrder(organizations),
+    [organizations]
+  );
+
   const allStates = useMemo(
     () =>
       dedupeStrings([
-        'Madhya Pradesh',
-        ...organizations.map((o) => o.stateName),
-        ...projects.map((p) => p.stateName),
-        ...locationDirectory.map((l) => l.stateName),
+        ...orderedLocationDirectory.map((l) => l.stateName),
+        ...orderedProjectLocations.map((l) => l.stateName),
+        ...orderedProjects.map((p) => p.stateName),
+        ...orderedOrganizations.map((o) => o.stateName),
         ...dropdownOptions
           .filter((d) => d.fieldKey === 'state_name')
           .map((d) => d.value),
       ]),
-    [organizations, projects, locationDirectory, dropdownOptions]
+    [
+      orderedLocationDirectory,
+      orderedProjectLocations,
+      orderedProjects,
+      orderedOrganizations,
+      dropdownOptions,
+    ]
   );
 
   const allDistricts = useMemo(
     () =>
       dedupeStrings([
-        'Mandla',
-        ...organizations.map((o) => o.districtName),
-        ...projects.map((p) => p.districtName),
-        ...locationDirectory.map((l) => l.districtName),
+        ...orderedLocationDirectory.map((l) => l.districtName),
+        ...orderedProjectLocations.map((l) => l.districtName),
+        ...orderedProjects.map((p) => p.districtName),
+        ...orderedOrganizations.map((o) => o.districtName),
         ...dropdownOptions
           .filter((d) => d.fieldKey === 'district_name')
           .map((d) => d.value),
       ]),
-    [organizations, projects, locationDirectory, dropdownOptions]
+    [
+      orderedLocationDirectory,
+      orderedProjectLocations,
+      orderedProjects,
+      orderedOrganizations,
+      dropdownOptions,
+    ]
   );
 
   const allTehsils = useMemo(
     () =>
       dedupeStrings([
-        'Ghughri',
-        'Mandla',
-        'Bichhiya',
-        'Niwas',
-        'Nainpur',
-        ...projects.map((p) => p.tehsil),
-        ...projectLocations.map((l) => l.tehsil),
-        ...locationDirectory.map((l) => l.tehsilName),
+        ...orderedLocationDirectory.map((l) => l.tehsilName),
+        ...orderedProjectLocations.map((l) => l.tehsil),
+        ...orderedProjects.map((p) => p.tehsil),
         ...dropdownOptions
           .filter((d) => d.fieldKey === 'tehsil_name')
           .map((d) => d.value),
       ]),
-    [projects, projectLocations, locationDirectory, dropdownOptions]
+    [orderedLocationDirectory, orderedProjectLocations, orderedProjects, dropdownOptions]
   );
 
   const allBlocks = useMemo(
     () =>
       dedupeStrings([
-        'Ghughri',
-        'Mandla',
-        'Bichhiya',
-        'Mawai',
-        'Narayanganj',
-        ...projects.map((p) => p.blockName),
-        ...projectLocations.map((l) => l.block),
-        ...locationDirectory.map((l) => l.blockName),
+        ...orderedLocationDirectory.map((l) => l.blockName),
+        ...orderedProjectLocations.map((l) => l.block),
+        ...orderedProjects.map((p) => p.blockName),
         ...dropdownOptions
           .filter((d) => d.fieldKey === 'block_name')
           .map((d) => d.value),
       ]),
-    [projects, projectLocations, locationDirectory, dropdownOptions]
+    [orderedLocationDirectory, orderedProjectLocations, orderedProjects, dropdownOptions]
   );
 
   const allClusters = useMemo(
     () =>
       dedupeStrings([
-        'Cluster-A',
-        'Cluster-B',
-        'Cluster-C',
-        ...projects.map((p) => p.clusterName),
-        ...projectLocations.map((l) => l.cluster),
-        ...locationDirectory.map((l) => l.clusterName),
+        ...orderedLocationDirectory.map((l) => l.clusterName),
+        ...orderedProjectLocations.map((l) => l.cluster),
+        ...orderedProjects.map((p) => p.clusterName),
         ...dropdownOptions
           .filter((d) => d.fieldKey === 'cluster_name')
           .map((d) => d.value),
       ]),
-    [projects, projectLocations, locationDirectory, dropdownOptions]
+    [orderedLocationDirectory, orderedProjectLocations, orderedProjects, dropdownOptions]
   );
 
   const allVillages = useMemo(
     () =>
       dedupeStrings([
-        ...VILLAGES,
-        ...projectLocations.map((l) => l.village),
-        ...locationDirectory.map((l) => l.villageName),
+        ...orderedLocationDirectory.map((l) => l.villageName),
+        ...orderedProjectLocations.map((l) => l.village),
         ...dropdownOptions
           .filter((d) => d.fieldKey === 'village_name')
           .map((d) => d.value),
       ]),
-    [projectLocations, locationDirectory, dropdownOptions]
+    [orderedLocationDirectory, orderedProjectLocations, dropdownOptions]
   );
 
   const allGramPanchayats = useMemo(
     () =>
       dedupeStrings([
-        ...projectLocations.map((l) => l.gramPanchayat),
-        ...locationDirectory.map((l) => l.gramPanchayat),
+        ...orderedLocationDirectory.map((l) => l.gramPanchayat),
+        ...orderedProjectLocations.map((l) => l.gramPanchayat),
         ...dropdownOptions
           .filter((d) => d.fieldKey === 'gram_panchayat')
           .map((d) => d.value),
       ]),
-    [projectLocations, locationDirectory, dropdownOptions]
+    [orderedLocationDirectory, orderedProjectLocations, dropdownOptions]
   );
 
   const value: PortalConfigContextValue = {

@@ -61,8 +61,8 @@ export function getMissingGeoFieldsForUniqueId(geo: BeneficiaryGeoCombinationInp
 }
 
 /**
- * Builds the `STATE-DIST-BLOCK-VILLAGE` prefix when all 4 geo fields are selected.
- * Returns null if any required geo level is missing.
+ * Builds the strict `STATE-DIST-BLOCK-VILLAGE` prefix from all 4 selected levels.
+ * Returns null if State, District, Block, or Village is missing.
  */
 export function buildCombinationUniqueIdPrefix(
   geo: BeneficiaryGeoCombinationInput
@@ -122,7 +122,7 @@ export function computeNextCombinationUniqueId(
 }
 
 /**
- * Validates that a Unique ID strictly matches the State + District + Block + Village + 0001 combination.
+ * Validates that a Unique ID strictly matches the State + District + Block (or GEN) + Village + 0001 combination.
  */
 export function validateBeneficiaryCombinationUniqueId(
   uniqueId: string,

@@ -39,7 +39,6 @@ import {
   type TeamWorkCapabilities,
 } from '../lib/roles';
 import {
-  VILLAGES,
   type OrganizationRecord,
   type ProjectLocation,
   type ProjectRecord,
@@ -180,6 +179,7 @@ export default function ProjectManagement({
     locationDirectory,
     allStates,
     allDistricts,
+    allVillages,
     refreshConfig,
   } = usePortalConfig();
   const canManageOrgs = Boolean(permissions?.canManageOrganizations);
@@ -900,7 +900,7 @@ export default function ProjectManagement({
       !assignedBlock &&
       !assignedCluster &&
       !assignedGramPanchayat
-        ? [...VILLAGES]
+        ? allVillages
         : filteredLocVillages;
     return dedupeInEntryOrder(combined);
   }, [
@@ -909,15 +909,16 @@ export default function ProjectManagement({
     assignedBlock,
     assignedCluster,
     assignedGramPanchayat,
+    allVillages,
   ]);
 
   const allProjectVillageOptions = useMemo(() => {
     const source =
       orderedProjectLocations.length > 0
         ? orderedProjectLocations.map((l) => l.village)
-        : [...VILLAGES];
+        : allVillages;
     return dedupeInEntryOrder(source);
-  }, [orderedProjectLocations]);
+  }, [orderedProjectLocations, allVillages]);
 
   const eligibleProjectManagers = useMemo(() => {
     const effectiveOrg = singleLockedOrgId || projOrgId;

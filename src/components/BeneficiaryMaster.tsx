@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Beneficiary, VillageType } from '../types';
 import { generateId } from '../utils';
 import { useAuth } from '../contexts/AuthContext';
@@ -93,6 +93,12 @@ export default function BeneficiaryMaster({
   const [viewRecord, setViewRecord] = useState<Beneficiary | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const formCardRef = useRef<HTMLDivElement | null>(null);
+
+  const reportFormError = useCallback((message: string) => {
+    setFormError(message);
+    formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, []);
 
   const [geo, setGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
   const [uniqueId, setUniqueId] = useState('');
@@ -215,6 +221,22 @@ export default function BeneficiaryMaster({
     setCategory('');
   };
 
+  const resetFarmerFieldsKeepLocation = () => {
+    setIsEditing(false);
+    setEditId(null);
+    setOriginalEditUniqueId(null);
+    setFormError(null);
+    setUniqueId('');
+    setName('');
+    setFatherHusbandName('');
+    setGender('');
+    setAadhaarNo('');
+    setMobileNo('');
+    setHamletTola('');
+    setHeadOfHH('');
+    setCategory('');
+  };
+
   const handleEdit = (b: Beneficiary) => {
     if (!canEditRecordForProfile(profile, b)) {
       setFormError(
@@ -222,6 +244,7 @@ export default function BeneficiaryMaster({
       );
       return;
     }
+    const recordVillage = (b.village || b.villageName || '').trim();
     setIsEditing(true);
     setEditId(b.id);
     setOriginalEditUniqueId(b.uniqueId);
@@ -237,11 +260,11 @@ export default function BeneficiaryMaster({
       blockName: b.blockName || '',
       clusterName: b.clusterName || b.cluster || '',
       gramPanchayat: b.gramPanchayat || '',
-      villageName: b.village || '',
+      villageName: recordVillage,
     };
 
     const resolvedGeo: ProjectGeoSelection =
-      b.village &&
+      recordVillage &&
       (!b.projectId || !b.organizationId || !b.stateName || !b.districtName || !b.blockName)
         ? applyGeoSelectionChange({
             nodes: buildLinkedGeoNodes({
@@ -262,7 +285,7 @@ export default function BeneficiaryMaster({
               gramPanchayat: initialGeo.gramPanchayat || '',
             },
             field: 'villageName',
-            nextValue: b.village,
+            nextValue: recordVillage,
             allowedVillages:
               profile?.role === 'field_worker' && profile.assignedVillages.length > 0
                 ? profile.assignedVillages
@@ -270,12 +293,15 @@ export default function BeneficiaryMaster({
           })
         : initialGeo;
 
-    setGeo(resolvedGeo);
+    setGeo({
+      ...resolvedGeo,
+      villageName: resolvedGeo.villageName || recordVillage,
+    });
     setUniqueId(b.uniqueId);
     setName(b.name);
     setFatherHusbandName(b.fatherHusbandName);
     setGender(b.gender);
-    setVillage(resolvedGeo.villageName || b.village);
+    setVillage(resolvedGeo.villageName || recordVillage);
     setCluster(resolvedGeo.clusterName || b.cluster);
     setGramPanchayat(resolvedGeo.gramPanchayat || b.gramPanchayat);
     setAadhaarNo(b.aadhaarNo || '');
@@ -313,31 +339,31 @@ export default function BeneficiaryMaster({
         geoForUniqueId
       );
       if (comboError) {
-        setFormError(comboError);
+        reportFormError(comboError);
         return;
       }
     }
 
     if (!name.trim() || !resolvedUniqueId || !resolvedVillage) {
-      setFormError(
+      reportFormError(
         'Please fill in Beneficiary Name with Surname, State/District/Block/Village, and Unique ID.'
       );
       return;
     }
 
     if (!gender) {
-      setFormError('Please select Gender.');
+      reportFormError('Please select Gender.');
       return;
     }
 
     const cleanAadhaar = aadhaarNo.trim();
     if (cleanAadhaar && !/^\d{12}$/.test(cleanAadhaar)) {
-      setFormError('Aadhaar Number must be exactly 12 digits.');
+      reportFormError('Aadhaar Number must be exactly 12 digits.');
       return;
     }
 
     if (duplicateAadhaarMatch) {
-      setFormError(
+      reportFormError(
         `Duplicate Beneficiary: Aadhaar Number ${cleanAadhaar} is already registered to ${duplicateAadhaarMatch.name} (ID #${duplicateAadhaarMatch.uniqueId}${duplicateAadhaarMatch.village ? `, Village: ${duplicateAadhaarMatch.village}` : ''}).`
       );
       return;
@@ -345,12 +371,12 @@ export default function BeneficiaryMaster({
 
     const cleanMobile = mobileNo.trim();
     if (cleanMobile && !/^\d{10}$/.test(cleanMobile)) {
-      setFormError('Mobile Number must be exactly 10 digits.');
+      reportFormError('Mobile Number must be exactly 10 digits.');
       return;
     }
 
     if (duplicateUniqueIdMatch) {
-      setFormError(
+      reportFormError(
         `A beneficiary with Unique ID ${resolvedUniqueId} already exists (${duplicateUniqueIdMatch.name}).`
       );
       return;
@@ -394,14 +420,18 @@ export default function BeneficiaryMaster({
         ? await onUpdate(beneficiaryData)
         : await onAdd(beneficiaryData);
       if (result !== false) {
-        resetForm();
+        if (isEditing) {
+          resetForm();
+        } else {
+          resetFarmerFieldsKeepLocation();
+        }
       } else {
-        setFormError(
+        reportFormError(
           'Beneficiary entry could not be saved. Please check the alert banner above for permission or validation details.'
         );
       }
     } catch (err: unknown) {
-      setFormError(
+      reportFormError(
         err instanceof Error ? err.message : 'Unable to save beneficiary entry.'
       );
     } finally {
@@ -419,7 +449,9 @@ export default function BeneficiaryMaster({
       (b.mobileNo && b.mobileNo.includes(searchTerm)) ||
       (b.aadhaarNo && b.aadhaarNo.includes(searchTerm));
 
-    const matchesVillage = villageFilter === 'All' || b.village === villageFilter;
+    const rowVillage = (b.village || b.villageName || '').trim().toLowerCase();
+    const matchesVillage =
+      villageFilter === 'All' || rowVillage === villageFilter.trim().toLowerCase();
     const matchesGender = genderFilter === 'All' || b.gender === genderFilter;
 
     return matchesSearch && matchesVillage && matchesGender;
@@ -428,7 +460,10 @@ export default function BeneficiaryMaster({
   const filterVillages = useMemo(
     () =>
       Array.from(
-        new Set([...allVillages, ...beneficiaries.map((b) => b.village).filter(Boolean)])
+        new Set([
+          ...allVillages,
+          ...beneficiaries.map((b) => (b.village || b.villageName || '').trim()).filter(Boolean),
+        ])
       ),
     [allVillages, beneficiaries]
   );
@@ -438,6 +473,7 @@ export default function BeneficiaryMaster({
       {/* Left Column: Register / Edit Form */}
       {!hideEntryForm && (
         <div
+          ref={formCardRef}
           className={`${
             hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5'
           } bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}
@@ -479,8 +515,18 @@ export default function BeneficiaryMaster({
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <ProjectGeoLinkSelector value={geo} onChange={handleGeoChange} compact />
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            <ProjectGeoLinkSelector
+              value={geo}
+              onChange={handleGeoChange}
+              compact
+              requiredFields={{
+                stateName: true,
+                districtName: true,
+                blockName: true,
+                villageName: true,
+              }}
+            />
 
             <div>
               <div className="flex items-center justify-between gap-2 mb-1">
@@ -718,7 +764,14 @@ export default function BeneficiaryMaster({
               </div>
             </div>
 
-            <div className="pt-4 flex gap-3">
+            {formError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{formError}</span>
+              </div>
+            )}
+
+            <div className="pt-2 flex gap-3">
               {isEditing && (
                 <button
                   type="button"
@@ -863,7 +916,7 @@ export default function BeneficiaryMaster({
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-400 pt-1">
                       <span className="flex items-center gap-1">
                         <MapPin className="w-3 h-3 text-emerald-600" />
-                        Village: <span className="font-semibold text-gray-600">{b.village}</span>
+                        Village: <span className="font-semibold text-gray-600">{b.village || b.villageName || '—'}</span>
                       </span>
                       {b.projectName && (
                         <span className="text-blue-700 font-medium">
@@ -942,7 +995,7 @@ export default function BeneficiaryMaster({
       <RecordDetailModal
         isOpen={Boolean(viewRecord)}
         title={viewRecord ? `Beneficiary: ${viewRecord.name}` : ''}
-        subtitle={viewRecord ? `Unique ID #${viewRecord.uniqueId} · ${viewRecord.village}` : ''}
+        subtitle={viewRecord ? `Unique ID #${viewRecord.uniqueId} · ${viewRecord.village || viewRecord.villageName || ''}` : ''}
         record={viewRecord}
         onClose={() => setViewRecord(null)}
         onEdit={

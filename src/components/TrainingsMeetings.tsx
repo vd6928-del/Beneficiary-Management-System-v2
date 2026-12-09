@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Form2TrainingMeeting, Beneficiary, VILLAGES, VillageType } from '../types';
+import { Form2TrainingMeeting, Beneficiary, VillageType } from '../types';
 import { generateId } from '../utils';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
 import {
@@ -421,7 +421,7 @@ export default function TrainingsMeetings({
                 label="Village"
                 value={village}
                 onChange={setVillage}
-                defaultOptions={allVillages.length ? allVillages : VILLAGES}
+                defaultOptions={allVillages}
                 required
                 accentRingClass="focus:ring-indigo-500"
               />
