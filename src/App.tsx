@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Beneficiary,
   Form1CRAActivity,
@@ -51,6 +51,14 @@ import { listCustomFormsWithCounts, subscribeCustomForms } from './db/customForm
 import { listProjectsBundle } from './db/projects';
 import { recordAuditLog, resolveTenantAdminUid } from './db/users';
 import { formatFirestoreUserMessage } from './services/firestoreForms';
+import {
+  createBeneficiaryViaApi,
+  deleteBeneficiaryViaApi,
+  fetchBeneficiariesFromApi,
+  getBackendCapabilities,
+  syncBackendAuth,
+  updateBeneficiaryViaApi,
+} from './services/beneficiaryApi';
 import {
   buildFullFirestoreBackup,
   detectUnsyncedLocalStorageEntries,
@@ -288,6 +296,7 @@ export default function App() {
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [moduleErrors, setModuleErrors] = useState<Partial<Record<ModuleKey, string>>>({});
+  const sqlBeneficiariesRef = useRef<boolean>(false);
   const [savingRecord, setSavingRecord] = useState<boolean>(false);
   const [backingUp, setBackingUp] = useState<boolean>(false);
   const [localScan, setLocalScan] = useState<LocalStorageScanResult | null>(null);
@@ -468,7 +477,9 @@ export default function App() {
   }, [toast]);
 
   const applyServerPayload = useCallback((data: any) => {
-    setBeneficiaries(Array.isArray(data?.beneficiaries) ? data.beneficiaries : []);
+    if (!sqlBeneficiariesRef.current) {
+      setBeneficiaries(Array.isArray(data?.beneficiaries) ? data.beneficiaries : []);
+    }
     setActivities(Array.isArray(data?.activities) ? data.activities : []);
     setTrainings(Array.isArray(data?.trainings) ? data.trainings : []);
     setNutritionLogs(Array.isArray(data?.nutritionLogs) ? data.nutritionLogs : []);
@@ -484,16 +495,42 @@ export default function App() {
     setCropCuttingLogs(Array.isArray(data?.cropCuttingLogs) ? data.cropCuttingLogs : []);
   }, []);
 
+  const loadSqlBeneficiaries = useCallback(async () => {
+    try {
+      const caps = await getBackendCapabilities();
+      if (!caps.sqlConnected) {
+        sqlBeneficiariesRef.current = false;
+        return;
+      }
+      await syncBackendAuth();
+      const sqlRows = await fetchBeneficiariesFromApi();
+      sqlBeneficiariesRef.current = true;
+      setBeneficiaries(sqlRows);
+      setModuleErrors((prev) => {
+        if (!prev.beneficiaries) return prev;
+        const copy = { ...prev };
+        delete copy.beneficiaries;
+        return copy;
+      });
+    } catch (err) {
+      console.error('Failed to load beneficiaries from backend SQL service:', err);
+    }
+  }, []);
+
   const loadMasterData = useCallback(async () => {
     if (!profile) return;
     setDataLoading(true);
     setDataError(null);
     try {
-      const data = await getAllModuleDataForUser(profile);
+      const [data] = await Promise.all([
+        getAllModuleDataForUser(profile),
+        loadSqlBeneficiaries(),
+      ]);
       applyServerPayload(data);
       const nextErrors: Partial<Record<ModuleKey, string>> = {};
       if (data._errors) {
         for (const [mod, err] of Object.entries(data._errors)) {
+          if (mod === 'beneficiaries' && sqlBeneficiariesRef.current) continue;
           nextErrors[mod as ModuleKey] = formatFirestoreUserMessage(
             err,
             'Unable to load records from Firestore right now.'
@@ -502,17 +539,17 @@ export default function App() {
       }
       setModuleErrors(nextErrors);
     } catch (err: unknown) {
-      console.error('Failed to fetch records from Firestore:', err);
+      console.error('Failed to fetch records:', err);
       const msg = formatFirestoreUserMessage(
         err,
-        'Unable to load records from Firestore right now. Please retry.'
+        'Unable to load records right now. Please retry.'
       );
       setDataError(msg);
       showNotice('error', msg);
     } finally {
       setDataLoading(false);
     }
-  }, [profile, applyServerPayload, showNotice]);
+  }, [profile, applyServerPayload, loadSqlBeneficiaries, showNotice]);
 
   const loadSidebarTempForms = useCallback(async () => {
     if (!profile) {
@@ -572,6 +609,7 @@ export default function App() {
 
   useEffect(() => {
     if (!profile) {
+      sqlBeneficiariesRef.current = false;
       applyServerPayload({});
       setSidebarTempForms([]);
       setProjects([]);
@@ -582,12 +620,16 @@ export default function App() {
     }
 
     void loadProjectsAndLocations();
+    void loadSqlBeneficiaries();
 
     setDataLoading(true);
     setDataError(null);
     setModuleErrors({});
 
     const handleModuleUpdate = (mod: ModuleKey, records: any[]) => {
+      if (mod === 'beneficiaries' && sqlBeneficiariesRef.current) {
+        return;
+      }
       setModuleErrors((prev) => {
         if (!prev[mod]) return prev;
         const copy = { ...prev };
@@ -688,7 +730,15 @@ export default function App() {
       unsubModules();
       unsubTempForms();
     };
-  }, [profile, userAssignedOrganizationIds, userAssignedProjectIds, tenantAdminUid, applyServerPayload, loadProjectsAndLocations]);
+  }, [
+    profile,
+    userAssignedOrganizationIds,
+    userAssignedProjectIds,
+    tenantAdminUid,
+    applyServerPayload,
+    loadProjectsAndLocations,
+    loadSqlBeneficiaries,
+  ]);
 
   // Strict Organization & Project Isolation Context: keeps every organization and project's records completely separate
   const orgMatchCtx = useMemo(
@@ -1090,10 +1140,15 @@ export default function App() {
     ) => {
       if (!profile) return;
       try {
+        if (module === 'beneficiaries' && sqlBeneficiariesRef.current) {
+          const sqlRows = await fetchBeneficiariesFromApi();
+          setter(sqlRows as unknown as T[]);
+          return;
+        }
         const freshList = await fetchModuleRecords(module, profile);
         setter(freshList as T[]);
       } catch (err) {
-        console.error(`Background Firestore refresh failed for ${module}:`, err);
+        console.error(`Background refresh failed for ${module}:`, err);
       }
     },
     [profile]
@@ -1240,7 +1295,18 @@ export default function App() {
       const scopedPayload = enrichRecordWithOrganization(
         item as unknown as Record<string, unknown>
       );
-      const created = await createModuleRecord(module, scopedPayload, profile);
+      const useSqlBackend =
+        module === 'beneficiaries' &&
+        (sqlBeneficiariesRef.current || (await getBackendCapabilities()).sqlConnected);
+
+      if (useSqlBackend) {
+        sqlBeneficiariesRef.current = true;
+      }
+
+      const created = useSqlBackend
+        ? await createBeneficiaryViaApi(scopedPayload as unknown as Beneficiary)
+        : await createModuleRecord(module, scopedPayload, profile);
+
       setter((prev) => {
         const filtered = prev.filter((row) => row.id !== (created as any).id);
         return [created as unknown as T, ...filtered];
@@ -1264,10 +1330,16 @@ export default function App() {
           (created as any).organizationName ? ` [${(created as any).organizationName}]` : ''
         }`,
       });
-      showNotice('success', 'Record saved to Cloud Firestore.');
+      showNotice(
+        'success',
+        useSqlBackend ? 'Beneficiary record saved.' : 'Record saved to Cloud Firestore.'
+      );
       return true;
     } catch (err: unknown) {
-      const userMsg = formatFirestoreUserMessage(err, 'Could not save entry.');
+      const userMsg =
+        module === 'beneficiaries' && sqlBeneficiariesRef.current && err instanceof Error
+          ? err.message
+          : formatFirestoreUserMessage(err, 'Could not save entry.');
       showNotice('error', userMsg);
       if (throwOnError) {
         throw new Error(userMsg);
@@ -1316,7 +1388,18 @@ export default function App() {
       const scopedPayload = enrichRecordWithOrganization(
         updated as unknown as Record<string, unknown>
       );
-      const saved = await updateModuleRecord(module, updated.id, scopedPayload, profile);
+      const useSqlBackend =
+        module === 'beneficiaries' &&
+        (sqlBeneficiariesRef.current || (await getBackendCapabilities()).sqlConnected);
+
+      if (useSqlBackend) {
+        sqlBeneficiariesRef.current = true;
+      }
+
+      const saved = useSqlBackend
+        ? await updateBeneficiaryViaApi(scopedPayload as unknown as Beneficiary)
+        : await updateModuleRecord(module, updated.id, scopedPayload, profile);
+
       setter((prev) =>
         prev.map((row) => (row.id === updated.id ? (saved as unknown as T) : row))
       );
@@ -1338,13 +1421,19 @@ export default function App() {
         village: String((saved as any).village || '') || null,
         summary: `Updated ${module} entry (${updated.id})`,
       });
-      showNotice('success', 'Record updated in Cloud Firestore.');
+      showNotice(
+        'success',
+        useSqlBackend ? 'Beneficiary record updated.' : 'Record updated in Cloud Firestore.'
+      );
       return true;
     } catch (err: unknown) {
-      const userMsg = formatFirestoreUserMessage(
-        err,
-        'You do not have permission to update this entry.'
-      );
+      const userMsg =
+        module === 'beneficiaries' && sqlBeneficiariesRef.current && err instanceof Error
+          ? err.message
+          : formatFirestoreUserMessage(
+              err,
+              'You do not have permission to update this entry.'
+            );
       showNotice('error', userMsg);
       if (throwOnError) {
         throw new Error(userMsg);
@@ -1372,10 +1461,19 @@ export default function App() {
     }
     setSavingRecord(true);
     try {
-      const deleted = await deleteModuleRecord(module, id, profile);
-      if (!deleted) {
-        showNotice('error', 'Record not found.');
-        return;
+      const useSqlBackend =
+        module === 'beneficiaries' &&
+        (sqlBeneficiariesRef.current || (await getBackendCapabilities()).sqlConnected);
+
+      if (useSqlBackend) {
+        sqlBeneficiariesRef.current = true;
+        await deleteBeneficiaryViaApi(id);
+      } else {
+        const deleted = await deleteModuleRecord(module, id, profile);
+        if (!deleted) {
+          showNotice('error', 'Record not found.');
+          return;
+        }
       }
       setter((prev) => prev.filter((row) => row.id !== id));
       void refreshSingleModule(module, setter);
@@ -1390,15 +1488,19 @@ export default function App() {
         resourceId: id,
         summary: `Deleted ${module} entry (${id})`,
       });
-      showNotice('success', 'Record deleted from Cloud Firestore.');
-    } catch (err: unknown) {
       showNotice(
-        'error',
-        formatFirestoreUserMessage(
-          err,
-          'You do not have permission to delete this entry.'
-        )
+        'success',
+        useSqlBackend ? 'Beneficiary record deleted.' : 'Record deleted from Cloud Firestore.'
       );
+    } catch (err: unknown) {
+      const userMsg =
+        module === 'beneficiaries' && sqlBeneficiariesRef.current && err instanceof Error
+          ? err.message
+          : formatFirestoreUserMessage(
+              err,
+              'You do not have permission to delete this entry.'
+            );
+      showNotice('error', userMsg);
     } finally {
       setSavingRecord(false);
     }

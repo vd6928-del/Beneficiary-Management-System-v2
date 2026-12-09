@@ -14,6 +14,7 @@ interface RecordDetailModalProps {
   onClose: () => void;
   onEdit?: () => void;
   canEdit?: boolean;
+  extraContent?: React.ReactNode;
 }
 
 const HIDDEN_KEYS = new Set([
@@ -124,6 +125,7 @@ export default function RecordDetailModal({
   onClose,
   onEdit,
   canEdit = true,
+  extraContent,
 }: RecordDetailModalProps) {
   if (!isOpen || !record) return null;
 
@@ -195,6 +197,7 @@ export default function RecordDetailModal({
               </div>
             ))}
           </div>
+          {extraContent}
         </div>
 
         {/* Footer */}

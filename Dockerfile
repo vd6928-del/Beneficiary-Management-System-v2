@@ -1,17 +1,18 @@
 # Multi-stage production Dockerfile for Google Cloud Run / Cloud Build
-# Pure Firebase Auth + Cloud Firestore runtime (zero SQL secrets required)
+# Runtime: Google Cloud SQL PostgreSQL (pg) + Google Cloud Storage + Firebase Auth
+# All SQL & Storage settings are injected via runtime environment variables / Secret Manager (no hardcoded secrets).
 FROM node:22-slim AS builder
 
 WORKDIR /app
 
-# Install dependencies (works whether package-lock.json is in sync or updated)
+# Install dependencies (including build toolchain for Vite frontend & esbuild server bundle)
 COPY package.json package-lock.json* ./
 RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund
 
 # Copy application source
 COPY . .
 
-# Optional build-time Firebase client config overrides (public client identifiers only)
+# Optional build-time Firebase client config overrides (public client identifiers only; no backend secrets)
 ARG VITE_APP_OWNER_EMAIL=""
 ARG VITE_FIREBASE_API_KEY=""
 ARG VITE_FIREBASE_AUTH_DOMAIN=""
@@ -30,7 +31,7 @@ ENV VITE_APP_OWNER_EMAIL=${VITE_APP_OWNER_EMAIL} \
     VITE_FIREBASE_MESSAGING_SENDER_ID=${VITE_FIREBASE_MESSAGING_SENDER_ID} \
     VITE_FIREBASE_APP_ID=${VITE_FIREBASE_APP_ID}
 
-# Build Vite frontend (dist/) and bundle Express static server (dist/server.cjs)
+# Build Vite frontend (dist/) and bundle Express backend (dist/server.cjs)
 RUN npm run build
 
 # Production runtime image
@@ -41,7 +42,7 @@ WORKDIR /app
 ENV NODE_ENV=production \
     PORT=8080
 
-# Install production runtime dependencies only
+# Install production runtime dependencies only (pg, express, @google-cloud/storage, firebase-admin, drizzle-orm)
 COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev --no-audit --no-fund || npm install --omit=dev --no-audit --no-fund
 

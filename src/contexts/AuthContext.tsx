@@ -41,6 +41,7 @@ import {
   type RoleMetadata,
   type RolePermissions,
 } from '../lib/roles';
+import { syncBackendAuth } from '../services/beneficiaryApi';
 import type { AccountMode, RoleInvitation, UserProfile } from '../types';
 
 export interface RegistrationInput {
@@ -217,6 +218,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setPendingRoleChoice(null);
         setProfile(finalProfile);
         setIsAppOwner(isAppOwnerUser(finalProfile));
+        void syncBackendAuth().catch(() => undefined);
         return;
       }
 
@@ -236,6 +238,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPendingRoleChoice(null);
       setProfile(createdAdmin);
       setIsAppOwner(isAppOwnerUser(createdAdmin));
+      void syncBackendAuth().catch(() => undefined);
     } catch (err: unknown) {
       freshAuthActionRef.current = null;
       console.error('Failed to load user profile from Firestore:', err);
@@ -365,6 +368,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPendingRoleChoice(null);
       setProfile(updated);
       setIsAppOwner(isAppOwnerUser(updated));
+      void syncBackendAuth().catch(() => undefined);
     } catch (err: unknown) {
       console.error('Failed to activate assigned role:', err);
       setAuthError(
@@ -418,6 +422,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setProfile(updated);
         setIsAppOwner(isAppOwnerUser(updated));
         void backfillLegacyTenantOwnership(updated);
+        void syncBackendAuth().catch(() => undefined);
       } catch (err: unknown) {
         console.error('Failed to create/activate own Admin account:', err);
         setAuthError(
@@ -453,6 +458,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setProfile(updated);
           setIsAppOwner(isAppOwnerUser(updated));
           void backfillLegacyTenantOwnership(updated);
+          void syncBackendAuth().catch(() => undefined);
           return;
         }
 
@@ -475,6 +481,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
         setProfile(updated);
         setIsAppOwner(isAppOwnerUser(updated));
+        void syncBackendAuth().catch(() => undefined);
       } catch (err: unknown) {
         console.error('Failed to switch account mode:', err);
         setAuthError(

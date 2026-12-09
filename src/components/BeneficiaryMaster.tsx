@@ -23,6 +23,7 @@ import {
   type ProjectGeoSelection,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
+import BeneficiaryDocumentsPanel from './BeneficiaryDocumentsPanel';
 import {
   UserPlus,
   Search,
@@ -399,7 +400,7 @@ export default function BeneficiaryMaster({
         resetForm();
       } else {
         setFormError(
-          'Beneficiary entry could not be saved. Please check the alert banner above for Firestore permission or validation details.'
+          'Beneficiary entry could not be saved. Please check the alert banner above for permission or validation details.'
         );
       }
     } catch (err: unknown) {
@@ -842,6 +843,13 @@ export default function BeneficiaryMaster({
               </button>
             </div>
           </form>
+
+          {isEditing && editId && (
+            <BeneficiaryDocumentsPanel
+              beneficiaryId={editId}
+              canModify={true}
+            />
+          )}
         </div>
       )}
 
@@ -1044,6 +1052,14 @@ export default function BeneficiaryMaster({
                 handleEdit(viewRecord);
               }
             : undefined
+        }
+        extraContent={
+          viewRecord ? (
+            <BeneficiaryDocumentsPanel
+              beneficiaryId={viewRecord.id}
+              canModify={canEditRecordForProfile(profile, viewRecord)}
+            />
+          ) : undefined
         }
       />
     </div>
