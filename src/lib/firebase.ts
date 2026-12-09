@@ -5,7 +5,6 @@
 
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const resolvedFirebaseConfig = {
@@ -22,117 +21,38 @@ const resolvedFirebaseConfig = {
 
 export const app = getApps().length ? getApp() : initializeApp(resolvedFirebaseConfig);
 
-// Connect directly to the Firebase Cloud Firestore (default) database
-export const db = getFirestore(app);
-
+// Firebase is used solely for Authentication; all application data lives on Cloud SQL PostgreSQL.
 export const auth = getAuth(app);
 export const googleAuthProvider = new GoogleAuthProvider();
 googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
 
-export enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-export interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  };
-}
-
-export function handleFirestoreError(
+export function formatApiUserMessage(
   error: unknown,
-  operationType: OperationType,
-  path: string | null
-): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
-    },
-    operationType,
-    path,
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
-}
-
-export function formatFirestoreUserMessage(
-  error: unknown,
-  fallback = 'Unable to complete the Firestore operation. Please try again.'
+  fallback = 'Unable to complete the server request. Please try again.'
 ): string {
   const rawMessage =
     error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   if (!rawMessage) return fallback;
 
-  let extracted = rawMessage;
-  if (rawMessage.startsWith('{') && rawMessage.includes('"operationType"')) {
-    try {
-      const parsed = JSON.parse(rawMessage) as Partial<FirestoreErrorInfo>;
-      if (typeof parsed.error === 'string' && parsed.error.trim()) {
-        extracted = parsed.error.trim();
-      }
-    } catch {
-      // Fall back to rawMessage
-    }
-  }
+  const trimmed = rawMessage.trim();
+  const lower = trimmed.toLowerCase();
 
-  const lower = extracted.toLowerCase();
-  if (
-    lower.includes('missing or insufficient permissions') ||
-    lower.includes('permission_denied') ||
-    lower.includes('permission-denied')
-  ) {
-    return 'Permission denied by Firestore security rules. Please verify your account role or deploy firestore.rules to your (default) database.';
+  if (lower === 'last_admin_guard') {
+    return 'At least one active Admin account must remain in the system.';
   }
   if (
-    lower.includes('the client is offline') ||
-    lower.includes('unavailable') ||
-    lower.includes('network')
+    lower.includes('unauthorized') ||
+    lower.includes('missing bearer token') ||
+    lower.includes('invalid or expired token')
   ) {
-    return 'Unable to reach Firebase Cloud Firestore. Check your internet connection and try again.';
+    return 'Your login session has expired. Please sign in again.';
   }
-  if (lower.includes('quota exceeded') || lower.includes('resource-exhausted')) {
-    return 'Firestore quota limit reached. Please try again later.';
+  if (
+    lower.includes('unable to reach the backend api') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror')
+  ) {
+    return 'Unable to reach the Cloud SQL backend API. Check your internet connection and try again.';
   }
-  if (lower.includes('database') && lower.includes('does not exist')) {
-    return 'The Cloud Firestore (default) database has not been created in this Firebase project yet.';
-  }
-  return extracted || fallback;
+  return trimmed || fallback;
 }
-
-async function testConnection() {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
-
-void testConnection();

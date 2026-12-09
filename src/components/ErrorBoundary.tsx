@@ -28,7 +28,7 @@ export class ErrorBoundary extends React.Component<
       const parsed = JSON.parse(readable);
       if (parsed && typeof parsed.error === 'string') {
         readable = parsed.error.includes('Missing or insufficient permissions')
-          ? 'Access denied by Firestore security rules. Please verify your role permissions or sign in again.'
+          ? 'Access denied. Please verify your role permissions or sign in again.'
           : parsed.error;
       }
     } catch {

@@ -44,7 +44,7 @@ import {
 } from '../data/indiaLocations';
 import { DropdownManagerButton } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
-import { formatFirestoreUserMessage } from '../services/firestoreForms';
+import { formatApiUserMessage } from '../lib/firebase';
 import { sortByEntryOrder } from '../lib/geoHierarchy';
 
 interface LocationDirectoryProps {
@@ -878,7 +878,7 @@ export default function LocationDirectory({
       } catch (err: unknown) {
         setNotice({
           type: 'error',
-          message: formatFirestoreUserMessage(
+          message: formatApiUserMessage(
             err,
             'Could not update Location Directory entry right now.'
           ),
@@ -971,7 +971,7 @@ export default function LocationDirectory({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        message: formatFirestoreUserMessage(
+        message: formatApiUserMessage(
           err,
           'Could not save Location Directory entries right now.'
         ),
@@ -1035,7 +1035,7 @@ export default function LocationDirectory({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        message: formatFirestoreUserMessage(
+        message: formatApiUserMessage(
           err,
           'You do not have permission to delete this location record.'
         ),

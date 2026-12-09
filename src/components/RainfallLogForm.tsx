@@ -2107,7 +2107,7 @@ export default function RainfallLogForm({
                   {/* Save Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                     <div className="text-xs text-slate-500">
-                      Saving writes directly to Cloud Firestore under{' '}
+                      Saving writes directly to Cloud Database under{' '}
                       <span className="font-semibold text-slate-700">
                         {village} · {monthName} {year}
                       </span>

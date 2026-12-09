@@ -27,7 +27,75 @@ import {
   serializeBeneficiaryRow,
   updateBeneficiaryForActor,
 } from './src/db/beneficiariesSql.ts';
-import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import {
+  activateAssignedRoleSql,
+  activateOwnAdminSql,
+  backfillLegacyTenantOwnershipSql,
+  deleteRoleInvitationSql,
+  getAuthSessionSql,
+  inviteOrUpdateUserRoleSql,
+  listAuditLogsForActorSql,
+  listInvitationsForActorSql,
+  listUsersForActorSql,
+  recordAuditLogSql,
+  removeProjectFromUserAssignmentSql,
+  syncProjectAssignmentToUserSql,
+  touchUserLoginSql,
+  updateUserSecurityProfileSql,
+} from './src/db/adminSql.ts';
+import {
+  addDropdownOptionSql,
+  addProjectLocationsBatchSql,
+  addProjectLocationSql,
+  addProjectTeamMemberSql,
+  archiveCustomFormSql,
+  bulkCreateCustomFormSubmissionsSql,
+  createCustomFormSql,
+  createCustomFormSubmissionSql,
+  createLocationDirectoryBatchSql,
+  createLocationDirectorySql,
+  createOrganizationSql,
+  createProjectSql,
+  deleteCustomFormSql,
+  deleteCustomFormSubmissionSql,
+  deleteDropdownOptionSql,
+  deleteLocationDirectorySql,
+  deleteOrganizationSql,
+  deleteProjectLocationSql,
+  deleteProjectSql,
+  deleteProjectTeamMemberSql,
+  getCustomFormByIdSql,
+  listCustomFormsWithCountsSql,
+  listCustomFormSubmissionsSql,
+  listDropdownOptionsSql,
+  listLocationDirectorySql,
+  listOrganizationsSql,
+  listProjectLocationsSql,
+  listProjectsBundleSql,
+  listProjectTeamSql,
+  restoreCustomFormSql,
+  syncUserAssignmentToProjectTeamsSql,
+  updateCustomFormSql,
+  updateLocationDirectorySql,
+  updateOrganizationSql,
+  updateProjectLocationSql,
+  updateProjectSql,
+  updateProjectTeamMemberSql,
+} from './src/db/portalSql.ts';
+import {
+  createModuleRecordSql,
+  deleteModuleRecordSql,
+  isValidAnyModule,
+  listAllModulesForActorSql,
+  listModuleRecordsSql,
+  seedAllModulesSql,
+  updateModuleRecordSql,
+} from './src/db/formsSql.ts';
+import {
+  requireAuth,
+  requireFirebaseUser,
+  type AuthRequest,
+} from './src/middleware/auth.ts';
 import {
   deletePrivateDocumentObject,
   isAllowedDocumentMimeType,
@@ -38,6 +106,7 @@ import {
   sanitizeUploadFilename,
   uploadPrivateDocumentObject,
 } from './src/services/gcsStorage.ts';
+import type { ModuleKey } from './src/types.ts';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -49,6 +118,76 @@ const ALLOWED_DOCUMENT_TYPES = new Set([
   'supporting_document',
 ]);
 
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://beneficiary-management-system-v2-git-33141225126.asia-southeast1.run.app',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+];
+
+const AISTUDIO_ORIGIN_PATTERN =
+  /^https:\/\/ais-(dev|pre)-[a-z0-9-]+(\.[a-z0-9-]+)+\.run\.app$/i;
+
+function buildConfiguredOriginsSet(): Set<string> {
+  const out = new Set<string>(DEFAULT_ALLOWED_ORIGINS);
+  const envLists = [
+    process.env.CORS_ALLOWED_ORIGINS,
+    process.env.CORS_ALLOWED_ORIGIN,
+    process.env.APP_URL,
+  ];
+  for (const rawList of envLists) {
+    if (!rawList) continue;
+    for (const entry of rawList.split(',')) {
+      const clean = entry.trim().replace(/\/+$/, '');
+      if (!clean || clean === '*') continue;
+      if (/^https?:\/\//i.test(clean)) {
+        out.add(clean);
+      }
+    }
+  }
+  return out;
+}
+
+const CONFIGURED_ALLOWED_ORIGINS = buildConfiguredOriginsSet();
+
+function resolveAllowedOrigin(req: Request): string | null {
+  const originHeader = req.headers.origin;
+  if (!originHeader || typeof originHeader !== 'string') {
+    return null;
+  }
+  const normalized = originHeader.trim().replace(/\/+$/, '');
+  if (CONFIGURED_ALLOWED_ORIGINS.has(normalized)) {
+    return normalized;
+  }
+  if (AISTUDIO_ORIGIN_PATTERN.test(normalized)) {
+    return normalized;
+  }
+  const host = req.get('x-forwarded-host') || req.get('host');
+  if (host) {
+    const cleanHost = host.split(',')[0].trim();
+    if (normalized === `https://${cleanHost}` || normalized === `http://${cleanHost}`) {
+      return normalized;
+    }
+  }
+  return null;
+}
+
+function getBodyObject(req: Request): Record<string, unknown> {
+  return req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+    ? (req.body as Record<string, unknown>)
+    : {};
+}
+
+function parseCsvQuery(val: unknown): string[] | null {
+  if (typeof val !== 'string' || !val.trim()) return null;
+  const list = val
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return list.length > 0 ? list : null;
+}
+
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use((_req, res, next) => {
@@ -57,12 +196,35 @@ app.use((_req, res, next) => {
   next();
 });
 
+app.use('/api', (req, res, next) => {
+  res.setHeader('Vary', 'Origin');
+  const allowedOrigin = resolveAllowedOrigin(req);
+  if (allowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Accept');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    res.setHeader('Access-Control-Max-Age', '86400');
+  }
+  if (req.method === 'OPTIONS') {
+    if (req.headers.origin && !allowedOrigin) {
+      res.status(403).json({ error: 'Origin not allowed by CORS policy.' });
+      return;
+    }
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
 app.use(express.json({ limit: '16mb' }));
 
 // Handle malformed JSON or oversized upload bodies cleanly
 app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
   if (err?.type === 'entity.too.large') {
-    res.status(413).json({ error: 'Request payload exceeds maximum allowed size (10 MB file limit).' });
+    res
+      .status(413)
+      .json({ error: 'Request payload exceeds maximum allowed size (10 MB file limit).' });
     return;
   }
   if (err instanceof SyntaxError && 'body' in err) {
@@ -144,10 +306,711 @@ app.get('/api/health', async (_req, res) => {
   });
 });
 
-// Sync verified Firebase user profile & permissions in Cloud SQL users table
+// ======================= AUTH & SESSION ROUTES =======================
+
+app.get('/api/auth/session', requireFirebaseUser, async (req: AuthRequest, res: Response) => {
+  try {
+    const preferredOwnerUid =
+      typeof req.query.ownerAdminUid === 'string' ? req.query.ownerAdminUid : undefined;
+    const session = await getAuthSessionSql(req.user!, preferredOwnerUid);
+    res.json(session);
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to check user session.');
+  }
+});
+
 app.post('/api/auth/sync', requireAuth, (req: AuthRequest, res: Response) => {
   res.json({ actor: req.actor });
 });
+
+app.post('/api/auth/touch-login', requireFirebaseUser, async (req: AuthRequest, res: Response) => {
+  try {
+    const profile = await touchUserLoginSql(req.user!, getBodyObject(req));
+    res.json({ profile });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to update login session.');
+  }
+});
+
+app.post(
+  '/api/auth/activate-own-admin',
+  requireFirebaseUser,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const profile = await activateOwnAdminSql(req.user!, getBodyObject(req));
+      res.json({ profile });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to activate own Admin account.');
+    }
+  }
+);
+
+app.post(
+  '/api/auth/activate-assigned-role',
+  requireFirebaseUser,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const profile = await activateAssignedRoleSql(req.user!, getBodyObject(req));
+      res.json({ profile });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to activate assigned role.');
+    }
+  }
+);
+
+app.post('/api/auth/backfill-legacy', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const updated = await backfillLegacyTenantOwnershipSql(req.actor!);
+    res.json({ updated });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to migrate legacy tenant records.');
+  }
+});
+
+// ======================= USERS, INVITATIONS & AUDIT LOGS =======================
+
+app.get('/api/users', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const usersList = await listUsersForActorSql(req.actor!);
+    res.json({ users: usersList });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load users.');
+  }
+});
+
+app.patch('/api/users/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const updated = await updateUserSecurityProfileSql(
+      req.actor!,
+      req.params.id,
+      getBodyObject(req)
+    );
+    res.json({ user: updated });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to update user permissions.');
+  }
+});
+
+app.post('/api/users/sync-project', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const result = await syncProjectAssignmentToUserSql(req.actor!, getBodyObject(req));
+    res.json(result);
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to sync project assignment to user.');
+  }
+});
+
+app.post('/api/users/remove-project', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const changed = await removeProjectFromUserAssignmentSql(req.actor!, getBodyObject(req));
+    res.json({ changed });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to remove project from user assignment.');
+  }
+});
+
+app.get('/api/invitations', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const invitations = await listInvitationsForActorSql(req.actor!);
+    res.json({ invitations });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load role invitations.');
+  }
+});
+
+app.post('/api/invitations', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const result = await inviteOrUpdateUserRoleSql(req.actor!, getBodyObject(req));
+    res.status(result.kind === 'invitation_saved' ? 201 : 200).json(result);
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to save user role invitation.');
+  }
+});
+
+app.delete('/api/invitations/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const deleted = await deleteRoleInvitationSql(req.actor!, req.params.id);
+    res.json({ deleted });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to delete role invitation.');
+  }
+});
+
+app.get('/api/audit-logs', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const limitParam = req.query.limit ? Number(req.query.limit) : 120;
+    const logs = await listAuditLogsForActorSql(
+      req.actor!,
+      Number.isFinite(limitParam) ? limitParam : 120
+    );
+    res.json({ logs });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load audit logs.');
+  }
+});
+
+app.post('/api/audit-logs', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const entry = await recordAuditLogSql(req.actor!, getBodyObject(req));
+    res.status(201).json({ log: entry });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to record audit entry.');
+  }
+});
+
+// ======================= ORGANIZATIONS =======================
+
+app.get('/api/organizations', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const list = await listOrganizationsSql(req.actor!);
+    res.json({ organizations: list });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load organizations.');
+  }
+});
+
+app.post('/api/organizations', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const created = await createOrganizationSql(req.actor!, getBodyObject(req));
+    res.status(201).json({ organization: created });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to create organization.');
+  }
+});
+
+app.put('/api/organizations/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const updated = await updateOrganizationSql(req.actor!, req.params.id, getBodyObject(req));
+    res.json({ organization: updated });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to update organization.');
+  }
+});
+
+app.delete('/api/organizations/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const deleted = await deleteOrganizationSql(req.actor!, req.params.id);
+    res.json({ deleted });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to delete organization.');
+  }
+});
+
+// ======================= PROJECTS, LOCATIONS & TEAM =======================
+
+app.get('/api/projects/bundle', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const includeTeam = req.query.includeTeam === 'true' || req.query.includeTeam === '1';
+    const organizationIds = parseCsvQuery(req.query.organizationIds);
+    const projectIds = parseCsvQuery(req.query.projectIds);
+    const bundle = await listProjectsBundleSql(req.actor!, {
+      includeTeam,
+      organizationIds,
+      projectIds,
+    });
+    res.json(bundle);
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load projects bundle.');
+  }
+});
+
+app.get('/api/projects', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const bundle = await listProjectsBundleSql(req.actor!, { includeTeam: false });
+    res.json({ projects: bundle.projects });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load projects.');
+  }
+});
+
+app.post('/api/projects', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const created = await createProjectSql(req.actor!, getBodyObject(req));
+    res.status(201).json({ project: created });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to create project.');
+  }
+});
+
+app.put('/api/projects/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const updated = await updateProjectSql(req.actor!, req.params.id, getBodyObject(req));
+    res.json({ project: updated });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to update project.');
+  }
+});
+
+app.delete('/api/projects/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const deleted = await deleteProjectSql(req.actor!, req.params.id);
+    res.json({ deleted });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to delete project.');
+  }
+});
+
+app.post(
+  '/api/projects/sync-user-teams',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const result = await syncUserAssignmentToProjectTeamsSql(req.actor!, getBodyObject(req));
+      res.json(result);
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to sync project team assignments.');
+    }
+  }
+);
+
+app.get('/api/projects/:projectId/locations', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const locations = await listProjectLocationsSql(req.actor!, req.params.projectId);
+    res.json({ locations });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load project locations.');
+  }
+});
+
+app.post(
+  '/api/projects/:projectId/locations',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const location = await addProjectLocationSql(
+        req.actor!,
+        req.params.projectId,
+        getBodyObject(req)
+      );
+      res.status(201).json({ location });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to add project location.');
+    }
+  }
+);
+
+app.post(
+  '/api/projects/:projectId/locations/batch',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const locations = await addProjectLocationsBatchSql(
+        req.actor!,
+        req.params.projectId,
+        getBodyObject(req)
+      );
+      res.status(201).json({ locations });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to add project locations batch.');
+    }
+  }
+);
+
+app.put(
+  '/api/projects/:projectId/locations/:locationId',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const location = await updateProjectLocationSql(
+        req.actor!,
+        req.params.projectId,
+        req.params.locationId,
+        getBodyObject(req)
+      );
+      res.json({ location });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to update project location.');
+    }
+  }
+);
+
+app.delete(
+  '/api/projects/:projectId/locations/:locationId',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const deleted = await deleteProjectLocationSql(
+        req.actor!,
+        req.params.projectId,
+        req.params.locationId
+      );
+      res.json({ deleted });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to delete project location.');
+    }
+  }
+);
+
+app.get('/api/projects/:projectId/team', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const teamMembers = await listProjectTeamSql(req.actor!, req.params.projectId);
+    res.json({ teamMembers });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load project team.');
+  }
+});
+
+app.post('/api/projects/:projectId/team', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const teamMember = await addProjectTeamMemberSql(
+      req.actor!,
+      req.params.projectId,
+      getBodyObject(req)
+    );
+    res.status(201).json({ teamMember });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to add project team member.');
+  }
+});
+
+app.put(
+  '/api/projects/:projectId/team/:memberId',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const teamMember = await updateProjectTeamMemberSql(
+        req.actor!,
+        req.params.projectId,
+        req.params.memberId,
+        getBodyObject(req)
+      );
+      res.json({ teamMember });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to update project team member.');
+    }
+  }
+);
+
+app.delete(
+  '/api/projects/:projectId/team/:memberId',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const deleted = await deleteProjectTeamMemberSql(
+        req.actor!,
+        req.params.projectId,
+        req.params.memberId
+      );
+      res.json({ deleted });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to delete project team member.');
+    }
+  }
+);
+
+// ======================= LOCATION DIRECTORY =======================
+
+app.get('/api/location-directory', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const entries = await listLocationDirectorySql(req.actor!);
+    res.json({ entries });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load location directory.');
+  }
+});
+
+app.post('/api/location-directory', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const entry = await createLocationDirectorySql(req.actor!, getBodyObject(req));
+    res.status(201).json({ entry });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to create location directory entry.');
+  }
+});
+
+app.post(
+  '/api/location-directory/batch',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const entries = await createLocationDirectoryBatchSql(req.actor!, getBodyObject(req));
+      res.status(201).json({ entries });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to import location directory entries.');
+    }
+  }
+);
+
+app.put('/api/location-directory/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const entry = await updateLocationDirectorySql(
+      req.actor!,
+      req.params.id,
+      getBodyObject(req)
+    );
+    res.json({ entry });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to update location directory entry.');
+  }
+});
+
+app.delete('/api/location-directory/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const deleted = await deleteLocationDirectorySql(req.actor!, req.params.id);
+    res.json({ deleted });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to delete location directory entry.');
+  }
+});
+
+// ======================= DROPDOWN OPTIONS =======================
+
+app.get('/api/dropdown-options', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const options = await listDropdownOptionsSql(req.actor!);
+    res.json({ options });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load dropdown options.');
+  }
+});
+
+app.post('/api/dropdown-options', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const option = await addDropdownOptionSql(req.actor!, getBodyObject(req));
+    res.status(201).json({ option });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to save dropdown option.');
+  }
+});
+
+app.delete('/api/dropdown-options/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const deleted = await deleteDropdownOptionSql(req.actor!, req.params.id);
+    res.json({ deleted });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to delete dropdown option.');
+  }
+});
+
+// ======================= CUSTOM TEMPORARY FORMS =======================
+
+app.get('/api/custom-forms', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const includeInactive =
+      req.query.includeInactive === 'true' || req.query.includeInactive === '1';
+    const onlySubmittedByUid =
+      typeof req.query.onlySubmittedByUid === 'string' && req.query.onlySubmittedByUid.trim()
+        ? req.query.onlySubmittedByUid.trim()
+        : undefined;
+    const forms = await listCustomFormsWithCountsSql(req.actor!, {
+      includeInactive,
+      onlySubmittedByUid,
+    });
+    res.json({ forms });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load temporary forms.');
+  }
+});
+
+app.post('/api/custom-forms', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const form = await createCustomFormSql(req.actor!, getBodyObject(req));
+    res.status(201).json({ form });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to create temporary form.');
+  }
+});
+
+app.get('/api/custom-forms/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const form = await getCustomFormByIdSql(req.actor!, req.params.id);
+    res.json({ form });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load temporary form.');
+  }
+});
+
+app.put('/api/custom-forms/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const form = await updateCustomFormSql(req.actor!, req.params.id, getBodyObject(req));
+    res.json({ form });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to update temporary form.');
+  }
+});
+
+app.post('/api/custom-forms/:id/archive', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const form = await archiveCustomFormSql(req.actor!, req.params.id);
+    res.json({ form });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to archive temporary form.');
+  }
+});
+
+app.post('/api/custom-forms/:id/restore', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const body = getBodyObject(req);
+    const reopenActive = body.reopenActive !== undefined ? Boolean(body.reopenActive) : true;
+    const form = await restoreCustomFormSql(req.actor!, req.params.id, reopenActive);
+    res.json({ form });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to restore temporary form.');
+  }
+});
+
+app.delete('/api/custom-forms/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const deleted = await deleteCustomFormSql(req.actor!, req.params.id);
+    res.json({ deleted });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to delete temporary form.');
+  }
+});
+
+app.get('/api/custom-forms/:id/submissions', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const onlySubmittedByUid =
+      typeof req.query.onlySubmittedByUid === 'string' && req.query.onlySubmittedByUid.trim()
+        ? req.query.onlySubmittedByUid.trim()
+        : undefined;
+    const submissions = await listCustomFormSubmissionsSql(
+      req.actor!,
+      req.params.id,
+      onlySubmittedByUid
+    );
+    res.json({ submissions });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load form submissions.');
+  }
+});
+
+app.post(
+  '/api/custom-forms/:id/submissions',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const submission = await createCustomFormSubmissionSql(
+        req.actor!,
+        req.params.id,
+        getBodyObject(req)
+      );
+      res.status(201).json({ submission });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to submit form response.');
+    }
+  }
+);
+
+app.post(
+  '/api/custom-forms/:id/submissions/bulk',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const imported = await bulkCreateCustomFormSubmissionsSql(
+        req.actor!,
+        req.params.id,
+        getBodyObject(req)
+      );
+      res.status(201).json({ imported });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to import form submissions.');
+    }
+  }
+);
+
+app.delete(
+  '/api/custom-forms/:id/submissions/:subId',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const deleted = await deleteCustomFormSubmissionSql(
+        req.actor!,
+        req.params.id,
+        req.params.subId
+      );
+      res.json({ deleted });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to delete submission.');
+    }
+  }
+);
+
+// ======================= FORMS 1-13 & RECORD MODULES =======================
+
+app.get('/api/records', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const rawExclude = parseCsvQuery(req.query.exclude) || [];
+    const excludeModules = rawExclude.filter((m): m is ModuleKey => isValidAnyModule(m));
+    const data = await listAllModulesForActorSql(req.actor!, excludeModules);
+    res.json(data);
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load portal records.');
+  }
+});
+
+app.get('/api/records/:module', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const mod = req.params.module;
+    if (!isValidAnyModule(mod)) {
+      throw new HttpStatusError(400, `Unsupported record module: ${mod}`);
+    }
+    const records = await listModuleRecordsSql(req.actor!, mod);
+    res.json({ records });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load module records.');
+  }
+});
+
+app.post('/api/records/:module', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const mod = req.params.module;
+    if (!isValidAnyModule(mod)) {
+      throw new HttpStatusError(400, `Unsupported record module: ${mod}`);
+    }
+    const record = await createModuleRecordSql(req.actor!, mod, getBodyObject(req));
+    res.status(201).json({ record });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to save module record.');
+  }
+});
+
+app.put('/api/records/:module/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const mod = req.params.module;
+    if (!isValidAnyModule(mod)) {
+      throw new HttpStatusError(400, `Unsupported record module: ${mod}`);
+    }
+    const record = await updateModuleRecordSql(req.actor!, mod, req.params.id, getBodyObject(req));
+    res.json({ record });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to update module record.');
+  }
+});
+
+app.delete('/api/records/:module/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const mod = req.params.module;
+    if (!isValidAnyModule(mod)) {
+      throw new HttpStatusError(400, `Unsupported record module: ${mod}`);
+    }
+    const deleted = await deleteModuleRecordSql(req.actor!, mod, req.params.id);
+    res.json({ deleted });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to delete module record.');
+  }
+});
+
+app.post('/api/seed', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const body = getBodyObject(req);
+    const seedData =
+      body.seedData && typeof body.seedData === 'object'
+        ? (body.seedData as Partial<Record<ModuleKey, any[]>>)
+        : {};
+    const excludeModules = Array.isArray(body.excludeModules)
+      ? body.excludeModules.filter(
+          (m): m is ModuleKey => typeof m === 'string' && isValidAnyModule(m)
+        )
+      : [];
+    const result = await seedAllModulesSql(req.actor!, seedData, excludeModules);
+    res.status(201).json(result);
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to populate sample data.');
+  }
+});
+
+// ======================= BENEFICIARIES & PRIVATE GCS DOCUMENTS =======================
 
 // Beneficiary Directory routes backed by Cloud SQL PostgreSQL with owner_uid / role / village enforcement
 app.get('/api/beneficiaries', requireAuth, async (req: AuthRequest, res: Response) => {
@@ -174,8 +1037,7 @@ app.get('/api/beneficiaries/:id', requireAuth, async (req: AuthRequest, res: Res
 
 app.post('/api/beneficiaries', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
-    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-    const created = await createBeneficiaryForActor(req.actor!, body);
+    const created = await createBeneficiaryForActor(req.actor!, getBodyObject(req));
     res.status(201).json({ beneficiary: created });
   } catch (error) {
     handleRouteError(res, error, 'Failed to create beneficiary.');
@@ -184,8 +1046,11 @@ app.post('/api/beneficiaries', requireAuth, async (req: AuthRequest, res: Respon
 
 app.put('/api/beneficiaries/:id', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
-    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-    const updated = await updateBeneficiaryForActor(req.actor!, req.params.id, body);
+    const updated = await updateBeneficiaryForActor(
+      req.actor!,
+      req.params.id,
+      getBodyObject(req)
+    );
     res.json({ beneficiary: updated });
   } catch (error) {
     handleRouteError(res, error, 'Failed to update beneficiary.');
@@ -220,80 +1085,94 @@ app.get('/api/beneficiaries/:id/documents', requireAuth, async (req: AuthRequest
   }
 });
 
-app.post('/api/beneficiaries/:id/documents', requireAuth, async (req: AuthRequest, res: Response) => {
-  try {
-    const beneficiary = await getBeneficiaryForActor(req.actor!, req.params.id);
-    if (!canModifyBeneficiaryRow(req.actor!, beneficiary)) {
-      throw new HttpStatusError(403, 'Access denied: You cannot upload documents for this beneficiary.');
-    }
-
-    if (!isGcsConfigured()) {
-      throw new HttpStatusError(
-        503,
-        'Private Cloud Storage bucket (GCS_BUCKET_NAME) is not configured on the server.'
-      );
-    }
-
-    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-    const rawDocType = typeof body.documentType === 'string' ? body.documentType.trim() : 'supporting_document';
-    const documentType = ALLOWED_DOCUMENT_TYPES.has(rawDocType) ? rawDocType : 'supporting_document';
-    const rawFilename = typeof body.originalFilename === 'string' ? body.originalFilename : 'document';
-    const rawMime = typeof body.contentType === 'string' ? body.contentType : '';
-    const normalizedMime = normalizeMimeType(rawMime);
-
-    if (!isAllowedDocumentMimeType(normalizedMime)) {
-      throw new HttpStatusError(400, 'Unsupported file type. Allowed types: PDF, JPG, PNG, WEBP.');
-    }
-
-    const buffer = decodeBase64DocumentPayload(body.contentBase64);
-    if (!matchesExpectedMagicBytes(buffer, normalizedMime)) {
-      throw new HttpStatusError(
-        400,
-        'File contents do not match the declared document type.'
-      );
-    }
-
-    const docId = crypto.randomUUID();
-    const ownerUid = beneficiary.ownerUid?.trim() || req.actor!.ownerUid;
-
-    const uploaded = await uploadPrivateDocumentObject({
-      ownerUid,
-      beneficiaryId: beneficiary.id,
-      docId,
-      originalFilename: rawFilename,
-      contentType: normalizedMime,
-      buffer,
-    });
-
+app.post(
+  '/api/beneficiaries/:id/documents',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
     try {
-      const record = await createBeneficiaryDocumentRecord({
-        id: docId,
-        beneficiaryId: beneficiary.id,
+      const beneficiary = await getBeneficiaryForActor(req.actor!, req.params.id);
+      if (!canModifyBeneficiaryRow(req.actor!, beneficiary)) {
+        throw new HttpStatusError(
+          403,
+          'Access denied: You cannot upload documents for this beneficiary.'
+        );
+      }
+
+      if (!isGcsConfigured()) {
+        throw new HttpStatusError(
+          503,
+          'Private Cloud Storage bucket (GCS_BUCKET_NAME) is not configured on the server.'
+        );
+      }
+
+      const body = getBodyObject(req);
+      const rawDocType =
+        typeof body.documentType === 'string' ? body.documentType.trim() : 'supporting_document';
+      const documentType = ALLOWED_DOCUMENT_TYPES.has(rawDocType)
+        ? rawDocType
+        : 'supporting_document';
+      const rawFilename =
+        typeof body.originalFilename === 'string' ? body.originalFilename : 'document';
+      const rawMime = typeof body.contentType === 'string' ? body.contentType : '';
+      const normalizedMime = normalizeMimeType(rawMime);
+
+      if (!isAllowedDocumentMimeType(normalizedMime)) {
+        throw new HttpStatusError(
+          400,
+          'Unsupported file type. Allowed types: PDF, JPG, PNG, WEBP.'
+        );
+      }
+
+      const buffer = decodeBase64DocumentPayload(body.contentBase64);
+      if (!matchesExpectedMagicBytes(buffer, normalizedMime)) {
+        throw new HttpStatusError(
+          400,
+          'File contents do not match the declared document type.'
+        );
+      }
+
+      const docId = crypto.randomUUID();
+      const ownerUid = beneficiary.ownerUid?.trim() || req.actor!.ownerUid;
+
+      const uploaded = await uploadPrivateDocumentObject({
         ownerUid,
-        uploadedByUid: req.actor!.uid,
-        uploadedByEmail: req.actor!.email,
-        uploadedByRole: req.actor!.role,
-        village: beneficiary.village,
-        documentType,
-        originalFilename: uploaded.safeFilename,
-        contentType: uploaded.contentType,
-        sizeBytes: uploaded.sizeBytes,
-        gcsBucket: uploaded.bucketName,
-        gcsObjectPath: uploaded.objectPath,
+        beneficiaryId: beneficiary.id,
+        docId,
+        originalFilename: rawFilename,
+        contentType: normalizedMime,
+        buffer,
       });
 
-      res.status(201).json({ document: record });
-    } catch (dbErr) {
-      await deletePrivateDocumentObject({
-        bucketName: uploaded.bucketName,
-        objectPath: uploaded.objectPath,
-      }).catch(() => undefined);
-      throw dbErr;
+      try {
+        const record = await createBeneficiaryDocumentRecord({
+          id: docId,
+          beneficiaryId: beneficiary.id,
+          ownerUid,
+          uploadedByUid: req.actor!.uid,
+          uploadedByEmail: req.actor!.email,
+          uploadedByRole: req.actor!.role,
+          village: beneficiary.village,
+          documentType,
+          originalFilename: uploaded.safeFilename,
+          contentType: uploaded.contentType,
+          sizeBytes: uploaded.sizeBytes,
+          gcsBucket: uploaded.bucketName,
+          gcsObjectPath: uploaded.objectPath,
+        });
+
+        res.status(201).json({ document: record });
+      } catch (dbErr) {
+        await deletePrivateDocumentObject({
+          bucketName: uploaded.bucketName,
+          objectPath: uploaded.objectPath,
+        }).catch(() => undefined);
+        throw dbErr;
+      }
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to upload beneficiary document.');
     }
-  } catch (error) {
-    handleRouteError(res, error, 'Failed to upload beneficiary document.');
   }
-});
+);
 
 app.get(
   '/api/beneficiaries/:id/documents/:docId/download',
@@ -356,7 +1235,10 @@ app.delete(
       );
 
       if (!canModifyBeneficiaryRow(req.actor!, beneficiary)) {
-        throw new HttpStatusError(403, 'Access denied: You cannot delete documents for this beneficiary.');
+        throw new HttpStatusError(
+          403,
+          'Access denied: You cannot delete documents for this beneficiary.'
+        );
       }
 
       await deletePrivateDocumentObject({

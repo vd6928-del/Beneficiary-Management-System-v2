@@ -22,15 +22,15 @@ import {
 } from 'firebase/auth';
 import {
   auth,
-  formatFirestoreUserMessage,
+  formatApiUserMessage,
   googleAuthProvider,
 } from '../lib/firebase';
 import {
   APP_OWNER_EMAIL,
   createOrActivateAssignedRoleAccount,
   createOrActivateOwnAdminAccount,
+  getAuthSessionFromApi,
   getRoleInvitationForEmail,
-  getUserProfileByUid,
   isAppOwnerUser,
   touchUserLogin,
 } from '../db/users';
@@ -160,10 +160,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       const normalizedEmail = user.email.trim().toLowerCase();
-      const [existingProfile, invitation] = await Promise.all([
-        getUserProfileByUid(user.uid),
-        getRoleInvitationForEmail(normalizedEmail),
-      ]);
+      const { existingProfile, invitation } = await getAuthSessionFromApi();
 
       setAssignedInvitation(invitation);
 
@@ -241,14 +238,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void syncBackendAuth().catch(() => undefined);
     } catch (err: unknown) {
       freshAuthActionRef.current = null;
-      console.error('Failed to load user profile from Firestore:', err);
+      console.error('Failed to load user profile from Cloud SQL API:', err);
       setProfile(null);
       setIsAppOwner(false);
       setPendingRoleChoice(null);
       setAuthError(
-        formatFirestoreUserMessage(
+        formatApiUserMessage(
           err,
-          'Could not connect to Firebase Cloud Firestore. Please check your connection and try again.'
+          'Could not connect to the Cloud SQL backend. Please check your connection and try again.'
         )
       );
     }
@@ -333,7 +330,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         await updateProfile(credential.user, { displayName: fullName });
       } catch {
-        // Display name is also persisted in Firestore users/{uid}
+        // Display name is also persisted in Cloud SQL users table
       }
     } catch (err: any) {
       pendingRegDraftRef.current = null;
@@ -372,7 +369,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (err: unknown) {
       console.error('Failed to activate assigned role:', err);
       setAuthError(
-        formatFirestoreUserMessage(
+        formatApiUserMessage(
           err,
           'Could not sign in with your assigned role. Please try again.'
         )
@@ -426,7 +423,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (err: unknown) {
         console.error('Failed to create/activate own Admin account:', err);
         setAuthError(
-          formatFirestoreUserMessage(
+          formatApiUserMessage(
             err,
             'Could not create your Admin account. Please try again.'
           )
@@ -485,7 +482,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (err: unknown) {
         console.error('Failed to switch account mode:', err);
         setAuthError(
-          formatFirestoreUserMessage(err, 'Unable to switch account mode right now.')
+          formatApiUserMessage(err, 'Unable to switch account mode right now.')
         );
         throw err;
       } finally {

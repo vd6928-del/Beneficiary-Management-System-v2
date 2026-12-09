@@ -12,7 +12,8 @@ RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund
 # Copy application source
 COPY . .
 
-# Optional build-time Firebase client config overrides (public client identifiers only; no backend secrets)
+# Optional build-time public client config overrides (no backend secrets)
+ARG VITE_API_BASE_URL="https://beneficiary-management-system-v2-git-33141225126.asia-southeast1.run.app"
 ARG VITE_APP_OWNER_EMAIL=""
 ARG VITE_FIREBASE_API_KEY=""
 ARG VITE_FIREBASE_AUTH_DOMAIN=""
@@ -22,7 +23,8 @@ ARG VITE_FIREBASE_STORAGE_BUCKET=""
 ARG VITE_FIREBASE_MESSAGING_SENDER_ID=""
 ARG VITE_FIREBASE_APP_ID=""
 
-ENV VITE_APP_OWNER_EMAIL=${VITE_APP_OWNER_EMAIL} \
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL} \
+    VITE_APP_OWNER_EMAIL=${VITE_APP_OWNER_EMAIL} \
     VITE_FIREBASE_API_KEY=${VITE_FIREBASE_API_KEY} \
     VITE_FIREBASE_AUTH_DOMAIN=${VITE_FIREBASE_AUTH_DOMAIN} \
     VITE_FIREBASE_PROJECT_ID=${VITE_FIREBASE_PROJECT_ID} \

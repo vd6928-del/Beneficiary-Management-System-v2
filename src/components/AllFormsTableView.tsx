@@ -1257,7 +1257,7 @@ export default function AllFormsTableView({
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         {loadingCustomSubs ? (
           <div className="py-16 text-center text-xs text-slate-500">
-            Loading temporary form submissions from Cloud Firestore...
+            Loading temporary form submissions from Cloud Database...
           </div>
         ) : visibleRows.length === 0 ? (
           <div className="py-16 px-6 text-center space-y-3">

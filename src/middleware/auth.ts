@@ -4,11 +4,18 @@
  */
 
 import type { NextFunction, Request, Response } from 'express';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { isSqlConfigured, sqlDb } from '../db/sqlPool.ts';
-import { roleInvitations, users } from '../db/schema.ts';
+import { roleInvitations, users, type SqlUserRow } from '../db/schema.ts';
+import {
+  hasRoleInProfileOrScopes,
+  sanitizeScopedRoleAssignments,
+  sanitizeWorkAssignmentRows,
+  type ScopedRoleAssignment,
+  type TeamWorkAssignmentRow,
+} from '../lib/roles.ts';
 
 export type BackendSecurityRole =
   | 'admin'
@@ -18,24 +25,38 @@ export type BackendSecurityRole =
   | 'field_worker';
 
 export interface BackendActor {
+  id: string;
   uid: string;
   email: string;
   displayName: string;
+  mobileNo: string;
+  photoUrl: string | null;
   role: BackendSecurityRole;
   accessMode: 'edit' | 'view_only';
   ownerUid: string;
+  ownerAdminUid: string;
   organizationId: string | null;
   organizationName: string | null;
   assignedOrganizationIds: string[];
   assignedProjectIds: string[];
   assignedVillages: string[];
   assignedForms: string[];
+  assignedThemes: string[];
   viewForms: string[];
   editForms: string[];
   hiddenForms: string[];
+  canCreateTempForms: boolean;
+  canCreateFieldWorkers: boolean;
+  canAssignVillagesToFieldWorkers: boolean;
+  workAssignmentRows: TeamWorkAssignmentRow[];
+  scopedRoleAssignments: ScopedRoleAssignment[];
+  hasOwnAdminAccount: boolean;
+  activeAccountMode: 'own_admin' | 'assigned_role';
   stateName: string;
   districtName: string;
   isActive: boolean;
+  lastLoginAt: string;
+  createdAt: string;
 }
 
 export interface AuthRequest extends Request {
@@ -51,21 +72,110 @@ const VALID_ROLES = new Set<BackendSecurityRole>([
   'field_worker',
 ]);
 
-function getAppOwnerEmail(): string {
+export function getAppOwnerEmail(): string {
   return (process.env.VITE_APP_OWNER_EMAIL || 'vd6928@gmail.com').trim().toLowerCase();
 }
 
-function normalizeRole(raw: unknown, fallback: BackendSecurityRole = 'field_worker'): BackendSecurityRole {
+export function normalizeRole(
+  raw: unknown,
+  fallback: BackendSecurityRole = 'field_worker'
+): BackendSecurityRole {
   return typeof raw === 'string' && VALID_ROLES.has(raw as BackendSecurityRole)
     ? (raw as BackendSecurityRole)
     : fallback;
 }
 
-function normalizeStringArray(raw: unknown): string[] {
+export function normalizeStringArray(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
-    .map((v) => v.trim());
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
+
+export function serializeUserRow(row: SqlUserRow): BackendActor {
+  const safeRole = normalizeRole(row.role, 'field_worker');
+  const scopedRoleAssignments = sanitizeScopedRoleAssignments(row.scopedRoleAssignments);
+  const hasTeamMember = hasRoleInProfileOrScopes(
+    safeRole,
+    'team_member',
+    scopedRoleAssignments
+  );
+  const activeAccountMode: 'own_admin' | 'assigned_role' =
+    row.activeAccountMode === 'own_admin' || row.activeAccountMode === 'assigned_role'
+      ? row.activeAccountMode
+      : safeRole === 'admin' && !row.organizationId
+        ? 'own_admin'
+        : 'assigned_role';
+  const hasOwnAdminAccount =
+    typeof row.hasOwnAdminAccount === 'boolean'
+      ? row.hasOwnAdminAccount
+      : safeRole === 'admin' && activeAccountMode === 'own_admin';
+  const ownerAdminUid = row.ownerUid?.trim() || row.uid;
+
+  const assignedOrgIds =
+    safeRole === 'admin'
+      ? []
+      : normalizeStringArray([
+          ...normalizeStringArray(row.assignedOrganizationIds),
+          ...(row.organizationId ? [row.organizationId] : []),
+          ...scopedRoleAssignments.map((a) => a.organizationId).filter(Boolean),
+        ]);
+  const primaryOrgId = safeRole === 'admin' ? null : row.organizationId || assignedOrgIds[0] || null;
+  const assignedProjectIds =
+    safeRole === 'admin'
+      ? []
+      : normalizeStringArray([
+          ...normalizeStringArray(row.assignedProjectIds),
+          ...scopedRoleAssignments.map((a) => a.projectId).filter(Boolean),
+        ]);
+
+  return {
+    id: row.uid,
+    uid: row.uid,
+    email: row.email,
+    displayName: row.displayName || '',
+    mobileNo: row.mobileNo || '',
+    photoUrl: row.photoUrl ?? null,
+    role: safeRole,
+    accessMode: safeRole === 'admin' ? 'edit' : row.accessMode === 'view_only' ? 'view_only' : 'edit',
+    ownerUid: ownerAdminUid,
+    ownerAdminUid,
+    organizationId: primaryOrgId,
+    organizationName: primaryOrgId ? row.organizationName ?? null : null,
+    assignedOrganizationIds: assignedOrgIds,
+    assignedProjectIds,
+    assignedVillages: normalizeStringArray(row.assignedVillages),
+    assignedForms: safeRole === 'admin' ? [] : normalizeStringArray(row.assignedForms),
+    assignedThemes: safeRole === 'admin' ? [] : normalizeStringArray(row.assignedThemes),
+    viewForms: safeRole === 'admin' ? [] : normalizeStringArray(row.viewForms),
+    editForms: safeRole === 'admin' ? [] : normalizeStringArray(row.editForms),
+    hiddenForms: safeRole === 'admin' ? [] : normalizeStringArray(row.hiddenForms),
+    canCreateTempForms: hasTeamMember ? Boolean(row.canCreateTempForms) : false,
+    canCreateFieldWorkers: hasTeamMember ? Boolean(row.canCreateFieldWorkers) : false,
+    canAssignVillagesToFieldWorkers: hasTeamMember
+      ? Boolean(row.canAssignVillagesToFieldWorkers)
+      : false,
+    workAssignmentRows: hasTeamMember
+      ? sanitizeWorkAssignmentRows(row.workAssignmentRows)
+      : [],
+    scopedRoleAssignments,
+    hasOwnAdminAccount,
+    activeAccountMode,
+    stateName: row.stateName ?? '',
+    districtName: row.districtName ?? '',
+    isActive: row.isActive !== false,
+    lastLoginAt:
+      row.lastLoginAt instanceof Date ? row.lastLoginAt.toISOString() : String(row.lastLoginAt || ''),
+    createdAt:
+      row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt || ''),
+  };
 }
 
 export async function syncOrLoadActor(decoded: DecodedIdToken): Promise<BackendActor> {
@@ -98,33 +208,14 @@ export async function syncOrLoadActor(decoded: DecodedIdToken): Promise<BackendA
           displayName: existing.displayName || tokenName || email.split('@')[0] || 'User',
           role: resolvedRole,
           ownerUid: resolvedOwnerUid,
+          ...(isOwner ? { hasOwnAdminAccount: true, activeAccountMode: 'own_admin' } : {}),
           lastLoginAt: new Date(),
           updatedAt: new Date(),
         })
         .where(eq(users.uid, uid))
         .returning();
 
-      const row = updated ?? existing;
-      return {
-        uid: row.uid,
-        email: row.email,
-        displayName: row.displayName,
-        role: normalizeRole(row.role, 'field_worker'),
-        accessMode: row.accessMode === 'view_only' ? 'view_only' : 'edit',
-        ownerUid: row.ownerUid?.trim() || row.uid,
-        organizationId: row.organizationId ?? null,
-        organizationName: row.organizationName ?? null,
-        assignedOrganizationIds: normalizeStringArray(row.assignedOrganizationIds),
-        assignedProjectIds: normalizeStringArray(row.assignedProjectIds),
-        assignedVillages: normalizeStringArray(row.assignedVillages),
-        assignedForms: normalizeStringArray(row.assignedForms),
-        viewForms: normalizeStringArray(row.viewForms),
-        editForms: normalizeStringArray(row.editForms),
-        hiddenForms: normalizeStringArray(row.hiddenForms),
-        stateName: row.stateName || 'Madhya Pradesh',
-        districtName: row.districtName || 'Mandla',
-        isActive: row.isActive !== false,
-      };
+      return serializeUserRow(updated ?? existing);
     }
 
     // New user in PostgreSQL: check pre-authorized invitation by email unless App Owner
@@ -134,6 +225,7 @@ export async function syncOrLoadActor(decoded: DecodedIdToken): Promise<BackendA
         .select()
         .from(roleInvitations)
         .where(eq(roleInvitations.email, email))
+        .orderBy(desc(roleInvitations.createdAt))
         .limit(1);
       invitation = invRows[0];
     }
@@ -149,6 +241,16 @@ export async function syncOrLoadActor(decoded: DecodedIdToken): Promise<BackendA
         ? invitation.ownerUid?.trim() || invitation.invitedByUid || uid
         : uid;
 
+    const scopedAssignments = invitation
+      ? sanitizeScopedRoleAssignments(invitation.scopedRoleAssignments)
+      : [];
+    const hasTeamMember = hasRoleInProfileOrScopes(
+      assignedRole,
+      'team_member',
+      scopedAssignments
+    );
+    const isOwnAdmin = isOwner || !invitation;
+
     const [inserted] = await sqlDb
       .insert(users)
       .values({
@@ -157,16 +259,39 @@ export async function syncOrLoadActor(decoded: DecodedIdToken): Promise<BackendA
         displayName:
           invitation?.displayName || tokenName || (email ? email.split('@')[0] : 'Portal User'),
         role: assignedRole,
-        accessMode: invitation?.accessMode === 'view_only' ? 'view_only' : 'edit',
+        accessMode:
+          assignedRole === 'admin'
+            ? 'edit'
+            : invitation?.accessMode === 'view_only'
+              ? 'view_only'
+              : 'edit',
         ownerUid: assignedOwnerUid,
-        organizationId: invitation?.organizationId ?? null,
-        assignedOrganizationIds: normalizeStringArray(invitation?.assignedOrganizationIds),
-        assignedProjectIds: normalizeStringArray(invitation?.assignedProjectIds),
+        organizationId: assignedRole === 'admin' ? null : invitation?.organizationId ?? null,
+        organizationName: assignedRole === 'admin' ? null : invitation?.organizationName ?? null,
+        assignedOrganizationIds:
+          assignedRole === 'admin'
+            ? []
+            : normalizeStringArray(invitation?.assignedOrganizationIds),
+        assignedProjectIds:
+          assignedRole === 'admin' ? [] : normalizeStringArray(invitation?.assignedProjectIds),
         assignedVillages: normalizeStringArray(invitation?.assignedVillages),
-        assignedForms: normalizeStringArray(invitation?.assignedForms),
-        viewForms: normalizeStringArray(invitation?.viewForms),
-        editForms: normalizeStringArray(invitation?.editForms),
-        hiddenForms: normalizeStringArray(invitation?.hiddenForms),
+        assignedForms: assignedRole === 'admin' ? [] : normalizeStringArray(invitation?.assignedForms),
+        assignedThemes:
+          assignedRole === 'admin' ? [] : normalizeStringArray(invitation?.assignedThemes),
+        viewForms: assignedRole === 'admin' ? [] : normalizeStringArray(invitation?.viewForms),
+        editForms: assignedRole === 'admin' ? [] : normalizeStringArray(invitation?.editForms),
+        hiddenForms: assignedRole === 'admin' ? [] : normalizeStringArray(invitation?.hiddenForms),
+        canCreateTempForms: hasTeamMember ? Boolean(invitation?.canCreateTempForms) : false,
+        canCreateFieldWorkers: hasTeamMember ? Boolean(invitation?.canCreateFieldWorkers) : false,
+        canAssignVillagesToFieldWorkers: hasTeamMember
+          ? Boolean(invitation?.canAssignVillagesToFieldWorkers)
+          : false,
+        workAssignmentRows: hasTeamMember
+          ? sanitizeWorkAssignmentRows(invitation?.workAssignmentRows)
+          : [],
+        scopedRoleAssignments: scopedAssignments,
+        hasOwnAdminAccount: isOwnAdmin,
+        activeAccountMode: isOwnAdmin ? 'own_admin' : 'assigned_role',
         stateName: invitation?.stateName || 'Madhya Pradesh',
         districtName: invitation?.districtName || 'Mandla',
         isActive: true,
@@ -184,47 +309,27 @@ export async function syncOrLoadActor(decoded: DecodedIdToken): Promise<BackendA
       })
       .returning();
 
-    return {
-      uid: inserted.uid,
-      email: inserted.email,
-      displayName: inserted.displayName,
-      role: normalizeRole(inserted.role, 'field_worker'),
-      accessMode: inserted.accessMode === 'view_only' ? 'view_only' : 'edit',
-      ownerUid: inserted.ownerUid?.trim() || inserted.uid,
-      organizationId: inserted.organizationId ?? null,
-      organizationName: inserted.organizationName ?? null,
-      assignedOrganizationIds: normalizeStringArray(inserted.assignedOrganizationIds),
-      assignedProjectIds: normalizeStringArray(inserted.assignedProjectIds),
-      assignedVillages: normalizeStringArray(inserted.assignedVillages),
-      assignedForms: normalizeStringArray(inserted.assignedForms),
-      viewForms: normalizeStringArray(inserted.viewForms),
-      editForms: normalizeStringArray(inserted.editForms),
-      hiddenForms: normalizeStringArray(inserted.hiddenForms),
-      stateName: inserted.stateName || 'Madhya Pradesh',
-      districtName: inserted.districtName || 'Mandla',
-      isActive: inserted.isActive !== false,
-    };
+    return serializeUserRow(inserted);
   } catch (error) {
     console.error('Failed to resolve authenticated user in Cloud SQL:', error);
     throw new Error('Failed to load user access profile.', { cause: error });
   }
 }
 
-export const requireAuth = async (
+async function verifyBearerToken(
   req: AuthRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
+  res: Response
+): Promise<DecodedIdToken | null> {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Unauthorized: Missing bearer token.' });
-    return;
+    return null;
   }
 
   const token = authHeader.slice('Bearer '.length).trim();
   if (!token) {
     res.status(401).json({ error: 'Unauthorized: Empty bearer token.' });
-    return;
+    return null;
   }
 
   let decoded: DecodedIdToken;
@@ -233,7 +338,7 @@ export const requireAuth = async (
   } catch (error) {
     console.error('Error verifying Firebase ID token:', error);
     res.status(401).json({ error: 'Unauthorized: Invalid or expired token.' });
-    return;
+    return null;
   }
 
   const email = (decoded.email || '').trim().toLowerCase();
@@ -241,13 +346,39 @@ export const requireAuth = async (
   const isVerified = decoded.email_verified === true || signInProvider === 'password';
   if (!email || !isVerified) {
     res.status(403).json({ error: 'Forbidden: A verified email account is required.' });
-    return;
+    return null;
   }
 
   if (!isSqlConfigured()) {
     res.status(503).json({ error: 'Cloud SQL database is not configured on this server.' });
-    return;
+    return null;
   }
+
+  return decoded;
+}
+
+/**
+ * Verifies Firebase Auth token without auto-creating a database user row.
+ * Used for session check and pre-login invitation vs Own Admin choice routes.
+ */
+export const requireFirebaseUser = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  const decoded = await verifyBearerToken(req, res);
+  if (!decoded) return;
+  req.user = decoded;
+  next();
+};
+
+export const requireAuth = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  const decoded = await verifyBearerToken(req, res);
+  if (!decoded) return;
 
   try {
     const actor = await syncOrLoadActor(decoded);

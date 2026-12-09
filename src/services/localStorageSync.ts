@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { ModuleKey, UserProfile } from '../types';
+import type { Beneficiary, ModuleKey, UserProfile } from '../types';
 import { VILLAGES } from '../types';
 import { createModuleRecord } from '../db/records';
+import { createBeneficiaryViaApi } from './beneficiaryApi';
 import { listCustomFormsWithCounts, listCustomFormSubmissions } from '../db/customForms';
 import { listProjectsBundle } from '../db/projects';
 import { resolveTenantAdminUid } from '../db/users';
@@ -149,7 +150,7 @@ function isValidLocalRecord(row: unknown): row is Record<string, unknown> {
 
 /**
  * Scans browser localStorage for any legacy unsynced form entries (e.g., older
- * FFS training or Pre-defined Form entries saved before Cloud Firestore migration).
+ * FFS training or Pre-defined Form entries saved before Cloud SQL migration).
  */
 export function detectUnsyncedLocalStorageEntries(): LocalStorageScanResult {
   const empty: LocalStorageScanResult = {
@@ -261,7 +262,7 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
 
 /**
  * Performs a one-time deduplicated import of legacy localStorage entries into
- * Cloud Firestore and clears the migrated browser keys upon completion.
+ * Cloud SQL PostgreSQL via the Cloud Run API and clears migrated browser keys.
  */
 export async function syncLocalStorageEntriesToFirestore(
   actor: UserProfile,
@@ -291,7 +292,11 @@ export async function syncLocalStorageEntriesToFirestore(
         continue;
       }
       try {
-        await createModuleRecord(candidate.module, row, actor);
+        if (candidate.module === 'beneficiaries') {
+          await createBeneficiaryViaApi(row as unknown as Beneficiary);
+        } else {
+          await createModuleRecord(candidate.module, row, actor);
+        }
         seen.add(fp);
         imported += 1;
       } catch (err) {
@@ -334,8 +339,8 @@ export function dismissLocalStorageSyncBanner(): void {
 }
 
 /**
- * Builds a comprehensive JSON backup directly from Cloud Firestore, combining
- * all 10 domain form modules with Projects/Locations/Team and Temporary Forms.
+ * Builds a comprehensive JSON backup from the Cloud Run PostgreSQL API, combining
+ * all domain form modules with Projects/Locations/Team and Temporary Forms.
  */
 export async function buildFullFirestoreBackup(
   domainData: {
@@ -411,7 +416,7 @@ export async function buildFullFirestoreBackup(
   return {
     exportedAt: new Date().toISOString(),
     exportedBy: actor.email,
-    source: 'Firebase Cloud Firestore (default)',
+    source: 'Cloud Run PostgreSQL API',
     beneficiaries: domainData.beneficiaries,
     cra_activities: domainData.activities,
     trainings_meetings: domainData.trainings,

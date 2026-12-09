@@ -33,7 +33,6 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Download,
   Edit2,
   Eye,
@@ -258,8 +257,6 @@ export default function NetPlanForm({
   const [activePage, setActivePage] = useState<1 | 2 | 3>(1);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [copiedCmd, setCopiedCmd] = useState<boolean>(false);
-  const [copiedRule, setCopiedRule] = useState<boolean>(false);
 
   // Header / Land Summary fields
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
@@ -689,88 +686,25 @@ export default function NetPlanForm({
   return (
     <div className="space-y-6">
       {permissionError && (
-        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2.5">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div>
-                <p className="font-bold">
-                  Cloud Firestore (default) database requires updated rules for <code className="font-mono bg-amber-100 px-1 py-0.5 rounded">net_plans</code>
-                </p>
-                <p className="text-[11px] text-amber-800 mt-0.5">
-                  The updated <code className="font-mono">firestore.rules</code> file in this repository already includes Form 10 (<code className="font-mono">net_plans</code>). Publish it to your <code className="font-mono">(default)</code> database using Firebase CLI or Firebase Console Rules tab, then click Retry Sync.
-                </p>
+                <p className="font-bold">Cloud Database sync notice for Net Plans (Form 10)</p>
+                <p className="text-[11px] text-amber-800 mt-0.5">{permissionError}</p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onRetrySync && (
               <button
                 type="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText('firebase deploy --only firestore:rules');
-                  setCopiedCmd(true);
-                  setTimeout(() => setCopiedCmd(false), 2500);
-                }}
-                className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 font-semibold transition flex items-center gap-1.5"
+                onClick={onRetrySync}
+                className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-semibold transition flex items-center gap-1.5 shrink-0 self-start sm:self-center"
               >
-                <Copy className="w-3.5 h-3.5" />
-                <span>{copiedCmd ? 'Copied!' : 'Copy CLI Command'}</span>
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Retry Sync</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const snippet = `match /net_plans/{recordId} {
-      allow get: if isVerifiedUser() && isValidId(recordId) && hasVillageScope(existing().village);
-      allow list: if isVerifiedUser() && (
-        isAdminOrStateIncharge() ||
-        hasVillageScope(resource.data.village) ||
-        resource.data.createdByUid == request.auth.uid
-      );
-      allow create: if isVerifiedUser() &&
-        isValidId(recordId) &&
-        isValidNetPlan(incoming()) &&
-        incoming().createdByUid == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        hasVillageScope(incoming().village);
-      allow update: if isVerifiedUser() &&
-        isValidId(recordId) &&
-        isValidNetPlan(incoming()) &&
-        incoming().createdByUid == existing().createdByUid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'village', 'farmerName', 'uniqueId', 'khasraNo', 'planDate',
-          'totalAreaHa', 'irrigatedLandHa', 'unirrigatedLandHa', 'wastelandHa',
-          'netPlanData', 'stateName', 'districtName', 'blockName', 'villageName',
-          'updatedAt'
-        ]) &&
-        canModifyDomainRecord(existing()) &&
-        hasVillageScope(incoming().village);
-      allow delete: if isVerifiedUser() &&
-        isValidId(recordId) &&
-        isManagerOrAbove() &&
-        hasVillageScope(existing().village);
-    }`;
-                  void navigator.clipboard?.writeText(snippet);
-                  setCopiedRule(true);
-                  setTimeout(() => setCopiedRule(false), 2500);
-                }}
-                className="px-3 py-1.5 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 font-semibold transition flex items-center gap-1.5"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                <span>{copiedRule ? 'Rule Copied!' : 'Copy net_plans Rule'}</span>
-              </button>
-              {onRetrySync && (
-                <button
-                  type="button"
-                  onClick={onRetrySync}
-                  className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-semibold transition flex items-center gap-1.5"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Retry Sync</span>
-                </button>
-              )}
-            </div>
+            )}
           </div>
         </div>
       )}
@@ -2102,7 +2036,7 @@ export default function NetPlanForm({
                 <span>
                   {editingId
                     ? 'भूमि नियोजन पत्रिका अपडेट करें (Update)'
-                    : 'भूमि नियोजन पत्रिका सहेजें (Save to Firestore)'}
+                    : 'भूमि नियोजन पत्रिका सहेजें (Save to Cloud)'}
                 </span>
               </button>
             </div>
@@ -2120,7 +2054,7 @@ export default function NetPlanForm({
               सहेजी गई भूमि नियोजन पत्रिकाएँ (Saved Net Plans)
             </h4>
             <p className="text-xs text-slate-500 mt-0.5">
-              कुल {filteredRecords.length} प्रविष्टियाँ Cloud Firestore में सुरक्षित हैं
+              कुल {filteredRecords.length} प्रविष्टियाँ Cloud Database में सुरक्षित हैं
             </p>
           </div>
 
@@ -2550,7 +2484,7 @@ export default function NetPlanForm({
                 </h4>
                 <p className="text-xs text-slate-600 mt-1">
                   क्या आप वाकई <strong>{pendingDelete.farmerName}</strong> ({pendingDelete.village}, खसरा:{' '}
-                  {pendingDelete.khasraNo || '—'}) का यह रिकॉर्ड Cloud Firestore से स्थायी रूप से हटाना चाहते हैं?
+                  {pendingDelete.khasraNo || '—'}) का यह रिकॉर्ड Cloud Database से स्थायी रूप से हटाना चाहते हैं?
                 </p>
               </div>
             </div>

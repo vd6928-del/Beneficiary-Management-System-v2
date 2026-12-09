@@ -3,19 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Timestamp } from 'firebase/firestore';
-export {
-  db,
-  auth,
-  handleFirestoreError,
-  formatFirestoreUserMessage,
-  OperationType,
-} from '../lib/firebase';
+export { auth, formatApiUserMessage } from '../lib/firebase';
 
 export function toIsoString(val: unknown): string {
-  if (val instanceof Timestamp) {
-    return val.toDate().toISOString();
-  }
   if (val instanceof Date) {
     return val.toISOString();
   }

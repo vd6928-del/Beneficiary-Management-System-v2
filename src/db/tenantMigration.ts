@@ -3,35 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {
-  collection,
-  getDocs,
-  query,
-  serverTimestamp,
-  where,
-  writeBatch,
-} from 'firebase/firestore';
-import { db, sanitizeDocId } from './index';
-import { FORM_COLLECTIONS } from '../services/firestoreForms';
+import { API_ENDPOINTS } from '../config/api';
+import { apiRequestJson } from '../services/apiClient';
+import { sanitizeDocId } from './index';
 import type { DbUser } from './users';
 
 const BACKFILL_STORAGE_PREFIX = 'cra_tenant_backfill_v1_';
 
-const CREATED_BY_COLLECTIONS: string[] = [
-  'organizations',
-  'projects',
-  'location_directory',
-  'dropdown_options',
-  'custom_forms',
-  ...Object.values(FORM_COLLECTIONS),
-];
-
 /**
  * One-time silent migration for existing Admin users:
- * finds any legacy documents created by this Admin prior to multi-tenant isolation
- * (missing `ownerAdminUid`) and stamps `ownerAdminUid: actor.uid` onto them so
- * existing organizations, projects, locations, and records stay visible exclusively
- * inside their own Admin workspace.
+ * stamps `owner_uid` onto any legacy rows created by this Admin in Cloud SQL.
  */
 export async function backfillLegacyTenantOwnership(actor: DbUser): Promise<boolean> {
   if (!actor || !actor.uid) return false;
@@ -50,40 +31,16 @@ export async function backfillLegacyTenantOwnership(actor: DbUser): Promise<bool
   }
 
   let updatedCount = 0;
-
-  async function backfillCollection(colName: string, creatorField: 'createdByUid' | 'invitedByUid') {
-    try {
-      const q = query(collection(db, colName), where(creatorField, '==', adminUid));
-      const snap = await getDocs(q);
-      const missing = snap.docs.filter((d) => {
-        const data = d.data();
-        return !data.ownerAdminUid || typeof data.ownerAdminUid !== 'string' || !data.ownerAdminUid.trim();
-      });
-
-      if (missing.length === 0) return;
-
-      const CHUNK_SIZE = 400;
-      for (let i = 0; i < missing.length; i += CHUNK_SIZE) {
-        const chunk = missing.slice(i, i + CHUNK_SIZE);
-        const batch = writeBatch(db);
-        for (const docSnap of chunk) {
-          batch.update(docSnap.ref, {
-            ownerAdminUid: adminUid,
-            updatedAt: serverTimestamp(),
-          });
-        }
-        await batch.commit();
-        updatedCount += chunk.length;
-      }
-    } catch {
-      // Non-blocking: ignore any individual collection error so sign-in is never disrupted
-    }
+  try {
+    const res = await apiRequestJson<{ updated: number }>(
+      API_ENDPOINTS.authBackfillLegacy,
+      { method: 'POST', body: JSON.stringify({}) },
+      { jsonBody: true }
+    );
+    updatedCount = Number(res.updated || 0);
+  } catch {
+    // Non-blocking: ignore errors so sign-in is never disrupted
   }
-
-  await Promise.all([
-    ...CREATED_BY_COLLECTIONS.map((col) => backfillCollection(col, 'createdByUid')),
-    backfillCollection('role_invitations', 'invitedByUid'),
-  ]);
 
   try {
     if (typeof window !== 'undefined') {

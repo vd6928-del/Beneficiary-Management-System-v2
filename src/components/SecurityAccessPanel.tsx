@@ -65,7 +65,7 @@ import {
   updateUserSecurityProfile,
 } from '../db/users';
 import { syncUserAssignmentToProjectTeams } from '../db/projects';
-import { formatFirestoreUserMessage } from '../services/firestoreService';
+import { formatApiUserMessage } from '../lib/firebase';
 import {
   TeamPermissionBadges,
   TeamPermissionsFields,
@@ -351,7 +351,7 @@ export default function SecurityAccessPanel({
       console.error('Failed to load security data:', err);
       setStatusMessage({
         type: 'error',
-        text: formatFirestoreUserMessage(
+        text: formatApiUserMessage(
           err,
           'Unable to load security directory right now.'
         ),
@@ -1374,7 +1374,7 @@ export default function SecurityAccessPanel({
         text:
           err?.message === 'LAST_ADMIN_GUARD'
             ? 'At least one active Admin must remain in the system.'
-            : formatFirestoreUserMessage(err, 'Failed to save team member assignment.'),
+            : formatApiUserMessage(err, 'Failed to save team member assignment.'),
       });
     } finally {
       setSavingInvite(false);
@@ -1642,7 +1642,7 @@ export default function SecurityAccessPanel({
         text:
           err?.message === 'LAST_ADMIN_GUARD'
             ? 'At least one active Admin must remain in the system.'
-            : formatFirestoreUserMessage(err, 'Failed to update user.'),
+            : formatApiUserMessage(err, 'Failed to update user.'),
       });
     } finally {
       setSavingUserId(null);
@@ -1770,7 +1770,7 @@ export default function SecurityAccessPanel({
     } catch (err: unknown) {
       setStatusMessage({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to update pre-authorized invitation.'),
+        text: formatApiUserMessage(err, 'Failed to update pre-authorized invitation.'),
       });
     } finally {
       setSavingInvId(null);
@@ -1912,7 +1912,7 @@ export default function SecurityAccessPanel({
     } catch (err: unknown) {
       setStatusMessage({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to save work assignment.'),
+        text: formatApiUserMessage(err, 'Failed to save work assignment.'),
       });
     } finally {
       setWaSavingKey(null);
@@ -1954,7 +1954,7 @@ export default function SecurityAccessPanel({
         text:
           err?.message === 'LAST_ADMIN_GUARD'
             ? 'At least one active Admin must remain in the system.'
-            : formatFirestoreUserMessage(err, 'Failed to update account status.'),
+            : formatApiUserMessage(err, 'Failed to update account status.'),
       });
     } finally {
       setSavingUserId(null);
@@ -2101,7 +2101,7 @@ export default function SecurityAccessPanel({
     } catch (err: any) {
       setStatusMessage({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to unassign user.'),
+        text: formatApiUserMessage(err, 'Failed to unassign user.'),
       });
     } finally {
       setUnassigningKey(null);
@@ -2150,7 +2150,7 @@ export default function SecurityAccessPanel({
     } catch (err: unknown) {
       setStatusMessage({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to unassign role invitation.'),
+        text: formatApiUserMessage(err, 'Failed to unassign role invitation.'),
       });
     } finally {
       setUnassigningKey(null);
@@ -4526,7 +4526,7 @@ export default function SecurityAccessPanel({
               5-Tier Security Capability Matrix
             </h3>
             <p className="text-xs text-white/90 mt-0.5">
-              Every permission below is enforced directly by Firebase Cloud Firestore Security Rules. Level 2.1 Team Member capabilities marked &quot;By Table&quot; are controlled per member via the Project Manager&apos;s Work Assignment Table.
+              Every permission below is enforced directly on the Cloud SQL server API. Level 2.1 Team Member capabilities marked &quot;By Table&quot; are controlled per member via the Project Manager&apos;s Work Assignment Table.
             </p>
           </div>
           <div className="overflow-x-auto">
@@ -4677,8 +4677,8 @@ export default function SecurityAccessPanel({
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               {isPmScopedMode || isTeamMemberMode
-                ? 'Immutable Cloud Firestore audit record for your assigned project(s) and actions.'
-                : 'Immutable Cloud Firestore audit record of data changes and security level updates.'}
+                ? 'Immutable Cloud SQL audit record for your assigned project(s) and actions.'
+                : 'Immutable Cloud SQL audit record of data changes and security level updates.'}
             </p>
           </div>
           {auditLogs.length === 0 ? (

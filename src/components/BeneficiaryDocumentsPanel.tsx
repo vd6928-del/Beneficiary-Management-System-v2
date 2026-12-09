@@ -7,7 +7,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   deleteBeneficiaryDocumentViaApi,
   downloadBeneficiaryDocumentViaApi,
-  getBackendCapabilities,
   listBeneficiaryDocumentsViaApi,
   uploadBeneficiaryDocumentViaApi,
   type BeneficiaryDocumentRecord,
@@ -38,7 +37,6 @@ export default function BeneficiaryDocumentsPanel({
   beneficiaryId,
   canModify,
 }: BeneficiaryDocumentsPanelProps) {
-  const [sqlAvailable, setSqlAvailable] = useState<boolean | null>(null);
   const [storageConfigured, setStorageConfigured] = useState(false);
   const [documents, setDocuments] = useState<BeneficiaryDocumentRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -51,17 +49,11 @@ export default function BeneficiaryDocumentsPanel({
     setLoading(true);
     setError(null);
     try {
-      const caps = await getBackendCapabilities();
-      setSqlAvailable(caps.sqlConnected);
-      setStorageConfigured(caps.storageConfigured);
-      if (!caps.sqlConnected) {
-        setDocuments([]);
-        return;
-      }
       const res = await listBeneficiaryDocumentsViaApi(beneficiaryId);
       setDocuments(res.documents);
       setStorageConfigured(res.storageConfigured);
     } catch (err: unknown) {
+      setDocuments([]);
       setError(err instanceof Error ? err.message : 'Unable to load documents.');
     } finally {
       setLoading(false);
@@ -71,10 +63,6 @@ export default function BeneficiaryDocumentsPanel({
   useEffect(() => {
     void loadDocuments();
   }, [loadDocuments]);
-
-  if (sqlAvailable === false) {
-    return null;
-  }
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -165,12 +153,6 @@ export default function BeneficiaryDocumentsPanel({
           </div>
         )}
       </div>
-
-      {!storageConfigured && sqlAvailable && (
-        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Private document storage is not configured on this server yet.
-        </p>
-      )}
 
       {error && (
         <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 font-medium">

@@ -1,0 +1,1118 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import crypto from 'crypto';
+import { desc, eq, isNull, or } from 'drizzle-orm';
+import { sqlDb } from './sqlPool.ts';
+import {
+  beneficiaries,
+  convergences,
+  craActivities,
+  cropCuttingLogs,
+  cropDemoRecords,
+  dugwellLogs,
+  ffsLogs,
+  healthNutrition,
+  netPlans,
+  rainfallLogs,
+  sprinklers,
+  trainingsMeetings,
+  vdcMeetings,
+  waterBudgets,
+} from './schema.ts';
+import type { BackendActor } from '../middleware/auth.ts';
+import {
+  createBeneficiaryForActor,
+  deleteBeneficiaryForActor,
+  HttpStatusError,
+  listBeneficiariesForActor,
+  updateBeneficiaryForActor,
+} from './beneficiariesSql.ts';
+import {
+  canAccessForm,
+  canAccessOrganization,
+  canAccessProject,
+  canAccessVillage,
+  canEditForm,
+  canModifyRecord,
+  getEffectiveAssignedOrgIds,
+  getEffectivePermissions,
+  MODULE_TO_FORM_KEY,
+} from '../lib/roles.ts';
+import type { ModuleKey } from '../types.ts';
+
+export type FormModuleKey = Exclude<ModuleKey, 'beneficiaries'>;
+
+export const FORM_MODULE_TABLES = {
+  activities: craActivities,
+  trainings: trainingsMeetings,
+  nutritionLogs: healthNutrition,
+  convergences: convergences,
+  sprinklers: sprinklers,
+  ffsLogs: ffsLogs,
+  vdcMeetings: vdcMeetings,
+  cropDemoRecords: cropDemoRecords,
+  waterBudgets: waterBudgets,
+  netPlans: netPlans,
+  rainfallLogs: rainfallLogs,
+  dugwellLogs: dugwellLogs,
+  cropCuttingLogs: cropCuttingLogs,
+} as const;
+
+export const ALL_MODULE_KEYS: ModuleKey[] = [
+  'beneficiaries',
+  'activities',
+  'trainings',
+  'nutritionLogs',
+  'convergences',
+  'sprinklers',
+  'ffsLogs',
+  'vdcMeetings',
+  'cropDemoRecords',
+  'waterBudgets',
+  'netPlans',
+  'rainfallLogs',
+  'dugwellLogs',
+  'cropCuttingLogs',
+];
+
+export function isValidFormModule(value: string): value is FormModuleKey {
+  return Object.prototype.hasOwnProperty.call(FORM_MODULE_TABLES, value);
+}
+
+export function isValidAnyModule(value: string): value is ModuleKey {
+  return ALL_MODULE_KEYS.includes(value as ModuleKey);
+}
+
+function asString(v: unknown, fallback = '', maxLen = 2000): string {
+  if (typeof v === 'string') return v.trim().slice(0, maxLen);
+  if (typeof v === 'number' && Number.isFinite(v)) return String(v).slice(0, maxLen);
+  return fallback;
+}
+
+function asOptionalString(v: unknown, maxLen = 2000): string | null {
+  if (typeof v === 'string' && v.trim().length > 0) return v.trim().slice(0, maxLen);
+  return null;
+}
+
+function asNumber(v: unknown, fallback = 0): number {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const parsed = Number(v);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+function asOptionalNumber(v: unknown): number | null {
+  if (v === undefined || v === null || v === '') return null;
+  const parsed = Number(v);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function asInt(v: unknown, fallback = 0): number {
+  return Math.round(asNumber(v, fallback));
+}
+
+function asOptionalInt(v: unknown): number | null {
+  const n = asOptionalNumber(v);
+  return n !== null ? Math.round(n) : null;
+}
+
+function asGender(v: unknown): 'Male' | 'Female' | 'Other' {
+  const s = asString(v, 'Male', 20);
+  if (s === 'Female' || s === 'Other') return s;
+  return 'Male';
+}
+
+function asBeneficiaryType(v: unknown): 'Direct' | 'Indirect' {
+  return asString(v, 'Direct', 20) === 'Indirect' ? 'Indirect' : 'Direct';
+}
+
+function asWorkStatus(v: unknown): 'Planned' | 'In Progress' | 'Completed' | 'Delayed' {
+  const s = asString(v, 'Planned', 30);
+  if (s === 'In Progress' || s === 'Completed' || s === 'Delayed') return s;
+  return 'Planned';
+}
+
+function asWaterStatus(v: unknown): 'Safe' | 'Unsafe' {
+  return asString(v, 'Safe', 20) === 'Unsafe' ? 'Unsafe' : 'Safe';
+}
+
+function asGaugeType(v: unknown): 'Manual / Ordinary' | 'Automatic (AWS)' {
+  return asString(v, 'Manual / Ordinary', 40) === 'Automatic (AWS)'
+    ? 'Automatic (AWS)'
+    : 'Manual / Ordinary';
+}
+
+function asMonitoringFrequency(v: unknown): 'Monthly' | 'Pre & Post Monsoon' {
+  return asString(v, 'Monthly', 40) === 'Pre & Post Monsoon'
+    ? 'Pre & Post Monsoon'
+    : 'Monthly';
+}
+
+function sanitizeJsonObject(input: unknown, fallback: Record<string, unknown> = {}): Record<string, unknown> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return fallback;
+  }
+  try {
+    return JSON.parse(JSON.stringify(input)) as Record<string, unknown>;
+  } catch {
+    return fallback;
+  }
+}
+
+function isManagerOrAbove(actor: BackendActor): boolean {
+  return (
+    actor.role === 'admin' ||
+    actor.role === 'state_incharge' ||
+    actor.role === 'project_manager'
+  );
+}
+
+function matchesOwnerScope(
+  actor: BackendActor,
+  rowOwnerUid: string | null | undefined,
+  rowCreatedByUid?: string | null
+): boolean {
+  if (rowOwnerUid && rowOwnerUid.trim()) {
+    return rowOwnerUid.trim() === actor.ownerUid;
+  }
+  if (rowCreatedByUid && rowCreatedByUid.trim()) {
+    return rowCreatedByUid.trim() === actor.ownerUid || rowCreatedByUid.trim() === actor.uid;
+  }
+  return actor.role === 'admin' && actor.ownerUid === actor.uid;
+}
+
+function orgAllowedForActor(actor: BackendActor, orgId: string | null | undefined): boolean {
+  if (actor.role === 'admin') return true;
+  const allowed = getEffectiveAssignedOrgIds(actor);
+  return canAccessOrganization(actor.role, allowed, orgId);
+}
+
+function projectAllowedForActor(actor: BackendActor, projectId: string | null | undefined): boolean {
+  if (actor.role === 'admin') return true;
+  return canAccessProject(actor.role, actor.assignedProjectIds, projectId);
+}
+
+function villageAllowedForActor(actor: BackendActor, village: string): boolean {
+  return canAccessVillage(actor.role, actor.assignedVillages, village);
+}
+
+function canReadFormRow(
+  actor: BackendActor,
+  module: FormModuleKey,
+  row: Record<string, any>
+): boolean {
+  const formKey = MODULE_TO_FORM_KEY[module];
+  if (formKey && !canAccessForm(actor, formKey)) return false;
+  if (!matchesOwnerScope(actor, row.ownerUid, row.createdByUid)) return false;
+  if (!orgAllowedForActor(actor, row.organizationId)) return false;
+  if (!projectAllowedForActor(actor, row.projectId)) return false;
+  if (
+    !isManagerOrAbove(actor) &&
+    actor.assignedProjectIds.length === 0 &&
+    getEffectiveAssignedOrgIds(actor).length === 0 &&
+    actor.assignedVillages.length > 0
+  ) {
+    return villageAllowedForActor(actor, String(row.village || ''));
+  }
+  return true;
+}
+
+function serializeFormRow(row: Record<string, any>) {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (k === 'updatedAt') continue;
+    if (v === null || v === undefined) continue;
+    if (v instanceof Date) {
+      out[k] = v.toISOString();
+    } else {
+      out[k] = v;
+    }
+  }
+  if (row.ownerUid) {
+    out.ownerAdminUid = row.ownerUid;
+  }
+  out.createdAt =
+    row.createdAt instanceof Date
+      ? row.createdAt.toISOString()
+      : String(row.createdAt || new Date().toISOString());
+  return out;
+}
+
+function buildAuditGeoCreateColumns(actor: BackendActor, body: Record<string, unknown>, village: string) {
+  const now = new Date();
+  return {
+    ownerUid: actor.ownerUid,
+    createdByUid: actor.uid,
+    createdByEmail: actor.email,
+    role: actor.role,
+    organizationId: asOptionalString(body.organizationId, 128),
+    organizationName: asOptionalString(body.organizationName, 200),
+    projectId: asOptionalString(body.projectId, 128),
+    projectName: asOptionalString(body.projectName, 200),
+    stateName: asOptionalString(body.stateName, 120),
+    districtName: asOptionalString(body.districtName, 120),
+    tehsilName: asOptionalString(body.tehsilName, 120),
+    blockName: asOptionalString(body.blockName, 120),
+    clusterName: asOptionalString(body.clusterName ?? body.cluster, 120),
+    villageName: asOptionalString(body.villageName, 120) || village,
+    month: asOptionalString(body.month, 40),
+    entryDate: asOptionalString(body.entryDate, 40),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function buildAuditGeoUpdateColumns(existing: Record<string, any>, body: Record<string, unknown>, village: string) {
+  return {
+    ownerUid: existing.ownerUid || undefined,
+    organizationId:
+      body.organizationId !== undefined
+        ? asOptionalString(body.organizationId, 128)
+        : existing.organizationId ?? null,
+    organizationName:
+      body.organizationName !== undefined
+        ? asOptionalString(body.organizationName, 200)
+        : existing.organizationName ?? null,
+    projectId:
+      body.projectId !== undefined
+        ? asOptionalString(body.projectId, 128)
+        : existing.projectId ?? null,
+    projectName:
+      body.projectName !== undefined
+        ? asOptionalString(body.projectName, 200)
+        : existing.projectName ?? null,
+    stateName:
+      body.stateName !== undefined
+        ? asOptionalString(body.stateName, 120)
+        : existing.stateName ?? null,
+    districtName:
+      body.districtName !== undefined
+        ? asOptionalString(body.districtName, 120)
+        : existing.districtName ?? null,
+    tehsilName:
+      body.tehsilName !== undefined
+        ? asOptionalString(body.tehsilName, 120)
+        : existing.tehsilName ?? null,
+    blockName:
+      body.blockName !== undefined
+        ? asOptionalString(body.blockName, 120)
+        : existing.blockName ?? null,
+    clusterName:
+      body.clusterName !== undefined || body.cluster !== undefined
+        ? asOptionalString(body.clusterName ?? body.cluster, 120)
+        : existing.clusterName ?? null,
+    villageName: asOptionalString(body.villageName, 120) || village,
+    month:
+      body.month !== undefined ? asOptionalString(body.month, 40) : existing.month ?? null,
+    entryDate:
+      body.entryDate !== undefined
+        ? asOptionalString(body.entryDate, 40)
+        : existing.entryDate ?? null,
+    updatedAt: new Date(),
+  };
+}
+
+function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unknown>): Record<string, unknown> {
+  switch (module) {
+    case 'activities':
+      return {
+        cluster: asString(body.cluster, '', 120),
+        village: asString(body.village, '', 120),
+        uniqueId: asString(body.uniqueId, '', 120),
+        nameOfFarmer: asString(body.nameOfFarmer, '', 160),
+        fatherHusbandName: asString(body.fatherHusbandName, '', 160),
+        gender: asGender(body.gender),
+        beneficiaryType: asBeneficiaryType(body.beneficiaryType),
+        year: asString(body.year, '', 40),
+        season: asString(body.season, '', 60),
+        theme: asString(body.theme, '', 160),
+        activityName: asString(body.activityName, '', 240),
+        unit1Name: asString(body.unit1Name, '', 100),
+        unit1Value: asNumber(body.unit1Value),
+        unit2Name: asOptionalString(body.unit2Name, 100),
+        unit2Value: asOptionalNumber(body.unit2Value),
+        unit3Name: asOptionalString(body.unit3Name, 100),
+        unit3Value: asOptionalNumber(body.unit3Value),
+        remark: asOptionalString(body.remark, 1000),
+      };
+
+    case 'trainings':
+      return {
+        cluster: asString(body.cluster, '', 120),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        village: asString(body.village, '', 120),
+        uniqueId: asString(body.uniqueId, '', 120),
+        nameOfParticipant: asString(body.nameOfParticipant, '', 160),
+        fatherHusbandName: asString(body.fatherHusbandName, '', 160),
+        gender: asGender(body.gender),
+        mobileNo: asString(body.mobileNo, '', 30),
+        theme: asString(body.theme, '', 160),
+        activityName: asString(body.activityName, '', 240),
+        dateOfTrainingMeeting: asString(body.dateOfTrainingMeeting, '', 40),
+        year: asString(body.year, '', 40),
+        beneficiaryType: asBeneficiaryType(body.beneficiaryType),
+        agenda: asString(body.agenda, '', 1000),
+        remarks: asOptionalString(body.remarks, 1000),
+      };
+
+    case 'nutritionLogs':
+      return {
+        cluster: asString(body.cluster, '', 120),
+        village: asString(body.village, '', 120),
+        uniqueId: asString(body.uniqueId, '', 120),
+        nameOfFarmer: asString(body.nameOfFarmer, '', 160),
+        fatherHusbandName: asString(body.fatherHusbandName, '', 160),
+        gender: asGender(body.gender),
+        beneficiaryType: asBeneficiaryType(body.beneficiaryType),
+        year: asString(body.year, '', 40),
+        season: asString(body.season, '', 60),
+        theme: asString(body.theme, '', 160),
+        activityName: asString(body.activityName, '', 240),
+        areaHa: asNumber(body.areaHa),
+        remark: asOptionalString(body.remark, 1000),
+      };
+
+    case 'convergences':
+      return {
+        cluster: asString(body.cluster, '', 120),
+        village: asString(body.village, '', 120),
+        samagraId: asString(body.samagraId, '', 100),
+        nameOfBeneficiary: asString(body.nameOfBeneficiary, '', 160),
+        fatherHusbandName: asString(body.fatherHusbandName, '', 160),
+        gender: asGender(body.gender),
+        beneficiaryType: asBeneficiaryType(body.beneficiaryType),
+        theme: asString(body.theme, '', 160),
+        khasraNo: asString(body.khasraNo, '', 120),
+        areaPlannedHa: asNumber(body.areaPlannedHa),
+        nameOfDepartment: asString(body.nameOfDepartment, '', 200),
+        typesOfActivitiesWork: asString(body.typesOfActivitiesWork, '', 200),
+        activityName: asString(body.activityName, '', 240),
+        length: asOptionalNumber(body.length),
+        width: asOptionalNumber(body.width),
+        height: asOptionalNumber(body.height),
+        volumeCum: asOptionalNumber(body.volumeCum),
+        capacityCrLiter: asOptionalNumber(body.capacityCrLiter),
+        lat: asOptionalNumber(body.lat),
+        long: asOptionalNumber(body.long),
+        implementationBy: asString(body.implementationBy, '', 200),
+        scheme: asString(body.scheme, '', 200),
+        estimatedAmount: asNumber(body.estimatedAmount),
+        planSubmittedDate: asOptionalString(body.planSubmittedDate, 40),
+        sanctionDate: asOptionalString(body.sanctionDate, 40),
+        tsAs: asOptionalString(body.tsAs, 120),
+        areaCoveredHa: asOptionalNumber(body.areaCoveredHa),
+        workStatus: asWorkStatus(body.workStatus),
+        workStartingDate: asOptionalString(body.workStartingDate, 40),
+        workCompletionDate: asOptionalString(body.workCompletionDate, 40),
+        completionYear: asOptionalString(body.completionYear, 40),
+        actualExpenses: asOptionalNumber(body.actualExpenses),
+        evidencePhoto: asOptionalString(body.evidencePhoto, 500),
+        evidenceProceedings: asOptionalString(body.evidenceProceedings, 500),
+        evidenceLetter: asOptionalString(body.evidenceLetter, 500),
+      };
+
+    case 'sprinklers':
+      return {
+        cluster: asString(body.cluster, '', 120),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        village: asString(body.village, '', 120),
+        year: asString(body.year, '', 40),
+        nameOfFarmer: asString(body.nameOfFarmer, '', 160),
+        fatherHusbandName: asString(body.fatherHusbandName, '', 160),
+        gender: asGender(body.gender),
+        theme: asString(body.theme, '', 160),
+        activity: asString(body.activity, '', 240),
+        beneficiaryType: asBeneficiaryType(body.beneficiaryType),
+        khasraNo: asString(body.khasraNo, '', 120),
+        contributionAmount: asNumber(body.contributionAmount),
+        receiptNo: asString(body.receiptNo, '', 120),
+        uniqueId: asString(body.uniqueId, '', 120),
+        mobileNo: asString(body.mobileNo, '', 30),
+        areaCoveredHac: asNumber(body.areaCoveredHac),
+        photo1: asOptionalString(body.photo1, 500),
+        photo2: asOptionalString(body.photo2, 500),
+        relatedDocuments: asOptionalString(body.relatedDocuments, 500),
+      };
+
+    case 'ffsLogs':
+      return {
+        nameOfProject: asString(body.nameOfProject, '', 200),
+        dist: asString(body.dist, '', 120),
+        block: asString(body.block, '', 120),
+        cluster: asString(body.cluster, '', 120),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        village: asString(body.village, '', 120),
+        theme: asString(body.theme, '', 160),
+        activityName: asString(body.activityName, '', 240),
+        year: asString(body.year, '', 40),
+        season: asString(body.season, '', 60),
+        dateOfFFS: asString(body.dateOfFFS, '', 40),
+        nameOfFarmer: asString(body.nameOfFarmer, '', 160),
+        fatherHusbandName: asString(body.fatherHusbandName, '', 160),
+        gender: asGender(body.gender),
+        uniqueId: asString(body.uniqueId, '', 120),
+        beneficiaryType: asBeneficiaryType(body.beneficiaryType),
+        mobileNo: asString(body.mobileNo, '', 30),
+        totalPresenceIncludingPrevious: asInt(body.totalPresenceIncludingPrevious),
+        totalPresenceInExposureVisit: asInt(body.totalPresenceInExposureVisit),
+        nameOfCrop: asString(body.nameOfCrop, '', 120),
+        topicOfFFS: asString(body.topicOfFFS, '', 300),
+      };
+
+    case 'vdcMeetings':
+      return {
+        village: asString(body.village, '', 120),
+        placeOfMeeting: asString(body.placeOfMeeting, '', 200),
+        year: asString(body.year, '', 40),
+        date: asString(body.date, '', 40),
+        nameOfParticipant: asString(body.nameOfParticipant, '', 160),
+        headOfHH: asString(body.headOfHH, 'Yes', 20),
+        hamletTola: asString(body.hamletTola, '', 120),
+        samagraIdNo: asString(body.samagraIdNo, '', 100),
+        mobileNo: asString(body.mobileNo, '', 30),
+        meetingsAttended: asInt(body.meetingsAttended, 1),
+        agenda: asString(body.agenda, '', 1000),
+        decisionTaken: asString(body.decisionTaken, '', 1000),
+        activityImplementation: asString(body.activityImplementation, '', 1000),
+      };
+
+    case 'cropDemoRecords': {
+      const expSeed = asOptionalNumber(body.expOnSeed);
+      const expSowing = asOptionalNumber(body.expOnSowing);
+      const expFert = asOptionalNumber(body.expOnFertilizer);
+      const expWeed = asOptionalNumber(body.expOnWeeding);
+      const expIrr = asOptionalNumber(body.expOnIrrigation);
+      const expTools = asOptionalNumber(body.expOnTools);
+      const expIpm = asOptionalNumber(body.expOnIpm);
+      const expNpm = asOptionalNumber(body.expOnNpm);
+      const expOther = asOptionalNumber(body.otherExp);
+      const computedTotalExp =
+        asOptionalNumber(body.totalExp) ??
+        Number(
+          (
+            (expSeed || 0) +
+            (expSowing || 0) +
+            (expFert || 0) +
+            (expWeed || 0) +
+            (expIrr || 0) +
+            (expTools || 0) +
+            (expIpm || 0) +
+            (expNpm || 0) +
+            (expOther || 0)
+          ).toFixed(2)
+        );
+      const sellVal = asOptionalNumber(body.sellValue);
+      const computedNetProfit =
+        asOptionalNumber(body.netProfit) ??
+        (sellVal !== null ? Number((sellVal - computedTotalExp).toFixed(2)) : null);
+
+      return {
+        sn: asOptionalString(body.sn, 40),
+        nameOfProject: asString(body.nameOfProject, '', 200),
+        dist: asString(body.dist, '', 120),
+        block: asString(body.block, '', 120),
+        cluster: asString(body.cluster, '', 120),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        village: asString(body.village, '', 120),
+        theme: asString(body.theme, '', 160),
+        activityName: asString(body.activityName, '', 240),
+        year: asString(body.year, '', 40),
+        season: asString(body.season, '', 60),
+        farmerIdSamagra: asString(body.farmerIdSamagra, '', 100),
+        nameOfFarmer: asString(body.nameOfFarmer, '', 160),
+        fatherHusbandName: asString(body.fatherHusbandName, '', 160),
+        gender: asGender(body.gender),
+        beneficiaryType: asBeneficiaryType(body.beneficiaryType),
+        totalAreaHa: asOptionalNumber(body.totalAreaHa),
+        cultivableLandHa: asOptionalNumber(body.cultivableLandHa),
+        fallowLandHa: asOptionalNumber(body.fallowLandHa),
+        areaInKharifHa: asOptionalNumber(body.areaInKharifHa),
+        areaInRabiHa: asOptionalNumber(body.areaInRabiHa),
+        demoAreaHa: asOptionalNumber(body.demoAreaHa),
+        isSriSciDemoFarmer: asString(body.isSriSciDemoFarmer, 'No', 20),
+        farmPreciseAppUser: asString(body.farmPreciseAppUser, 'No', 20),
+        mobileNo: asString(body.mobileNo, '', 30),
+        mainCrop: asString(body.mainCrop, '', 120),
+        demoCrop: asString(body.demoCrop, '', 120),
+        sowingTransplantingDate: asOptionalString(body.sowingTransplantingDate, 40),
+        nameOfIntercrop: asOptionalString(body.nameOfIntercrop, 120),
+        plantSpaceDetails: asOptionalString(body.plantSpaceDetails, 200),
+        soilTesting: asString(body.soilTesting, 'No', 20),
+        cropRotationHa: asOptionalNumber(body.cropRotationHa),
+        mixedCroppingHa: asOptionalNumber(body.mixedCroppingHa),
+        interCroppingHa: asOptionalNumber(body.interCroppingHa),
+        dashparniArkLiter: asOptionalNumber(body.dashparniArkLiter),
+        nskeNeemarkLiter: asOptionalNumber(body.nskeNeemarkLiter),
+        neemastraLiter: asOptionalNumber(body.neemastraLiter),
+        trapCropName: asOptionalString(body.trapCropName, 120),
+        birdPerchesNo: asOptionalInt(body.birdPerchesNo),
+        pheromoneTrapNo: asOptionalInt(body.pheromoneTrapNo),
+        lightTrapNo: asOptionalInt(body.lightTrapNo),
+        yellowTrapNo: asOptionalInt(body.yellowTrapNo),
+        greenManureCultivationHa: asOptionalNumber(body.greenManureCultivationHa),
+        useOfFym: asString(body.useOfFym, 'No', 20),
+        compostingPitsFym: asString(body.compostingPitsFym, 'No', 20),
+        tetraVermiBed: asString(body.tetraVermiBed, 'No', 20),
+        lowCostVermiBed: asString(body.lowCostVermiBed, 'No', 20),
+        nadep: asString(body.nadep, 'No', 20),
+        amrutKhadPits: asString(body.amrutKhadPits, 'No', 20),
+        seedRootTreatment: asString(body.seedRootTreatment, 'No', 20),
+        useOfWasteDecomposer: asString(body.useOfWasteDecomposer, 'No', 20),
+        jeevamrutLitre: asOptionalNumber(body.jeevamrutLitre),
+        amrutPaniLitre: asOptionalNumber(body.amrutPaniLitre),
+        vermiWashLitre: asOptionalNumber(body.vermiWashLitre),
+        cropResidueMulching: asString(body.cropResidueMulching, 'No', 20),
+        bbfAreaHa: asOptionalNumber(body.bbfAreaHa),
+        dripAreaHa: asOptionalNumber(body.dripAreaHa),
+        sprinklerAreaHa: asOptionalNumber(body.sprinklerAreaHa),
+        waterBudgetingExercise: asOptionalString(body.waterBudgetingExercise, 200),
+        livestockHealthCampGp: asOptionalString(body.livestockHealthCampGp, 200),
+        goatRearing: asOptionalString(body.goatRearing, 200),
+        backyardPoultry: asOptionalString(body.backyardPoultry, 200),
+        cattleSheepPenning: asOptionalString(body.cattleSheepPenning, 200),
+        promotionOfFodderCrop: asOptionalString(body.promotionOfFodderCrop, 200),
+        silage: asOptionalString(body.silage, 200),
+        kitchenGardeningAreaHa: asOptionalNumber(body.kitchenGardeningAreaHa),
+        multiLayerFarmingAreaHa: asOptionalNumber(body.multiLayerFarmingAreaHa),
+        cultivationOfMilletsAreaHa: asOptionalNumber(body.cultivationOfMilletsAreaHa),
+        beneficiaryFarmersExposure: asString(body.beneficiaryFarmersExposure, 'No', 20),
+        beneficiaryFfs: asString(body.beneficiaryFfs, 'No', 20),
+        beneficiaryAgroMetAdvisory: asString(body.beneficiaryAgroMetAdvisory, 'No', 20),
+        beneficiaryBrc: asString(body.beneficiaryBrc, 'No', 20),
+        expOnSeed: expSeed,
+        expOnSowing: expSowing,
+        expOnFertilizer: expFert,
+        expOnWeeding: expWeed,
+        expOnIrrigation: expIrr,
+        expOnTools: expTools,
+        expOnIpm: expIpm,
+        expOnNpm: expNpm,
+        otherExp: expOther,
+        totalExp: computedTotalExp,
+        totalProductionKg: asOptionalNumber(body.totalProductionKg),
+        sellValue: sellVal,
+        netProfit: computedNetProfit,
+        photo1: asOptionalString(body.photo1, 500),
+        photo2: asOptionalString(body.photo2, 500),
+        relatedDocuments: asOptionalString(body.relatedDocuments, 500),
+      };
+    }
+
+    case 'waterBudgets':
+      return {
+        village: asString(body.village, '', 120),
+        monthYear: asString(body.monthYear, '', 60),
+        villageAreaHa: asNumber(body.villageAreaHa),
+        rainfallMm: asNumber(body.rainfallMm),
+        totalRainfallWater: asNumber(body.totalRainfallWater),
+        totalNaturalWater: asNumber(body.totalNaturalWater),
+        structuresWater: asNumber(body.structuresWater),
+        importedWater: asNumber(body.importedWater),
+        totalAvailableWater: asNumber(body.totalAvailableWater),
+        drinkingWaterNeed: asNumber(body.drinkingWaterNeed),
+        nonAgriEtLoss: asNumber(body.nonAgriEtLoss),
+        waterLeftForCrops: asNumber(body.waterLeftForCrops),
+        kharifTotalWater: asNumber(body.kharifTotalWater),
+        kharifWaterIndex: asNumber(body.kharifWaterIndex),
+        remainingAfterKharif: asNumber(body.remainingAfterKharif),
+        rabiSummerTotalWater: asNumber(body.rabiSummerTotalWater),
+        finalWaterBalance: asNumber(body.finalWaterBalance),
+        rabiWaterIndex: asNumber(body.rabiWaterIndex),
+        status: asWaterStatus(body.status),
+        budgetData: sanitizeJsonObject(body.budgetData, {}),
+      };
+
+    case 'netPlans': {
+      const irrigatedLandHa = asNumber(body.irrigatedLandHa);
+      const unirrigatedLandHa = asNumber(body.unirrigatedLandHa);
+      const wastelandHa = asNumber(body.wastelandHa);
+      const totalAreaRaw = asOptionalNumber(body.totalAreaHa);
+      const totalAreaHa =
+        totalAreaRaw !== null
+          ? totalAreaRaw
+          : Number((irrigatedLandHa + unirrigatedLandHa + wastelandHa).toFixed(3));
+      return {
+        village: asString(body.village, '', 120),
+        farmerName: asString(body.farmerName, '', 160),
+        uniqueId: asString(body.uniqueId, '', 120),
+        khasraNo: asString(body.khasraNo, '', 120),
+        planDate: asString(body.planDate, '', 40),
+        totalAreaHa,
+        irrigatedLandHa,
+        unirrigatedLandHa,
+        wastelandHa,
+        netPlanData: sanitizeJsonObject(body.netPlanData, {}),
+      };
+    }
+
+    case 'rainfallLogs': {
+      const monthNumber = Math.min(12, Math.max(1, asInt(body.monthNumber, 1)));
+      return {
+        village: asString(body.village, '', 120),
+        villageCode: asString(body.villageCode, '', 60),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        cluster: asString(body.cluster, '', 120),
+        stationId: asString(body.stationId, '', 80),
+        gaugeType: asGaugeType(body.gaugeType),
+        gpsCoordinates: asString(body.gpsCoordinates, '', 100),
+        year: asString(body.year, String(new Date().getFullYear()), 10),
+        monthNumber,
+        monthYear: asString(body.monthYear, '', 60),
+        observerName: asString(body.observerName, '', 160),
+        observerMobile: asString(body.observerMobile, '', 30),
+        standardObservationTime: asString(
+          body.standardObservationTime,
+          '08:30 AM IST',
+          40
+        ),
+        totalMonthlyRainfallMm: Number(asNumber(body.totalMonthlyRainfallMm).toFixed(2)),
+        normalRainfallMm: asOptionalNumber(body.normalRainfallMm),
+        totalRainyDays: Math.max(0, asInt(body.totalRainyDays)),
+        totalDryDays: Math.max(0, asInt(body.totalDryDays)),
+        highest24HrRainfallMm: Number(asNumber(body.highest24HrRainfallMm).toFixed(2)),
+        highest24HrDate: asString(body.highest24HrDate, '', 40),
+        departureFromNormalPct: asOptionalNumber(body.departureFromNormalPct),
+        observerSignatureDate: asString(body.observerSignatureDate, '', 120),
+        verifiedByDate: asString(body.verifiedByDate, '', 120),
+        rainfallData: sanitizeJsonObject(body.rainfallData, { entries: {} }),
+      };
+    }
+
+    case 'dugwellLogs': {
+      const preAvg = asOptionalNumber(body.preMonsoonAvgBglM);
+      const postAvg = asOptionalNumber(body.postMonsoonAvgBglM);
+      const netRiseRaw = asOptionalNumber(body.netSeasonalRiseM);
+      const netSeasonalRiseM =
+        netRiseRaw !== null
+          ? Number(netRiseRaw.toFixed(2))
+          : preAvg !== null && postAvg !== null
+            ? Number((preAvg - postAvg).toFixed(2))
+            : null;
+      return {
+        village: asString(body.village, '', 120),
+        villageCode: asString(body.villageCode, '', 60),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        cluster: asString(body.cluster, '', 120),
+        watershedName: asString(body.watershedName, '', 160),
+        hydrologicalYear: asString(body.hydrologicalYear, '', 40),
+        monitoringFrequency: asMonitoringFrequency(body.monitoringFrequency),
+        observerName: asString(body.observerName, '', 160),
+        totalObservationWells: Math.max(0, asInt(body.totalObservationWells)),
+        totalMeasurementsLogged: Math.max(0, asInt(body.totalMeasurementsLogged)),
+        preMonsoonAvgBglM: preAvg !== null ? Number(preAvg.toFixed(2)) : null,
+        postMonsoonAvgBglM: postAvg !== null ? Number(postAvg.toFixed(2)) : null,
+        netSeasonalRiseM,
+        totalDrySiltedWells: Math.max(0, asInt(body.totalDrySiltedWells)),
+        observerSignature: asString(body.observerSignature, '', 160),
+        verifiedBy: asString(body.verifiedBy, '', 160),
+        dugwellData: sanitizeJsonObject(body.dugwellData, {
+          baselineWells: [],
+          measurementLogs: [],
+        }),
+      };
+    }
+
+    case 'cropCuttingLogs': {
+      const avgDemo = asOptionalNumber(body.avgDemoProductivityKgHa);
+      const avgCtrl = asOptionalNumber(body.avgControlProductivityKgHa);
+      const gainRaw = asOptionalNumber(body.productivityGainPct);
+      const productivityGainPct =
+        gainRaw !== null
+          ? Number(gainRaw.toFixed(2))
+          : avgDemo !== null && avgCtrl !== null && avgCtrl > 0
+            ? Number((((avgDemo - avgCtrl) / avgCtrl) * 100).toFixed(2))
+            : null;
+      return {
+        village: asString(body.village, '', 120),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        cluster: asString(body.cluster, '', 120),
+        year: asString(body.year, '', 40),
+        season: asString(body.season, '', 60),
+        crop: asString(body.crop, '', 120),
+        totalFarmerRows: Math.max(0, asInt(body.totalFarmerRows)),
+        avgDemoProductivityKgHa: avgDemo !== null ? Number(avgDemo.toFixed(2)) : null,
+        avgControlProductivityKgHa: avgCtrl !== null ? Number(avgCtrl.toFixed(2)) : null,
+        productivityGainPct,
+        observerName: asString(body.observerName, '', 160),
+        cropCuttingData: sanitizeJsonObject(body.cropCuttingData, { rows: [] }),
+      };
+    }
+  }
+}
+
+export async function listFormRecordsSql(actor: BackendActor, module: FormModuleKey) {
+  const formKey = MODULE_TO_FORM_KEY[module];
+  if (formKey && !canAccessForm(actor, formKey)) {
+    throw new HttpStatusError(403, 'Access denied: This form is not assigned to your role.');
+  }
+
+  const table = FORM_MODULE_TABLES[module] as any;
+  const scopeFilter =
+    actor.role === 'admin' && actor.ownerUid === actor.uid
+      ? or(eq(table.ownerUid, actor.ownerUid), isNull(table.ownerUid))
+      : eq(table.ownerUid, actor.ownerUid);
+
+  const rows = (await sqlDb
+    .select()
+    .from(table)
+    .where(scopeFilter)
+    .orderBy(desc(table.createdAt))) as Record<string, any>[];
+
+  return rows
+    .filter((r) => canReadFormRow(actor, module, r))
+    .map(serializeFormRow);
+}
+
+export async function listAllModulesForActorSql(
+  actor: BackendActor,
+  excludeModules: ModuleKey[] = []
+) {
+  const excluded = new Set<ModuleKey>(excludeModules);
+  const result: Record<ModuleKey, any[]> = {
+    beneficiaries: [],
+    activities: [],
+    trainings: [],
+    nutritionLogs: [],
+    convergences: [],
+    sprinklers: [],
+    ffsLogs: [],
+    vdcMeetings: [],
+    cropDemoRecords: [],
+    waterBudgets: [],
+    netPlans: [],
+    rainfallLogs: [],
+    dugwellLogs: [],
+    cropCuttingLogs: [],
+  };
+  const errors: Partial<Record<ModuleKey, string>> = {};
+
+  const targetModules = ALL_MODULE_KEYS.filter((m) => !excluded.has(m));
+  await Promise.all(
+    targetModules.map(async (mod) => {
+      try {
+        if (mod === 'beneficiaries') {
+          result.beneficiaries = await listBeneficiariesForActor(actor);
+        } else {
+          result[mod] = await listFormRecordsSql(actor, mod);
+        }
+      } catch (err: any) {
+        errors[mod] = err?.message || `Failed to load ${mod}`;
+      }
+    })
+  );
+
+  return { ...result, _errors: errors };
+}
+
+export async function listModuleRecordsSql(actor: BackendActor, module: ModuleKey) {
+  if (module === 'beneficiaries') {
+    return listBeneficiariesForActor(actor);
+  }
+  return listFormRecordsSql(actor, module);
+}
+
+export async function createModuleRecordSql(
+  actor: BackendActor,
+  module: ModuleKey,
+  body: Record<string, unknown>
+) {
+  if (module === 'beneficiaries') {
+    return createBeneficiaryForActor(actor, body);
+  }
+
+  const perms = getEffectivePermissions(actor);
+  if (!perms.canCreateRecords) {
+    throw new HttpStatusError(403, 'Your role or form permissions do not allow creating records.');
+  }
+
+  const formKey = MODULE_TO_FORM_KEY[module];
+  if (formKey && !canEditForm(actor, formKey)) {
+    throw new HttpStatusError(
+      403,
+      'This form is set to View Only or Hidden in your assigned permissions. You cannot add new records here.'
+    );
+  }
+
+  const village = asString(body.village ?? body.villageName, '', 120);
+  if (!village) {
+    throw new HttpStatusError(400, 'A valid village must be selected.');
+  }
+
+  const targetOrgId = asOptionalString(body.organizationId, 128);
+  if (targetOrgId && !orgAllowedForActor(actor, targetOrgId)) {
+    throw new HttpStatusError(
+      403,
+      'Access denied. Please select one of your assigned organizations before submitting this form.'
+    );
+  }
+
+  const targetProjectId = asOptionalString(body.projectId, 128);
+  if (!projectAllowedForActor(actor, targetProjectId)) {
+    throw new HttpStatusError(
+      403,
+      'Access denied. Please select one of your assigned projects before submitting this form.'
+    );
+  }
+
+  if (!villageAllowedForActor(actor, village)) {
+    throw new HttpStatusError(
+      403,
+      actor.role === 'field_worker'
+        ? `Field Workers can view records of all project villages, but can only submit forms for their own assigned village(s) (${actor.assignedVillages.join(', ')}).`
+        : `Access denied. Your account is not authorized to submit records for ${village}.`
+    );
+  }
+
+  const table = FORM_MODULE_TABLES[module] as any;
+  const cleanId =
+    asString(body.id, '', 128).replace(/[^a-zA-Z0-9_-]/g, '_') || crypto.randomUUID();
+  const values = {
+    id: cleanId,
+    ...buildAuditGeoCreateColumns(actor, body, village),
+    ...buildFormMutableColumns(module, { ...body, village }),
+  };
+
+  const insertedRows = (await sqlDb.insert(table).values(values).returning()) as Record<string, any>[];
+  return serializeFormRow(insertedRows[0]);
+}
+
+export async function updateModuleRecordSql(
+  actor: BackendActor,
+  module: ModuleKey,
+  id: string,
+  body: Record<string, unknown>
+) {
+  if (module === 'beneficiaries') {
+    return updateBeneficiaryForActor(actor, id, body);
+  }
+
+  const table = FORM_MODULE_TABLES[module] as any;
+  const cleanId = asString(id, '', 128);
+  if (!cleanId) {
+    throw new HttpStatusError(400, 'Invalid record ID.');
+  }
+
+  const rows = (await sqlDb
+    .select()
+    .from(table)
+    .where(eq(table.id, cleanId))
+    .limit(1)) as Record<string, any>[];
+  const existing = rows[0];
+  if (!existing) {
+    throw new HttpStatusError(404, 'Record not found.');
+  }
+
+  if (!matchesOwnerScope(actor, existing.ownerUid, existing.createdByUid)) {
+    throw new HttpStatusError(
+      403,
+      'Access denied. This record belongs to another administrator workspace.'
+    );
+  }
+  if (!orgAllowedForActor(actor, existing.organizationId)) {
+    throw new HttpStatusError(403, 'Access denied. This record belongs to another organization.');
+  }
+  const existingProjectId = existing.projectId ? String(existing.projectId) : null;
+  if (!projectAllowedForActor(actor, existingProjectId)) {
+    throw new HttpStatusError(403, 'Access denied. This record belongs to another project.');
+  }
+
+  const formKey = MODULE_TO_FORM_KEY[module];
+  if (formKey && !canEditForm(actor, formKey)) {
+    throw new HttpStatusError(
+      403,
+      'This form is set to View Only or Hidden in your assigned permissions. You cannot modify records here.'
+    );
+  }
+
+  if (
+    !canModifyRecord(
+      actor.role,
+      actor.uid,
+      actor.assignedVillages,
+      String(existing.village || ''),
+      existing.createdByUid ? String(existing.createdByUid) : null,
+      actor.assignedProjectIds,
+      existingProjectId,
+      actor.accessMode
+    )
+  ) {
+    throw new HttpStatusError(
+      403,
+      actor.role === 'field_worker'
+        ? 'Field Workers can view records of all project villages, but can only edit forms for their own assigned village(s).'
+        : 'Access denied. You cannot modify records outside your assigned scope.'
+    );
+  }
+
+  const targetVillage = asString(
+    body.village ?? body.villageName,
+    String(existing.village || ''),
+    120
+  );
+  if (!targetVillage || !villageAllowedForActor(actor, targetVillage)) {
+    throw new HttpStatusError(
+      403,
+      actor.role === 'field_worker'
+        ? `Field Workers can only save edits under their own assigned village(s) (${actor.assignedVillages.join(', ')}).`
+        : `You are not authorized to move this record to ${targetVillage}.`
+    );
+  }
+
+  const safeBody: Record<string, unknown> =
+    actor.role === 'field_worker' || actor.role === 'team_member'
+      ? {
+          ...body,
+          village: targetVillage,
+          organizationId: existing.organizationId ?? body.organizationId,
+          organizationName: existing.organizationName ?? body.organizationName,
+          projectId: existing.projectId ?? body.projectId,
+          projectName: existing.projectName ?? body.projectName,
+        }
+      : { ...body, village: targetVillage };
+
+  const targetOrgId = asOptionalString(safeBody.organizationId, 128);
+  if (targetOrgId && !orgAllowedForActor(actor, targetOrgId)) {
+    throw new HttpStatusError(
+      403,
+      'Access denied. You cannot move this record to an unassigned organization.'
+    );
+  }
+  const targetProjectId = asOptionalString(safeBody.projectId, 128);
+  if (!projectAllowedForActor(actor, targetProjectId)) {
+    throw new HttpStatusError(
+      403,
+      'Access denied. You cannot move this record to an unassigned project.'
+    );
+  }
+
+  const updateSet = {
+    ...buildFormMutableColumns(module, safeBody),
+    ...buildAuditGeoUpdateColumns(existing, safeBody, targetVillage),
+    ownerUid: existing.ownerUid || actor.ownerUid,
+  };
+
+  const [updated] = await sqlDb
+    .update(table)
+    .set(updateSet)
+    .where(eq(table.id, existing.id))
+    .returning();
+
+  return serializeFormRow(updated);
+}
+
+export async function deleteModuleRecordSql(
+  actor: BackendActor,
+  module: ModuleKey,
+  id: string
+): Promise<boolean> {
+  if (module === 'beneficiaries') {
+    await deleteBeneficiaryForActor(actor, id);
+    return true;
+  }
+
+  const perms = getEffectivePermissions(actor);
+  if (!perms.canDeleteRecords) {
+    throw new HttpStatusError(
+      403,
+      'Access denied. Your role does not have permission to delete records.'
+    );
+  }
+
+  const table = FORM_MODULE_TABLES[module] as any;
+  const cleanId = asString(id, '', 128);
+  if (!cleanId) return false;
+
+  const rows = (await sqlDb
+    .select()
+    .from(table)
+    .where(eq(table.id, cleanId))
+    .limit(1)) as Record<string, any>[];
+  const existing = rows[0];
+  if (!existing) return false;
+
+  if (!matchesOwnerScope(actor, existing.ownerUid, existing.createdByUid)) {
+    throw new HttpStatusError(
+      403,
+      'Access denied. This record belongs to another administrator workspace.'
+    );
+  }
+  if (!orgAllowedForActor(actor, existing.organizationId)) {
+    throw new HttpStatusError(403, 'Access denied. This record belongs to another organization.');
+  }
+  const existingProjectId = existing.projectId ? String(existing.projectId) : null;
+  if (!projectAllowedForActor(actor, existingProjectId)) {
+    throw new HttpStatusError(403, 'Access denied. This record belongs to another project.');
+  }
+  if (!villageAllowedForActor(actor, String(existing.village || ''))) {
+    throw new HttpStatusError(
+      403,
+      'Access denied. You cannot delete records outside your assigned villages.'
+    );
+  }
+
+  await sqlDb.delete(table).where(eq(table.id, existing.id));
+  return true;
+}
+
+export async function seedAllModulesSql(
+  actor: BackendActor,
+  seedData: Partial<Record<ModuleKey, any[]>>,
+  excludeModules: ModuleKey[] = []
+): Promise<{ inserted: number }> {
+  if (actor.role !== 'admin') {
+    throw new HttpStatusError(403, 'Only Administrators can populate demo data.');
+  }
+
+  const excluded = new Set<ModuleKey>(excludeModules);
+  const checkTable = excluded.has('beneficiaries') ? craActivities : beneficiaries;
+  const existingCheck = await sqlDb
+    .select({ id: checkTable.id })
+    .from(checkTable)
+    .where(eq(checkTable.ownerUid, actor.ownerUid))
+    .limit(1);
+  if (existingCheck.length > 0) {
+    throw new HttpStatusError(409, 'Demo data can only be populated when the catalog is empty.');
+  }
+
+  let inserted = 0;
+
+  if (!excluded.has('beneficiaries') && Array.isArray(seedData.beneficiaries)) {
+    for (const row of seedData.beneficiaries) {
+      if (!row || typeof row !== 'object') continue;
+      await createBeneficiaryForActor(actor, row as Record<string, unknown>);
+      inserted += 1;
+    }
+  }
+
+  for (const mod of ALL_MODULE_KEYS) {
+    if (mod === 'beneficiaries' || excluded.has(mod)) continue;
+    const rows = seedData[mod];
+    if (!Array.isArray(rows) || rows.length === 0) continue;
+    const table = FORM_MODULE_TABLES[mod] as any;
+    const batchValues: Record<string, unknown>[] = [];
+    for (const raw of rows) {
+      if (!raw || typeof raw !== 'object') continue;
+      const body = raw as Record<string, unknown>;
+      const village = asString(body.village ?? body.villageName, 'Sukhram', 120);
+      const cleanId =
+        asString(body.id, '', 128).replace(/[^a-zA-Z0-9_-]/g, '_') || crypto.randomUUID();
+      batchValues.push({
+        id: cleanId,
+        ...buildAuditGeoCreateColumns(actor, body, village),
+        ...buildFormMutableColumns(mod, { ...body, village }),
+      });
+    }
+    for (let i = 0; i < batchValues.length; i += 200) {
+      const chunk = batchValues.slice(i, i + 200);
+      await sqlDb.insert(table).values(chunk).onConflictDoNothing();
+      inserted += chunk.length;
+    }
+  }
+
+  return { inserted };
+}

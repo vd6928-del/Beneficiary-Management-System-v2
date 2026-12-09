@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { API_ENDPOINTS, apiUrl } from '../config/api';
 import { auth } from '../lib/firebase';
+import { authorizedFetch, parseErrorMessage } from './apiClient';
 import type { Beneficiary } from '../types';
 
 export type BeneficiaryDocumentType =
@@ -33,6 +35,12 @@ export interface BackendCapabilities {
   storageConfigured: boolean;
 }
 
+export interface BeneficiaryQueryFilters {
+  village?: string;
+  projectId?: string;
+  search?: string;
+}
+
 let cachedCapabilities: { data: BackendCapabilities; fetchedAt: number } | null = null;
 const CAPABILITIES_TTL_MS = 30_000;
 
@@ -46,7 +54,7 @@ export async function getBackendCapabilities(forceRefresh = false): Promise<Back
   }
 
   try {
-    const res = await fetch('/api/health', {
+    const res = await fetch(apiUrl(API_ENDPOINTS.health), {
       method: 'GET',
       headers: { Accept: 'application/json' },
     });
@@ -68,54 +76,37 @@ export async function getBackendCapabilities(forceRefresh = false): Promise<Back
   }
 }
 
-async function getBearerHeaders(includeJsonContentType = true): Promise<HeadersInit> {
-  const currentUser = auth.currentUser;
-  if (!currentUser) {
-    throw new Error('Authentication required. Please sign in again.');
-  }
-  const token = await currentUser.getIdToken();
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
-  };
-  if (includeJsonContentType) {
-    headers['Content-Type'] = 'application/json';
-  }
-  return headers;
-}
-
-async function parseErrorMessage(res: Response, fallback: string): Promise<string> {
-  try {
-    const body = (await res.json()) as { error?: string };
-    if (body?.error && typeof body.error === 'string') {
-      return body.error;
-    }
-  } catch {
-    // Ignore non-JSON error body
-  }
-  return fallback;
-}
-
 export async function syncBackendAuth(): Promise<boolean> {
-  const caps = await getBackendCapabilities();
-  if (!caps.sqlConnected) return false;
+  if (!auth.currentUser && typeof auth.authStateReady === 'function') {
+    await auth.authStateReady();
+  }
   if (!auth.currentUser) return false;
 
-  const res = await fetch('/api/auth/sync', {
-    method: 'POST',
-    headers: await getBearerHeaders(true),
-    body: JSON.stringify({}),
-  });
+  const res = await authorizedFetch(
+    API_ENDPOINTS.authSync,
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    },
+    { jsonBody: true }
+  );
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, 'Failed to sync user profile with server.'));
   }
   return true;
 }
 
-export async function fetchBeneficiariesFromApi(): Promise<Beneficiary[]> {
-  const res = await fetch('/api/beneficiaries', {
-    method: 'GET',
-    headers: await getBearerHeaders(false),
-  });
+export async function fetchBeneficiariesFromApi(
+  filters?: BeneficiaryQueryFilters
+): Promise<Beneficiary[]> {
+  const params = new URLSearchParams();
+  if (filters?.village) params.set('village', filters.village);
+  if (filters?.projectId) params.set('projectId', filters.projectId);
+  if (filters?.search) params.set('search', filters.search);
+  const query = params.toString();
+  const path = query ? `${API_ENDPOINTS.beneficiaries}?${query}` : API_ENDPOINTS.beneficiaries;
+
+  const res = await authorizedFetch(path, { method: 'GET' });
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, 'Failed to load beneficiaries.'));
   }
@@ -123,12 +114,26 @@ export async function fetchBeneficiariesFromApi(): Promise<Beneficiary[]> {
   return Array.isArray(payload.beneficiaries) ? payload.beneficiaries : [];
 }
 
-export async function createBeneficiaryViaApi(record: Beneficiary): Promise<Beneficiary> {
-  const res = await fetch('/api/beneficiaries', {
-    method: 'POST',
-    headers: await getBearerHeaders(true),
-    body: JSON.stringify(record),
+export async function getBeneficiaryByIdViaApi(id: string): Promise<Beneficiary> {
+  const res = await authorizedFetch(API_ENDPOINTS.beneficiaryById(id), {
+    method: 'GET',
   });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, 'Failed to load beneficiary details.'));
+  }
+  const payload = (await res.json()) as { beneficiary: Beneficiary };
+  return payload.beneficiary;
+}
+
+export async function createBeneficiaryViaApi(record: Beneficiary): Promise<Beneficiary> {
+  const res = await authorizedFetch(
+    API_ENDPOINTS.beneficiaries,
+    {
+      method: 'POST',
+      body: JSON.stringify(record),
+    },
+    { jsonBody: true }
+  );
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, 'Failed to save beneficiary.'));
   }
@@ -137,11 +142,14 @@ export async function createBeneficiaryViaApi(record: Beneficiary): Promise<Bene
 }
 
 export async function updateBeneficiaryViaApi(record: Beneficiary): Promise<Beneficiary> {
-  const res = await fetch(`/api/beneficiaries/${encodeURIComponent(record.id)}`, {
-    method: 'PUT',
-    headers: await getBearerHeaders(true),
-    body: JSON.stringify(record),
-  });
+  const res = await authorizedFetch(
+    API_ENDPOINTS.beneficiaryById(record.id),
+    {
+      method: 'PUT',
+      body: JSON.stringify(record),
+    },
+    { jsonBody: true }
+  );
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, 'Failed to update beneficiary.'));
   }
@@ -150,9 +158,8 @@ export async function updateBeneficiaryViaApi(record: Beneficiary): Promise<Bene
 }
 
 export async function deleteBeneficiaryViaApi(id: string): Promise<void> {
-  const res = await fetch(`/api/beneficiaries/${encodeURIComponent(id)}`, {
+  const res = await authorizedFetch(API_ENDPOINTS.beneficiaryById(id), {
     method: 'DELETE',
-    headers: await getBearerHeaders(false),
   });
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, 'Failed to delete beneficiary.'));
@@ -162,13 +169,9 @@ export async function deleteBeneficiaryViaApi(id: string): Promise<void> {
 export async function listBeneficiaryDocumentsViaApi(
   beneficiaryId: string
 ): Promise<{ documents: BeneficiaryDocumentRecord[]; storageConfigured: boolean }> {
-  const res = await fetch(
-    `/api/beneficiaries/${encodeURIComponent(beneficiaryId)}/documents`,
-    {
-      method: 'GET',
-      headers: await getBearerHeaders(false),
-    }
-  );
+  const res = await authorizedFetch(API_ENDPOINTS.beneficiaryDocuments(beneficiaryId), {
+    method: 'GET',
+  });
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, 'Failed to load beneficiary documents.'));
   }
@@ -200,18 +203,18 @@ export async function uploadBeneficiaryDocumentViaApi(
   params: { documentType: BeneficiaryDocumentType; file: File }
 ): Promise<BeneficiaryDocumentRecord> {
   const contentBase64 = await readFileAsBase64(params.file);
-  const res = await fetch(
-    `/api/beneficiaries/${encodeURIComponent(beneficiaryId)}/documents`,
+  const res = await authorizedFetch(
+    API_ENDPOINTS.beneficiaryDocuments(beneficiaryId),
     {
       method: 'POST',
-      headers: await getBearerHeaders(true),
       body: JSON.stringify({
         documentType: params.documentType,
         originalFilename: params.file.name,
         contentType: params.file.type,
         contentBase64,
       }),
-    }
+    },
+    { jsonBody: true }
   );
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, 'Failed to upload document.'));
@@ -224,12 +227,10 @@ export async function downloadBeneficiaryDocumentViaApi(
   beneficiaryId: string,
   doc: BeneficiaryDocumentRecord
 ): Promise<void> {
-  const res = await fetch(
-    `/api/beneficiaries/${encodeURIComponent(beneficiaryId)}/documents/${encodeURIComponent(doc.id)}/download`,
-    {
-      method: 'GET',
-      headers: await getBearerHeaders(false),
-    }
+  const res = await authorizedFetch(
+    API_ENDPOINTS.beneficiaryDocumentDownload(beneficiaryId, doc.id),
+    { method: 'GET' },
+    { accept: '*/*' }
   );
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, 'Failed to download document.'));
@@ -252,13 +253,9 @@ export async function deleteBeneficiaryDocumentViaApi(
   beneficiaryId: string,
   docId: string
 ): Promise<void> {
-  const res = await fetch(
-    `/api/beneficiaries/${encodeURIComponent(beneficiaryId)}/documents/${encodeURIComponent(docId)}`,
-    {
-      method: 'DELETE',
-      headers: await getBearerHeaders(false),
-    }
-  );
+  const res = await authorizedFetch(API_ENDPOINTS.beneficiaryDocumentById(beneficiaryId, docId), {
+    method: 'DELETE',
+  });
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, 'Failed to delete document.'));
   }

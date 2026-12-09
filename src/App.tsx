@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Beneficiary,
   Form1CRAActivity,
@@ -50,12 +50,11 @@ import {
 import { listCustomFormsWithCounts, subscribeCustomForms } from './db/customForms';
 import { listProjectsBundle } from './db/projects';
 import { recordAuditLog, resolveTenantAdminUid } from './db/users';
-import { formatFirestoreUserMessage } from './services/firestoreForms';
+import { formatApiUserMessage } from './lib/firebase';
 import {
   createBeneficiaryViaApi,
   deleteBeneficiaryViaApi,
   fetchBeneficiariesFromApi,
-  getBackendCapabilities,
   syncBackendAuth,
   updateBeneficiaryViaApi,
 } from './services/beneficiaryApi';
@@ -277,7 +276,7 @@ export default function App() {
     []
   );
 
-  // Core Domain States (Loaded from authenticated Firebase Cloud Firestore)
+  // Core Domain States (Loaded from authenticated Cloud Run PostgreSQL API)
   const [beneficiaries, setBeneficiaries] = useState<Beneficiary[]>([]);
   const [activities, setActivities] = useState<Form1CRAActivity[]>([]);
   const [trainings, setTrainings] = useState<Form2TrainingMeeting[]>([]);
@@ -296,7 +295,6 @@ export default function App() {
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [moduleErrors, setModuleErrors] = useState<Partial<Record<ModuleKey, string>>>({});
-  const sqlBeneficiariesRef = useRef<boolean>(false);
   const [savingRecord, setSavingRecord] = useState<boolean>(false);
   const [backingUp, setBackingUp] = useState<boolean>(false);
   const [localScan, setLocalScan] = useState<LocalStorageScanResult | null>(null);
@@ -476,8 +474,8 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const applyServerPayload = useCallback((data: any) => {
-    if (!sqlBeneficiariesRef.current) {
+  const applyServerPayload = useCallback((data: any, includeBeneficiaries = false) => {
+    if (includeBeneficiaries) {
       setBeneficiaries(Array.isArray(data?.beneficiaries) ? data.beneficiaries : []);
     }
     setActivities(Array.isArray(data?.activities) ? data.activities : []);
@@ -495,17 +493,11 @@ export default function App() {
     setCropCuttingLogs(Array.isArray(data?.cropCuttingLogs) ? data.cropCuttingLogs : []);
   }, []);
 
-  const loadSqlBeneficiaries = useCallback(async () => {
+  const loadBeneficiariesFromBackend = useCallback(async () => {
     try {
-      const caps = await getBackendCapabilities();
-      if (!caps.sqlConnected) {
-        sqlBeneficiariesRef.current = false;
-        return;
-      }
       await syncBackendAuth();
-      const sqlRows = await fetchBeneficiariesFromApi();
-      sqlBeneficiariesRef.current = true;
-      setBeneficiaries(sqlRows);
+      const rows = await fetchBeneficiariesFromApi();
+      setBeneficiaries(rows);
       setModuleErrors((prev) => {
         if (!prev.beneficiaries) return prev;
         const copy = { ...prev };
@@ -513,7 +505,12 @@ export default function App() {
         return copy;
       });
     } catch (err) {
-      console.error('Failed to load beneficiaries from backend SQL service:', err);
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to load beneficiaries from the backend API right now.';
+      console.error('Failed to load beneficiaries from Cloud Run backend API:', err);
+      setModuleErrors((prev) => ({ ...prev, beneficiaries: msg }));
     }
   }, []);
 
@@ -523,24 +520,27 @@ export default function App() {
     setDataError(null);
     try {
       const [data] = await Promise.all([
-        getAllModuleDataForUser(profile),
-        loadSqlBeneficiaries(),
+        getAllModuleDataForUser(profile, { excludeModules: ['beneficiaries'] }),
+        loadBeneficiariesFromBackend(),
       ]);
-      applyServerPayload(data);
+      applyServerPayload(data, false);
       const nextErrors: Partial<Record<ModuleKey, string>> = {};
       if (data._errors) {
         for (const [mod, err] of Object.entries(data._errors)) {
-          if (mod === 'beneficiaries' && sqlBeneficiariesRef.current) continue;
-          nextErrors[mod as ModuleKey] = formatFirestoreUserMessage(
+          if (mod === 'beneficiaries') continue;
+          nextErrors[mod as ModuleKey] = formatApiUserMessage(
             err,
-            'Unable to load records from Firestore right now.'
+            'Unable to load records from Cloud Database right now.'
           );
         }
       }
-      setModuleErrors(nextErrors);
+      setModuleErrors((prev) => ({
+        ...(prev.beneficiaries ? { beneficiaries: prev.beneficiaries } : {}),
+        ...nextErrors,
+      }));
     } catch (err: unknown) {
       console.error('Failed to fetch records:', err);
-      const msg = formatFirestoreUserMessage(
+      const msg = formatApiUserMessage(
         err,
         'Unable to load records right now. Please retry.'
       );
@@ -549,7 +549,7 @@ export default function App() {
     } finally {
       setDataLoading(false);
     }
-  }, [profile, applyServerPayload, loadSqlBeneficiaries, showNotice]);
+  }, [profile, applyServerPayload, loadBeneficiariesFromBackend, showNotice]);
 
   const loadSidebarTempForms = useCallback(async () => {
     if (!profile) {
@@ -609,8 +609,7 @@ export default function App() {
 
   useEffect(() => {
     if (!profile) {
-      sqlBeneficiariesRef.current = false;
-      applyServerPayload({});
+      applyServerPayload({}, true);
       setSidebarTempForms([]);
       setProjects([]);
       setProjectLocations([]);
@@ -620,16 +619,13 @@ export default function App() {
     }
 
     void loadProjectsAndLocations();
-    void loadSqlBeneficiaries();
+    void loadBeneficiariesFromBackend();
 
     setDataLoading(true);
     setDataError(null);
     setModuleErrors({});
 
     const handleModuleUpdate = (mod: ModuleKey, records: any[]) => {
-      if (mod === 'beneficiaries' && sqlBeneficiariesRef.current) {
-        return;
-      }
       setModuleErrors((prev) => {
         if (!prev[mod]) return prev;
         const copy = { ...prev };
@@ -638,7 +634,6 @@ export default function App() {
       });
       switch (mod) {
         case 'beneficiaries':
-          setBeneficiaries(records);
           break;
         case 'activities':
           setActivities(records);
@@ -686,21 +681,22 @@ export default function App() {
       profile,
       handleModuleUpdate,
       {
+        excludeModules: ['beneficiaries'],
         onInitialSyncComplete: () => {
           setDataLoading(false);
         },
         onError: (mod, err) => {
-          const msg = formatFirestoreUserMessage(
+          const msg = formatApiUserMessage(
             err,
-            'Unable to sync records from Cloud Firestore right now. Please retry.'
+            'Unable to sync records from Cloud Database right now. Please retry.'
           );
           const isPermissionDenied =
             String((err as any)?.code || '').includes('permission-denied') ||
             msg.toLowerCase().includes('permission denied');
           if (isPermissionDenied) {
-            console.warn(`Firestore rules update pending for ${mod}:`, msg);
+            console.warn(`Access notice for ${mod}:`, msg);
           } else {
-            console.error(`Live Firestore subscription failed for ${mod}:`, err);
+            console.error(`Live Cloud Database sync failed for ${mod}:`, err);
           }
           setModuleErrors((prev) => ({ ...prev, [mod]: msg }));
           setDataLoading(false);
@@ -737,7 +733,7 @@ export default function App() {
     tenantAdminUid,
     applyServerPayload,
     loadProjectsAndLocations,
-    loadSqlBeneficiaries,
+    loadBeneficiariesFromBackend,
   ]);
 
   // Strict Organization & Project Isolation Context: keeps every organization and project's records completely separate
@@ -1140,9 +1136,9 @@ export default function App() {
     ) => {
       if (!profile) return;
       try {
-        if (module === 'beneficiaries' && sqlBeneficiariesRef.current) {
-          const sqlRows = await fetchBeneficiariesFromApi();
-          setter(sqlRows as unknown as T[]);
+        if (module === 'beneficiaries') {
+          const rows = await fetchBeneficiariesFromApi();
+          setter(rows as unknown as T[]);
           return;
         }
         const freshList = await fetchModuleRecords(module, profile);
@@ -1256,7 +1252,7 @@ export default function App() {
     ]
   );
 
-  // Generic RBAC-checked Firestore CRUD helpers
+  // Generic RBAC-checked Cloud Database CRUD helpers
   const handleCreateRecord = async <T extends { id: string }>(
     module: ModuleKey,
     item: T,
@@ -1295,15 +1291,8 @@ export default function App() {
       const scopedPayload = enrichRecordWithOrganization(
         item as unknown as Record<string, unknown>
       );
-      const useSqlBackend =
-        module === 'beneficiaries' &&
-        (sqlBeneficiariesRef.current || (await getBackendCapabilities()).sqlConnected);
-
-      if (useSqlBackend) {
-        sqlBeneficiariesRef.current = true;
-      }
-
-      const created = useSqlBackend
+      const isBeneficiaryApi = module === 'beneficiaries';
+      const created = isBeneficiaryApi
         ? await createBeneficiaryViaApi(scopedPayload as unknown as Beneficiary)
         : await createModuleRecord(module, scopedPayload, profile);
 
@@ -1332,14 +1321,14 @@ export default function App() {
       });
       showNotice(
         'success',
-        useSqlBackend ? 'Beneficiary record saved.' : 'Record saved to Cloud Firestore.'
+        isBeneficiaryApi ? 'Beneficiary record saved.' : 'Record saved to Cloud Database.'
       );
       return true;
     } catch (err: unknown) {
       const userMsg =
-        module === 'beneficiaries' && sqlBeneficiariesRef.current && err instanceof Error
+        module === 'beneficiaries' && err instanceof Error
           ? err.message
-          : formatFirestoreUserMessage(err, 'Could not save entry.');
+          : formatApiUserMessage(err, 'Could not save entry.');
       showNotice('error', userMsg);
       if (throwOnError) {
         throw new Error(userMsg);
@@ -1388,15 +1377,8 @@ export default function App() {
       const scopedPayload = enrichRecordWithOrganization(
         updated as unknown as Record<string, unknown>
       );
-      const useSqlBackend =
-        module === 'beneficiaries' &&
-        (sqlBeneficiariesRef.current || (await getBackendCapabilities()).sqlConnected);
-
-      if (useSqlBackend) {
-        sqlBeneficiariesRef.current = true;
-      }
-
-      const saved = useSqlBackend
+      const isBeneficiaryApi = module === 'beneficiaries';
+      const saved = isBeneficiaryApi
         ? await updateBeneficiaryViaApi(scopedPayload as unknown as Beneficiary)
         : await updateModuleRecord(module, updated.id, scopedPayload, profile);
 
@@ -1423,14 +1405,14 @@ export default function App() {
       });
       showNotice(
         'success',
-        useSqlBackend ? 'Beneficiary record updated.' : 'Record updated in Cloud Firestore.'
+        isBeneficiaryApi ? 'Beneficiary record updated.' : 'Record updated in Cloud Database.'
       );
       return true;
     } catch (err: unknown) {
       const userMsg =
-        module === 'beneficiaries' && sqlBeneficiariesRef.current && err instanceof Error
+        module === 'beneficiaries' && err instanceof Error
           ? err.message
-          : formatFirestoreUserMessage(
+          : formatApiUserMessage(
               err,
               'You do not have permission to update this entry.'
             );
@@ -1461,12 +1443,8 @@ export default function App() {
     }
     setSavingRecord(true);
     try {
-      const useSqlBackend =
-        module === 'beneficiaries' &&
-        (sqlBeneficiariesRef.current || (await getBackendCapabilities()).sqlConnected);
-
-      if (useSqlBackend) {
-        sqlBeneficiariesRef.current = true;
+      const isBeneficiaryApi = module === 'beneficiaries';
+      if (isBeneficiaryApi) {
         await deleteBeneficiaryViaApi(id);
       } else {
         const deleted = await deleteModuleRecord(module, id, profile);
@@ -1490,13 +1468,13 @@ export default function App() {
       });
       showNotice(
         'success',
-        useSqlBackend ? 'Beneficiary record deleted.' : 'Record deleted from Cloud Firestore.'
+        isBeneficiaryApi ? 'Beneficiary record deleted.' : 'Record deleted from Cloud Database.'
       );
     } catch (err: unknown) {
       const userMsg =
-        module === 'beneficiaries' && sqlBeneficiariesRef.current && err instanceof Error
+        module === 'beneficiaries' && err instanceof Error
           ? err.message
-          : formatFirestoreUserMessage(
+          : formatApiUserMessage(
               err,
               'You do not have permission to delete this entry.'
             );
@@ -1536,9 +1514,16 @@ export default function App() {
     }
     setSavingRecord(true);
     try {
+      if (beneficiaries.length === 0) {
+        await syncBackendAuth();
+        for (const seedBen of SEED_BENEFICIARIES) {
+          await createBeneficiaryViaApi(
+            enrichRecordWithOrganization(seedBen as unknown as Record<string, unknown>) as unknown as Beneficiary
+          );
+        }
+      }
       await seedAllModuleData(
         {
-          beneficiaries: SEED_BENEFICIARIES,
           activities: SEED_CRA_ACTIVITIES,
           trainings: SEED_TRAININGS,
           nutritionLogs: SEED_HEALTH_NUTRITION,
@@ -1547,7 +1532,8 @@ export default function App() {
           ffsLogs: SEED_FFS,
           vdcMeetings: SEED_VDC_MEETINGS,
         },
-        profile
+        profile,
+        { excludeModules: ['beneficiaries'] }
       );
       void recordAuditLog({
         actorUid: profile.uid,
@@ -1563,14 +1549,14 @@ export default function App() {
     } catch (err: unknown) {
       showNotice(
         'error',
-        formatFirestoreUserMessage(err, 'Failed to populate demo data.')
+        formatApiUserMessage(err, 'Failed to populate demo data.')
       );
     } finally {
       setSavingRecord(false);
     }
   };
 
-  // One-time browser localStorage -> Cloud Firestore sync for legacy entries
+  // One-time browser localStorage -> Cloud Database sync for legacy entries
   const handleSyncLocalStorage = async () => {
     if (!profile || syncingLocal) return;
     setSyncingLocal(true);
@@ -1597,12 +1583,12 @@ export default function App() {
       if (result.failed > 0) {
         showNotice(
           'error',
-          `Synced ${result.imported} record(s) to Firestore (${result.skippedDuplicates} duplicates skipped), but ${result.failed} failed. Check permissions or village scope.`
+          `Synced ${result.imported} record(s) to Cloud Database (${result.skippedDuplicates} duplicates skipped), but ${result.failed} failed. Check permissions or village scope.`
         );
       } else {
         showNotice(
           'success',
-          `Synced ${result.imported} local browser record(s) to Cloud Firestore${
+          `Synced ${result.imported} local browser record(s) to Cloud Database${
             result.skippedDuplicates > 0
               ? ` (${result.skippedDuplicates} already existed)`
               : ''
@@ -1612,7 +1598,7 @@ export default function App() {
     } catch (err: unknown) {
       showNotice(
         'error',
-        formatFirestoreUserMessage(err, 'Failed to sync local browser records to Firestore.')
+        formatApiUserMessage(err, 'Failed to sync local browser records to Cloud Database.')
       );
     } finally {
       setSyncingLocal(false);
@@ -1624,7 +1610,7 @@ export default function App() {
     setLocalScan(null);
   };
 
-  // Complete live Firestore JSON backup download (scoped to active organization when isolated)
+  // Complete live Cloud Database JSON backup download (scoped to active organization when isolated)
   const handleBackupData = async () => {
     if (!profile || !permissions?.canBackupDatabase || backingUp) return;
     setBackingUp(true);
@@ -1703,12 +1689,12 @@ export default function App() {
           ? `Project backup downloaded for ${selectedProjectObj.name}.`
           : activeOrganization
             ? `Organization backup downloaded for ${activeOrganization.name}.`
-            : 'Full Cloud Firestore backup downloaded.'
+            : 'Full Cloud Database backup downloaded.'
       );
     } catch (err: unknown) {
       showNotice(
         'error',
-        formatFirestoreUserMessage(err, 'Unable to generate Firestore backup.')
+        formatApiUserMessage(err, 'Unable to generate Cloud Database backup.')
       );
     } finally {
       setBackingUp(false);
@@ -1775,7 +1761,7 @@ export default function App() {
     } catch (err) {
       setToast({
         type: 'error',
-        message: formatFirestoreUserMessage(err, 'Unable to switch workspace mode right now.'),
+        message: formatApiUserMessage(err, 'Unable to switch workspace mode right now.'),
       });
     }
   };
@@ -1813,7 +1799,7 @@ export default function App() {
     } catch (err) {
       setToast({
         type: 'error',
-        message: formatFirestoreUserMessage(err, 'Could not create your Own Admin Account.'),
+        message: formatApiUserMessage(err, 'Could not create your Own Admin Account.'),
       });
     }
   };
@@ -2543,7 +2529,7 @@ export default function App() {
               }}
               disabled={dataLoading}
               className="px-2.5 py-1.5 bg-black/25 hover:bg-black/35 disabled:opacity-60 text-white border border-white/20 font-semibold rounded transition flex items-center gap-1.5 whitespace-nowrap"
-              title="Refresh live data from Cloud Firestore"
+              title="Refresh live data from Cloud Database"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${dataLoading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
@@ -2575,7 +2561,7 @@ export default function App() {
                   onClick={handleBackupData}
                   disabled={backingUp}
                   className="px-3 py-1.5 bg-black/25 hover:bg-black/35 disabled:opacity-60 text-white border border-white/20 font-semibold rounded transition flex items-center gap-1 whitespace-nowrap"
-                  title="Download full Cloud Firestore dataset backup (all forms, projects & temporary forms)"
+                  title="Download full Cloud Database dataset backup (all forms, projects & temporary forms)"
                 >
                   <FolderDown className="w-3.5 h-3.5" />
                   <span>{backingUp ? 'Backing up...' : 'Backup Data'}</span>
@@ -2718,7 +2704,7 @@ export default function App() {
                       {localScan.moduleSummary
                         .map((m) => `${m.label} (${m.count})`)
                         .join(', ')}
-                      . Sync once to migrate them into Cloud Firestore so nothing is lost.
+                      . Sync once to migrate them into Cloud Database so nothing is lost.
                     </p>
                   </div>
                 </div>
@@ -2730,7 +2716,7 @@ export default function App() {
                     className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-semibold transition flex items-center gap-1.5"
                   >
                     <UploadCloud className="w-3.5 h-3.5" />
-                    <span>{syncingLocal ? 'Syncing...' : 'Sync to Firestore'}</span>
+                    <span>{syncingLocal ? 'Syncing...' : 'Sync to Cloud'}</span>
                   </button>
                   <button
                     type="button"
@@ -2747,7 +2733,7 @@ export default function App() {
             {savingRecord && (
               <div className="mb-4 px-3.5 py-2 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-700 font-medium flex items-center gap-2">
                 <div className="w-3.5 h-3.5 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
-                <span>Syncing changes with Cloud Firestore...</span>
+                <span>Syncing changes with Cloud Database...</span>
               </div>
             )}
 
@@ -2808,7 +2794,7 @@ export default function App() {
               activeTab !== 'locationDirectory' && (
                 <div className="mb-4 text-xs text-slate-500 flex items-center gap-2">
                   <div className="w-3.5 h-3.5 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
-                  <span>Loading authorized records from Cloud Firestore...</span>
+                  <span>Loading authorized records from Cloud Database...</span>
                 </div>
               )}
 

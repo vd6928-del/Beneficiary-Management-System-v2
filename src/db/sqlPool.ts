@@ -27,7 +27,7 @@ export const createPool = (): Pool => {
       user: process.env.SQL_USER,
       password: process.env.SQL_PASSWORD,
       database: process.env.SQL_DB_NAME,
-      max: 10,
+      max: 15,
       connectionTimeoutMillis: 15000,
     });
 
@@ -53,77 +53,71 @@ const REQUIRED_SCHEMA_COLUMNS: Record<string, string[]> = {
     'assigned_organization_ids',
     'assigned_project_ids',
     'assigned_forms',
+    'assigned_themes',
     'view_forms',
     'edit_forms',
     'hidden_forms',
+    'scoped_role_assignments',
+    'has_own_admin_account',
+    'active_account_mode',
   ],
   role_invitations: [
     'id',
     'email',
     'owner_uid',
-    'access_mode',
-    'assigned_organization_ids',
-    'assigned_project_ids',
-    'assigned_forms',
-    'view_forms',
-    'edit_forms',
-    'hidden_forms',
+    'organization_name',
+    'assigned_themes',
+    'scoped_role_assignments',
     'updated_at',
   ],
-  beneficiaries: [
-    'id',
-    'owner_uid',
-    'role',
-    'organization_id',
-    'project_id',
-    'state_name',
-    'district_name',
-    'block_name',
-    'village_name',
-    'unique_id',
-    'name',
-    'village',
-    'aadhaar_no',
-    'category',
-  ],
-  beneficiary_documents: [
-    'id',
-    'beneficiary_id',
-    'owner_uid',
-    'uploaded_by_uid',
-    'gcs_bucket',
-    'gcs_object_path',
-  ],
+  organizations: ['id', 'owner_uid', 'name', 'code', 'status'],
+  portal_projects: ['id', 'owner_uid', 'organization_id', 'name', 'code'],
+  portal_project_locations: ['id', 'owner_uid', 'project_id', 'village'],
+  portal_project_team_members: ['id', 'owner_uid', 'project_id', 'member_email'],
+  location_directory: ['id', 'owner_uid', 'state_name', 'district_name', 'block_name', 'village_name'],
+  dropdown_options: ['id', 'owner_uid', 'field_key', 'value'],
+  portal_custom_forms: ['id', 'owner_uid', 'project_id', 'title', 'fields'],
+  portal_custom_form_submissions: ['id', 'owner_uid', 'form_id', 'responses'],
+  portal_audit_logs: ['id', 'owner_uid', 'actor_uid', 'action', 'summary'],
+  beneficiaries: ['id', 'owner_uid', 'unique_id', 'aadhaar_no', 'category'],
+  beneficiary_documents: ['id', 'beneficiary_id', 'owner_uid', 'gcs_bucket', 'gcs_object_path'],
+  cra_activities: ['id', 'owner_uid', 'project_id', 'village', 'unique_id'],
+  trainings_meetings: ['id', 'owner_uid', 'project_id', 'village', 'unique_id'],
+  health_nutrition: ['id', 'owner_uid', 'project_id', 'village', 'unique_id'],
+  convergences: ['id', 'owner_uid', 'project_id', 'village', 'activity_name'],
+  sprinklers: ['id', 'owner_uid', 'project_id', 'village', 'unique_id'],
+  ffs_logs: ['id', 'owner_uid', 'project_id', 'village', 'unique_id'],
+  vdc_meetings: ['id', 'owner_uid', 'project_id', 'village', 'name_of_participant'],
+  crop_demo_records: ['id', 'owner_uid', 'project_id', 'village', 'name_of_farmer'],
+  water_budgets: ['id', 'owner_uid', 'project_id', 'village', 'budget_data'],
+  net_plans: ['id', 'owner_uid', 'project_id', 'village', 'net_plan_data'],
+  rainfall_logs: ['id', 'owner_uid', 'project_id', 'village', 'rainfall_data'],
+  dugwell_logs: ['id', 'owner_uid', 'project_id', 'village', 'dugwell_data'],
+  crop_cutting_logs: ['id', 'owner_uid', 'project_id', 'village', 'crop_cutting_data'],
 };
 
-const IDEMPOTENT_SCHEMA_DDL = `
-  CREATE TABLE IF NOT EXISTS users (
-    id SERIAL PRIMARY KEY,
-    uid TEXT NOT NULL UNIQUE,
-    email TEXT NOT NULL UNIQUE,
-    display_name TEXT NOT NULL DEFAULT '',
-    photo_url TEXT,
-    mobile_no TEXT,
-    role TEXT NOT NULL DEFAULT 'field_worker',
-    access_mode TEXT NOT NULL DEFAULT 'edit',
-    owner_uid TEXT,
-    organization_id TEXT,
-    organization_name TEXT,
-    assigned_organization_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    assigned_project_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    state_name TEXT NOT NULL DEFAULT 'Madhya Pradesh',
-    district_name TEXT NOT NULL DEFAULT 'Mandla',
-    assigned_villages JSONB NOT NULL DEFAULT '[]'::jsonb,
-    assigned_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
-    view_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
-    edit_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
-    hidden_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
-    is_active BOOLEAN NOT NULL DEFAULT true,
-    last_login_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-  );
+const FORM_GEO_AUDIT_DDL = (tableName: string) => `
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS owner_uid TEXT;
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS created_by_uid TEXT;
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS created_by_email TEXT;
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS role TEXT DEFAULT 'field_worker';
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS organization_id TEXT;
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS organization_name TEXT;
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS project_id TEXT;
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS project_name TEXT;
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS state_name TEXT;
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS district_name TEXT;
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS tehsil_name TEXT;
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS block_name TEXT;
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS cluster_name TEXT;
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS village_name TEXT;
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS month TEXT;
+  ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS entry_date TEXT;
+  CREATE INDEX IF NOT EXISTS idx_${tableName}_owner_uid ON ${tableName} (owner_uid);
+  CREATE INDEX IF NOT EXISTS idx_${tableName}_project_id ON ${tableName} (project_id);
+`;
 
+const IDEMPOTENT_SCHEMA_DDL = `
   ALTER TABLE users ADD COLUMN IF NOT EXISTS mobile_no TEXT;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS access_mode TEXT NOT NULL DEFAULT 'edit';
   ALTER TABLE users ADD COLUMN IF NOT EXISTS owner_uid TEXT;
@@ -132,48 +126,243 @@ const IDEMPOTENT_SCHEMA_DDL = `
   ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_organization_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_project_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_forms JSONB NOT NULL DEFAULT '[]'::jsonb;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS assigned_themes JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS view_forms JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS edit_forms JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS hidden_forms JSONB NOT NULL DEFAULT '[]'::jsonb;
-
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS can_create_temp_forms BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS can_create_field_workers BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS can_assign_villages_to_field_workers BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS work_assignment_rows JSONB NOT NULL DEFAULT '[]'::jsonb;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS scoped_role_assignments JSONB NOT NULL DEFAULT '[]'::jsonb;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS has_own_admin_account BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS active_account_mode TEXT NOT NULL DEFAULT 'assigned_role';
   CREATE INDEX IF NOT EXISTS idx_users_owner_uid ON users (owner_uid);
+  CREATE INDEX IF NOT EXISTS idx_users_email ON users (email);
 
-  CREATE TABLE IF NOT EXISTS role_invitations (
-    id SERIAL PRIMARY KEY,
-    email TEXT NOT NULL UNIQUE,
-    display_name TEXT NOT NULL DEFAULT '',
-    role TEXT NOT NULL DEFAULT 'field_worker',
-    access_mode TEXT NOT NULL DEFAULT 'edit',
-    owner_uid TEXT,
-    organization_id TEXT,
-    assigned_organization_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    assigned_project_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    state_name TEXT NOT NULL DEFAULT 'Madhya Pradesh',
-    district_name TEXT NOT NULL DEFAULT 'Mandla',
-    assigned_villages JSONB NOT NULL DEFAULT '[]'::jsonb,
-    assigned_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
-    view_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
-    edit_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
-    hidden_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
-    invited_by_uid TEXT NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-  );
-
+  ALTER TABLE role_invitations DROP CONSTRAINT IF EXISTS role_invitations_email_key;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS access_mode TEXT NOT NULL DEFAULT 'edit';
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS owner_uid TEXT;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS organization_id TEXT;
+  ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS organization_name TEXT;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS assigned_organization_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS assigned_project_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS assigned_forms JSONB NOT NULL DEFAULT '[]'::jsonb;
+  ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS assigned_themes JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS view_forms JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS edit_forms JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS hidden_forms JSONB NOT NULL DEFAULT '[]'::jsonb;
+  ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS can_create_temp_forms BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS can_create_field_workers BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS can_assign_villages_to_field_workers BOOLEAN NOT NULL DEFAULT false;
+  ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS work_assignment_rows JSONB NOT NULL DEFAULT '[]'::jsonb;
+  ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS scoped_role_assignments JSONB NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE role_invitations ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT NOW();
-
   CREATE INDEX IF NOT EXISTS idx_role_invitations_owner_uid ON role_invitations (owner_uid);
+  CREATE INDEX IF NOT EXISTS idx_role_invitations_email ON role_invitations (email);
 
-  CREATE TABLE IF NOT EXISTS beneficiaries (
+  CREATE TABLE IF NOT EXISTS organizations (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT NOT NULL,
+    name TEXT NOT NULL,
+    code TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    state_name TEXT NOT NULL DEFAULT 'Madhya Pradesh',
+    district_name TEXT NOT NULL DEFAULT 'Mandla',
+    contact_person TEXT NOT NULL DEFAULT '',
+    contact_email TEXT NOT NULL DEFAULT '',
+    contact_phone TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Active',
+    created_by_uid TEXT NOT NULL,
+    created_by_email TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_organizations_owner_uid ON organizations (owner_uid);
+
+  CREATE TABLE IF NOT EXISTS portal_projects (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT NOT NULL,
+    organization_id TEXT NOT NULL DEFAULT '',
+    organization_name TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL,
+    code TEXT NOT NULL,
+    state_name TEXT NOT NULL DEFAULT 'Madhya Pradesh',
+    district_name TEXT NOT NULL DEFAULT 'Mandla',
+    tehsil TEXT NOT NULL DEFAULT '',
+    block_name TEXT NOT NULL DEFAULT '',
+    cluster_name TEXT NOT NULL DEFAULT '',
+    village_name TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Active',
+    created_by_uid TEXT NOT NULL,
+    created_by_email TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_portal_projects_owner_uid ON portal_projects (owner_uid);
+  CREATE INDEX IF NOT EXISTS idx_portal_projects_org_id ON portal_projects (organization_id);
+
+  CREATE TABLE IF NOT EXISTS portal_project_locations (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT NOT NULL,
+    project_id TEXT NOT NULL REFERENCES portal_projects(id) ON DELETE CASCADE,
+    state_name TEXT NOT NULL DEFAULT 'Madhya Pradesh',
+    district_name TEXT NOT NULL DEFAULT 'Mandla',
+    tehsil TEXT NOT NULL DEFAULT '',
+    block TEXT NOT NULL DEFAULT '',
+    cluster TEXT NOT NULL DEFAULT '',
+    village TEXT NOT NULL,
+    gram_panchayat TEXT NOT NULL DEFAULT '',
+    created_by_uid TEXT NOT NULL,
+    created_by_email TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_portal_project_locations_project_id ON portal_project_locations (project_id);
+  CREATE INDEX IF NOT EXISTS idx_portal_project_locations_owner_uid ON portal_project_locations (owner_uid);
+
+  CREATE TABLE IF NOT EXISTS portal_project_team_members (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT NOT NULL,
+    project_id TEXT NOT NULL REFERENCES portal_projects(id) ON DELETE CASCADE,
+    member_name TEXT NOT NULL,
+    member_email TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'field_worker',
+    access_mode TEXT NOT NULL DEFAULT 'edit',
+    assigned_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
+    assigned_themes JSONB NOT NULL DEFAULT '[]'::jsonb,
+    view_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
+    edit_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
+    hidden_forms JSONB NOT NULL DEFAULT '[]'::jsonb,
+    can_create_temp_forms BOOLEAN NOT NULL DEFAULT false,
+    can_create_field_workers BOOLEAN NOT NULL DEFAULT false,
+    can_assign_villages_to_field_workers BOOLEAN NOT NULL DEFAULT false,
+    work_assignment_rows JSONB NOT NULL DEFAULT '[]'::jsonb,
+    assigned_tehsil TEXT NOT NULL DEFAULT '',
+    assigned_block TEXT NOT NULL DEFAULT '',
+    assigned_cluster TEXT NOT NULL DEFAULT '',
+    assigned_village TEXT NOT NULL DEFAULT '',
+    assigned_villages JSONB NOT NULL DEFAULT '[]'::jsonb,
+    assigned_by_uid TEXT NOT NULL,
+    created_by_email TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_portal_project_team_project_id ON portal_project_team_members (project_id);
+  CREATE INDEX IF NOT EXISTS idx_portal_project_team_email ON portal_project_team_members (member_email);
+  CREATE INDEX IF NOT EXISTS idx_portal_project_team_owner_uid ON portal_project_team_members (owner_uid);
+
+  CREATE TABLE IF NOT EXISTS location_directory (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT NOT NULL,
+    state_name TEXT NOT NULL,
+    district_name TEXT NOT NULL,
+    tehsil_name TEXT NOT NULL DEFAULT '',
+    block_name TEXT NOT NULL,
+    cluster_name TEXT NOT NULL DEFAULT '',
+    gram_panchayat TEXT NOT NULL DEFAULT '',
+    village_name TEXT NOT NULL,
+    created_by_uid TEXT NOT NULL,
+    created_by_email TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_location_directory_owner_uid ON location_directory (owner_uid);
+
+  CREATE TABLE IF NOT EXISTS dropdown_options (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT NOT NULL,
+    field_key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    created_by_uid TEXT NOT NULL,
+    created_by_email TEXT NOT NULL,
+    created_by_role TEXT NOT NULL DEFAULT 'admin',
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_dropdown_options_owner_uid ON dropdown_options (owner_uid);
+  CREATE INDEX IF NOT EXISTS idx_dropdown_options_field_key ON dropdown_options (field_key);
+
+  CREATE TABLE IF NOT EXISTS portal_custom_forms (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT NOT NULL,
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    project_name TEXT,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    fields JSONB NOT NULL DEFAULT '[]'::jsonb,
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    is_archived BOOLEAN NOT NULL DEFAULT false,
+    archived_at TEXT,
+    archived_by_uid TEXT,
+    archived_by_email TEXT,
+    expires_at TEXT,
+    state_name TEXT NOT NULL DEFAULT 'Madhya Pradesh',
+    district_name TEXT NOT NULL DEFAULT 'Mandla',
+    block_name TEXT NOT NULL DEFAULT '',
+    village_name TEXT NOT NULL DEFAULT '',
+    created_by_uid TEXT NOT NULL,
+    created_by_email TEXT NOT NULL,
+    created_by_role TEXT NOT NULL DEFAULT 'project_manager',
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_portal_custom_forms_owner_uid ON portal_custom_forms (owner_uid);
+  CREATE INDEX IF NOT EXISTS idx_portal_custom_forms_project_id ON portal_custom_forms (project_id);
+
+  CREATE TABLE IF NOT EXISTS portal_custom_form_submissions (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT NOT NULL,
+    form_id TEXT NOT NULL REFERENCES portal_custom_forms(id) ON DELETE CASCADE,
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    village TEXT NOT NULL DEFAULT '',
+    state_name TEXT NOT NULL DEFAULT 'Madhya Pradesh',
+    district_name TEXT NOT NULL DEFAULT 'Mandla',
+    block_name TEXT NOT NULL DEFAULT '',
+    responses JSONB NOT NULL DEFAULT '{}'::jsonb,
+    submitted_by_uid TEXT NOT NULL,
+    submitted_by_email TEXT NOT NULL,
+    submitted_by_role TEXT NOT NULL DEFAULT 'field_worker',
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_portal_custom_sub_form_id ON portal_custom_form_submissions (form_id);
+  CREATE INDEX IF NOT EXISTS idx_portal_custom_sub_owner_uid ON portal_custom_form_submissions (owner_uid);
+
+  CREATE TABLE IF NOT EXISTS portal_audit_logs (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT NOT NULL,
+    actor_uid TEXT NOT NULL,
+    actor_email TEXT NOT NULL,
+    actor_role TEXT NOT NULL,
+    action TEXT NOT NULL,
+    resource_type TEXT NOT NULL,
+    resource_id TEXT,
+    project_id TEXT,
+    village TEXT,
+    summary TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_portal_audit_logs_owner_uid ON portal_audit_logs (owner_uid);
+  CREATE INDEX IF NOT EXISTS idx_portal_audit_logs_project_id ON portal_audit_logs (project_id);
+  CREATE INDEX IF NOT EXISTS idx_portal_audit_logs_created_at ON portal_audit_logs (created_at);
+
+  ${FORM_GEO_AUDIT_DDL('beneficiaries')}
+  ${FORM_GEO_AUDIT_DDL('cra_activities')}
+  ${FORM_GEO_AUDIT_DDL('trainings_meetings')}
+  ${FORM_GEO_AUDIT_DDL('health_nutrition')}
+  ${FORM_GEO_AUDIT_DDL('convergences')}
+  ${FORM_GEO_AUDIT_DDL('sprinklers')}
+  ${FORM_GEO_AUDIT_DDL('ffs_logs')}
+  ${FORM_GEO_AUDIT_DDL('vdc_meetings')}
+  ${FORM_GEO_AUDIT_DDL('crop_demo_records')}
+  ${FORM_GEO_AUDIT_DDL('water_budgets')}
+
+  CREATE TABLE IF NOT EXISTS net_plans (
     id TEXT PRIMARY KEY,
     owner_uid TEXT,
     created_by_uid TEXT,
@@ -189,78 +378,160 @@ const IDEMPOTENT_SCHEMA_DDL = `
     block_name TEXT,
     cluster_name TEXT,
     village_name TEXT,
-    unique_id TEXT NOT NULL UNIQUE,
-    name TEXT NOT NULL,
-    father_husband_name TEXT NOT NULL DEFAULT '',
-    gender TEXT NOT NULL,
-    village TEXT NOT NULL,
-    cluster TEXT NOT NULL DEFAULT '',
-    gram_panchayat TEXT NOT NULL DEFAULT '',
-    samagra_id TEXT,
-    aadhaar_no TEXT,
-    mobile_no TEXT,
-    hamlet_tola TEXT,
-    head_of_hh TEXT,
-    category TEXT,
     month TEXT,
     entry_date TEXT,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-  );
-
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS owner_uid TEXT;
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS role TEXT DEFAULT 'field_worker';
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS organization_id TEXT;
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS organization_name TEXT;
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS project_id TEXT;
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS project_name TEXT;
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS state_name TEXT;
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS district_name TEXT;
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS tehsil_name TEXT;
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS block_name TEXT;
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS cluster_name TEXT;
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS village_name TEXT;
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS aadhaar_no TEXT;
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS category TEXT;
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS month TEXT;
-  ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS entry_date TEXT;
-
-  CREATE INDEX IF NOT EXISTS idx_beneficiaries_owner_uid ON beneficiaries (owner_uid);
-  CREATE INDEX IF NOT EXISTS idx_beneficiaries_owner_village ON beneficiaries (owner_uid, village);
-  CREATE INDEX IF NOT EXISTS idx_beneficiaries_aadhaar_no ON beneficiaries (aadhaar_no);
-  CREATE INDEX IF NOT EXISTS idx_beneficiaries_created_at ON beneficiaries (created_at);
-
-  CREATE TABLE IF NOT EXISTS beneficiary_documents (
-    id TEXT PRIMARY KEY,
-    beneficiary_id TEXT NOT NULL REFERENCES beneficiaries(id) ON DELETE CASCADE,
-    owner_uid TEXT NOT NULL,
-    uploaded_by_uid TEXT NOT NULL,
-    uploaded_by_email TEXT NOT NULL,
-    uploaded_by_role TEXT NOT NULL DEFAULT 'field_worker',
     village TEXT NOT NULL,
-    document_type TEXT NOT NULL DEFAULT 'supporting_document',
-    original_filename TEXT NOT NULL,
-    content_type TEXT NOT NULL,
-    size_bytes INTEGER NOT NULL,
-    gcs_bucket TEXT NOT NULL,
-    gcs_object_path TEXT NOT NULL,
+    farmer_name TEXT NOT NULL,
+    unique_id TEXT NOT NULL DEFAULT '',
+    khasra_no TEXT NOT NULL DEFAULT '',
+    plan_date TEXT NOT NULL DEFAULT '',
+    total_area_ha DOUBLE PRECISION NOT NULL DEFAULT 0,
+    irrigated_land_ha DOUBLE PRECISION NOT NULL DEFAULT 0,
+    unirrigated_land_ha DOUBLE PRECISION NOT NULL DEFAULT 0,
+    wasteland_ha DOUBLE PRECISION NOT NULL DEFAULT 0,
+    net_plan_data JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMP NOT NULL DEFAULT NOW()
   );
+  CREATE INDEX IF NOT EXISTS idx_net_plans_owner_uid ON net_plans (owner_uid);
+  CREATE INDEX IF NOT EXISTS idx_net_plans_project_id ON net_plans (project_id);
 
-  CREATE INDEX IF NOT EXISTS idx_beneficiary_documents_beneficiary_id ON beneficiary_documents (beneficiary_id);
-  CREATE INDEX IF NOT EXISTS idx_beneficiary_documents_owner_uid ON beneficiary_documents (owner_uid);
-  CREATE INDEX IF NOT EXISTS idx_beneficiary_documents_owner_village ON beneficiary_documents (owner_uid, village);
-  CREATE INDEX IF NOT EXISTS idx_beneficiary_documents_gcs_path ON beneficiary_documents (gcs_bucket, gcs_object_path);
+  CREATE TABLE IF NOT EXISTS rainfall_logs (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT,
+    created_by_uid TEXT,
+    created_by_email TEXT,
+    role TEXT DEFAULT 'field_worker',
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    project_name TEXT,
+    state_name TEXT,
+    district_name TEXT,
+    tehsil_name TEXT,
+    block_name TEXT,
+    cluster_name TEXT,
+    village_name TEXT,
+    month TEXT,
+    entry_date TEXT,
+    village TEXT NOT NULL,
+    village_code TEXT NOT NULL DEFAULT '',
+    gram_panchayat TEXT NOT NULL DEFAULT '',
+    cluster TEXT NOT NULL DEFAULT '',
+    station_id TEXT NOT NULL DEFAULT '',
+    gauge_type TEXT NOT NULL DEFAULT 'Manual / Ordinary',
+    gps_coordinates TEXT NOT NULL DEFAULT '',
+    year TEXT NOT NULL,
+    month_number INTEGER NOT NULL DEFAULT 1,
+    month_year TEXT NOT NULL DEFAULT '',
+    observer_name TEXT NOT NULL DEFAULT '',
+    observer_mobile TEXT NOT NULL DEFAULT '',
+    standard_observation_time TEXT NOT NULL DEFAULT '08:30 AM IST',
+    total_monthly_rainfall_mm DOUBLE PRECISION NOT NULL DEFAULT 0,
+    normal_rainfall_mm DOUBLE PRECISION,
+    total_rainy_days INTEGER NOT NULL DEFAULT 0,
+    total_dry_days INTEGER NOT NULL DEFAULT 0,
+    highest_24hr_rainfall_mm DOUBLE PRECISION NOT NULL DEFAULT 0,
+    highest_24hr_date TEXT NOT NULL DEFAULT '',
+    departure_from_normal_pct DOUBLE PRECISION,
+    observer_signature_date TEXT NOT NULL DEFAULT '',
+    verified_by_date TEXT NOT NULL DEFAULT '',
+    rainfall_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_rainfall_logs_owner_uid ON rainfall_logs (owner_uid);
+  CREATE INDEX IF NOT EXISTS idx_rainfall_logs_project_id ON rainfall_logs (project_id);
+
+  CREATE TABLE IF NOT EXISTS dugwell_logs (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT,
+    created_by_uid TEXT,
+    created_by_email TEXT,
+    role TEXT DEFAULT 'field_worker',
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    project_name TEXT,
+    state_name TEXT,
+    district_name TEXT,
+    tehsil_name TEXT,
+    block_name TEXT,
+    cluster_name TEXT,
+    village_name TEXT,
+    month TEXT,
+    entry_date TEXT,
+    village TEXT NOT NULL,
+    village_code TEXT NOT NULL DEFAULT '',
+    gram_panchayat TEXT NOT NULL DEFAULT '',
+    cluster TEXT NOT NULL DEFAULT '',
+    watershed_name TEXT NOT NULL DEFAULT '',
+    hydrological_year TEXT NOT NULL DEFAULT '',
+    monitoring_frequency TEXT NOT NULL DEFAULT 'Monthly',
+    observer_name TEXT NOT NULL DEFAULT '',
+    total_observation_wells INTEGER NOT NULL DEFAULT 0,
+    total_measurements_logged INTEGER NOT NULL DEFAULT 0,
+    pre_monsoon_avg_bgl_m DOUBLE PRECISION,
+    post_monsoon_avg_bgl_m DOUBLE PRECISION,
+    net_seasonal_rise_m DOUBLE PRECISION,
+    total_dry_silted_wells INTEGER NOT NULL DEFAULT 0,
+    observer_signature TEXT NOT NULL DEFAULT '',
+    verified_by TEXT NOT NULL DEFAULT '',
+    dugwell_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_dugwell_logs_owner_uid ON dugwell_logs (owner_uid);
+  CREATE INDEX IF NOT EXISTS idx_dugwell_logs_project_id ON dugwell_logs (project_id);
+
+  CREATE TABLE IF NOT EXISTS crop_cutting_logs (
+    id TEXT PRIMARY KEY,
+    owner_uid TEXT,
+    created_by_uid TEXT,
+    created_by_email TEXT,
+    role TEXT DEFAULT 'field_worker',
+    organization_id TEXT,
+    organization_name TEXT,
+    project_id TEXT,
+    project_name TEXT,
+    state_name TEXT,
+    district_name TEXT,
+    tehsil_name TEXT,
+    block_name TEXT,
+    cluster_name TEXT,
+    village_name TEXT,
+    month TEXT,
+    entry_date TEXT,
+    village TEXT NOT NULL,
+    gram_panchayat TEXT NOT NULL DEFAULT '',
+    cluster TEXT NOT NULL DEFAULT '',
+    year TEXT NOT NULL,
+    season TEXT NOT NULL,
+    crop TEXT NOT NULL,
+    total_farmer_rows INTEGER NOT NULL DEFAULT 0,
+    avg_demo_productivity_kg_ha DOUBLE PRECISION,
+    avg_control_productivity_kg_ha DOUBLE PRECISION,
+    productivity_gain_pct DOUBLE PRECISION,
+    observer_name TEXT NOT NULL DEFAULT '',
+    crop_cutting_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_crop_cutting_logs_owner_uid ON crop_cutting_logs (owner_uid);
+  CREATE INDEX IF NOT EXISTS idx_crop_cutting_logs_project_id ON crop_cutting_logs (project_id);
 `;
 
 async function schemaReadyInPublic(): Promise<boolean> {
-  const { rows } = await pool.query<{ table_name: string; column_name: string }>(`
-    SELECT table_name, column_name
-    FROM information_schema.columns
-    WHERE table_schema = 'public'
-      AND table_name IN ('users', 'role_invitations', 'beneficiaries', 'beneficiary_documents')
-  `);
+  const tableNames = Object.keys(REQUIRED_SCHEMA_COLUMNS);
+  const { rows } = await pool.query<{ table_name: string; column_name: string }>(
+    `
+      SELECT table_name, column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = ANY($1::text[])
+    `,
+    [tableNames]
+  );
 
   const existingByTable = new Map<string, Set<string>>();
   for (const r of rows) {
@@ -284,11 +555,8 @@ async function schemaReadyInPublic(): Promise<boolean> {
 
 /**
  * Idempotent startup DDL initializer.
- * 1) Checks read-only metadata first so least-privilege SQL_USER connections
- *    never hit "permission denied for schema public" when tables already exist.
- * 2) If any required table/column is missing, runs safe IF NOT EXISTS DDL using
- *    SQL_ADMIN_USER/SQL_ADMIN_PASSWORD (when provided) or SQL_USER only when it
- *    has CREATE privilege on schema public.
+ * Checks read-only metadata first so least-privilege SQL_USER connections
+ * skip DDL cleanly once Cloud SQL schema is up to date.
  */
 export async function initDatabase(): Promise<boolean> {
   if (!isSqlConfigured()) {

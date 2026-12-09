@@ -75,7 +75,7 @@ import {
   resolveTenantAdminUid,
   syncProjectAssignmentToUser,
 } from '../db/users';
-import { formatFirestoreUserMessage } from '../services/firestoreService';
+import { formatApiUserMessage } from '../lib/firebase';
 import ProjectLocationTableForm, {
   createEmptyProjectLocationRow,
   createInitialProjectLocationRows,
@@ -488,7 +488,7 @@ export default function ProjectManagement({
       console.error('Failed to load organization & project workspace:', err);
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Unable to load organizations & projects right now.'),
+        text: formatApiUserMessage(err, 'Unable to load organizations & projects right now.'),
       });
     } finally {
       setLoading(false);
@@ -1118,7 +1118,7 @@ export default function ProjectManagement({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to save organization.'),
+        text: formatApiUserMessage(err, 'Failed to save organization.'),
       });
     } finally {
       setSavingOrg(false);
@@ -1411,7 +1411,7 @@ export default function ProjectManagement({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to save project.'),
+        text: formatApiUserMessage(err, 'Failed to save project.'),
       });
     } finally {
       setSavingProject(false);
@@ -1735,7 +1735,7 @@ export default function ProjectManagement({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to save new village.'),
+        text: formatApiUserMessage(err, 'Failed to save new village.'),
       });
     } finally {
       setSavingInlineRowId(null);
@@ -1825,7 +1825,7 @@ export default function ProjectManagement({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to save villages.'),
+        text: formatApiUserMessage(err, 'Failed to save villages.'),
       });
     } finally {
       setSavingAllInlineRows(false);
@@ -1890,7 +1890,7 @@ export default function ProjectManagement({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to update location.'),
+        text: formatApiUserMessage(err, 'Failed to update location.'),
       });
     } finally {
       setSavingInlineRowId(null);
@@ -2006,7 +2006,7 @@ export default function ProjectManagement({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to save location entries.'),
+        text: formatApiUserMessage(err, 'Failed to save location entries.'),
       });
     } finally {
       setSavingLocation(false);
@@ -2195,7 +2195,7 @@ export default function ProjectManagement({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to assign team member.'),
+        text: formatApiUserMessage(err, 'Failed to assign team member.'),
       });
     } finally {
       setSavingTeam(false);
@@ -2264,7 +2264,7 @@ export default function ProjectManagement({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to update role.'),
+        text: formatApiUserMessage(err, 'Failed to update role.'),
       });
     }
   };
@@ -2466,7 +2466,7 @@ export default function ProjectManagement({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to update team member permissions.'),
+        text: formatApiUserMessage(err, 'Failed to update team member permissions.'),
       });
     } finally {
       setSavingMemberVillages(false);
@@ -2542,7 +2542,7 @@ export default function ProjectManagement({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Delete request failed.'),
+        text: formatApiUserMessage(err, 'Delete request failed.'),
       });
     } finally {
       setDeletingTarget(false);

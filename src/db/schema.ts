@@ -5,6 +5,7 @@
 
 import {
   boolean,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -14,14 +15,43 @@ import {
   text,
   timestamp,
 } from 'drizzle-orm/pg-core';
+import type { ScopedRoleAssignment, TeamWorkAssignmentRow } from '../lib/roles.ts';
+import type { CustomFormField } from '../types.ts';
 
 // Pre-existing integer SERIAL sequences owned by legacy tables in public schema
 export const auditLogsIdSeq = pgSequence('audit_logs_id_seq', { maxValue: 2147483647 });
-export const customFormSubmissionsIdSeq = pgSequence('custom_form_submissions_id_seq', { maxValue: 2147483647 });
+export const customFormSubmissionsIdSeq = pgSequence('custom_form_submissions_id_seq', {
+  maxValue: 2147483647,
+});
 export const customFormsIdSeq = pgSequence('custom_forms_id_seq', { maxValue: 2147483647 });
-export const projectLocationsIdSeq = pgSequence('project_locations_id_seq', { maxValue: 2147483647 });
-export const projectTeamMembersIdSeq = pgSequence('project_team_members_id_seq', { maxValue: 2147483647 });
+export const projectLocationsIdSeq = pgSequence('project_locations_id_seq', {
+  maxValue: 2147483647,
+});
+export const projectTeamMembersIdSeq = pgSequence('project_team_members_id_seq', {
+  maxValue: 2147483647,
+});
 export const projectsIdSeq = pgSequence('projects_id_seq', { maxValue: 2147483647 });
+
+const formAuditGeoColumns = () => ({
+  ownerUid: text('owner_uid'),
+  createdByUid: text('created_by_uid'),
+  createdByEmail: text('created_by_email'),
+  role: text('role').default('field_worker'),
+  organizationId: text('organization_id'),
+  organizationName: text('organization_name'),
+  projectId: text('project_id'),
+  projectName: text('project_name'),
+  stateName: text('state_name'),
+  districtName: text('district_name'),
+  tehsilName: text('tehsil_name'),
+  blockName: text('block_name'),
+  clusterName: text('cluster_name'),
+  villageName: text('village_name'),
+  month: text('month'),
+  entryDate: text('entry_date'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
 
 export const users = pgTable(
   'users',
@@ -43,61 +73,327 @@ export const users = pgTable(
     districtName: text('district_name').notNull().default('Mandla'),
     assignedVillages: jsonb('assigned_villages').$type<string[]>().notNull().default([]),
     assignedForms: jsonb('assigned_forms').$type<string[]>().notNull().default([]),
+    assignedThemes: jsonb('assigned_themes').$type<string[]>().notNull().default([]),
     viewForms: jsonb('view_forms').$type<string[]>().notNull().default([]),
     editForms: jsonb('edit_forms').$type<string[]>().notNull().default([]),
     hiddenForms: jsonb('hidden_forms').$type<string[]>().notNull().default([]),
+    canCreateTempForms: boolean('can_create_temp_forms').notNull().default(false),
+    canCreateFieldWorkers: boolean('can_create_field_workers').notNull().default(false),
+    canAssignVillagesToFieldWorkers: boolean('can_assign_villages_to_field_workers')
+      .notNull()
+      .default(false),
+    workAssignmentRows: jsonb('work_assignment_rows')
+      .$type<TeamWorkAssignmentRow[]>()
+      .notNull()
+      .default([]),
+    scopedRoleAssignments: jsonb('scoped_role_assignments')
+      .$type<ScopedRoleAssignment[]>()
+      .notNull()
+      .default([]),
+    hasOwnAdminAccount: boolean('has_own_admin_account').notNull().default(false),
+    activeAccountMode: text('active_account_mode').notNull().default('assigned_role'),
     isActive: boolean('is_active').notNull().default(true),
     lastLoginAt: timestamp('last_login_at').notNull().defaultNow(),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     updatedAt: timestamp('updated_at').notNull().defaultNow(),
   },
-  (table) => [index('idx_users_owner_uid').on(table.ownerUid)]
+  (table) => [
+    index('idx_users_owner_uid').on(table.ownerUid),
+    index('idx_users_email').on(table.email),
+  ]
 );
 
 export const roleInvitations = pgTable(
   'role_invitations',
   {
     id: serial('id').primaryKey(),
-    email: text('email').notNull().unique(),
+    email: text('email').notNull(),
     displayName: text('display_name').notNull().default(''),
     role: text('role').notNull().default('field_worker'),
     accessMode: text('access_mode').notNull().default('edit'),
     ownerUid: text('owner_uid'),
     organizationId: text('organization_id'),
+    organizationName: text('organization_name'),
     assignedOrganizationIds: jsonb('assigned_organization_ids').$type<string[]>().notNull().default([]),
     assignedProjectIds: jsonb('assigned_project_ids').$type<string[]>().notNull().default([]),
     stateName: text('state_name').notNull().default('Madhya Pradesh'),
     districtName: text('district_name').notNull().default('Mandla'),
     assignedVillages: jsonb('assigned_villages').$type<string[]>().notNull().default([]),
     assignedForms: jsonb('assigned_forms').$type<string[]>().notNull().default([]),
+    assignedThemes: jsonb('assigned_themes').$type<string[]>().notNull().default([]),
     viewForms: jsonb('view_forms').$type<string[]>().notNull().default([]),
     editForms: jsonb('edit_forms').$type<string[]>().notNull().default([]),
     hiddenForms: jsonb('hidden_forms').$type<string[]>().notNull().default([]),
+    canCreateTempForms: boolean('can_create_temp_forms').notNull().default(false),
+    canCreateFieldWorkers: boolean('can_create_field_workers').notNull().default(false),
+    canAssignVillagesToFieldWorkers: boolean('can_assign_villages_to_field_workers')
+      .notNull()
+      .default(false),
+    workAssignmentRows: jsonb('work_assignment_rows')
+      .$type<TeamWorkAssignmentRow[]>()
+      .notNull()
+      .default([]),
+    scopedRoleAssignments: jsonb('scoped_role_assignments')
+      .$type<ScopedRoleAssignment[]>()
+      .notNull()
+      .default([]),
     invitedByUid: text('invited_by_uid').notNull(),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     updatedAt: timestamp('updated_at').notNull().defaultNow(),
   },
-  (table) => [index('idx_role_invitations_owner_uid').on(table.ownerUid)]
+  (table) => [
+    index('idx_role_invitations_owner_uid').on(table.ownerUid),
+    index('idx_role_invitations_email').on(table.email),
+  ]
+);
+
+export const organizations = pgTable(
+  'organizations',
+  {
+    id: text('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull(),
+    name: text('name').notNull(),
+    code: text('code').notNull(),
+    description: text('description').notNull().default(''),
+    stateName: text('state_name').notNull().default('Madhya Pradesh'),
+    districtName: text('district_name').notNull().default('Mandla'),
+    contactPerson: text('contact_person').notNull().default(''),
+    contactEmail: text('contact_email').notNull().default(''),
+    contactPhone: text('contact_phone').notNull().default(''),
+    status: text('status').notNull().default('Active'),
+    createdByUid: text('created_by_uid').notNull(),
+    createdByEmail: text('created_by_email').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [index('idx_organizations_owner_uid').on(table.ownerUid)]
+);
+
+export const portalProjects = pgTable(
+  'portal_projects',
+  {
+    id: text('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull(),
+    organizationId: text('organization_id').notNull().default(''),
+    organizationName: text('organization_name').notNull().default(''),
+    name: text('name').notNull(),
+    code: text('code').notNull(),
+    stateName: text('state_name').notNull().default('Madhya Pradesh'),
+    districtName: text('district_name').notNull().default('Mandla'),
+    tehsil: text('tehsil').notNull().default(''),
+    blockName: text('block_name').notNull().default(''),
+    clusterName: text('cluster_name').notNull().default(''),
+    villageName: text('village_name').notNull().default(''),
+    description: text('description').notNull().default(''),
+    status: text('status').notNull().default('Active'),
+    createdByUid: text('created_by_uid').notNull(),
+    createdByEmail: text('created_by_email').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_portal_projects_owner_uid').on(table.ownerUid),
+    index('idx_portal_projects_org_id').on(table.organizationId),
+  ]
+);
+
+export const portalProjectLocations = pgTable(
+  'portal_project_locations',
+  {
+    id: text('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => portalProjects.id, { onDelete: 'cascade' }),
+    stateName: text('state_name').notNull().default('Madhya Pradesh'),
+    districtName: text('district_name').notNull().default('Mandla'),
+    tehsil: text('tehsil').notNull().default(''),
+    block: text('block').notNull().default(''),
+    cluster: text('cluster').notNull().default(''),
+    village: text('village').notNull(),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    createdByUid: text('created_by_uid').notNull(),
+    createdByEmail: text('created_by_email').notNull().default(''),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_portal_project_locations_project_id').on(table.projectId),
+    index('idx_portal_project_locations_owner_uid').on(table.ownerUid),
+  ]
+);
+
+export const portalProjectTeamMembers = pgTable(
+  'portal_project_team_members',
+  {
+    id: text('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => portalProjects.id, { onDelete: 'cascade' }),
+    memberName: text('member_name').notNull(),
+    memberEmail: text('member_email').notNull(),
+    role: text('role').notNull().default('field_worker'),
+    accessMode: text('access_mode').notNull().default('edit'),
+    assignedForms: jsonb('assigned_forms').$type<string[]>().notNull().default([]),
+    assignedThemes: jsonb('assigned_themes').$type<string[]>().notNull().default([]),
+    viewForms: jsonb('view_forms').$type<string[]>().notNull().default([]),
+    editForms: jsonb('edit_forms').$type<string[]>().notNull().default([]),
+    hiddenForms: jsonb('hidden_forms').$type<string[]>().notNull().default([]),
+    canCreateTempForms: boolean('can_create_temp_forms').notNull().default(false),
+    canCreateFieldWorkers: boolean('can_create_field_workers').notNull().default(false),
+    canAssignVillagesToFieldWorkers: boolean('can_assign_villages_to_field_workers')
+      .notNull()
+      .default(false),
+    workAssignmentRows: jsonb('work_assignment_rows')
+      .$type<TeamWorkAssignmentRow[]>()
+      .notNull()
+      .default([]),
+    assignedTehsil: text('assigned_tehsil').notNull().default(''),
+    assignedBlock: text('assigned_block').notNull().default(''),
+    assignedCluster: text('assigned_cluster').notNull().default(''),
+    assignedVillage: text('assigned_village').notNull().default(''),
+    assignedVillages: jsonb('assigned_villages').$type<string[]>().notNull().default([]),
+    assignedByUid: text('assigned_by_uid').notNull(),
+    createdByEmail: text('created_by_email').notNull().default(''),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_portal_project_team_project_id').on(table.projectId),
+    index('idx_portal_project_team_email').on(table.memberEmail),
+    index('idx_portal_project_team_owner_uid').on(table.ownerUid),
+  ]
+);
+
+export const locationDirectory = pgTable(
+  'location_directory',
+  {
+    id: text('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull(),
+    stateName: text('state_name').notNull(),
+    districtName: text('district_name').notNull(),
+    tehsilName: text('tehsil_name').notNull().default(''),
+    blockName: text('block_name').notNull(),
+    clusterName: text('cluster_name').notNull().default(''),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    villageName: text('village_name').notNull(),
+    createdByUid: text('created_by_uid').notNull(),
+    createdByEmail: text('created_by_email').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [index('idx_location_directory_owner_uid').on(table.ownerUid)]
+);
+
+export const dropdownOptions = pgTable(
+  'dropdown_options',
+  {
+    id: text('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull(),
+    fieldKey: text('field_key').notNull(),
+    value: text('value').notNull(),
+    createdByUid: text('created_by_uid').notNull(),
+    createdByEmail: text('created_by_email').notNull(),
+    createdByRole: text('created_by_role').notNull().default('admin'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_dropdown_options_owner_uid').on(table.ownerUid),
+    index('idx_dropdown_options_field_key').on(table.fieldKey),
+  ]
+);
+
+export const portalCustomForms = pgTable(
+  'portal_custom_forms',
+  {
+    id: text('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull(),
+    organizationId: text('organization_id'),
+    organizationName: text('organization_name'),
+    projectId: text('project_id'),
+    projectName: text('project_name'),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    fields: jsonb('fields').$type<CustomFormField[]>().notNull().default([]),
+    isActive: boolean('is_active').notNull().default(true),
+    isArchived: boolean('is_archived').notNull().default(false),
+    archivedAt: text('archived_at'),
+    archivedByUid: text('archived_by_uid'),
+    archivedByEmail: text('archived_by_email'),
+    expiresAt: text('expires_at'),
+    stateName: text('state_name').notNull().default('Madhya Pradesh'),
+    districtName: text('district_name').notNull().default('Mandla'),
+    blockName: text('block_name').notNull().default(''),
+    villageName: text('village_name').notNull().default(''),
+    createdByUid: text('created_by_uid').notNull(),
+    createdByEmail: text('created_by_email').notNull(),
+    createdByRole: text('created_by_role').notNull().default('project_manager'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_portal_custom_forms_owner_uid').on(table.ownerUid),
+    index('idx_portal_custom_forms_project_id').on(table.projectId),
+  ]
+);
+
+export const portalCustomFormSubmissions = pgTable(
+  'portal_custom_form_submissions',
+  {
+    id: text('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull(),
+    formId: text('form_id')
+      .notNull()
+      .references(() => portalCustomForms.id, { onDelete: 'cascade' }),
+    organizationId: text('organization_id'),
+    organizationName: text('organization_name'),
+    projectId: text('project_id'),
+    village: text('village').notNull().default(''),
+    stateName: text('state_name').notNull().default('Madhya Pradesh'),
+    districtName: text('district_name').notNull().default('Mandla'),
+    blockName: text('block_name').notNull().default(''),
+    responses: jsonb('responses').$type<Record<string, string | number | boolean>>().notNull().default({}),
+    submittedByUid: text('submitted_by_uid').notNull(),
+    submittedByEmail: text('submitted_by_email').notNull(),
+    submittedByRole: text('submitted_by_role').notNull().default('field_worker'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_portal_custom_sub_form_id').on(table.formId),
+    index('idx_portal_custom_sub_owner_uid').on(table.ownerUid),
+  ]
+);
+
+export const portalAuditLogs = pgTable(
+  'portal_audit_logs',
+  {
+    id: text('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull(),
+    actorUid: text('actor_uid').notNull(),
+    actorEmail: text('actor_email').notNull(),
+    actorRole: text('actor_role').notNull(),
+    action: text('action').notNull(),
+    resourceType: text('resource_type').notNull(),
+    resourceId: text('resource_id'),
+    projectId: text('project_id'),
+    village: text('village'),
+    summary: text('summary').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_portal_audit_logs_owner_uid').on(table.ownerUid),
+    index('idx_portal_audit_logs_project_id').on(table.projectId),
+    index('idx_portal_audit_logs_created_at').on(table.createdAt),
+  ]
 );
 
 export const beneficiaries = pgTable(
   'beneficiaries',
   {
     id: text('id').primaryKey(),
-    ownerUid: text('owner_uid'),
-    createdByUid: text('created_by_uid'),
-    createdByEmail: text('created_by_email'),
-    role: text('role').default('field_worker'),
-    organizationId: text('organization_id'),
-    organizationName: text('organization_name'),
-    projectId: text('project_id'),
-    projectName: text('project_name'),
-    stateName: text('state_name'),
-    districtName: text('district_name'),
-    tehsilName: text('tehsil_name'),
-    blockName: text('block_name'),
-    clusterName: text('cluster_name'),
-    villageName: text('village_name'),
+    ...formAuditGeoColumns(),
     uniqueId: text('unique_id').notNull().unique(),
     name: text('name').notNull(),
     fatherHusbandName: text('father_husband_name').notNull().default(''),
@@ -111,10 +407,6 @@ export const beneficiaries = pgTable(
     hamletTola: text('hamlet_tola'),
     headOfHh: text('head_of_hh'),
     category: text('category'),
-    month: text('month'),
-    entryDate: text('entry_date'),
-    createdAt: timestamp('created_at').notNull().defaultNow(),
-    updatedAt: timestamp('updated_at').notNull().defaultNow(),
   },
   (table) => [
     index('idx_beneficiaries_owner_uid').on(table.ownerUid),
@@ -153,6 +445,493 @@ export const beneficiaryDocuments = pgTable(
   ]
 );
 
+// Form 1: CRA Activities
+export const craActivities = pgTable(
+  'cra_activities',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    cluster: text('cluster').notNull().default(''),
+    village: text('village').notNull(),
+    uniqueId: text('unique_id').notNull(),
+    nameOfFarmer: text('name_of_farmer').notNull(),
+    fatherHusbandName: text('father_husband_name').notNull().default(''),
+    gender: text('gender').notNull(),
+    beneficiaryType: text('beneficiary_type').notNull(),
+    year: text('year').notNull(),
+    season: text('season').notNull(),
+    theme: text('theme').notNull(),
+    activityName: text('activity_name').notNull(),
+    unit1Name: text('unit1_name').notNull(),
+    unit1Value: doublePrecision('unit1_value').notNull(),
+    unit2Name: text('unit2_name'),
+    unit2Value: doublePrecision('unit2_value'),
+    unit3Name: text('unit3_name'),
+    unit3Value: doublePrecision('unit3_value'),
+    remark: text('remark'),
+  },
+  (table) => [
+    index('idx_cra_activities_owner_uid').on(table.ownerUid),
+    index('idx_cra_activities_project_id').on(table.projectId),
+  ]
+);
+
+// Form 2: Trainings & Meetings
+export const trainingsMeetings = pgTable(
+  'trainings_meetings',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    cluster: text('cluster').notNull().default(''),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    village: text('village').notNull(),
+    uniqueId: text('unique_id').notNull(),
+    nameOfParticipant: text('name_of_participant').notNull(),
+    fatherHusbandName: text('father_husband_name').notNull().default(''),
+    gender: text('gender').notNull(),
+    mobileNo: text('mobile_no').notNull().default(''),
+    theme: text('theme').notNull(),
+    activityName: text('activity_name').notNull(),
+    dateOfTrainingMeeting: text('date_of_training_meeting').notNull(),
+    year: text('year').notNull(),
+    beneficiaryType: text('beneficiary_type').notNull(),
+    agenda: text('agenda').notNull().default(''),
+    remarks: text('remarks'),
+  },
+  (table) => [
+    index('idx_trainings_meetings_owner_uid').on(table.ownerUid),
+    index('idx_trainings_meetings_project_id').on(table.projectId),
+  ]
+);
+
+// Form 3: Health & Nutrition
+export const healthNutrition = pgTable(
+  'health_nutrition',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    cluster: text('cluster').notNull().default(''),
+    village: text('village').notNull(),
+    uniqueId: text('unique_id').notNull(),
+    nameOfFarmer: text('name_of_farmer').notNull(),
+    fatherHusbandName: text('father_husband_name').notNull().default(''),
+    gender: text('gender').notNull(),
+    beneficiaryType: text('beneficiary_type').notNull(),
+    year: text('year').notNull(),
+    season: text('season').notNull(),
+    theme: text('theme').notNull(),
+    activityName: text('activity_name').notNull(),
+    areaHa: doublePrecision('area_ha').notNull(),
+    remark: text('remark'),
+  },
+  (table) => [
+    index('idx_health_nutrition_owner_uid').on(table.ownerUid),
+    index('idx_health_nutrition_project_id').on(table.projectId),
+  ]
+);
+
+// Form 4: Convergence
+export const convergences = pgTable(
+  'convergences',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    cluster: text('cluster').notNull().default(''),
+    village: text('village').notNull(),
+    samagraId: text('samagra_id').notNull().default(''),
+    nameOfBeneficiary: text('name_of_beneficiary').notNull(),
+    fatherHusbandName: text('father_husband_name').notNull().default(''),
+    gender: text('gender').notNull(),
+    beneficiaryType: text('beneficiary_type').notNull(),
+    theme: text('theme').notNull(),
+    khasraNo: text('khasra_no').notNull().default(''),
+    areaPlannedHa: doublePrecision('area_planned_ha').notNull().default(0),
+    nameOfDepartment: text('name_of_department').notNull().default(''),
+    typesOfActivitiesWork: text('types_of_activities_work').notNull().default(''),
+    activityName: text('activity_name').notNull(),
+    length: doublePrecision('length'),
+    width: doublePrecision('width'),
+    height: doublePrecision('height'),
+    volumeCum: doublePrecision('volume_cum'),
+    capacityCrLiter: doublePrecision('capacity_cr_liter'),
+    lat: doublePrecision('lat'),
+    long: doublePrecision('long'),
+    implementationBy: text('implementation_by').notNull().default(''),
+    scheme: text('scheme').notNull().default(''),
+    estimatedAmount: doublePrecision('estimated_amount').notNull().default(0),
+    planSubmittedDate: text('plan_submitted_date'),
+    sanctionDate: text('sanction_date'),
+    tsAs: text('ts_as'),
+    areaCoveredHa: doublePrecision('area_covered_ha'),
+    workStatus: text('work_status').notNull().default('Planned'),
+    workStartingDate: text('work_starting_date'),
+    workCompletionDate: text('work_completion_date'),
+    completionYear: text('completion_year'),
+    actualExpenses: doublePrecision('actual_expenses'),
+    evidencePhoto: text('evidence_photo'),
+    evidenceProceedings: text('evidence_proceedings'),
+    evidenceLetter: text('evidence_letter'),
+  },
+  (table) => [
+    index('idx_convergences_owner_uid').on(table.ownerUid),
+    index('idx_convergences_project_id').on(table.projectId),
+  ]
+);
+
+// Form 5: Sprinklers
+export const sprinklers = pgTable(
+  'sprinklers',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    cluster: text('cluster').notNull().default(''),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    village: text('village').notNull(),
+    year: text('year').notNull(),
+    nameOfFarmer: text('name_of_farmer').notNull(),
+    fatherHusbandName: text('father_husband_name').notNull().default(''),
+    gender: text('gender').notNull(),
+    theme: text('theme').notNull(),
+    activity: text('activity').notNull(),
+    beneficiaryType: text('beneficiary_type').notNull(),
+    khasraNo: text('khasra_no').notNull().default(''),
+    contributionAmount: doublePrecision('contribution_amount').notNull().default(0),
+    receiptNo: text('receipt_no').notNull().default(''),
+    uniqueId: text('unique_id').notNull(),
+    mobileNo: text('mobile_no').notNull().default(''),
+    areaCoveredHac: doublePrecision('area_covered_hac').notNull().default(0),
+    photo1: text('photo1'),
+    photo2: text('photo2'),
+    relatedDocuments: text('related_documents'),
+  },
+  (table) => [
+    index('idx_sprinklers_owner_uid').on(table.ownerUid),
+    index('idx_sprinklers_project_id').on(table.projectId),
+  ]
+);
+
+// Form 6: FFS Training Logs
+export const ffsLogs = pgTable(
+  'ffs_logs',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    nameOfProject: text('name_of_project').notNull().default(''),
+    dist: text('dist').notNull().default(''),
+    block: text('block').notNull().default(''),
+    cluster: text('cluster').notNull().default(''),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    village: text('village').notNull(),
+    theme: text('theme').notNull(),
+    activityName: text('activity_name').notNull(),
+    year: text('year').notNull(),
+    season: text('season').notNull(),
+    dateOfFFS: text('date_of_ffs').notNull(),
+    nameOfFarmer: text('name_of_farmer').notNull(),
+    fatherHusbandName: text('father_husband_name').notNull().default(''),
+    gender: text('gender').notNull(),
+    uniqueId: text('unique_id').notNull(),
+    beneficiaryType: text('beneficiary_type').notNull(),
+    mobileNo: text('mobile_no').notNull().default(''),
+    totalPresenceIncludingPrevious: integer('total_presence_including_previous')
+      .notNull()
+      .default(0),
+    totalPresenceInExposureVisit: integer('total_presence_in_exposure_visit')
+      .notNull()
+      .default(0),
+    nameOfCrop: text('name_of_crop').notNull().default(''),
+    topicOfFFS: text('topic_of_ffs').notNull().default(''),
+  },
+  (table) => [
+    index('idx_ffs_logs_owner_uid').on(table.ownerUid),
+    index('idx_ffs_logs_project_id').on(table.projectId),
+  ]
+);
+
+// Form 7: VDC Meetings
+export const vdcMeetings = pgTable(
+  'vdc_meetings',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull(),
+    placeOfMeeting: text('place_of_meeting').notNull().default(''),
+    year: text('year').notNull(),
+    date: text('date').notNull(),
+    nameOfParticipant: text('name_of_participant').notNull(),
+    headOfHH: text('head_of_hh').notNull().default('Yes'),
+    hamletTola: text('hamlet_tola').notNull().default(''),
+    samagraIdNo: text('samagra_id_no').notNull().default(''),
+    mobileNo: text('mobile_no').notNull().default(''),
+    meetingsAttended: integer('meetings_attended').notNull().default(1),
+    agenda: text('agenda').notNull().default(''),
+    decisionTaken: text('decision_taken').notNull().default(''),
+    activityImplementation: text('activity_implementation').notNull().default(''),
+  },
+  (table) => [
+    index('idx_vdc_meetings_owner_uid').on(table.ownerUid),
+    index('idx_vdc_meetings_project_id').on(table.projectId),
+  ]
+);
+
+// Form 8: Crop Demo Sheet
+export const cropDemoRecords = pgTable(
+  'crop_demo_records',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    sn: text('sn'),
+    nameOfProject: text('name_of_project').notNull().default(''),
+    dist: text('dist').notNull().default(''),
+    block: text('block').notNull().default(''),
+    cluster: text('cluster').notNull().default(''),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    village: text('village').notNull(),
+    theme: text('theme').notNull().default(''),
+    activityName: text('activity_name').notNull().default(''),
+    year: text('year').notNull().default(''),
+    season: text('season').notNull().default(''),
+    farmerIdSamagra: text('farmer_id_samagra').notNull().default(''),
+    nameOfFarmer: text('name_of_farmer').notNull(),
+    fatherHusbandName: text('father_husband_name').notNull().default(''),
+    gender: text('gender').notNull().default('Male'),
+    beneficiaryType: text('beneficiary_type').notNull().default('Direct'),
+    totalAreaHa: doublePrecision('total_area_ha'),
+    cultivableLandHa: doublePrecision('cultivable_land_ha'),
+    fallowLandHa: doublePrecision('fallow_land_ha'),
+    areaInKharifHa: doublePrecision('area_in_kharif_ha'),
+    areaInRabiHa: doublePrecision('area_in_rabi_ha'),
+    demoAreaHa: doublePrecision('demo_area_ha'),
+    isSriSciDemoFarmer: text('is_sri_sci_demo_farmer').notNull().default('No'),
+    farmPreciseAppUser: text('farm_precise_app_user').notNull().default('No'),
+    mobileNo: text('mobile_no').notNull().default(''),
+    mainCrop: text('main_crop').notNull().default(''),
+    demoCrop: text('demo_crop').notNull().default(''),
+    sowingTransplantingDate: text('sowing_transplanting_date'),
+    nameOfIntercrop: text('name_of_intercrop'),
+    plantSpaceDetails: text('plant_space_details'),
+    soilTesting: text('soil_testing').notNull().default('No'),
+    cropRotationHa: doublePrecision('crop_rotation_ha'),
+    mixedCroppingHa: doublePrecision('mixed_cropping_ha'),
+    interCroppingHa: doublePrecision('inter_cropping_ha'),
+    dashparniArkLiter: doublePrecision('dashparni_ark_liter'),
+    nskeNeemarkLiter: doublePrecision('nske_neemark_liter'),
+    neemastraLiter: doublePrecision('neemastra_liter'),
+    trapCropName: text('trap_crop_name'),
+    birdPerchesNo: integer('bird_perches_no'),
+    pheromoneTrapNo: integer('pheromone_trap_no'),
+    lightTrapNo: integer('light_trap_no'),
+    yellowTrapNo: integer('yellow_trap_no'),
+    greenManureCultivationHa: doublePrecision('green_manure_cultivation_ha'),
+    useOfFym: text('use_of_fym').notNull().default('No'),
+    compostingPitsFym: text('composting_pits_fym').notNull().default('No'),
+    tetraVermiBed: text('tetra_vermi_bed').notNull().default('No'),
+    lowCostVermiBed: text('low_cost_vermi_bed').notNull().default('No'),
+    nadep: text('nadep').notNull().default('No'),
+    amrutKhadPits: text('amrut_khad_pits').notNull().default('No'),
+    seedRootTreatment: text('seed_root_treatment').notNull().default('No'),
+    useOfWasteDecomposer: text('use_of_waste_decomposer').notNull().default('No'),
+    jeevamrutLitre: doublePrecision('jeevamrut_litre'),
+    amrutPaniLitre: doublePrecision('amrut_pani_litre'),
+    vermiWashLitre: doublePrecision('vermi_wash_litre'),
+    cropResidueMulching: text('crop_residue_mulching').notNull().default('No'),
+    bbfAreaHa: doublePrecision('bbf_area_ha'),
+    dripAreaHa: doublePrecision('drip_area_ha'),
+    sprinklerAreaHa: doublePrecision('sprinkler_area_ha'),
+    waterBudgetingExercise: text('water_budgeting_exercise'),
+    livestockHealthCampGp: text('livestock_health_camp_gp'),
+    goatRearing: text('goat_rearing'),
+    backyardPoultry: text('backyard_poultry'),
+    cattleSheepPenning: text('cattle_sheep_penning'),
+    promotionOfFodderCrop: text('promotion_of_fodder_crop'),
+    silage: text('silage'),
+    kitchenGardeningAreaHa: doublePrecision('kitchen_gardening_area_ha'),
+    multiLayerFarmingAreaHa: doublePrecision('multi_layer_farming_area_ha'),
+    cultivationOfMilletsAreaHa: doublePrecision('cultivation_of_millets_area_ha'),
+    beneficiaryFarmersExposure: text('beneficiary_farmers_exposure').notNull().default('No'),
+    beneficiaryFfs: text('beneficiary_ffs').notNull().default('No'),
+    beneficiaryAgroMetAdvisory: text('beneficiary_agro_met_advisory').notNull().default('No'),
+    beneficiaryBrc: text('beneficiary_brc').notNull().default('No'),
+    expOnSeed: doublePrecision('exp_on_seed'),
+    expOnSowing: doublePrecision('exp_on_sowing'),
+    expOnFertilizer: doublePrecision('exp_on_fertilizer'),
+    expOnWeeding: doublePrecision('exp_on_weeding'),
+    expOnIrrigation: doublePrecision('exp_on_irrigation'),
+    expOnTools: doublePrecision('exp_on_tools'),
+    expOnIpm: doublePrecision('exp_on_ipm'),
+    expOnNpm: doublePrecision('exp_on_npm'),
+    otherExp: doublePrecision('other_exp'),
+    totalExp: doublePrecision('total_exp'),
+    totalProductionKg: doublePrecision('total_production_kg'),
+    sellValue: doublePrecision('sell_value'),
+    netProfit: doublePrecision('net_profit'),
+    photo1: text('photo1'),
+    photo2: text('photo2'),
+    relatedDocuments: text('related_documents'),
+  },
+  (table) => [
+    index('idx_crop_demo_records_owner_uid').on(table.ownerUid),
+    index('idx_crop_demo_records_project_id').on(table.projectId),
+  ]
+);
+
+// Form 9: Water Budget
+export const waterBudgets = pgTable(
+  'water_budgets',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull(),
+    monthYear: text('month_year').notNull().default(''),
+    villageAreaHa: doublePrecision('village_area_ha').notNull().default(0),
+    rainfallMm: doublePrecision('rainfall_mm').notNull().default(0),
+    totalRainfallWater: doublePrecision('total_rainfall_water').notNull().default(0),
+    totalNaturalWater: doublePrecision('total_natural_water').notNull().default(0),
+    structuresWater: doublePrecision('structures_water').notNull().default(0),
+    importedWater: doublePrecision('imported_water').notNull().default(0),
+    totalAvailableWater: doublePrecision('total_available_water').notNull().default(0),
+    drinkingWaterNeed: doublePrecision('drinking_water_need').notNull().default(0),
+    nonAgriEtLoss: doublePrecision('non_agri_et_loss').notNull().default(0),
+    waterLeftForCrops: doublePrecision('water_left_for_crops').notNull().default(0),
+    kharifTotalWater: doublePrecision('kharif_total_water').notNull().default(0),
+    kharifWaterIndex: doublePrecision('kharif_water_index').notNull().default(0),
+    remainingAfterKharif: doublePrecision('remaining_after_kharif').notNull().default(0),
+    rabiSummerTotalWater: doublePrecision('rabi_summer_total_water').notNull().default(0),
+    finalWaterBalance: doublePrecision('final_water_balance').notNull().default(0),
+    rabiWaterIndex: doublePrecision('rabi_water_index').notNull().default(0),
+    status: text('status').notNull().default('Safe'),
+    budgetData: jsonb('budget_data').$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (table) => [
+    index('idx_water_budgets_owner_uid').on(table.ownerUid),
+    index('idx_water_budgets_project_id').on(table.projectId),
+  ]
+);
+
+// Form 10: भूमि नियोजन पत्रिका (Net Plans)
+export const netPlans = pgTable(
+  'net_plans',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull(),
+    farmerName: text('farmer_name').notNull(),
+    uniqueId: text('unique_id').notNull().default(''),
+    khasraNo: text('khasra_no').notNull().default(''),
+    planDate: text('plan_date').notNull().default(''),
+    totalAreaHa: doublePrecision('total_area_ha').notNull().default(0),
+    irrigatedLandHa: doublePrecision('irrigated_land_ha').notNull().default(0),
+    unirrigatedLandHa: doublePrecision('unirrigated_land_ha').notNull().default(0),
+    wastelandHa: doublePrecision('wasteland_ha').notNull().default(0),
+    netPlanData: jsonb('net_plan_data').$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (table) => [
+    index('idx_net_plans_owner_uid').on(table.ownerUid),
+    index('idx_net_plans_project_id').on(table.projectId),
+  ]
+);
+
+// Form 11: Daily Rainfall Logs
+export const rainfallLogs = pgTable(
+  'rainfall_logs',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull(),
+    villageCode: text('village_code').notNull().default(''),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    cluster: text('cluster').notNull().default(''),
+    stationId: text('station_id').notNull().default(''),
+    gaugeType: text('gauge_type').notNull().default('Manual / Ordinary'),
+    gpsCoordinates: text('gps_coordinates').notNull().default(''),
+    year: text('year').notNull(),
+    monthNumber: integer('month_number').notNull().default(1),
+    monthYear: text('month_year').notNull().default(''),
+    observerName: text('observer_name').notNull().default(''),
+    observerMobile: text('observer_mobile').notNull().default(''),
+    standardObservationTime: text('standard_observation_time').notNull().default('08:30 AM IST'),
+    totalMonthlyRainfallMm: doublePrecision('total_monthly_rainfall_mm').notNull().default(0),
+    normalRainfallMm: doublePrecision('normal_rainfall_mm'),
+    totalRainyDays: integer('total_rainy_days').notNull().default(0),
+    totalDryDays: integer('total_dry_days').notNull().default(0),
+    highest24HrRainfallMm: doublePrecision('highest_24hr_rainfall_mm').notNull().default(0),
+    highest24HrDate: text('highest_24hr_date').notNull().default(''),
+    departureFromNormalPct: doublePrecision('departure_from_normal_pct'),
+    observerSignatureDate: text('observer_signature_date').notNull().default(''),
+    verifiedByDate: text('verified_by_date').notNull().default(''),
+    rainfallData: jsonb('rainfall_data').$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (table) => [
+    index('idx_rainfall_logs_owner_uid').on(table.ownerUid),
+    index('idx_rainfall_logs_project_id').on(table.projectId),
+  ]
+);
+
+// Form 12: Dugwell Groundwater Monitoring Logs
+export const dugwellLogs = pgTable(
+  'dugwell_logs',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull(),
+    villageCode: text('village_code').notNull().default(''),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    cluster: text('cluster').notNull().default(''),
+    watershedName: text('watershed_name').notNull().default(''),
+    hydrologicalYear: text('hydrological_year').notNull().default(''),
+    monitoringFrequency: text('monitoring_frequency').notNull().default('Monthly'),
+    observerName: text('observer_name').notNull().default(''),
+    totalObservationWells: integer('total_observation_wells').notNull().default(0),
+    totalMeasurementsLogged: integer('total_measurements_logged').notNull().default(0),
+    preMonsoonAvgBglM: doublePrecision('pre_monsoon_avg_bgl_m'),
+    postMonsoonAvgBglM: doublePrecision('post_monsoon_avg_bgl_m'),
+    netSeasonalRiseM: doublePrecision('net_seasonal_rise_m'),
+    totalDrySiltedWells: integer('total_dry_silted_wells').notNull().default(0),
+    observerSignature: text('observer_signature').notNull().default(''),
+    verifiedBy: text('verified_by').notNull().default(''),
+    dugwellData: jsonb('dugwell_data').$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (table) => [
+    index('idx_dugwell_logs_owner_uid').on(table.ownerUid),
+    index('idx_dugwell_logs_project_id').on(table.projectId),
+  ]
+);
+
+// Form 13: Crop Cutting Data
+export const cropCuttingLogs = pgTable(
+  'crop_cutting_logs',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull(),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    cluster: text('cluster').notNull().default(''),
+    year: text('year').notNull(),
+    season: text('season').notNull(),
+    crop: text('crop').notNull(),
+    totalFarmerRows: integer('total_farmer_rows').notNull().default(0),
+    avgDemoProductivityKgHa: doublePrecision('avg_demo_productivity_kg_ha'),
+    avgControlProductivityKgHa: doublePrecision('avg_control_productivity_kg_ha'),
+    productivityGainPct: doublePrecision('productivity_gain_pct'),
+    observerName: text('observer_name').notNull().default(''),
+    cropCuttingData: jsonb('crop_cutting_data').$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (table) => [
+    index('idx_crop_cutting_logs_owner_uid').on(table.ownerUid),
+    index('idx_crop_cutting_logs_project_id').on(table.projectId),
+  ]
+);
+
 export type SqlUserRow = typeof users.$inferSelect;
+export type SqlRoleInvitationRow = typeof roleInvitations.$inferSelect;
+export type SqlOrganizationRow = typeof organizations.$inferSelect;
+export type SqlPortalProjectRow = typeof portalProjects.$inferSelect;
+export type SqlPortalProjectLocationRow = typeof portalProjectLocations.$inferSelect;
+export type SqlPortalProjectTeamMemberRow = typeof portalProjectTeamMembers.$inferSelect;
+export type SqlLocationDirectoryRow = typeof locationDirectory.$inferSelect;
+export type SqlDropdownOptionRow = typeof dropdownOptions.$inferSelect;
+export type SqlPortalCustomFormRow = typeof portalCustomForms.$inferSelect;
+export type SqlPortalCustomFormSubmissionRow = typeof portalCustomFormSubmissions.$inferSelect;
+export type SqlPortalAuditLogRow = typeof portalAuditLogs.$inferSelect;
 export type SqlBeneficiaryRow = typeof beneficiaries.$inferSelect;
 export type SqlBeneficiaryDocumentRow = typeof beneficiaryDocuments.$inferSelect;

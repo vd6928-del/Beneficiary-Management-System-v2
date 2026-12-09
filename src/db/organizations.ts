@@ -3,49 +3,27 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { Unsubscribe } from 'firebase/firestore';
-import { sanitizeDocId, toIsoString } from './index';
+import { API_ENDPOINTS } from '../config/api';
 import {
-  addFirestoreDocument,
-  deleteFirestoreDocument,
-  fetchFirestoreDocuments,
-  getFirestoreDocumentById,
-  subscribeFirestoreDocuments,
-  updateFirestoreDocument,
-} from '../services/firestoreService';
+  apiRequestJson,
+  notifyPortalTopic,
+  subscribePortalTopic,
+  type Unsubscribe,
+} from '../services/apiClient';
+import { sanitizeDocId } from './index';
 import type { OrganizationRecord } from '../types';
-
-function serializeOrganization(id: string, row: Record<string, any>): OrganizationRecord {
-  return {
-    id,
-    ownerAdminUid: row.ownerAdminUid ? String(row.ownerAdminUid) : '',
-    name: String(row.name || ''),
-    code: String(row.code || ''),
-    description: String(row.description || ''),
-    stateName: String(row.stateName || 'Madhya Pradesh'),
-    districtName: String(row.districtName || 'Mandla'),
-    contactPerson: row.contactPerson ? String(row.contactPerson) : '',
-    contactEmail: row.contactEmail ? String(row.contactEmail) : '',
-    contactPhone: row.contactPhone ? String(row.contactPhone) : '',
-    status: row.status === 'Inactive' ? 'Inactive' : 'Active',
-    createdByUid: String(row.createdByUid || ''),
-    createdByEmail: String(row.createdByEmail || ''),
-    createdAt: toIsoString(row.createdAt),
-    updatedAt: toIsoString(row.updatedAt),
-  };
-}
 
 export async function listOrganizations(
   ownerAdminUid: string
 ): Promise<OrganizationRecord[]> {
   const cleanTenantUid = ownerAdminUid?.trim() ? sanitizeDocId(ownerAdminUid) : '';
   if (!cleanTenantUid) return [];
-  const docs = await fetchFirestoreDocuments('organizations', {
-    filters: [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid }],
-    orderByField: 'createdAt',
-    orderDirection: 'desc',
-  });
-  return docs.map((d) => serializeOrganization(d.id, d.data));
+  const res = await apiRequestJson<{ organizations: OrganizationRecord[] }>(
+    API_ENDPOINTS.organizations,
+    { method: 'GET' },
+    { errorFallback: 'Failed to load organizations.' }
+  );
+  return Array.isArray(res.organizations) ? res.organizations : [];
 }
 
 export function subscribeOrganizations(
@@ -58,16 +36,30 @@ export function subscribeOrganizations(
     onData([]);
     return () => {};
   }
-  return subscribeFirestoreDocuments(
-    'organizations',
-    {
-      filters: [{ field: 'ownerAdminUid', op: '==', value: cleanTenantUid }],
-      orderByField: 'createdAt',
-      orderDirection: 'desc',
-    },
-    (docs) => onData(docs.map((d) => serializeOrganization(d.id, d.data))),
-    onError
-  );
+
+  let settled = false;
+  const refresh = async () => {
+    try {
+      const list = await listOrganizations(cleanTenantUid);
+      if (!settled) onData(list);
+    } catch (err) {
+      if (!settled) onError?.(err);
+    }
+  };
+
+  void refresh();
+  const unsubTopic = subscribePortalTopic('organizations', () => {
+    void refresh();
+  });
+  const timer = setInterval(() => {
+    void refresh();
+  }, 30000);
+
+  return () => {
+    settled = true;
+    unsubTopic();
+    clearInterval(timer);
+  };
 }
 
 export async function createOrganizationRecord(params: {
@@ -84,27 +76,16 @@ export async function createOrganizationRecord(params: {
   createdByUid: string;
   createdByEmail: string;
 }): Promise<OrganizationRecord> {
-  const cleanCode = (
-    params.code.trim() || `ORG-${Math.random().toString(36).slice(2, 7)}`
-  )
-    .toUpperCase()
-    .slice(0, 60);
-
-  const saved = await addFirestoreDocument('organizations', {
-    ownerAdminUid: sanitizeDocId(params.ownerAdminUid || params.createdByUid),
-    name: params.name.trim().slice(0, 200),
-    code: cleanCode,
-    stateName: (params.stateName.trim() || 'Madhya Pradesh').slice(0, 120),
-    districtName: (params.districtName.trim() || 'Mandla').slice(0, 120),
-    description: params.description.trim().slice(0, 1500),
-    contactPerson: (params.contactPerson?.trim() || '').slice(0, 160),
-    contactEmail: (params.contactEmail?.trim().toLowerCase() || '').slice(0, 200),
-    contactPhone: (params.contactPhone?.trim() || '').slice(0, 30),
-    status: params.status,
-    createdByUid: sanitizeDocId(params.createdByUid),
-    createdByEmail: params.createdByEmail.trim().toLowerCase().slice(0, 200),
-  });
-  return serializeOrganization(saved.id, saved.data);
+  const res = await apiRequestJson<{ organization: OrganizationRecord }>(
+    API_ENDPOINTS.organizations,
+    {
+      method: 'POST',
+      body: JSON.stringify(params),
+    },
+    { jsonBody: true, errorFallback: 'Failed to create organization.' }
+  );
+  notifyPortalTopic('organizations');
+  return res.organization;
 }
 
 export async function updateOrganizationRecord(
@@ -121,45 +102,24 @@ export async function updateOrganizationRecord(
     status?: 'Active' | 'Inactive';
   }
 ): Promise<OrganizationRecord | null> {
-  const existing = await getFirestoreDocumentById('organizations', id);
-  if (!existing) return null;
-  const current = serializeOrganization(existing.id, existing.data);
-
-  const refreshed = await updateFirestoreDocument('organizations', id, {
-    name: updates.name !== undefined ? updates.name.trim().slice(0, 200) : current.name,
-    code:
-      updates.code !== undefined && updates.code.trim()
-        ? updates.code.trim().toUpperCase().slice(0, 60)
-        : current.code,
-    stateName:
-      updates.stateName !== undefined
-        ? updates.stateName.trim().slice(0, 120)
-        : current.stateName,
-    districtName:
-      updates.districtName !== undefined
-        ? updates.districtName.trim().slice(0, 120)
-        : current.districtName,
-    description:
-      updates.description !== undefined
-        ? updates.description.trim().slice(0, 1500)
-        : current.description,
-    contactPerson:
-      updates.contactPerson !== undefined
-        ? updates.contactPerson.trim().slice(0, 160)
-        : current.contactPerson || '',
-    contactEmail:
-      updates.contactEmail !== undefined
-        ? updates.contactEmail.trim().toLowerCase().slice(0, 200)
-        : current.contactEmail || '',
-    contactPhone:
-      updates.contactPhone !== undefined
-        ? updates.contactPhone.trim().slice(0, 30)
-        : current.contactPhone || '',
-    status: updates.status !== undefined ? updates.status : current.status,
-  });
-  return serializeOrganization(refreshed.id, refreshed.data);
+  const res = await apiRequestJson<{ organization: OrganizationRecord | null }>(
+    API_ENDPOINTS.organizationById(id),
+    {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    },
+    { jsonBody: true, errorFallback: 'Failed to update organization.' }
+  );
+  notifyPortalTopic('organizations');
+  return res.organization ?? null;
 }
 
 export async function deleteOrganizationRecord(id: string): Promise<boolean> {
-  return deleteFirestoreDocument('organizations', id);
+  const res = await apiRequestJson<{ deleted: boolean }>(
+    API_ENDPOINTS.organizationById(id),
+    { method: 'DELETE' },
+    { errorFallback: 'Failed to delete organization.' }
+  );
+  notifyPortalTopic('organizations');
+  return Boolean(res.deleted);
 }

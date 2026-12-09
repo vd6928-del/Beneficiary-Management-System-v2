@@ -68,7 +68,7 @@ import {
 } from '../db/customForms';
 import { listProjectsBundle } from '../db/projects';
 import { recordAuditLog, resolveTenantAdminUid } from '../db/users';
-import { formatFirestoreUserMessage } from '../services/firestoreService';
+import { formatApiUserMessage } from '../lib/firebase';
 
 const FIELD_TYPE_LABELS: Record<CustomFieldType, string> = {
   text: 'Short Text',
@@ -222,7 +222,7 @@ export default function TempFormBuilder({
       console.error('Failed to load temporary forms:', err);
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Unable to load temporary forms.'),
+        text: formatApiUserMessage(err, 'Unable to load temporary forms.'),
       });
     } finally {
       setLoading(false);
@@ -849,7 +849,7 @@ export default function TempFormBuilder({
             summary: `Owner imported ${importedRowCount} rows from Excel/CSV into "${saved.title}"`,
           });
         } catch (impErr: unknown) {
-          importWarning = ` (Row import skipped: ${formatFirestoreUserMessage(impErr, 'failed')})`;
+          importWarning = ` (Row import skipped: ${formatApiUserMessage(impErr, 'failed')})`;
         }
       }
 
@@ -868,7 +868,7 @@ export default function TempFormBuilder({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to save temporary form.'),
+        text: formatApiUserMessage(err, 'Failed to save temporary form.'),
       });
     } finally {
       setSavingForm(false);
@@ -915,7 +915,7 @@ export default function TempFormBuilder({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to update form status.'),
+        text: formatApiUserMessage(err, 'Failed to update form status.'),
       });
     }
   };
@@ -966,7 +966,7 @@ export default function TempFormBuilder({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to archive temporary form.'),
+        text: formatApiUserMessage(err, 'Failed to archive temporary form.'),
       });
     } finally {
       setArchivingFormId(null);
@@ -1029,7 +1029,7 @@ export default function TempFormBuilder({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to restore temporary form.'),
+        text: formatApiUserMessage(err, 'Failed to restore temporary form.'),
       });
     } finally {
       setArchivingFormId(null);
@@ -1058,7 +1058,7 @@ export default function TempFormBuilder({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to delete form.'),
+        text: formatApiUserMessage(err, 'Failed to delete form.'),
       });
     } finally {
       setDeleteFormTarget(null);
@@ -1194,7 +1194,7 @@ export default function TempFormBuilder({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to submit response.'),
+        text: formatApiUserMessage(err, 'Failed to submit response.'),
       });
     } finally {
       setSubmittingEntry(false);
@@ -1214,7 +1214,7 @@ export default function TempFormBuilder({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Could not load responses.'),
+        text: formatApiUserMessage(err, 'Could not load responses.'),
       });
     } finally {
       setLoadingSubmissions(false);
@@ -1242,7 +1242,7 @@ export default function TempFormBuilder({
     } catch (err: unknown) {
       setNotice({
         type: 'error',
-        text: formatFirestoreUserMessage(err, 'Failed to delete submission.'),
+        text: formatApiUserMessage(err, 'Failed to delete submission.'),
       });
     }
   };

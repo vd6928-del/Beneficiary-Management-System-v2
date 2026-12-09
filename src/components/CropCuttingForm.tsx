@@ -1732,7 +1732,7 @@ export default function CropCuttingForm({
                   <div className="text-xs text-slate-600 flex items-center gap-2">
                     <FolderKanban className="w-4 h-4 text-slate-400" />
                     <span>
-                      Saving to Cloud Firestore · Village:{' '}
+                      Saving to Cloud Database · Village:{' '}
                       <strong className="text-slate-900">{selectedVillage}</strong>
                       {selectedCluster ? ` · Cluster: ${selectedCluster}` : ''}
                     </span>
@@ -1745,7 +1745,7 @@ export default function CropCuttingForm({
                     <Save className="w-4 h-4" />
                     <span>
                       {submitting
-                        ? 'Saving to Firestore...'
+                        ? 'Saving to Cloud Database...'
                         : editingId
                           ? 'Update Form 13 Sheet'
                           : 'Save Form 13 Crop Cutting Sheet'}

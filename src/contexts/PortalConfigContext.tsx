@@ -448,7 +448,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
         saveLocalDropdownFallback(tenantAdminUid, opts);
       },
       () => {
-        // Keep local fallback options available if Firestore rules are pending deployment
+        // Keep local fallback options available if API sync is temporarily unavailable
       }
     );
 
