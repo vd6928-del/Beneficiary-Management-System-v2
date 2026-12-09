@@ -3,33 +3,180 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import fs from 'fs';
+import path from 'path';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { Pool } from 'pg';
+import { Pool, type PoolConfig } from 'pg';
 import * as schema from './schema.ts';
 
 declare global {
   var _postgresPool: Pool | undefined;
 }
 
+function firstNonEmpty(...values: Array<string | undefined>): string {
+  for (const val of values) {
+    if (typeof val === 'string' && val.trim().length > 0) {
+      return val.trim();
+    }
+  }
+  return '';
+}
+
+function formatCloudSqlSocketPath(rawName: string): string {
+  const clean = rawName.trim();
+  if (!clean) return '';
+  return clean.startsWith('/') ? clean : path.posix.join('/cloudsql', clean);
+}
+
+function detectMountedCloudSqlSocket(): string {
+  try {
+    const baseDir = '/cloudsql';
+    if (!fs.existsSync(baseDir)) return '';
+    const entries = fs.readdirSync(baseDir, { withFileTypes: true });
+    const instanceDirs = entries
+      .filter((entry) => entry.isDirectory() && entry.name.includes(':'))
+      .map((entry) => path.posix.join(baseDir, entry.name));
+    if (instanceDirs.length === 0) return '';
+    const preferred = instanceDirs.find((dir) =>
+      dir.endsWith(':sustainableagriculture-2-instance')
+    );
+    return preferred || instanceDirs[0];
+  } catch {
+    return '';
+  }
+}
+
+interface ResolvedSqlConfig {
+  connectionString: string;
+  host: string;
+  port?: number;
+  user: string;
+  password: string;
+  database: string;
+}
+
+function resolveSqlConfig(): ResolvedSqlConfig {
+  const connectionString = firstNonEmpty(
+    process.env.DATABASE_URL,
+    process.env.POSTGRES_URL,
+    process.env.CLOUD_SQL_URL
+  );
+  const connectionName = firstNonEmpty(
+    process.env.CLOUD_SQL_CONNECTION_NAME,
+    process.env.SQL_INSTANCE_CONNECTION_NAME,
+    process.env.INSTANCE_CONNECTION_NAME
+  );
+  const host = firstNonEmpty(
+    process.env.SQL_HOST,
+    process.env.INSTANCE_UNIX_SOCKET,
+    formatCloudSqlSocketPath(connectionName),
+    process.env.DB_HOST,
+    process.env.PGHOST,
+    detectMountedCloudSqlSocket()
+  );
+  const user = firstNonEmpty(
+    process.env.SQL_USER,
+    process.env.DB_USER,
+    process.env.PGUSER
+  );
+  const password = firstNonEmpty(
+    process.env.SQL_PASSWORD,
+    process.env.DB_PASSWORD,
+    process.env.PGPASSWORD
+  );
+  const database = firstNonEmpty(
+    process.env.SQL_DB_NAME,
+    process.env.SQL_DATABASE,
+    process.env.DB_NAME,
+    process.env.PGDATABASE
+  );
+  const rawPort = firstNonEmpty(
+    process.env.SQL_PORT,
+    process.env.DB_PORT,
+    process.env.PGPORT
+  );
+  const parsedPort = rawPort ? Number(rawPort) : NaN;
+  let port = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : undefined;
+
+  let resolvedHost = host;
+  let resolvedDatabase = database;
+  if (connectionString && (!resolvedHost || !resolvedDatabase)) {
+    try {
+      const parsedUrl = new URL(connectionString);
+      if (!resolvedHost) {
+        resolvedHost =
+          parsedUrl.searchParams.get('host') || parsedUrl.hostname || detectMountedCloudSqlSocket();
+      }
+      if (!resolvedDatabase) {
+        resolvedDatabase = parsedUrl.pathname.replace(/^\/+/, '');
+      }
+      if (!port && parsedUrl.port) {
+        const urlPort = Number(parsedUrl.port);
+        if (Number.isFinite(urlPort) && urlPort > 0) port = urlPort;
+      }
+    } catch {
+      // Ignore malformed connectionString when checking fallback fields
+    }
+  }
+
+  return {
+    connectionString,
+    host: resolvedHost,
+    port,
+    user,
+    password,
+    database: resolvedDatabase,
+  };
+}
+
+function buildPgPoolConfig(maxConnections: number, overrideAuth?: { user: string; password: string }): PoolConfig {
+  const resolved = resolveSqlConfig();
+  const isUnixSocket =
+    resolved.host.startsWith('/') ||
+    resolved.connectionString.includes('/cloudsql/') ||
+    resolved.connectionString.includes('/app/cloudsql/');
+  const sslConfig =
+    process.env.SQL_SSL === 'true' && !isUnixSocket
+      ? { rejectUnauthorized: false }
+      : undefined;
+
+  if (resolved.connectionString && !overrideAuth) {
+    return {
+      connectionString: resolved.connectionString,
+      max: maxConnections,
+      connectionTimeoutMillis: 15000,
+      ...(sslConfig ? { ssl: sslConfig } : {}),
+    };
+  }
+
+  return {
+    host: resolved.host || undefined,
+    ...(resolved.port ? { port: resolved.port } : {}),
+    user: overrideAuth?.user ?? (resolved.user || undefined),
+    password: overrideAuth?.password ?? (resolved.password || undefined),
+    database: resolved.database || undefined,
+    max: maxConnections,
+    connectionTimeoutMillis: 15000,
+    ...(sslConfig ? { ssl: sslConfig } : {}),
+  };
+}
+
 export function isSqlConfigured(): boolean {
+  const resolved = resolveSqlConfig();
+  if (resolved.connectionString) {
+    return true;
+  }
   return Boolean(
-    process.env.SQL_HOST &&
-      process.env.SQL_USER &&
-      process.env.SQL_PASSWORD &&
-      process.env.SQL_DB_NAME
+    resolved.host &&
+      resolved.user &&
+      resolved.password &&
+      resolved.database
   );
 }
 
 export const createPool = (): Pool => {
   if (!global._postgresPool) {
-    global._postgresPool = new Pool({
-      host: process.env.SQL_HOST,
-      user: process.env.SQL_USER,
-      password: process.env.SQL_PASSWORD,
-      database: process.env.SQL_DB_NAME,
-      max: 15,
-      connectionTimeoutMillis: 15000,
-    });
+    global._postgresPool = new Pool(buildPgPoolConfig(15));
 
     global._postgresPool.on('error', (err) => {
       console.error('Unexpected error on idle SQL pool client:', err);
@@ -573,14 +720,12 @@ export async function initDatabase(): Promise<boolean> {
       }
 
       if (process.env.SQL_ADMIN_USER && process.env.SQL_ADMIN_PASSWORD) {
-        const adminPool = new Pool({
-          host: process.env.SQL_HOST,
-          user: process.env.SQL_ADMIN_USER,
-          password: process.env.SQL_ADMIN_PASSWORD,
-          database: process.env.SQL_DB_NAME,
-          max: 2,
-          connectionTimeoutMillis: 15000,
-        });
+        const adminPool = new Pool(
+          buildPgPoolConfig(2, {
+            user: process.env.SQL_ADMIN_USER,
+            password: process.env.SQL_ADMIN_PASSWORD,
+          })
+        );
         try {
           await adminPool.query(IDEMPOTENT_SCHEMA_DDL);
           return true;
