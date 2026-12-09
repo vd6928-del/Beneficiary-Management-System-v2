@@ -6,8 +6,23 @@
 export const DEFAULT_API_BASE_URL =
   'https://beneficiary-management-system-v2-git-33141225126.asia-southeast1.run.app';
 
-const SAME_ORIGIN_HOST_PATTERN =
-  /^(localhost|127\.0\.0\.1|ais-(dev|pre)-[a-z0-9-]+(\.[a-z0-9-]+)+\.run\.app)$/i;
+const AISTUDIO_HOST_PATTERN =
+  /^ais-(dev|pre)-[a-z0-9-]+(\.[a-z0-9-]+)+\.run\.app$/i;
+
+function sanitizeOriginUrl(rawUrl: string | undefined): string | null {
+  if (!rawUrl) return null;
+  // Handle accidental markdown link paste like "https://...](https://..."
+  const stripped = rawUrl.trim().split(/[\s[\]()]+/).find((part) => /^https?:\/\//i.test(part));
+  if (!stripped) return null;
+  try {
+    const parsed = new URL(stripped);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (!parsed.hostname || parsed.username || parsed.password) return null;
+    return parsed.origin.replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
 
 function resolveDefaultCloudRunHostname(): string {
   try {
@@ -18,23 +33,26 @@ function resolveDefaultCloudRunHostname(): string {
 }
 
 function normalizeBaseUrl(rawUrl: string | undefined): string {
-  const explicit = (rawUrl || '').trim().replace(/\/+$/, '');
-  if (/^https?:\/\//i.test(explicit)) {
-    return explicit;
-  }
+  const explicitOrigin = sanitizeOriginUrl(rawUrl);
 
   if (typeof window !== 'undefined' && window.location?.origin) {
     const hostname = (window.location.hostname || '').toLowerCase();
+    const port = window.location.port || '';
     const defaultCloudRunHost = resolveDefaultCloudRunHostname();
+    const isLocalFullStack =
+      (hostname === 'localhost' || hostname === '127.0.0.1') &&
+      (port === '' || port === '3000' || port === '8080');
+
     if (
-      SAME_ORIGIN_HOST_PATTERN.test(hostname) ||
+      AISTUDIO_HOST_PATTERN.test(hostname) ||
+      isLocalFullStack ||
       (defaultCloudRunHost && hostname === defaultCloudRunHost)
     ) {
       return window.location.origin.replace(/\/+$/, '');
     }
   }
 
-  return DEFAULT_API_BASE_URL;
+  return explicitOrigin || DEFAULT_API_BASE_URL;
 }
 
 export const API_BASE_URL: string = normalizeBaseUrl(import.meta.env.VITE_API_BASE_URL);

@@ -120,6 +120,7 @@ const ALLOWED_DOCUMENT_TYPES = new Set([
 
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://beneficiary-management-system-v2-git-33141225126.asia-southeast1.run.app',
+  'https://sustainableagriculture.web.app',
   'http://localhost:3000',
   'http://127.0.0.1:3000',
   'http://localhost:5173',
