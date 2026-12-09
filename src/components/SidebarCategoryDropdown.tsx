@@ -312,10 +312,10 @@ export default function SidebarCategoryDropdown({
         <button
           type="button"
           onClick={onToggleOpen}
-          className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+          className={`group flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700/50 ${
             isOpen || hasAnyActiveItem
-              ? 'bg-black/25 text-white'
-              : 'hover:bg-black/15 text-white'
+              ? 'bg-blue-900/15 text-slate-950'
+              : 'hover:bg-blue-900/10 text-slate-900'
           }`}
           title={
             activeCategoryLabel
@@ -323,18 +323,18 @@ export default function SidebarCategoryDropdown({
               : `Browse all ${allowedCategories.length} Form Categories`
           }
         >
-          <FolderTree className="w-4 h-4 text-white/90 shrink-0" />
+          <FolderTree className="w-4 h-4 text-blue-800 shrink-0" />
           <div className="min-w-0">
-            <div className="text-[10px] font-medium text-white/80 leading-none">
+            <div className="text-[10px] font-medium text-slate-700 leading-none">
               Category
             </div>
-            <div className="text-xs font-semibold text-white truncate max-w-[155px] xl:max-w-[195px] mt-0.5 flex items-center gap-1">
+            <div className="text-xs font-semibold text-slate-900 truncate max-w-[155px] xl:max-w-[195px] mt-0.5 flex items-center gap-1">
               <span className="truncate">
                 {activeCategoryLabel || `All Categories (${allowedCategories.length})`}
               </span>
               <ChevronDown
-                className={`w-3 h-3 text-white/85 shrink-0 transition-transform duration-150 ${
-                  isOpen ? 'rotate-180 text-white' : ''
+                className={`w-3 h-3 text-slate-700 shrink-0 transition-transform duration-150 ${
+                  isOpen ? 'rotate-180 text-slate-950' : ''
                 }`}
               />
             </div>

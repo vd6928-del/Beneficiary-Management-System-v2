@@ -129,17 +129,17 @@ export default function AnalyticsRightSidebar({
   };
 
   return (
-    <aside className="w-80 shrink-0 h-full bg-[#666362] text-white border-l border-[#524f4e] flex flex-col overflow-hidden">
+    <aside className="w-80 shrink-0 h-full bg-[#99B1FF] text-slate-900 border-l border-[#7894F2] flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="px-5 py-4 border-b border-[#524f4e] flex items-center justify-between gap-2 shrink-0 bg-[#666362]">
+      <div className="px-5 py-4 border-b border-[#7894F2] flex items-center justify-between gap-2 shrink-0 bg-[#99B1FF]">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <Calculator className="w-4 h-4 text-amber-200 shrink-0" />
-            <h2 className="text-sm font-bold text-white truncate">
+            <Calculator className="w-4 h-4 text-blue-800 shrink-0" />
+            <h2 className="text-sm font-bold text-slate-900 truncate">
               Farms &amp; Forms Analytics
             </h2>
           </div>
-          <p className="text-[11px] text-white/75 mt-0.5 truncate">
+          <p className="text-[11px] text-slate-700 mt-0.5 truncate">
             Live calculations across filtered entries
           </p>
         </div>
@@ -147,7 +147,7 @@ export default function AnalyticsRightSidebar({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-black/20 transition"
+            className="p-1.5 rounded-lg text-slate-700 hover:text-slate-950 hover:bg-blue-900/10 transition"
             title="Hide analytics sidebar"
             aria-label="Hide analytics sidebar"
           >
@@ -157,19 +157,19 @@ export default function AnalyticsRightSidebar({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto divide-y divide-white/15">
+      <div className="flex-1 overflow-y-auto divide-y divide-[#7894F2]">
         {/* 1. Geographic & Project Filters */}
-        <section className="p-4 space-y-3 bg-black/15">
+        <section className="p-4 space-y-3 bg-white/40">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-              <Filter className="w-3.5 h-3.5 text-white/85" />
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+              <Filter className="w-3.5 h-3.5 text-blue-800" />
               <span>Scope Filters</span>
             </div>
             {hasActiveFilters && (
               <button
                 type="button"
                 onClick={handleReset}
-                className="text-[11px] font-semibold text-amber-200 hover:text-white underline underline-offset-2 flex items-center gap-1 transition"
+                className="text-[11px] font-semibold text-blue-800 hover:text-blue-950 underline underline-offset-2 flex items-center gap-1 transition"
               >
                 <RotateCcw className="w-3 h-3" />
                 <span>Reset</span>
@@ -180,14 +180,14 @@ export default function AnalyticsRightSidebar({
           <div className="grid grid-cols-1 gap-2.5">
             {filterOptions.organizations.length > 0 && (
               <div>
-                <label className="block text-[11px] font-semibold text-white/85 mb-1">
+                <label className="block text-[11px] font-semibold text-slate-800 mb-1">
                   Organization
                 </label>
                 <select
                   value={filters.organization}
                   onChange={(e) => handleOrgChange(e.target.value)}
                   disabled={isOrganizationLocked}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-black/25 bg-white text-xs text-slate-900 focus:ring-2 focus:ring-white/70 focus:border-white outline-none disabled:bg-slate-100 disabled:text-slate-700"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#7894F2] bg-white text-xs text-slate-900 focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 outline-none disabled:bg-slate-100 disabled:text-slate-700"
                 >
                   {!isOrganizationLocked && (
                     <option value="ALL">
@@ -204,13 +204,13 @@ export default function AnalyticsRightSidebar({
             )}
 
             <div>
-              <label className="block text-[11px] font-semibold text-white/85 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-800 mb-1">
                 State
               </label>
               <select
                 value={filters.state}
                 onChange={(e) => handleStateChange(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-black/25 bg-white text-xs text-slate-900 focus:ring-2 focus:ring-white/70 focus:border-white outline-none"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[#7894F2] bg-white text-xs text-slate-900 focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 outline-none"
               >
                 <option value="ALL">All States ({filterOptions.states.length})</option>
                 {filterOptions.states.map((st) => (
@@ -222,13 +222,13 @@ export default function AnalyticsRightSidebar({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-white/85 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-800 mb-1">
                 District
               </label>
               <select
                 value={filters.district}
                 onChange={(e) => handleDistrictChange(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-black/25 bg-white text-xs text-slate-900 focus:ring-2 focus:ring-white/70 focus:border-white outline-none"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[#7894F2] bg-white text-xs text-slate-900 focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 outline-none"
               >
                 <option value="ALL">All Districts ({filterOptions.districts.length})</option>
                 {filterOptions.districts.map((dist) => (
@@ -240,14 +240,14 @@ export default function AnalyticsRightSidebar({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-white/85 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-800 mb-1">
                 Project
               </label>
               <select
                 value={filters.project}
                 onChange={(e) => handleProjectChange(e.target.value)}
                 disabled={isProjectLocked}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-black/25 bg-white text-xs text-slate-900 focus:ring-2 focus:ring-white/70 focus:border-white outline-none disabled:bg-slate-100 disabled:text-slate-700"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[#7894F2] bg-white text-xs text-slate-900 focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 outline-none disabled:bg-slate-100 disabled:text-slate-700"
               >
                 {!isProjectLocked && (
                   <option value="ALL">
@@ -263,13 +263,13 @@ export default function AnalyticsRightSidebar({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-white/85 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-800 mb-1">
                 Village
               </label>
               <select
                 value={filters.village}
                 onChange={(e) => handleVillageChange(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-black/25 bg-white text-xs text-slate-900 focus:ring-2 focus:ring-white/70 focus:border-white outline-none"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[#7894F2] bg-white text-xs text-slate-900 focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 outline-none"
               >
                 <option value="ALL">All Villages ({filterOptions.villages.length})</option>
                 {filterOptions.villages.map((v) => (
@@ -284,47 +284,47 @@ export default function AnalyticsRightSidebar({
 
         {/* 2. Total Farms & Forms Core Counters */}
         <section className="p-4 space-y-3">
-          <h3 className="text-xs font-bold text-white">
+          <h3 className="text-xs font-bold text-slate-900">
             Total Farms &amp; Form Counts
           </h3>
 
           <div className="grid grid-cols-2 gap-2.5">
-            <div className="p-3 rounded-lg border border-white/15 bg-black/20">
-              <div className="text-[11px] text-white/85 font-medium">Total Farms / Farmers</div>
-              <div className="text-xl font-bold text-white font-mono tabular-nums mt-0.5">
+            <div className="p-3 rounded-lg border border-[#7894F2] bg-white/65">
+              <div className="text-[11px] text-slate-700 font-medium">Total Farms / Farmers</div>
+              <div className="text-xl font-bold text-slate-900 font-mono tabular-nums mt-0.5">
                 {totals.uniqueFarmsCount.toLocaleString('en-IN')}
               </div>
-              <div className="text-[10px] text-white/70 mt-0.5">
+              <div className="text-[10px] text-slate-600 mt-0.5">
                 Unique across catalog &amp; forms
               </div>
             </div>
 
-            <div className="p-3 rounded-lg border border-white/15 bg-black/20">
-              <div className="text-[11px] text-white/85 font-medium">Total Form Entries</div>
-              <div className="text-xl font-bold text-white font-mono tabular-nums mt-0.5">
+            <div className="p-3 rounded-lg border border-[#7894F2] bg-white/65">
+              <div className="text-[11px] text-slate-700 font-medium">Total Form Entries</div>
+              <div className="text-xl font-bold text-slate-900 font-mono tabular-nums mt-0.5">
                 {totals.totalFormEntries.toLocaleString('en-IN')}
               </div>
-              <div className="text-[10px] text-white/70 mt-0.5">
+              <div className="text-[10px] text-slate-600 mt-0.5">
                 {totals.formsWithEntriesCount} of {totals.predefinedFormCount} forms active
               </div>
             </div>
 
-            <div className="p-3 rounded-lg border border-white/15 bg-black/20">
-              <div className="text-[11px] text-white/85 font-medium">Configured Forms</div>
-              <div className="text-lg font-bold text-white font-mono tabular-nums mt-0.5">
+            <div className="p-3 rounded-lg border border-[#7894F2] bg-white/65">
+              <div className="text-[11px] text-slate-700 font-medium">Configured Forms</div>
+              <div className="text-lg font-bold text-slate-900 font-mono tabular-nums mt-0.5">
                 {totals.totalFormsConfigured}
               </div>
-              <div className="text-[10px] text-white/70 mt-0.5">
+              <div className="text-[10px] text-slate-600 mt-0.5">
                 {totals.predefinedFormCount} Pre-defined · {totals.temporaryFormCount} Temp
               </div>
             </div>
 
-            <div className="p-3 rounded-lg border border-white/15 bg-black/20">
-              <div className="text-[11px] text-white/85 font-medium">Active Villages</div>
-              <div className="text-lg font-bold text-emerald-200 font-mono tabular-nums mt-0.5">
+            <div className="p-3 rounded-lg border border-[#7894F2] bg-white/65">
+              <div className="text-[11px] text-slate-700 font-medium">Active Villages</div>
+              <div className="text-lg font-bold text-emerald-700 font-mono tabular-nums mt-0.5">
                 {totals.activeVillagesCount}
               </div>
-              <div className="text-[10px] text-white/70 mt-0.5">
+              <div className="text-[10px] text-slate-600 mt-0.5">
                 {totals.totalBeneficiaries} Master catalog
               </div>
             </div>
@@ -334,52 +334,52 @@ export default function AnalyticsRightSidebar({
         {/* 3. Land & Farm Area Calculations */}
         <section className="p-4 space-y-2.5">
           <div className="flex items-baseline justify-between">
-            <h3 className="text-xs font-bold text-white">
+            <h3 className="text-xs font-bold text-slate-900">
               Land &amp; Farm Area Calculations
             </h3>
-            <span className="text-[10px] text-white/75 font-mono">Hectares (Ha)</span>
+            <span className="text-[10px] text-slate-600 font-mono">Hectares (Ha)</span>
           </div>
 
-          <dl className="divide-y divide-white/15 text-xs">
+          <dl className="divide-y divide-[#7894F2] text-xs">
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">Total Farm Area (F8 + F10)</dt>
-              <dd className="font-bold text-white font-mono tabular-nums">
+              <dt className="text-slate-700">Total Farm Area (F8 + F10)</dt>
+              <dd className="font-bold text-slate-900 font-mono tabular-nums">
                 {fmtNum(totals.combinedFarmAreaHa)} Ha
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">Net Plan Irrigated / Unirrig.</dt>
-              <dd className="font-semibold text-white font-mono tabular-nums">
+              <dt className="text-slate-700">Net Plan Irrigated / Unirrig.</dt>
+              <dd className="font-semibold text-slate-900 font-mono tabular-nums">
                 {fmtNum(totals.netPlanIrrigatedHa, 1)} / {fmtNum(totals.netPlanUnirrigatedHa, 1)}
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">Net Plan Wasteland</dt>
-              <dd className="font-semibold text-white font-mono tabular-nums">
+              <dt className="text-slate-700">Net Plan Wasteland</dt>
+              <dd className="font-semibold text-slate-900 font-mono tabular-nums">
                 {fmtNum(totals.netPlanWastelandHa)} Ha
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">Crop Demo Area (Form 8)</dt>
-              <dd className="font-semibold text-white font-mono tabular-nums">
+              <dt className="text-slate-700">Crop Demo Area (Form 8)</dt>
+              <dd className="font-semibold text-slate-900 font-mono tabular-nums">
                 {fmtNum(totals.cropDemoDemoAreaHa)} Ha
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">Sprinkler Covered (Form 5)</dt>
-              <dd className="font-semibold text-white font-mono tabular-nums">
+              <dt className="text-slate-700">Sprinkler Covered (Form 5)</dt>
+              <dd className="font-semibold text-slate-900 font-mono tabular-nums">
                 {fmtNum(totals.sprinklerAreaHa)} Ha
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">Convergence Planned / Done</dt>
-              <dd className="font-semibold text-white font-mono tabular-nums">
+              <dt className="text-slate-700">Convergence Planned / Done</dt>
+              <dd className="font-semibold text-slate-900 font-mono tabular-nums">
                 {fmtNum(totals.convergencePlannedHa, 1)} / {fmtNum(totals.convergenceCoveredHa, 1)}
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">Nutrition Area (Form 3)</dt>
-              <dd className="font-semibold text-white font-mono tabular-nums">
+              <dt className="text-slate-700">Nutrition Area (Form 3)</dt>
+              <dd className="font-semibold text-slate-900 font-mono tabular-nums">
                 {fmtNum(totals.nutritionAreaHa)} Ha
               </dd>
             </div>
@@ -388,64 +388,64 @@ export default function AnalyticsRightSidebar({
 
         {/* 4. Financial, Yield, Water & Conservation Calculations */}
         <section className="p-4 space-y-2.5">
-          <h3 className="text-xs font-bold text-white">
+          <h3 className="text-xs font-bold text-slate-900">
             Financial, Yield &amp; Conservation
           </h3>
 
-          <dl className="divide-y divide-white/15 text-xs">
+          <dl className="divide-y divide-[#7894F2] text-xs">
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">Convergence Est. Fund</dt>
-              <dd className="font-bold text-white font-mono tabular-nums">
+              <dt className="text-slate-700">Convergence Est. Fund</dt>
+              <dd className="font-bold text-slate-900 font-mono tabular-nums">
                 {fmtCurrency(totals.convergenceEstimatedAmount)}
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">Convergence Actual Spend</dt>
-              <dd className="font-semibold text-white font-mono tabular-nums">
+              <dt className="text-slate-700">Convergence Actual Spend</dt>
+              <dd className="font-semibold text-slate-900 font-mono tabular-nums">
                 {fmtCurrency(totals.convergenceActualExpenses)}
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">Sprinkler Farmer Share</dt>
-              <dd className="font-semibold text-white font-mono tabular-nums">
+              <dt className="text-slate-700">Sprinkler Farmer Share</dt>
+              <dd className="font-semibold text-slate-900 font-mono tabular-nums">
                 {fmtCurrency(totals.sprinklerContributionAmount)}
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">Crop Demo Net Profit</dt>
+              <dt className="text-slate-700">Crop Demo Net Profit</dt>
               <dd
                 className={`font-bold font-mono tabular-nums ${
-                  totals.cropDemoNetProfit >= 0 ? 'text-emerald-200' : 'text-rose-200'
+                  totals.cropDemoNetProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'
                 }`}
               >
                 {fmtCurrency(totals.cropDemoNetProfit)}
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">Crop Demo Total Yield</dt>
-              <dd className="font-semibold text-white font-mono tabular-nums">
+              <dt className="text-slate-700">Crop Demo Total Yield</dt>
+              <dd className="font-semibold text-slate-900 font-mono tabular-nums">
                 {fmtNum(totals.cropDemoProductionKg, 0)} kg
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">Water Budget Net Balance</dt>
+              <dt className="text-slate-700">Water Budget Net Balance</dt>
               <dd
                 className={`font-bold font-mono tabular-nums ${
-                  totals.waterBudgetNetBalanceCrL >= 0 ? 'text-emerald-200' : 'text-rose-200'
+                  totals.waterBudgetNetBalanceCrL >= 0 ? 'text-emerald-700' : 'text-rose-700'
                 }`}
               >
                 {fmtNum(totals.waterBudgetNetBalanceCrL)} Cr.L
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">Nala Earthwork / Plants</dt>
-              <dd className="font-semibold text-white font-mono tabular-nums">
+              <dt className="text-slate-700">Nala Earthwork / Plants</dt>
+              <dd className="font-semibold text-slate-900 font-mono tabular-nums">
                 {fmtNum(totals.netPlanTotalEarthworkCum, 1)} m³ · {totals.netPlanProposedPlants}
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-white/85">FFS + VDC Attendance</dt>
-              <dd className="font-semibold text-white font-mono tabular-nums">
+              <dt className="text-slate-700">FFS + VDC Attendance</dt>
+              <dd className="font-semibold text-slate-900 font-mono tabular-nums">
                 {totals.ffsTotalAttendance} · {totals.vdcMeetingsAttendedTotal}
               </dd>
             </div>
@@ -455,37 +455,37 @@ export default function AnalyticsRightSidebar({
         {/* 5. Per-Form Entries Quick Breakdown */}
         <section className="p-4 space-y-2.5">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-white">
+            <h3 className="text-xs font-bold text-slate-900">
               Entries by Form
             </h3>
             <button
               type="button"
               onClick={() => onSelectFormTable('all')}
-              className="text-[11px] font-semibold text-amber-200 hover:text-white underline underline-offset-2 inline-flex items-center gap-1 transition"
+              className="text-[11px] font-semibold text-blue-800 hover:text-blue-950 underline underline-offset-2 inline-flex items-center gap-1 transition"
             >
               <Table2 className="w-3 h-3" />
               <span>All Tables</span>
             </button>
           </div>
 
-          <div className="divide-y divide-white/15">
+          <div className="divide-y divide-[#7894F2]">
             {formSummaries.map((item) => (
               <button
                 key={item.key}
                 type="button"
                 onClick={() => onSelectFormTable(item.key)}
-                className="w-full py-2 flex items-center justify-between gap-2 text-left hover:bg-black/20 px-1.5 -mx-1.5 rounded transition"
+                className="w-full py-2 flex items-center justify-between gap-2 text-left hover:bg-white/60 px-1.5 -mx-1.5 rounded transition"
                 title={`View ${item.name} in tabular view`}
               >
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-white truncate">
+                  <div className="text-xs font-medium text-slate-900 truncate">
                     {item.code}: {item.shortName}
                   </div>
-                  <div className="text-[10px] text-white/70 truncate">
+                  <div className="text-[10px] text-slate-600 truncate">
                     {item.primaryMetricLabel}: {item.primaryMetricValue}
                   </div>
                 </div>
-                <span className="text-xs font-bold font-mono tabular-nums text-white shrink-0">
+                <span className="text-xs font-bold font-mono tabular-nums text-slate-900 shrink-0">
                   {item.count}
                 </span>
               </button>
