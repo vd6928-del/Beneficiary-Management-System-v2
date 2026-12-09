@@ -282,6 +282,13 @@ export interface CustomFormSubmission {
   organizationId?: string | null;
   organizationName?: string | null;
   projectId: string | null;
+  projectName?: string | null;
+  stateName?: string;
+  districtName?: string;
+  tehsilName?: string;
+  blockName?: string;
+  clusterName?: string;
+  gramPanchayat?: string;
   village: string;
   responses: Record<string, string | number | boolean>;
   submittedByUid: string;
@@ -303,6 +310,7 @@ export interface RecordAuditGeoMetadata {
   tehsilName?: string;
   blockName?: string;
   clusterName?: string;
+  gramPanchayat?: string;
   villageName?: string;
   month?: string;
   entryDate?: string;

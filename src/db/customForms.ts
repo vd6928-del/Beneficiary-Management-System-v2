@@ -342,6 +342,7 @@ export async function createCustomFormSubmissionRecord(params: {
   organizationId?: string | null;
   organizationName?: string | null;
   projectId: string | null;
+  projectName?: string | null;
   village: string;
   responses: Record<string, string | number | boolean>;
   submittedByUid: string;
@@ -349,7 +350,10 @@ export async function createCustomFormSubmissionRecord(params: {
   submittedByRole: SecurityRole;
   stateName?: string;
   districtName?: string;
+  tehsilName?: string;
   blockName?: string;
+  clusterName?: string;
+  gramPanchayat?: string;
   assignedVillages?: string[];
 }): Promise<CustomFormSubmission> {
   const res = await apiRequestJson<{ submission: CustomFormSubmission }>(

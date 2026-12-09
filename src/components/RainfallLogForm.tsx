@@ -19,6 +19,7 @@ import {
   ManagedDropdown,
   ProjectGeoLinkSelector,
   type ProjectGeoSelection,
+  useGeoSelectionResolver,
 } from './FormFieldControls';
 import {
   Calculator,
@@ -227,6 +228,7 @@ export default function RainfallLogForm({
   onClearExternalEdit,
 }: RainfallLogFormProps) {
   const { allVillages, allClusters, allGramPanchayats, projectLocations } = usePortalConfig();
+  const resolveGeoSelection = useGeoSelectionResolver();
 
   const villageList = useMemo(() => {
     const set = new Set<string>(allVillages);
@@ -347,7 +349,7 @@ export default function RainfallLogForm({
       setObserverSignatureDate(record.observerSignatureDate || '');
       setVerifiedByDate(record.verifiedByDate || '');
       setEntries(normalizeEntriesForMonth(record.rainfallData?.entries, dCount));
-      setProjectGeo({
+      const resolvedGeo = resolveGeoSelection({
         organizationId: record.organizationId || '',
         organizationName: record.organizationName || '',
         projectId: record.projectId || '',
@@ -357,8 +359,16 @@ export default function RainfallLogForm({
         tehsilName: record.tehsilName || '',
         blockName: record.blockName || '',
         clusterName: record.clusterName || record.cluster || '',
+        gramPanchayat: record.gramPanchayat || '',
         villageName: record.villageName || record.village || '',
       });
+      setProjectGeo(resolvedGeo);
+      if (resolvedGeo.gramPanchayat && !record.gramPanchayat) {
+        setGramPanchayat(resolvedGeo.gramPanchayat);
+      }
+      if (resolvedGeo.clusterName && !record.cluster && !record.clusterName) {
+        setCluster(resolvedGeo.clusterName);
+      }
     } else if (!vNorm) {
       setEditingRecordId(null);
       setVillageCode('');
@@ -385,8 +395,6 @@ export default function RainfallLogForm({
       );
 
       setVillageCode(anyVillageRecord?.villageCode || '');
-      setGramPanchayat(anyVillageRecord?.gramPanchayat || mappedLoc?.gramPanchayat || '');
-      setCluster(anyVillageRecord?.cluster || mappedLoc?.cluster || '');
       setStationId(anyVillageRecord?.stationId || '');
       setGaugeType(anyVillageRecord?.gaugeType || 'Manual / Ordinary');
       setGpsCoordinates(anyVillageRecord?.gpsCoordinates || '');
@@ -396,13 +404,37 @@ export default function RainfallLogForm({
       setObserverSignatureDate('');
       setVerifiedByDate('');
       setEntries(createEmptyMonthEntries(dCount));
-      setProjectGeo((prev) => ({
-        ...prev,
-        tehsilName: mappedLoc?.tehsil || anyVillageRecord?.tehsilName || prev.tehsilName,
-        blockName: mappedLoc?.block || anyVillageRecord?.blockName || prev.blockName,
-        clusterName: mappedLoc?.cluster || anyVillageRecord?.cluster || prev.clusterName,
-        villageName: targetVillage,
-      }));
+      setProjectGeo((prev) => {
+        const nextGeo =
+          prev.villageName.trim().toLowerCase() === vNorm
+            ? prev
+            : resolveGeoSelection({
+                organizationId: prev.organizationId || anyVillageRecord?.organizationId || '',
+                organizationName: prev.organizationName || anyVillageRecord?.organizationName || '',
+                projectId: prev.projectId || mappedLoc?.projectId || anyVillageRecord?.projectId || '',
+                projectName: prev.projectName || anyVillageRecord?.projectName || '',
+                stateName: prev.stateName || anyVillageRecord?.stateName || '',
+                districtName: prev.districtName || mappedLoc?.districtName || anyVillageRecord?.districtName || '',
+                tehsilName: mappedLoc?.tehsil || anyVillageRecord?.tehsilName || prev.tehsilName,
+                blockName: mappedLoc?.block || anyVillageRecord?.blockName || prev.blockName,
+                clusterName: mappedLoc?.cluster || anyVillageRecord?.cluster || prev.clusterName,
+                gramPanchayat: anyVillageRecord?.gramPanchayat || mappedLoc?.gramPanchayat || '',
+                villageName: targetVillage,
+              });
+        setGramPanchayat(
+          anyVillageRecord?.gramPanchayat ||
+            mappedLoc?.gramPanchayat ||
+            nextGeo.gramPanchayat ||
+            ''
+        );
+        setCluster(
+          anyVillageRecord?.cluster ||
+            mappedLoc?.cluster ||
+            nextGeo.clusterName ||
+            ''
+        );
+        return nextGeo;
+      });
     }
   };
 
@@ -1012,7 +1044,20 @@ export default function RainfallLogForm({
                   fieldKey="village"
                   label="Select Village (Opens Village Sheet)"
                   value={village}
-                  onChange={(val) => setVillage(val)}
+                  onChange={(val) => {
+                    setVillage(val);
+                    if (val) {
+                      setProjectGeo((prev) =>
+                        resolveGeoSelection({
+                          organizationId: prev.organizationId,
+                          organizationName: prev.organizationName,
+                          projectId: prev.projectId,
+                          projectName: prev.projectName,
+                          villageName: val,
+                        })
+                      );
+                    }
+                  }}
                   defaultOptions={villageList}
                   required
                   placeholder="-- Select Village --"
@@ -1438,9 +1483,17 @@ export default function RainfallLogForm({
                     <ProjectGeoLinkSelector
                       value={projectGeo}
                       onChange={(next) => {
+                        const prevGeo = projectGeo;
                         setProjectGeo(next);
-                        if (next.clusterName) setCluster(next.clusterName);
-                        if (next.gramPanchayat) setGramPanchayat(next.gramPanchayat);
+                        if (next.clusterName !== prevGeo.clusterName || next.clusterName) {
+                          setCluster(next.clusterName);
+                        }
+                        if (next.gramPanchayat !== prevGeo.gramPanchayat || next.gramPanchayat) {
+                          setGramPanchayat(next.gramPanchayat);
+                        }
+                        if (next.villageName !== prevGeo.villageName || next.villageName) {
+                          setVillage(next.villageName);
+                        }
                       }}
                       compact
                     />

@@ -68,6 +68,12 @@ import {
 import { listProjectsBundle } from '../db/projects';
 import { recordAuditLog, resolveTenantAdminUid } from '../db/users';
 import { formatApiUserMessage } from '../lib/firebase';
+import {
+  EMPTY_PROJECT_GEO,
+  ProjectGeoLinkSelector,
+  useGeoSelectionResolver,
+  type ProjectGeoSelection,
+} from './FormFieldControls';
 
 const FIELD_TYPE_LABELS: Record<CustomFieldType, string> = {
   text: 'Short Text',
@@ -104,8 +110,8 @@ export default function TempFormBuilder({
     activeOrganizationId,
     activeOrganization,
     userAssignedProjectIds,
-    allVillages,
   } = usePortalConfig();
+  const resolveGeoSelection = useGeoSelectionResolver();
   const singleLockedOrgId =
     userAssignedOrganizationIds && userAssignedOrganizationIds.length === 1
       ? userAssignedOrganizationIds[0]
@@ -151,7 +157,7 @@ export default function TempFormBuilder({
   const [newOptionsText, setNewOptionsText] = useState('');
 
   // Fill Form State
-  const [fillVillage, setFillVillage] = useState('');
+  const [fillGeo, setFillGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
   const [fillValues, setFillValues] = useState<Record<string, string | number | boolean>>({});
   const [submittingEntry, setSubmittingEntry] = useState(false);
 
@@ -471,7 +477,19 @@ export default function TempFormBuilder({
         }
         if (target.isActive && !isExpired) {
           setActiveForm(target);
-          setFillVillage('');
+          const linkedProj = target.projectId ? projectMap.get(target.projectId) : null;
+          setFillGeo(
+            resolveGeoSelection({
+              organizationId: target.organizationId || linkedProj?.organizationId || '',
+              organizationName: target.organizationName || linkedProj?.organizationName || '',
+              projectId: target.projectId || '',
+              projectName: target.projectName || linkedProj?.name || '',
+              stateName: linkedProj?.stateName || '',
+              districtName: linkedProj?.districtName || '',
+              blockName: linkedProj?.blockName || '',
+              villageName: '',
+            })
+          );
           const initial: Record<string, string | number | boolean> = {};
           target.fields.forEach((f) => {
             initial[f.id] = f.type === 'checkbox' ? false : '';
@@ -504,29 +522,19 @@ export default function TempFormBuilder({
     canViewArchived,
     isAppOwner,
     resolveDefaultProjectId,
+    projectMap,
+    resolveGeoSelection,
   ]);
 
-  const availableVillagesForActiveForm = useMemo(() => {
-    if (profile?.role === 'field_worker' && profile.assignedVillages.length > 0) {
-      return profile.assignedVillages;
-    }
-    const set = new Set<string>();
-    if (activeForm?.projectId) {
-      projectLocations
-        .filter((l) => l.projectId === activeForm.projectId)
-        .forEach((l) => {
-          if (l.village?.trim()) set.add(l.village.trim());
-        });
-    } else {
-      projectLocations.forEach((l) => {
-        if (l.village?.trim()) set.add(l.village.trim());
-      });
-    }
-    if (set.size === 0) {
-      allVillages.forEach((v) => set.add(v));
-    }
-    return Array.from(set);
-  }, [profile, activeForm, projectLocations, allVillages]);
+  const selectedDesignerProject = useMemo(
+    () => (formProjectId ? projectMap.get(formProjectId) || null : null),
+    [formProjectId, projectMap]
+  );
+
+  const selectedDesignerLocations = useMemo(() => {
+    if (!formProjectId) return [] as ProjectLocation[];
+    return projectLocations.filter((l) => l.projectId === formProjectId);
+  }, [formProjectId, projectLocations]);
 
   const clearExcelUpload = () => {
     setWorkbookCtx(null);
@@ -840,8 +848,8 @@ export default function TempFormBuilder({
             submittedByUid: profile.uid,
             submittedByEmail: profile.email,
             submittedByRole: profile.role,
-            stateName: profile.stateName,
-            districtName: profile.districtName,
+            stateName: selectedProject.stateName || profile.stateName,
+            districtName: selectedProject.districtName || profile.districtName,
             assignedVillages: profile.assignedVillages,
           });
           void recordAuditLog({
@@ -1078,7 +1086,19 @@ export default function TempFormBuilder({
       return;
     }
     setActiveForm(form);
-    setFillVillage('');
+    const linkedProj = form.projectId ? projectMap.get(form.projectId) : null;
+    setFillGeo(
+      resolveGeoSelection({
+        organizationId: form.organizationId || linkedProj?.organizationId || '',
+        organizationName: form.organizationName || linkedProj?.organizationName || '',
+        projectId: form.projectId || '',
+        projectName: form.projectName || linkedProj?.name || '',
+        stateName: linkedProj?.stateName || '',
+        districtName: linkedProj?.districtName || '',
+        blockName: linkedProj?.blockName || '',
+        villageName: '',
+      })
+    );
     const initial: Record<string, string | number | boolean> = {};
     form.fields.forEach((f) => {
       initial[f.id] = f.type === 'checkbox' ? false : '';
@@ -1156,21 +1176,35 @@ export default function TempFormBuilder({
       profile.organizationName ||
       null;
 
+    const resolvedVillage = (fillGeo.villageName || '').trim();
+    const resolvedStateName =
+      fillGeo.stateName || linkedProj?.stateName || profile.stateName;
+    const resolvedDistrictName =
+      fillGeo.districtName || linkedProj?.districtName || profile.districtName;
+    const resolvedProjectId = fillGeo.projectId || activeForm.projectId;
+    const resolvedProjectName =
+      fillGeo.projectName || activeForm.projectName || linkedProj?.name || null;
+
     setSubmittingEntry(true);
     setNotice(null);
     try {
       const created = await createCustomFormSubmissionRecord({
         formId: activeForm.id,
-        projectId: activeForm.projectId,
-        organizationId: subOrgId,
-        organizationName: subOrgName,
-        village: fillVillage,
+        projectId: resolvedProjectId,
+        projectName: resolvedProjectName,
+        organizationId: fillGeo.organizationId || subOrgId,
+        organizationName: fillGeo.organizationName || subOrgName,
+        village: resolvedVillage,
         responses: sanitizedResponses,
         submittedByUid: profile.uid,
         submittedByEmail: profile.email,
         submittedByRole: profile.role,
-        stateName: profile.stateName,
-        districtName: profile.districtName,
+        stateName: resolvedStateName,
+        districtName: resolvedDistrictName,
+        tehsilName: fillGeo.tehsilName || undefined,
+        blockName: fillGeo.blockName || linkedProj?.blockName || undefined,
+        clusterName: fillGeo.clusterName || undefined,
+        gramPanchayat: fillGeo.gramPanchayat || undefined,
         assignedVillages: profile.assignedVillages,
       });
 
@@ -1179,11 +1213,11 @@ export default function TempFormBuilder({
         actorEmail: profile.email,
         actorRole: profile.role,
         ownerAdminUid: tenantAdminUid,
-        projectId: activeForm.projectId || null,
+        projectId: resolvedProjectId || null,
         action: 'SUBMIT_TEMP_FORM',
         resourceType: 'custom_form_submission',
         resourceId: created.id,
-        village: fillVillage || null,
+        village: resolvedVillage || null,
         summary: `Submitted response to temporary form "${activeForm.title}"`,
       });
 
@@ -1263,8 +1297,14 @@ export default function TempFormBuilder({
     const rows = submissions.map((s) => {
       const flat: Record<string, any> = {
         Submission_ID: s.id,
-        Project: projectLabel,
+        Project: s.projectName || projectLabel,
         Form_Status: activeForm.isArchived ? 'Archived' : activeForm.isActive ? 'Active' : 'Closed',
+        State: s.stateName || '',
+        District: s.districtName || '',
+        Tehsil: s.tehsilName || '',
+        Block: s.blockName || '',
+        Cluster: s.clusterName || '',
+        Gram_Panchayat: s.gramPanchayat || '',
         Village: s.village || '',
         Submitted_By: s.submittedByEmail,
         Submitted_At: new Date(s.createdAt).toLocaleString(),
@@ -1851,7 +1891,7 @@ export default function TempFormBuilder({
                     <option value="">-- Select Respective Project (Required) --</option>
                     {eligibleProjects.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name} ({p.code})
+                        {p.name} ({p.code}){p.stateName ? ` · ${p.stateName}` : ''}
                       </option>
                     ))}
                   </select>
@@ -1860,6 +1900,19 @@ export default function TempFormBuilder({
                       ? 'Bound exclusively to this project so collected data stays isolated.'
                       : 'Applies only to the selected project — not applied across the entire organization.'}
                   </p>
+                  {selectedDesignerProject && (
+                    <div className="mt-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700 space-y-0.5">
+                      <div className="font-semibold text-slate-800">
+                        Linked Geographic Scope ({selectedDesignerLocations.length} location{selectedDesignerLocations.length === 1 ? '' : 's'})
+                      </div>
+                      <div className="text-slate-600">
+                        Org: {selectedDesignerProject.organizationName || '—'} · State:{' '}
+                        {selectedDesignerProject.stateName || '—'} · District:{' '}
+                        {selectedDesignerProject.districtName || '—'} · Block:{' '}
+                        {selectedDesignerProject.blockName || '—'}
+                      </div>
+                    </div>
+                  )}
                   {eligibleProjects.length === 0 && (
                     <p className="text-[11px] text-rose-600 font-semibold mt-1">
                       Create or assign a project under Organizations &amp; Projects before creating a temporary form.
@@ -2221,23 +2274,19 @@ export default function TempFormBuilder({
           </div>
 
           <form onSubmit={handleSubmitTempFormEntry} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Village / Location
-              </label>
-              <input
-                list="temp-form-villages"
-                value={fillVillage}
-                onChange={(e) => setFillVillage(e.target.value)}
-                placeholder="Select or type village name"
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <datalist id="temp-form-villages">
-                {availableVillagesForActiveForm.map((v) => (
-                  <option key={v} value={v} />
-                ))}
-              </datalist>
-            </div>
+            <ProjectGeoLinkSelector
+              value={fillGeo}
+              onChange={setFillGeo}
+              lockedOrganizationId={
+                activeForm.organizationId ||
+                (activeForm.projectId ? projectMap.get(activeForm.projectId)?.organizationId : null) ||
+                null
+              }
+              lockedProjectId={activeForm.projectId || null}
+              showVillage
+              showGramPanchayat
+              compact
+            />
 
             {activeForm.fields.map((field) => (
               <div key={field.id}>
@@ -2424,6 +2473,7 @@ export default function TempFormBuilder({
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
                     <th className="py-2.5 px-4 font-bold whitespace-nowrap">Date &amp; By</th>
+                    <th className="py-2.5 px-4 font-bold whitespace-nowrap">State &amp; District</th>
                     <th className="py-2.5 px-4 font-bold whitespace-nowrap">Village</th>
                     {activeForm.fields.map((f) => (
                       <th key={f.id} className="py-2.5 px-4 font-bold whitespace-nowrap">
@@ -2446,8 +2496,21 @@ export default function TempFormBuilder({
                           {new Date(sub.createdAt).toLocaleString()}
                         </div>
                       </td>
+                      <td className="py-2.5 px-4 text-slate-600 whitespace-nowrap">
+                        <div>{sub.stateName || '—'}</div>
+                        {(sub.districtName || sub.blockName) && (
+                          <div className="text-[10px] text-slate-400">
+                            {[sub.districtName, sub.blockName].filter(Boolean).join(' · ')}
+                          </div>
+                        )}
+                      </td>
                       <td className="py-2.5 px-4 font-semibold text-blue-700 whitespace-nowrap">
-                        {sub.village || '—'}
+                        <div>{sub.village || '—'}</div>
+                        {sub.gramPanchayat && (
+                          <div className="text-[10px] font-normal text-slate-400">
+                            GP: {sub.gramPanchayat}
+                          </div>
+                        )}
                       </td>
                       {activeForm.fields.map((f) => {
                         const val = sub.responses?.[f.id];

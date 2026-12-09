@@ -12,6 +12,7 @@ import {
   Lock,
   MapPin,
   Plus,
+  RotateCcw,
   Settings2,
   Trash2,
   X,
@@ -22,10 +23,12 @@ import {
   applyGeoSelectionChange,
   buildLinkedGeoNodes,
   getCascadedGeoOptions,
+  resolveRecordGeoSelection,
   sortByEntryOrder,
   type FallbackGeoDropdowns,
   type GeoHierarchyField,
   type GeoHierarchyState,
+  type GeoLockedFields,
 } from '../lib/geoHierarchy';
 
 export const YEAR_OPTIONS = [
@@ -306,27 +309,24 @@ interface ProjectGeoLinkSelectorProps {
   showVillage?: boolean;
   showGramPanchayat?: boolean;
   compact?: boolean;
+  lockedOrganizationId?: string | null;
+  lockedProjectId?: string | null;
   requiredFields?: Partial<
     Record<'stateName' | 'districtName' | 'blockName' | 'villageName', boolean>
   >;
 }
 
 /**
- * Links any form strictly in entry order across the complete hierarchy:
- * Organization -> Project -> State -> District -> Tehsil -> Block -> Cluster -> Gram Panchayat -> Village
+ * Shared hook that resolves/enriches partial geo fields (from a Beneficiary or saved record)
+ * into a complete 9-level ProjectGeoSelection without breaking workspace locks.
  */
-export function ProjectGeoLinkSelector({
-  value,
-  onChange,
-  showVillage = true,
-  showGramPanchayat = true,
-  compact = false,
-  requiredFields = {},
-}: ProjectGeoLinkSelectorProps) {
+export function useGeoSelectionResolver() {
   const { profile } = useAuth();
   const {
     organizations,
+    projects,
     scopedProjects,
+    projectLocations,
     scopedProjectLocations,
     locationDirectory,
     dropdownOptions,
@@ -348,6 +348,190 @@ export function ProjectGeoLinkSelector({
   const isOrgScopedWorkspace = activeOrganizationId !== 'ALL' && Boolean(activeOrganization);
   const isProjectScopedWorkspace = activeProjectId !== 'ALL' && Boolean(activeProject);
 
+  const effectiveProjects = scopedProjects.length > 0 ? scopedProjects : projects;
+  const effectiveLocations =
+    scopedProjectLocations.length > 0 ? scopedProjectLocations : projectLocations;
+
+  const allowedVillages = useMemo(
+    () =>
+      profile?.role === 'field_worker' && profile.assignedVillages.length > 0
+        ? profile.assignedVillages
+        : null,
+    [profile]
+  );
+
+  const linkedNodes = useMemo(
+    () =>
+      buildLinkedGeoNodes({
+        organizations,
+        projects: effectiveProjects,
+        projectLocations: effectiveLocations,
+        locationDirectory,
+        allowedVillages,
+      }),
+    [organizations, effectiveProjects, effectiveLocations, locationDirectory, allowedVillages]
+  );
+
+  const fallbackDropdowns = useMemo<FallbackGeoDropdowns>(() => {
+    const byKey = (key: string) =>
+      dropdownOptions.filter((d) => d.fieldKey === key).map((d) => d.value);
+    return {
+      states: allStates,
+      districts: allDistricts,
+      tehsils: allTehsils,
+      blocks: allBlocks,
+      clusters: allClusters,
+      gramPanchayats: allGramPanchayats,
+      villages: allVillages,
+      customStates: byKey('state_name'),
+      customDistricts: byKey('district_name'),
+      customTehsils: byKey('tehsil_name'),
+      customBlocks: byKey('block_name'),
+      customClusters: byKey('cluster_name'),
+      customGramPanchayats: byKey('gram_panchayat'),
+      customVillages: byKey('village_name'),
+    };
+  }, [
+    dropdownOptions,
+    allStates,
+    allDistricts,
+    allTehsils,
+    allBlocks,
+    allClusters,
+    allGramPanchayats,
+    allVillages,
+  ]);
+
+  const lockedFields = useMemo<GeoLockedFields>(
+    () => ({
+      organizationId: isOrgScopedWorkspace || isOrganizationLocked,
+      projectId: isProjectScopedWorkspace || isProjectLocked,
+    }),
+    [isOrgScopedWorkspace, isOrganizationLocked, isProjectScopedWorkspace, isProjectLocked]
+  );
+
+  return useMemo(
+    () => (seed: Partial<ProjectGeoSelection>): ProjectGeoSelection => {
+      const mergedSeed: Partial<GeoHierarchyState> = {
+        ...seed,
+        ...(isOrgScopedWorkspace && activeOrganization
+          ? {
+              organizationId: activeOrganization.id,
+              organizationName: activeOrganization.name,
+            }
+          : {}),
+        ...(isProjectScopedWorkspace && activeProject
+          ? {
+              projectId: activeProject.id,
+              projectName: activeProject.name,
+            }
+          : {}),
+      };
+      return resolveRecordGeoSelection({
+        nodes: linkedNodes,
+        organizations,
+        projects: effectiveProjects,
+        locationDirectory,
+        seed: mergedSeed,
+        allowedVillages,
+        fallbackDropdowns,
+        lockedFields,
+      });
+    },
+    [
+      linkedNodes,
+      organizations,
+      effectiveProjects,
+      locationDirectory,
+      allowedVillages,
+      fallbackDropdowns,
+      lockedFields,
+      isOrgScopedWorkspace,
+      activeOrganization,
+      isProjectScopedWorkspace,
+      activeProject,
+    ]
+  );
+}
+
+/**
+ * Links any form strictly in entry order across the complete hierarchy:
+ * Organization -> Project -> State -> District -> Tehsil -> Block -> Cluster -> Gram Panchayat -> Village
+ */
+export function ProjectGeoLinkSelector({
+  value,
+  onChange,
+  showVillage = true,
+  showGramPanchayat = true,
+  compact = false,
+  lockedOrganizationId = null,
+  lockedProjectId = null,
+  requiredFields = {},
+}: ProjectGeoLinkSelectorProps) {
+  const { profile } = useAuth();
+  const {
+    organizations,
+    projects,
+    scopedProjects,
+    projectLocations,
+    scopedProjectLocations,
+    locationDirectory,
+    dropdownOptions,
+    allStates,
+    allDistricts,
+    allTehsils,
+    allBlocks,
+    allClusters,
+    allGramPanchayats,
+    allVillages,
+    activeOrganizationId,
+    activeOrganization,
+    isOrganizationLocked,
+    activeProjectId,
+    activeProject,
+    isProjectLocked,
+  } = usePortalConfig();
+
+  const effectiveProjects = scopedProjects.length > 0 ? scopedProjects : projects;
+  const effectiveProjectLocations =
+    scopedProjectLocations.length > 0 ? scopedProjectLocations : projectLocations;
+
+  const propOrg = useMemo(
+    () =>
+      lockedOrganizationId
+        ? organizations.find((o) => o.id === lockedOrganizationId) || null
+        : null,
+    [lockedOrganizationId, organizations]
+  );
+  const propProject = useMemo(
+    () =>
+      lockedProjectId
+        ? effectiveProjects.find((p) => p.id === lockedProjectId) ||
+          projects.find((p) => p.id === lockedProjectId) ||
+          null
+        : null,
+    [lockedProjectId, effectiveProjects, projects]
+  );
+
+  const isOrgScopedWorkspace =
+    (activeOrganizationId !== 'ALL' && Boolean(activeOrganization)) || Boolean(propOrg);
+  const isProjectScopedWorkspace =
+    (activeProjectId !== 'ALL' && Boolean(activeProject)) || Boolean(propProject);
+
+  const lockedTargetOrg = propOrg || (activeOrganizationId !== 'ALL' ? activeOrganization : null);
+  const lockedTargetProj = propProject || (activeProjectId !== 'ALL' ? activeProject : null);
+
+  const orgLockActive = isOrgScopedWorkspace || isOrganizationLocked || Boolean(lockedOrganizationId);
+  const projLockActive = isProjectScopedWorkspace || isProjectLocked || Boolean(lockedProjectId);
+
+  const lockedFields = useMemo<GeoLockedFields>(
+    () => ({
+      organizationId: orgLockActive,
+      projectId: projLockActive,
+    }),
+    [orgLockActive, projLockActive]
+  );
+
   const allowedVillages = useMemo(
     () =>
       profile?.role === 'field_worker' && profile.assignedVillages.length > 0
@@ -365,30 +549,28 @@ export function ProjectGeoLinkSelector({
     () =>
       buildLinkedGeoNodes({
         organizations,
-        projects: scopedProjects,
-        projectLocations: scopedProjectLocations,
+        projects: effectiveProjects,
+        projectLocations: effectiveProjectLocations,
         locationDirectory,
         allowedVillages,
       }),
-    [organizations, scopedProjects, scopedProjectLocations, locationDirectory, allowedVillages]
+    [organizations, effectiveProjects, effectiveProjectLocations, locationDirectory, allowedVillages]
   );
 
-  const effectiveOrgId = isOrgScopedWorkspace
-    ? activeOrganizationId
-    : value.organizationId;
+  const effectiveOrgId =
+    isOrgScopedWorkspace && lockedTargetOrg ? lockedTargetOrg.id : value.organizationId;
 
-  const effectiveProjectId = isProjectScopedWorkspace
-    ? activeProjectId
-    : value.projectId;
+  const effectiveProjectId =
+    isProjectScopedWorkspace && lockedTargetProj ? lockedTargetProj.id : value.projectId;
 
   const currentGeoState = useMemo<GeoHierarchyState>(
     () => ({
       organizationId: effectiveOrgId,
       organizationName:
-        (isOrgScopedWorkspace && activeOrganization?.name) || value.organizationName || '',
+        (isOrgScopedWorkspace && lockedTargetOrg?.name) || value.organizationName || '',
       projectId: effectiveProjectId,
       projectName:
-        (isProjectScopedWorkspace && activeProject?.name) || value.projectName || '',
+        (isProjectScopedWorkspace && lockedTargetProj?.name) || value.projectName || '',
       stateName: value.stateName || '',
       districtName: value.districtName || '',
       tehsilName: value.tehsilName || '',
@@ -402,8 +584,8 @@ export function ProjectGeoLinkSelector({
       effectiveProjectId,
       isOrgScopedWorkspace,
       isProjectScopedWorkspace,
-      activeOrganization,
-      activeProject,
+      lockedTargetOrg,
+      lockedTargetProj,
       value,
     ]
   );
@@ -443,12 +625,12 @@ export function ProjectGeoLinkSelector({
   useEffect(() => {
     const needsOrgSync =
       isOrgScopedWorkspace &&
-      Boolean(activeOrganization) &&
-      value.organizationId !== activeOrganization!.id;
+      Boolean(lockedTargetOrg) &&
+      value.organizationId !== lockedTargetOrg!.id;
     const needsProjectSync =
       isProjectScopedWorkspace &&
-      Boolean(activeProject) &&
-      value.projectId !== activeProject!.id;
+      Boolean(lockedTargetProj) &&
+      value.projectId !== lockedTargetProj!.id;
 
     if (!needsOrgSync && !needsProjectSync) return;
 
@@ -460,36 +642,36 @@ export function ProjectGeoLinkSelector({
       projectName: value.projectName,
     };
 
-    if (needsOrgSync && activeOrganization) {
+    if (needsOrgSync && lockedTargetOrg) {
       synced = applyGeoSelectionChange({
         nodes: linkedNodes,
         organizations,
-        projects: scopedProjects,
+        projects: effectiveProjects,
         locationDirectory,
         current: synced,
         field: 'organizationId',
-        nextValue: activeOrganization.id,
+        nextValue: lockedTargetOrg.id,
         allowedVillages,
         fallbackDropdowns,
       });
     }
 
-    if (needsProjectSync && activeProject) {
+    if (needsProjectSync && lockedTargetProj) {
       synced = applyGeoSelectionChange({
         nodes: linkedNodes,
         organizations,
-        projects: scopedProjects,
+        projects: effectiveProjects,
         locationDirectory,
         current: synced,
         field: 'projectId',
-        nextValue: activeProject.id,
+        nextValue: lockedTargetProj.id,
         allowedVillages,
         fallbackDropdowns,
+        lockedFields: { organizationId: orgLockActive, projectId: false },
       });
-      // Keep locked organization scope authoritative if project lacks organizationId
-      if (isOrgScopedWorkspace && activeOrganization) {
-        synced.organizationId = activeOrganization.id;
-        synced.organizationName = activeOrganization.name;
+      if (isOrgScopedWorkspace && lockedTargetOrg) {
+        synced.organizationId = lockedTargetOrg.id;
+        synced.organizationName = lockedTargetOrg.name;
       }
     }
 
@@ -507,13 +689,14 @@ export function ProjectGeoLinkSelector({
   }, [
     isOrgScopedWorkspace,
     isProjectScopedWorkspace,
-    activeOrganization,
-    activeProject,
+    lockedTargetOrg,
+    lockedTargetProj,
+    orgLockActive,
     value,
     currentGeoState,
     linkedNodes,
     organizations,
-    scopedProjects,
+    effectiveProjects,
     locationDirectory,
     allowedVillages,
     fallbackDropdowns,
@@ -524,40 +707,71 @@ export function ProjectGeoLinkSelector({
     () =>
       getCascadedGeoOptions({
         nodes: linkedNodes,
-        projects: scopedProjects,
+        projects: effectiveProjects,
         locationDirectory,
         selection: currentGeoState,
         allowedVillages,
         fallbackDropdowns,
+        lockedFields,
       }),
     [
       linkedNodes,
-      scopedProjects,
+      effectiveProjects,
       locationDirectory,
       currentGeoState,
       allowedVillages,
       fallbackDropdowns,
+      lockedFields,
     ]
   );
 
   const handleFieldChange = (field: GeoHierarchyField, nextValue: string) => {
-    if (field === 'organizationId' && (isOrgScopedWorkspace || isOrganizationLocked)) return;
-    if (field === 'projectId' && (isProjectScopedWorkspace || isProjectLocked)) return;
+    if (field === 'organizationId' && orgLockActive) return;
+    if (field === 'projectId' && projLockActive) return;
 
     const updated = applyGeoSelectionChange({
       nodes: linkedNodes,
       organizations,
-      projects: scopedProjects,
+      projects: effectiveProjects,
       locationDirectory,
       current: currentGeoState,
       field,
       nextValue,
       allowedVillages,
       fallbackDropdowns,
+      lockedFields,
     });
     onChange({
       ...value,
       ...updated,
+    });
+  };
+
+  const hasAnyResettableGeo = Boolean(
+    (!orgLockActive && currentGeoState.organizationId) ||
+      (!projLockActive && currentGeoState.projectId) ||
+      currentGeoState.stateName ||
+      currentGeoState.districtName ||
+      currentGeoState.tehsilName ||
+      currentGeoState.blockName ||
+      currentGeoState.clusterName ||
+      currentGeoState.gramPanchayat ||
+      currentGeoState.villageName
+  );
+
+  const handleResetGeo = () => {
+    onChange({
+      organizationId: orgLockActive && lockedTargetOrg ? lockedTargetOrg.id : '',
+      organizationName: orgLockActive && lockedTargetOrg ? lockedTargetOrg.name : '',
+      projectId: projLockActive && lockedTargetProj ? lockedTargetProj.id : '',
+      projectName: projLockActive && lockedTargetProj ? lockedTargetProj.name : '',
+      stateName: '',
+      districtName: '',
+      tehsilName: '',
+      blockName: '',
+      clusterName: '',
+      gramPanchayat: '',
+      villageName: '',
     });
   };
 
@@ -575,9 +789,22 @@ export function ProjectGeoLinkSelector({
           <FolderKanban className="w-3.5 h-3.5 text-blue-600 shrink-0" />
           <span>Project &amp; Geography Selection</span>
         </div>
-        <span className="text-[10px] text-slate-500">
-          Organization &rarr; Project &rarr; State &rarr; District &rarr; Tehsil &rarr; Block &rarr; Cluster &rarr; GP &rarr; Village
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] text-slate-500 hidden sm:inline">
+            Organization &rarr; Project &rarr; State &rarr; District &rarr; Tehsil &rarr; Block &rarr; Cluster &rarr; GP &rarr; Village
+          </span>
+          {hasAnyResettableGeo && (
+            <button
+              type="button"
+              onClick={handleResetGeo}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[10px] font-semibold text-slate-600 transition"
+              title="Reset location selection"
+            >
+              <RotateCcw className="w-2.5 h-2.5" />
+              <span>Reset Location</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {locationDirectory.length === 0 && scopedProjectLocations.length === 0 && (
@@ -603,15 +830,15 @@ export function ProjectGeoLinkSelector({
             </label>
             <select
               value={effectiveOrgId}
-              disabled={isOrgScopedWorkspace || isOrganizationLocked}
+              disabled={orgLockActive}
               onChange={(e) => handleFieldChange('organizationId', e.target.value)}
               className={selectClass}
             >
-              {!isOrgScopedWorkspace && !isOrganizationLocked && (
+              {!orgLockActive && (
                 <option value="">-- Select Organization --</option>
               )}
-              {(isOrgScopedWorkspace && activeOrganization
-                ? [activeOrganization]
+              {(orgLockActive && lockedTargetOrg
+                ? [lockedTargetOrg]
                 : orderedOrganizations
               ).map((org) => (
                 <option key={org.id} value={org.id}>
@@ -625,24 +852,24 @@ export function ProjectGeoLinkSelector({
         <div>
           <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
             <span>Project Name</span>
-            {(isProjectScopedWorkspace || isProjectLocked) && (
+            {projLockActive && (
               <span className="ml-1 text-[10px] font-medium text-indigo-600 inline-flex items-center gap-0.5">
                 <Lock className="w-2.5 h-2.5" />
-                (Workspace Locked)
+                (Locked)
               </span>
             )}
           </label>
           <select
             value={effectiveProjectId}
-            disabled={isProjectScopedWorkspace || isProjectLocked}
+            disabled={projLockActive}
             onChange={(e) => handleFieldChange('projectId', e.target.value)}
             className={selectClass}
           >
-            {!isProjectScopedWorkspace && !isProjectLocked && (
+            {!projLockActive && (
               <option value="">-- Select Project --</option>
             )}
-            {(isProjectScopedWorkspace && activeProject
-              ? [activeProject]
+            {(projLockActive && lockedTargetProj
+              ? [lockedTargetProj]
               : cascaded.projects
             ).map((proj) => (
               <option key={proj.id} value={proj.id}>

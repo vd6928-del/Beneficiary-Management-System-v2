@@ -14,6 +14,7 @@ import {
   ManagedDropdown,
   ProjectGeoLinkSelector,
   ProjectGeoSelection,
+  useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
@@ -79,6 +80,7 @@ export default function SprinklerActivities({
   onClearExternalEdit,
 }: SprinklerActivitiesProps) {
   const { allVillages, allClusters, allGramPanchayats } = usePortalConfig();
+  const resolveGeoSelection = useGeoSelectionResolver();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -114,9 +116,15 @@ export default function SprinklerActivities({
 
   const handleProjectGeoChange = (next: ProjectGeoSelection) => {
     setProjectGeo(next);
-    if (next.clusterName) setCluster(next.clusterName);
-    if (next.gramPanchayat) setGramPanchayat(next.gramPanchayat);
-    if (next.villageName) setVillage(next.villageName);
+    if (next.clusterName !== projectGeo.clusterName || next.clusterName) {
+      setCluster(next.clusterName);
+    }
+    if (next.gramPanchayat !== projectGeo.gramPanchayat || next.gramPanchayat) {
+      setGramPanchayat(next.gramPanchayat);
+    }
+    if (next.villageName !== projectGeo.villageName || next.villageName) {
+      setVillage(next.villageName);
+    }
   };
 
   const handleAutofill = (b: Beneficiary) => {
@@ -124,24 +132,27 @@ export default function SprinklerActivities({
     setNameOfFarmer(b.name);
     setFatherHusbandName(b.fatherHusbandName);
     setGender(b.gender);
-    setVillage(b.village);
-    if (b.cluster) setCluster(b.cluster);
-    if (b.gramPanchayat) setGramPanchayat(b.gramPanchayat);
     if (b.mobileNo) setMobileNo(b.mobileNo);
-    if (b.projectId || b.organizationId || b.stateName || b.districtName) {
-      setProjectGeo((prev) => ({
-        ...prev,
-        organizationId: b.organizationId || prev.organizationId,
-        organizationName: b.organizationName || prev.organizationName,
-        projectId: b.projectId || prev.projectId,
-        projectName: b.projectName || prev.projectName,
-        stateName: b.stateName || prev.stateName,
-        districtName: b.districtName || prev.districtName,
-        tehsilName: b.tehsilName || prev.tehsilName,
-        blockName: b.blockName || prev.blockName,
-        clusterName: b.clusterName || b.cluster || prev.clusterName,
-        villageName: b.village || prev.villageName,
-      }));
+    const resolvedGeo = resolveGeoSelection({
+      organizationId: b.organizationId || projectGeo.organizationId,
+      organizationName: b.organizationName || projectGeo.organizationName,
+      projectId: b.projectId || projectGeo.projectId,
+      projectName: b.projectName || projectGeo.projectName,
+      stateName: b.stateName || '',
+      districtName: b.districtName || '',
+      tehsilName: b.tehsilName || '',
+      blockName: b.blockName || '',
+      clusterName: b.clusterName || b.cluster || '',
+      gramPanchayat: b.gramPanchayat || '',
+      villageName: b.village || b.villageName || '',
+    });
+    setProjectGeo(resolvedGeo);
+    setVillage(resolvedGeo.villageName || b.village);
+    if (resolvedGeo.clusterName || b.cluster) {
+      setCluster(resolvedGeo.clusterName || b.cluster);
+    }
+    if (resolvedGeo.gramPanchayat || b.gramPanchayat) {
+      setGramPanchayat(resolvedGeo.gramPanchayat || b.gramPanchayat);
     }
     setFormError(null);
   };
@@ -158,9 +169,23 @@ export default function SprinklerActivities({
     setIsEditing(true);
     setEditId(s.id);
     setFormError(null);
-    setCluster(s.cluster);
-    setGramPanchayat(s.gramPanchayat);
-    setVillage(s.village);
+    const resolvedGeo = resolveGeoSelection({
+      organizationId: s.organizationId || '',
+      organizationName: s.organizationName || '',
+      projectId: s.projectId || '',
+      projectName: s.projectName || '',
+      stateName: s.stateName || '',
+      districtName: s.districtName || '',
+      tehsilName: s.tehsilName || '',
+      blockName: s.blockName || '',
+      clusterName: s.clusterName || s.cluster || '',
+      gramPanchayat: s.gramPanchayat || '',
+      villageName: s.village || '',
+    });
+    setProjectGeo(resolvedGeo);
+    setCluster(resolvedGeo.clusterName || s.cluster);
+    setGramPanchayat(resolvedGeo.gramPanchayat || s.gramPanchayat);
+    setVillage(resolvedGeo.villageName || s.village);
     setYear(s.year);
     setMonth(s.month || '');
     setEntryDate(s.entryDate || '');
@@ -179,18 +204,6 @@ export default function SprinklerActivities({
     setPhoto1(s.photo1 || '');
     setPhoto2(s.photo2 || '');
     setRelatedDocuments(s.relatedDocuments || '');
-    setProjectGeo({
-      organizationId: s.organizationId || '',
-      organizationName: s.organizationName || '',
-      projectId: s.projectId || '',
-      projectName: s.projectName || '',
-      stateName: s.stateName || '',
-      districtName: s.districtName || '',
-      tehsilName: s.tehsilName || '',
-      blockName: s.blockName || '',
-      clusterName: s.clusterName || s.cluster || '',
-      villageName: s.village || '',
-    });
     onShowEntryForm?.();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };

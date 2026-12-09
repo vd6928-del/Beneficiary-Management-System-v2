@@ -14,6 +14,7 @@ import {
   ManagedDropdown,
   ProjectGeoLinkSelector,
   ProjectGeoSelection,
+  useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
@@ -70,6 +71,7 @@ export default function VDCMeeting({
   onClearExternalEdit,
 }: VDCMeetingProps) {
   const { allVillages } = usePortalConfig();
+  const resolveGeoSelection = useGeoSelectionResolver();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -99,32 +101,33 @@ export default function VDCMeeting({
 
   const handleProjectGeoChange = (next: ProjectGeoSelection) => {
     setProjectGeo(next);
-    if (next.villageName) setVillage(next.villageName);
+    if (next.villageName !== projectGeo.villageName || next.villageName) {
+      setVillage(next.villageName);
+    }
   };
 
   const handleAutofill = (b: Beneficiary) => {
     setSelectedMasterUniqueId(b.uniqueId);
     setNameOfParticipant(b.name);
-    setVillage(b.village);
     setHeadOfHH(b.headOfHH || '');
     if (b.hamletTola) setHamletTola(b.hamletTola);
     setSamagraIdNo(b.samagraId || b.uniqueId);
     if (b.mobileNo) setMobileNo(b.mobileNo);
-    if (b.projectId || b.organizationId || b.stateName || b.districtName) {
-      setProjectGeo((prev) => ({
-        ...prev,
-        organizationId: b.organizationId || prev.organizationId,
-        organizationName: b.organizationName || prev.organizationName,
-        projectId: b.projectId || prev.projectId,
-        projectName: b.projectName || prev.projectName,
-        stateName: b.stateName || prev.stateName,
-        districtName: b.districtName || prev.districtName,
-        tehsilName: b.tehsilName || prev.tehsilName,
-        blockName: b.blockName || prev.blockName,
-        clusterName: b.clusterName || b.cluster || prev.clusterName,
-        villageName: b.village || prev.villageName,
-      }));
-    }
+    const resolvedGeo = resolveGeoSelection({
+      organizationId: b.organizationId || projectGeo.organizationId,
+      organizationName: b.organizationName || projectGeo.organizationName,
+      projectId: b.projectId || projectGeo.projectId,
+      projectName: b.projectName || projectGeo.projectName,
+      stateName: b.stateName || '',
+      districtName: b.districtName || '',
+      tehsilName: b.tehsilName || '',
+      blockName: b.blockName || '',
+      clusterName: b.clusterName || b.cluster || '',
+      gramPanchayat: b.gramPanchayat || '',
+      villageName: b.village || b.villageName || '',
+    });
+    setProjectGeo(resolvedGeo);
+    setVillage(resolvedGeo.villageName || b.village);
     setFormError(null);
   };
 
@@ -141,7 +144,20 @@ export default function VDCMeeting({
     setIsEditing(true);
     setEditId(v.id);
     setFormError(null);
-    setVillage(v.village);
+    const resolvedGeo = resolveGeoSelection({
+      organizationId: v.organizationId || '',
+      organizationName: v.organizationName || '',
+      projectId: v.projectId || '',
+      projectName: v.projectName || '',
+      stateName: v.stateName || '',
+      districtName: v.districtName || '',
+      tehsilName: v.tehsilName || '',
+      blockName: v.blockName || '',
+      clusterName: v.clusterName || '',
+      villageName: v.village || '',
+    });
+    setProjectGeo(resolvedGeo);
+    setVillage(resolvedGeo.villageName || v.village);
     setPlaceOfMeeting(v.placeOfMeeting);
     setYear(v.year);
     setMonth(v.month || '');
@@ -162,18 +178,6 @@ export default function VDCMeeting({
         b.name.toLowerCase() === v.nameOfParticipant.toLowerCase()
     );
     setSelectedMasterUniqueId(matched?.uniqueId || v.samagraIdNo);
-    setProjectGeo({
-      organizationId: v.organizationId || '',
-      organizationName: v.organizationName || '',
-      projectId: v.projectId || '',
-      projectName: v.projectName || '',
-      stateName: v.stateName || '',
-      districtName: v.districtName || '',
-      tehsilName: v.tehsilName || '',
-      blockName: v.blockName || '',
-      clusterName: v.clusterName || '',
-      villageName: v.village || '',
-    });
     onShowEntryForm?.();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };

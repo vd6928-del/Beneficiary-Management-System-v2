@@ -36,9 +36,12 @@ import {
   applyGeoSelectionChange,
   buildLinkedGeoNodes,
   getCascadedGeoOptions,
+  resolveRecordGeoSelection,
   sortByEntryOrder,
+  type FallbackGeoDropdowns,
   type GeoHierarchyField,
   type GeoHierarchyState,
+  type GeoLockedFields,
 } from '../lib/geoHierarchy';
 import { DropdownManagerButton, ManagedDropdown } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
@@ -175,6 +178,20 @@ export default function DugwellMonitoringForm({
     projectLocations,
     scopedProjectLocations,
     locationDirectory,
+    dropdownOptions,
+    allStates,
+    allDistricts,
+    allTehsils,
+    allBlocks,
+    allClusters,
+    allGramPanchayats,
+    allVillages,
+    activeOrganizationId,
+    activeOrganization,
+    isOrganizationLocked,
+    activeProjectId,
+    activeProject,
+    isProjectLocked,
   } = usePortalConfig();
 
   // Pre-Form Selection State (mapped to saved records in Location Directory)
@@ -285,12 +302,58 @@ export default function DugwellMonitoringForm({
     [organizations, effectiveProjects, effectiveProjectLocations, locationDirectory, allowedVillages]
   );
 
+  const isOrgScopedWorkspace = activeOrganizationId !== 'ALL' && Boolean(activeOrganization);
+  const isProjectScopedWorkspace = activeProjectId !== 'ALL' && Boolean(activeProject);
+  const orgLockActive = isOrgScopedWorkspace || isOrganizationLocked;
+  const projLockActive = isProjectScopedWorkspace || isProjectLocked;
+
+  const lockedFields = useMemo<GeoLockedFields>(
+    () => ({
+      organizationId: orgLockActive,
+      projectId: projLockActive,
+    }),
+    [orgLockActive, projLockActive]
+  );
+
+  const fallbackDropdowns = useMemo<FallbackGeoDropdowns>(() => {
+    const byKey = (key: string) =>
+      dropdownOptions.filter((d) => d.fieldKey === key).map((d) => d.value);
+    return {
+      states: allStates,
+      districts: allDistricts,
+      tehsils: allTehsils,
+      blocks: allBlocks,
+      clusters: allClusters,
+      gramPanchayats: allGramPanchayats,
+      villages: allVillages,
+      customStates: byKey('state_name'),
+      customDistricts: byKey('district_name'),
+      customTehsils: byKey('tehsil_name'),
+      customBlocks: byKey('block_name'),
+      customClusters: byKey('cluster_name'),
+      customGramPanchayats: byKey('gram_panchayat'),
+      customVillages: byKey('village_name'),
+    };
+  }, [
+    dropdownOptions,
+    allStates,
+    allDistricts,
+    allTehsils,
+    allBlocks,
+    allClusters,
+    allGramPanchayats,
+    allVillages,
+  ]);
+
+  const effectiveOrgId = isOrgScopedWorkspace && activeOrganization ? activeOrganization.id : selectedOrgId;
+  const effectiveProjectId = isProjectScopedWorkspace && activeProject ? activeProject.id : selectedProjectId;
+
   const geoSelection = useMemo<GeoHierarchyState>(
     () => ({
-      organizationId: selectedOrgId,
-      organizationName: selectedOrgName,
-      projectId: selectedProjectId,
-      projectName: selectedProjectName,
+      organizationId: effectiveOrgId,
+      organizationName: (isOrgScopedWorkspace && activeOrganization?.name) || selectedOrgName,
+      projectId: effectiveProjectId,
+      projectName: (isProjectScopedWorkspace && activeProject?.name) || selectedProjectName,
       stateName: selectedState,
       districtName: selectedDistrict,
       tehsilName: selectedTehsil,
@@ -300,9 +363,13 @@ export default function DugwellMonitoringForm({
       villageName: selectedVillage,
     }),
     [
-      selectedOrgId,
+      effectiveOrgId,
+      effectiveProjectId,
+      isOrgScopedWorkspace,
+      isProjectScopedWorkspace,
+      activeOrganization,
+      activeProject,
       selectedOrgName,
-      selectedProjectId,
       selectedProjectName,
       selectedState,
       selectedDistrict,
@@ -322,20 +389,16 @@ export default function DugwellMonitoringForm({
         locationDirectory,
         selection: geoSelection,
         allowedVillages,
+        fallbackDropdowns,
+        lockedFields,
       }),
-    [linkedGeoNodes, effectiveProjects, locationDirectory, geoSelection, allowedVillages]
+    [linkedGeoNodes, effectiveProjects, locationDirectory, geoSelection, allowedVillages, fallbackDropdowns, lockedFields]
   );
 
-  // Strict 8-level linked option lists (entry order preserved):
-  // Organization -> Project -> District -> Tehsil -> Block -> Cluster -> Gram Panchayat -> Village
-  const projectChoices = useMemo(
-    () =>
-      orderedProjects.filter(
-        (p) => !selectedOrgId || p.organizationId === selectedOrgId
-      ),
-    [orderedProjects, selectedOrgId]
-  );
-
+  // Strict 9-level linked option lists (entry order preserved):
+  // Organization -> Project -> State -> District -> Tehsil -> Block -> Cluster -> Gram Panchayat -> Village
+  const projectChoices = cascadedGeo.projects;
+  const stateChoices = cascadedGeo.states;
   const districtChoices = cascadedGeo.districts;
   const tehsilChoices = cascadedGeo.tehsils;
   const blockChoices = cascadedGeo.blocks;
@@ -357,6 +420,8 @@ export default function DugwellMonitoringForm({
       authorizedLocationDirectory.find(
         (e) =>
           e.villageName.toLowerCase() === selectedVillage.toLowerCase() &&
+          (!selectedState ||
+            e.stateName.toLowerCase() === selectedState.toLowerCase()) &&
           (!selectedDistrict ||
             e.districtName.toLowerCase() === selectedDistrict.toLowerCase()) &&
           (!selectedTehsil ||
@@ -378,6 +443,7 @@ export default function DugwellMonitoringForm({
     selectedLocationEntryId,
     authorizedLocationDirectory,
     selectedVillage,
+    selectedState,
     selectedDistrict,
     selectedTehsil,
     selectedBlock,
@@ -398,6 +464,41 @@ export default function DugwellMonitoringForm({
     setSelectedGramPanchayat(next.gramPanchayat);
     setSelectedVillage(next.villageName);
   };
+
+  // Keep active workspace Org / Project synced on load without clearing selected location
+  useEffect(() => {
+    const needsOrgSync =
+      isOrgScopedWorkspace &&
+      Boolean(activeOrganization) &&
+      selectedOrgId !== activeOrganization!.id;
+    const needsProjectSync =
+      isProjectScopedWorkspace &&
+      Boolean(activeProject) &&
+      selectedProjectId !== activeProject!.id;
+
+    if (!needsOrgSync && !needsProjectSync) return;
+
+    const synced = resolveRecordGeoSelection({
+      nodes: linkedGeoNodes,
+      organizations,
+      projects: effectiveProjects,
+      locationDirectory,
+      seed: {
+        ...geoSelection,
+        ...(needsOrgSync && activeOrganization
+          ? { organizationId: activeOrganization.id, organizationName: activeOrganization.name }
+          : {}),
+        ...(needsProjectSync && activeProject
+          ? { projectId: activeProject.id, projectName: activeProject.name }
+          : {}),
+      },
+      allowedVillages,
+      fallbackDropdowns,
+      lockedFields,
+    });
+    applyGeoState(synced);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOrgScopedWorkspace, isProjectScopedWorkspace, activeOrganization?.id, activeProject?.id]);
 
   // Pre-Form Selection Handlers (strict top-down cascade + bottom-up reverse parent link)
   const applyLocationDirectoryEntry = (entry: LocationDirectoryEntry | null) => {
@@ -424,6 +525,8 @@ export default function DugwellMonitoringForm({
       field: 'villageName',
       nextValue: entry.villageName,
       allowedVillages,
+      fallbackDropdowns,
+      lockedFields,
     });
     applyGeoState({
       ...resolved,
@@ -438,6 +541,8 @@ export default function DugwellMonitoringForm({
   };
 
   const handleGeoFieldChange = (field: GeoHierarchyField, nextValue: string) => {
+    if (field === 'organizationId' && orgLockActive) return;
+    if (field === 'projectId' && projLockActive) return;
     setSelectedLocationEntryId('');
     const next = applyGeoSelectionChange({
       nodes: linkedGeoNodes,
@@ -448,6 +553,8 @@ export default function DugwellMonitoringForm({
       field,
       nextValue,
       allowedVillages,
+      fallbackDropdowns,
+      lockedFields,
     });
     applyGeoState(next);
   };
@@ -455,17 +562,29 @@ export default function DugwellMonitoringForm({
   // Populate form when editing an existing record
   const loadRecordForEdit = (rec: Form12DugwellRecord) => {
     setEditingId(rec.id);
-    setSelectedProjectId(rec.projectId || '');
-    setSelectedProjectName(rec.projectName || '');
-    setSelectedOrgId(rec.organizationId || '');
-    setSelectedOrgName(rec.organizationName || '');
-    setSelectedState(rec.stateName || '');
-    setSelectedDistrict(rec.districtName || '');
-    setSelectedTehsil(rec.tehsilName || '');
-    setSelectedBlock(rec.blockName || '');
-    setSelectedCluster(rec.cluster || rec.clusterName || '');
-    setSelectedGramPanchayat(rec.gramPanchayat || '');
-    setSelectedVillage(rec.village || '');
+    const resolved = resolveRecordGeoSelection({
+      nodes: linkedGeoNodes,
+      organizations,
+      projects: effectiveProjects,
+      locationDirectory,
+      seed: {
+        organizationId: rec.organizationId || '',
+        organizationName: rec.organizationName || '',
+        projectId: rec.projectId || '',
+        projectName: rec.projectName || '',
+        stateName: rec.stateName || '',
+        districtName: rec.districtName || '',
+        tehsilName: rec.tehsilName || '',
+        blockName: rec.blockName || '',
+        clusterName: rec.cluster || rec.clusterName || '',
+        gramPanchayat: rec.gramPanchayat || '',
+        villageName: rec.village || '',
+      },
+      allowedVillages,
+      fallbackDropdowns,
+      lockedFields,
+    });
+    applyGeoState(resolved);
     setSelectedLocationEntryId('');
 
     setVillageCode(rec.villageCode || '');
@@ -1071,20 +1190,24 @@ export default function DugwellMonitoringForm({
                 </div>
               )}
 
-              {/* Strictly Linked 8-Level Pre-Form Dropdowns: Organization -> Project -> District -> Tehsil -> Block -> Cluster -> Gram Panchayat -> Village */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* Strictly Linked 9-Level Pre-Form Dropdowns: Organization -> Project -> State -> District -> Tehsil -> Block -> Cluster -> Gram Panchayat -> Village */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
                     <Building2 className="w-3.5 h-3.5 text-slate-500" />
                     <span>Organization</span>
                   </label>
                   <select
-                    value={selectedOrgId}
+                    value={effectiveOrgId}
+                    disabled={orgLockActive}
                     onChange={(e) => handleGeoFieldChange('organizationId', e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   >
-                    <option value="">-- Select Organization --</option>
-                    {orderedOrganizations.map((org) => (
+                    {!orgLockActive && <option value="">-- Select Organization --</option>}
+                    {(orgLockActive && activeOrganization
+                      ? [activeOrganization]
+                      : orderedOrganizations
+                    ).map((org) => (
                       <option key={org.id} value={org.id}>
                         {org.name} {org.code ? `(${org.code})` : ''}
                       </option>
@@ -1098,14 +1221,37 @@ export default function DugwellMonitoringForm({
                     <span>Project</span>
                   </label>
                   <select
-                    value={selectedProjectId}
+                    value={effectiveProjectId}
+                    disabled={projLockActive}
                     onChange={(e) => handleGeoFieldChange('projectId', e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   >
-                    <option value="">-- Select Project --</option>
-                    {projectChoices.map((proj) => (
+                    {!projLockActive && <option value="">-- Select Project --</option>}
+                    {(projLockActive && activeProject
+                      ? [activeProject]
+                      : projectChoices
+                    ).map((proj) => (
                       <option key={proj.id} value={proj.id}>
                         {proj.name} {proj.code ? `(${proj.code})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    State <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={selectedState}
+                    onChange={(e) => handleGeoFieldChange('stateName', e.target.value)}
+                    required
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    <option value="">-- Select State --</option>
+                    {stateChoices.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
                       </option>
                     ))}
                   </select>
@@ -1274,9 +1420,9 @@ export default function DugwellMonitoringForm({
                         <input
                           type="text"
                           value={selectedState}
-                          onChange={(e) => setSelectedState(e.target.value)}
-                          placeholder="State"
-                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                          readOnly
+                          placeholder="Auto from State selector above"
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-700"
                         />
                       </div>
                       <div>

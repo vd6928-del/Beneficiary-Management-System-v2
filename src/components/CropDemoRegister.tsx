@@ -20,6 +20,7 @@ import {
   EMPTY_PROJECT_GEO,
   ProjectGeoSelection,
   deriveYearMonthFromDate,
+  useGeoSelectionResolver,
 } from './FormFieldControls';
 import {
   PlusCircle,
@@ -309,6 +310,7 @@ export default function CropDemoRegister({
   onClearExternalEdit,
 }: CropDemoRegisterProps) {
   const { allVillages, allClusters, allGramPanchayats } = usePortalConfig();
+  const resolveGeoSelection = useGeoSelectionResolver();
   const [form, setForm] = useState<FormState>(INITIAL_FORM_STATE);
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
   const [month, setMonth] = useState<string>('');
@@ -357,14 +359,31 @@ export default function CropDemoRegister({
 
   const handleAutofill = (b: Beneficiary) => {
     setSelectedMasterUniqueId(b.uniqueId);
+    const resolvedGeo = resolveGeoSelection({
+      organizationId: b.organizationId || projectGeo.organizationId,
+      organizationName: b.organizationName || projectGeo.organizationName,
+      projectId: b.projectId || projectGeo.projectId,
+      projectName: b.projectName || projectGeo.projectName,
+      stateName: b.stateName || '',
+      districtName: b.districtName || '',
+      tehsilName: b.tehsilName || '',
+      blockName: b.blockName || '',
+      clusterName: b.clusterName || b.cluster || '',
+      gramPanchayat: b.gramPanchayat || '',
+      villageName: b.village || b.villageName || '',
+    });
+    setProjectGeo(resolvedGeo);
     setForm((prev) => ({
       ...prev,
+      nameOfProject: resolvedGeo.projectName || prev.nameOfProject,
+      dist: resolvedGeo.districtName || prev.dist,
+      block: resolvedGeo.blockName || prev.block,
       nameOfFarmer: b.name,
       fatherHusbandName: b.fatherHusbandName,
       gender: b.gender,
-      village: b.village,
-      cluster: b.cluster || prev.cluster,
-      gramPanchayat: b.gramPanchayat || prev.gramPanchayat,
+      village: resolvedGeo.villageName || b.village,
+      cluster: resolvedGeo.clusterName || b.cluster || prev.cluster,
+      gramPanchayat: resolvedGeo.gramPanchayat || b.gramPanchayat || prev.gramPanchayat,
       farmerIdSamagra: b.samagraId || b.uniqueId,
       mobileNo: b.mobileNo || prev.mobileNo,
     }));
@@ -397,7 +416,7 @@ export default function CropDemoRegister({
     setEditId(r.id);
     setFormError(null);
     onShowEntryForm?.();
-    setProjectGeo({
+    const resolvedGeo = resolveGeoSelection({
       organizationId: r.organizationId || '',
       organizationName: r.organizationName || '',
       projectId: r.projectId || '',
@@ -407,8 +426,10 @@ export default function CropDemoRegister({
       tehsilName: r.tehsilName || '',
       blockName: r.blockName || r.block || '',
       clusterName: r.clusterName || r.cluster || '',
+      gramPanchayat: r.gramPanchayat || '',
       villageName: r.village || '',
     });
+    setProjectGeo(resolvedGeo);
     setMonth(r.month || deriveYearMonthFromDate(r.sowingTransplantingDate || r.entryDate || '').month || '');
     const matched = beneficiaries.find(
       (b) =>
@@ -418,12 +439,12 @@ export default function CropDemoRegister({
     setSelectedMasterUniqueId(matched?.uniqueId || r.farmerIdSamagra || '');
     setForm({
       sn: r.sn || '',
-      nameOfProject: r.nameOfProject || '',
-      dist: r.dist || '',
-      block: r.block || '',
-      cluster: r.cluster || '',
-      gramPanchayat: r.gramPanchayat || '',
-      village: r.village || '',
+      nameOfProject: resolvedGeo.projectName || r.nameOfProject || '',
+      dist: resolvedGeo.districtName || r.dist || '',
+      block: resolvedGeo.blockName || r.block || '',
+      cluster: resolvedGeo.clusterName || r.cluster || '',
+      gramPanchayat: resolvedGeo.gramPanchayat || r.gramPanchayat || '',
+      village: resolvedGeo.villageName || r.village || '',
       theme: r.theme || '',
       activityName: r.activityName || '',
       year: r.year || '',
@@ -962,14 +983,35 @@ export default function CropDemoRegister({
               <ProjectGeoLinkSelector
                 value={projectGeo}
                 onChange={(next) => {
+                  const prevGeo = projectGeo;
                   setProjectGeo(next);
                   setForm((prev) => ({
                     ...prev,
-                    nameOfProject: next.projectName || prev.nameOfProject,
-                    dist: next.districtName || prev.dist,
-                    block: next.blockName || prev.block,
-                    cluster: next.clusterName || prev.cluster,
-                    village: (next.villageName || prev.village) as VillageType,
+                    nameOfProject:
+                      next.projectName !== prevGeo.projectName || next.projectName
+                        ? next.projectName
+                        : prev.nameOfProject,
+                    dist:
+                      next.districtName !== prevGeo.districtName || next.districtName
+                        ? next.districtName
+                        : prev.dist,
+                    block:
+                      next.blockName !== prevGeo.blockName || next.blockName
+                        ? next.blockName
+                        : prev.block,
+                    cluster:
+                      next.clusterName !== prevGeo.clusterName || next.clusterName
+                        ? next.clusterName
+                        : prev.cluster,
+                    gramPanchayat:
+                      next.gramPanchayat !== prevGeo.gramPanchayat || next.gramPanchayat
+                        ? next.gramPanchayat
+                        : prev.gramPanchayat,
+                    village: (
+                      next.villageName !== prevGeo.villageName || next.villageName
+                        ? next.villageName
+                        : prev.village
+                    ) as VillageType,
                   }));
                 }}
                 showVillage

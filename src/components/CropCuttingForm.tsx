@@ -36,9 +36,12 @@ import {
   applyGeoSelectionChange,
   buildLinkedGeoNodes,
   getCascadedGeoOptions,
+  resolveRecordGeoSelection,
   sortByEntryOrder,
+  type FallbackGeoDropdowns,
   type GeoHierarchyField,
   type GeoHierarchyState,
+  type GeoLockedFields,
 } from '../lib/geoHierarchy';
 import { ManagedDropdown } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
@@ -233,7 +236,20 @@ export default function CropCuttingForm({
     projectLocations,
     scopedProjectLocations,
     locationDirectory,
+    dropdownOptions,
+    allStates,
+    allDistricts,
+    allTehsils,
     allBlocks,
+    allClusters,
+    allGramPanchayats,
+    allVillages,
+    activeOrganizationId,
+    activeOrganization,
+    isOrganizationLocked,
+    activeProjectId,
+    activeProject,
+    isProjectLocked,
     getOptions,
   } = usePortalConfig();
 
@@ -328,12 +344,58 @@ export default function CropCuttingForm({
     [organizations, effectiveProjects, effectiveProjectLocations, locationDirectory, allowedVillages]
   );
 
+  const isOrgScopedWorkspace = activeOrganizationId !== 'ALL' && Boolean(activeOrganization);
+  const isProjectScopedWorkspace = activeProjectId !== 'ALL' && Boolean(activeProject);
+  const orgLockActive = isOrgScopedWorkspace || isOrganizationLocked;
+  const projLockActive = isProjectScopedWorkspace || isProjectLocked;
+
+  const lockedFields = useMemo<GeoLockedFields>(
+    () => ({
+      organizationId: orgLockActive,
+      projectId: projLockActive,
+    }),
+    [orgLockActive, projLockActive]
+  );
+
+  const fallbackDropdowns = useMemo<FallbackGeoDropdowns>(() => {
+    const byKey = (key: string) =>
+      dropdownOptions.filter((d) => d.fieldKey === key).map((d) => d.value);
+    return {
+      states: allStates,
+      districts: allDistricts,
+      tehsils: allTehsils,
+      blocks: allBlocks,
+      clusters: allClusters,
+      gramPanchayats: allGramPanchayats,
+      villages: allVillages,
+      customStates: byKey('state_name'),
+      customDistricts: byKey('district_name'),
+      customTehsils: byKey('tehsil_name'),
+      customBlocks: byKey('block_name'),
+      customClusters: byKey('cluster_name'),
+      customGramPanchayats: byKey('gram_panchayat'),
+      customVillages: byKey('village_name'),
+    };
+  }, [
+    dropdownOptions,
+    allStates,
+    allDistricts,
+    allTehsils,
+    allBlocks,
+    allClusters,
+    allGramPanchayats,
+    allVillages,
+  ]);
+
+  const effectiveOrgId = isOrgScopedWorkspace && activeOrganization ? activeOrganization.id : selectedOrgId;
+  const effectiveProjectId = isProjectScopedWorkspace && activeProject ? activeProject.id : selectedProjectId;
+
   const geoSelection = useMemo<GeoHierarchyState>(
     () => ({
-      organizationId: selectedOrgId,
-      organizationName: selectedOrgName,
-      projectId: selectedProjectId,
-      projectName: selectedProjectName,
+      organizationId: effectiveOrgId,
+      organizationName: (isOrgScopedWorkspace && activeOrganization?.name) || selectedOrgName,
+      projectId: effectiveProjectId,
+      projectName: (isProjectScopedWorkspace && activeProject?.name) || selectedProjectName,
       stateName: selectedState,
       districtName: selectedDistrict,
       tehsilName: selectedTehsil,
@@ -343,9 +405,13 @@ export default function CropCuttingForm({
       villageName: selectedVillage,
     }),
     [
-      selectedOrgId,
+      effectiveOrgId,
+      effectiveProjectId,
+      isOrgScopedWorkspace,
+      isProjectScopedWorkspace,
+      activeOrganization,
+      activeProject,
       selectedOrgName,
-      selectedProjectId,
       selectedProjectName,
       selectedState,
       selectedDistrict,
@@ -365,18 +431,14 @@ export default function CropCuttingForm({
         locationDirectory,
         selection: geoSelection,
         allowedVillages,
+        fallbackDropdowns,
+        lockedFields,
       }),
-    [linkedGeoNodes, effectiveProjects, locationDirectory, geoSelection, allowedVillages]
+    [linkedGeoNodes, effectiveProjects, locationDirectory, geoSelection, allowedVillages, fallbackDropdowns, lockedFields]
   );
 
-  const projectChoices = useMemo(
-    () =>
-      orderedProjects.filter(
-        (p) => !selectedOrgId || p.organizationId === selectedOrgId
-      ),
-    [orderedProjects, selectedOrgId]
-  );
-
+  const projectChoices = cascadedGeo.projects;
+  const stateChoices = cascadedGeo.states;
   const districtChoices = cascadedGeo.districts;
   const tehsilChoices = cascadedGeo.tehsils;
   const blockChoices = cascadedGeo.blocks;
@@ -385,15 +447,15 @@ export default function CropCuttingForm({
   const villageChoices = cascadedGeo.villages;
 
   const selectedProjectObj = useMemo(
-    () => effectiveProjects.find((p) => p.id === selectedProjectId) || null,
-    [effectiveProjects, selectedProjectId]
+    () => effectiveProjects.find((p) => p.id === effectiveProjectId) || null,
+    [effectiveProjects, effectiveProjectId]
   );
 
   const selectedOrganizationObj = useMemo(() => {
-    const orgId = selectedOrgId || selectedProjectObj?.organizationId;
+    const orgId = effectiveOrgId || selectedProjectObj?.organizationId;
     if (!orgId) return null;
     return organizations.find((o) => o.id === orgId) || null;
-  }, [organizations, selectedOrgId, selectedProjectObj]);
+  }, [organizations, effectiveOrgId, selectedProjectObj]);
 
   // Dynamic dropdown options for Year / Season / Crop
   const yearOptions = useMemo(
@@ -432,6 +494,41 @@ export default function CropCuttingForm({
     setSelectedVillage(next.villageName);
   };
 
+  // Keep active workspace Org / Project synced cleanly without losing selected location
+  useEffect(() => {
+    const needsOrgSync =
+      isOrgScopedWorkspace &&
+      Boolean(activeOrganization) &&
+      selectedOrgId !== activeOrganization!.id;
+    const needsProjectSync =
+      isProjectScopedWorkspace &&
+      Boolean(activeProject) &&
+      selectedProjectId !== activeProject!.id;
+
+    if (!needsOrgSync && !needsProjectSync) return;
+
+    const synced = resolveRecordGeoSelection({
+      nodes: linkedGeoNodes,
+      organizations,
+      projects: effectiveProjects,
+      locationDirectory,
+      seed: {
+        ...geoSelection,
+        ...(needsOrgSync && activeOrganization
+          ? { organizationId: activeOrganization.id, organizationName: activeOrganization.name }
+          : {}),
+        ...(needsProjectSync && activeProject
+          ? { projectId: activeProject.id, projectName: activeProject.name }
+          : {}),
+      },
+      allowedVillages,
+      fallbackDropdowns,
+      lockedFields,
+    });
+    applyGeoState(synced);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOrgScopedWorkspace, isProjectScopedWorkspace, activeOrganization?.id, activeProject?.id]);
+
   // Apply a saved Location Directory entry directly (preserving linked Organization/Project)
   const applyLocationDirectoryEntry = (entry: LocationDirectoryEntry) => {
     setSelectedDirectoryId(entry.id);
@@ -453,6 +550,8 @@ export default function CropCuttingForm({
       field: 'villageName',
       nextValue: entry.villageName || '',
       allowedVillages,
+      fallbackDropdowns,
+      lockedFields,
     });
     applyGeoState({
       ...resolved,
@@ -467,6 +566,8 @@ export default function CropCuttingForm({
   };
 
   const handleGeoFieldChange = (field: GeoHierarchyField, nextValue: string) => {
+    if (field === 'organizationId' && orgLockActive) return;
+    if (field === 'projectId' && projLockActive) return;
     setSelectedDirectoryId('');
     const next = applyGeoSelectionChange({
       nodes: linkedGeoNodes,
@@ -477,6 +578,8 @@ export default function CropCuttingForm({
       field,
       nextValue,
       allowedVillages,
+      fallbackDropdowns,
+      lockedFields,
     });
     applyGeoState(next);
   };
@@ -617,17 +720,29 @@ export default function CropCuttingForm({
 
   const loadRecordForEdit = (rec: Form13CropCuttingRecord) => {
     setEditingId(rec.id);
-    setSelectedOrgId(rec.organizationId || '');
-    setSelectedOrgName(rec.organizationName || '');
-    setSelectedProjectId(rec.projectId || '');
-    setSelectedProjectName(rec.projectName || '');
-    setSelectedState(rec.stateName || '');
-    setSelectedDistrict(rec.districtName || '');
-    setSelectedTehsil(rec.tehsilName || '');
-    setSelectedBlock(rec.blockName || '');
-    setSelectedCluster(rec.cluster || rec.clusterName || '');
-    setSelectedGramPanchayat(rec.gramPanchayat || '');
-    setSelectedVillage(rec.village || '');
+    const resolved = resolveRecordGeoSelection({
+      nodes: linkedGeoNodes,
+      organizations,
+      projects: effectiveProjects,
+      locationDirectory,
+      seed: {
+        organizationId: rec.organizationId || '',
+        organizationName: rec.organizationName || '',
+        projectId: rec.projectId || '',
+        projectName: rec.projectName || '',
+        stateName: rec.stateName || '',
+        districtName: rec.districtName || '',
+        tehsilName: rec.tehsilName || '',
+        blockName: rec.blockName || '',
+        clusterName: rec.cluster || rec.clusterName || '',
+        gramPanchayat: rec.gramPanchayat || '',
+        villageName: rec.village || '',
+      },
+      allowedVillages,
+      fallbackDropdowns,
+      lockedFields,
+    });
+    applyGeoState(resolved);
     setSheetYear(rec.year || '');
     setSheetSeason(rec.season || '');
     setSheetCrop(rec.crop || '');
@@ -726,7 +841,7 @@ export default function CropCuttingForm({
       stateName: selectedState.trim(),
       districtName: selectedDistrict.trim(),
       tehsilName: selectedTehsil.trim(),
-      blockName: selectedBlock.trim() || allBlocks[0] || '',
+      blockName: selectedBlock.trim(),
       clusterName: selectedCluster.trim(),
       villageName: cleanVillage,
       entryDate: new Date().toISOString().slice(0, 10),
@@ -1063,19 +1178,23 @@ export default function CropCuttingForm({
                 </div>
               )}
 
-              {/* Strictly Linked 8-Level Cascading Selectors: Organization -> Project -> District -> Tehsil -> Block -> Cluster -> Gram Panchayat -> Village */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {/* Strictly Linked 9-Level Cascading Selectors: Organization -> Project -> State -> District -> Tehsil -> Block -> Cluster -> Gram Panchayat -> Village */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     Organization
                   </label>
                   <select
-                    value={selectedOrgId}
+                    value={effectiveOrgId}
+                    disabled={orgLockActive}
                     onChange={(e) => handleGeoFieldChange('organizationId', e.target.value)}
-                    className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="">-- Select Organization --</option>
-                    {orderedOrganizations.map((org) => (
+                    {!orgLockActive && <option value="">-- Select Organization --</option>}
+                    {(orgLockActive && activeOrganization
+                      ? [activeOrganization]
+                      : orderedOrganizations
+                    ).map((org) => (
                       <option key={org.id} value={org.id}>
                         {org.name}
                       </option>
@@ -1088,14 +1207,37 @@ export default function CropCuttingForm({
                     Project
                   </label>
                   <select
-                    value={selectedProjectId}
+                    value={effectiveProjectId}
+                    disabled={projLockActive}
                     onChange={(e) => handleGeoFieldChange('projectId', e.target.value)}
-                    className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="">-- Select Project --</option>
-                    {projectChoices.map((proj) => (
+                    {!projLockActive && <option value="">-- Select Project --</option>}
+                    {(projLockActive && activeProject
+                      ? [activeProject]
+                      : projectChoices
+                    ).map((proj) => (
                       <option key={proj.id} value={proj.id}>
                         {proj.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    State <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={selectedState}
+                    onChange={(e) => handleGeoFieldChange('stateName', e.target.value)}
+                    required
+                    className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">-- Select State --</option>
+                    {stateChoices.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
                       </option>
                     ))}
                   </select>

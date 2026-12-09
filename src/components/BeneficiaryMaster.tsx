@@ -9,7 +9,6 @@ import { generateId } from '../utils';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { canEditRecordForProfile } from '../lib/roles';
-import { applyGeoSelectionChange, buildLinkedGeoNodes } from '../lib/geoHierarchy';
 import {
   buildCombinationUniqueIdPrefix,
   computeNextCombinationUniqueId,
@@ -20,6 +19,7 @@ import {
   DropdownManagerButton,
   EMPTY_PROJECT_GEO,
   ProjectGeoLinkSelector,
+  useGeoSelectionResolver,
   type ProjectGeoSelection,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
@@ -135,11 +135,11 @@ export default function BeneficiaryMaster({
   const { profile, permissions } = useAuth();
   const {
     allVillages,
-    organizations,
     scopedProjects,
     scopedProjectLocations,
     locationDirectory,
   } = usePortalConfig();
+  const resolveGeoSelection = useGeoSelectionResolver();
 
   // Form State
   const [isEditing, setIsEditing] = useState(false);
@@ -335,35 +335,7 @@ export default function BeneficiaryMaster({
       villageName: recordVillage,
     };
 
-    const resolvedGeo: ProjectGeoSelection =
-      recordVillage &&
-      (!b.projectId || !b.organizationId || !b.stateName || !b.districtName || !b.blockName)
-        ? applyGeoSelectionChange({
-            nodes: buildLinkedGeoNodes({
-              organizations,
-              projects: scopedProjects,
-              projectLocations: scopedProjectLocations,
-              locationDirectory,
-              allowedVillages:
-                profile?.role === 'field_worker' && profile.assignedVillages.length > 0
-                  ? profile.assignedVillages
-                  : null,
-            }),
-            organizations,
-            projects: scopedProjects,
-            locationDirectory,
-            current: {
-              ...initialGeo,
-              gramPanchayat: initialGeo.gramPanchayat || '',
-            },
-            field: 'villageName',
-            nextValue: recordVillage,
-            allowedVillages:
-              profile?.role === 'field_worker' && profile.assignedVillages.length > 0
-                ? profile.assignedVillages
-                : null,
-          })
-        : initialGeo;
+    const resolvedGeo: ProjectGeoSelection = resolveGeoSelection(initialGeo);
 
     setGeo({
       ...resolvedGeo,
@@ -511,127 +483,252 @@ export default function BeneficiaryMaster({
     }
   };
 
-  // Dynamic Dropdown Options (Cascaded from beneficiaries + location directory)
+  // Dynamic Dropdown Options (Cascaded from beneficiaries + scoped projects/locations + location directory)
   const dropdownOptions = useMemo(() => {
-    const uniqSorted = (vals: Array<string | undefined | null>) =>
-      Array.from(new Set(vals.map(normText).filter(Boolean))).sort((a, b) =>
-        a.localeCompare(b, 'en', { sensitivity: 'base' })
-      );
+    const uniqSorted = (
+      vals: Array<string | undefined | null>,
+      includeCurrent?: string
+    ) => {
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const raw of vals) {
+        const clean = normText(raw);
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(clean);
+      }
+      if (includeCurrent && includeCurrent !== 'All') {
+        const cleanCur = normText(includeCurrent);
+        if (cleanCur && !seen.has(cleanCur.toLowerCase())) {
+          out.push(cleanCur);
+        }
+      }
+      return out.sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+    };
 
-    const projectOpts = uniqSorted(beneficiaries.map((b) => b.projectName));
+    const projectOpts = uniqSorted(
+      [
+        ...scopedProjects.map((p) => p.name),
+        ...beneficiaries.map((b) => b.projectName),
+      ],
+      projectFilter
+    );
+
+    const matchedProjectIds = new Set(
+      scopedProjects
+        .filter((p) => projectFilter === 'All' || sameText(p.name, projectFilter))
+        .map((p) => p.id)
+    );
+    const projectLocsForFilter =
+      projectFilter === 'All'
+        ? scopedProjectLocations
+        : scopedProjectLocations.filter((l) => matchedProjectIds.has(l.projectId));
+    const projectRecordsForFilter =
+      projectFilter === 'All'
+        ? scopedProjects
+        : scopedProjects.filter((p) => sameText(p.name, projectFilter));
 
     const byProject =
       projectFilter === 'All'
         ? beneficiaries
         : beneficiaries.filter((b) => sameText(b.projectName, projectFilter));
 
-    const stateOpts = uniqSorted([
-      ...byProject.map((b) => b.stateName),
-      ...locationDirectory.map((l) => l.stateName),
-    ]);
+    const projectStatesSet = new Set(
+      [
+        ...byProject.map((b) => normText(b.stateName).toLowerCase()),
+        ...projectRecordsForFilter.map((p) => normText(p.stateName).toLowerCase()),
+      ].filter(Boolean)
+    );
+    const scopedLocDir =
+      projectFilter === 'All' || projectStatesSet.size === 0
+        ? locationDirectory
+        : locationDirectory.filter((l) =>
+            projectStatesSet.has(normText(l.stateName).toLowerCase())
+          );
+
+    const stateOpts = uniqSorted(
+      [
+        ...byProject.map((b) => b.stateName),
+        ...projectRecordsForFilter.map((p) => p.stateName),
+        ...scopedLocDir.map((l) => l.stateName),
+      ],
+      stateFilter
+    );
 
     const byState =
       stateFilter === 'All'
         ? byProject
         : byProject.filter((b) => sameText(b.stateName, stateFilter));
 
-    const districtOpts = uniqSorted([
-      ...byState.map((b) => b.districtName),
-      ...locationDirectory
-        .filter((l) => stateFilter === 'All' || sameText(l.stateName, stateFilter))
-        .map((l) => l.districtName),
-    ]);
+    const districtOpts = uniqSorted(
+      [
+        ...byState.map((b) => b.districtName),
+        ...projectLocsForFilter.map((l) => l.districtName),
+        ...projectRecordsForFilter
+          .filter((p) => stateFilter === 'All' || sameText(p.stateName, stateFilter))
+          .map((p) => p.districtName),
+        ...scopedLocDir
+          .filter((l) => stateFilter === 'All' || sameText(l.stateName, stateFilter))
+          .map((l) => l.districtName),
+      ],
+      districtFilter
+    );
 
     const byDistrict =
       districtFilter === 'All'
         ? byState
         : byState.filter((b) => sameText(b.districtName, districtFilter));
 
-    const tehsilOpts = uniqSorted([
-      ...byDistrict.map((b) => b.tehsilName),
-      ...locationDirectory
-        .filter(
-          (l) =>
-            (stateFilter === 'All' || sameText(l.stateName, stateFilter)) &&
-            (districtFilter === 'All' || sameText(l.districtName, districtFilter))
-        )
-        .map((l) => l.tehsilName),
-    ]);
+    const tehsilOpts = uniqSorted(
+      [
+        ...byDistrict.map((b) => b.tehsilName),
+        ...projectLocsForFilter
+          .filter((l) => districtFilter === 'All' || sameText(l.districtName, districtFilter))
+          .map((l) => l.tehsil),
+        ...scopedLocDir
+          .filter(
+            (l) =>
+              (stateFilter === 'All' || sameText(l.stateName, stateFilter)) &&
+              (districtFilter === 'All' || sameText(l.districtName, districtFilter))
+          )
+          .map((l) => l.tehsilName),
+      ],
+      tehsilFilter
+    );
 
     const byTehsil =
       tehsilFilter === 'All'
         ? byDistrict
         : byDistrict.filter((b) => sameText(b.tehsilName, tehsilFilter));
 
-    const blockOpts = uniqSorted([
-      ...byTehsil.map((b) => b.blockName),
-      ...locationDirectory
-        .filter(
-          (l) =>
-            (stateFilter === 'All' || sameText(l.stateName, stateFilter)) &&
-            (districtFilter === 'All' || sameText(l.districtName, districtFilter)) &&
-            (tehsilFilter === 'All' || sameText(l.tehsilName, tehsilFilter))
-        )
-        .map((l) => l.blockName),
-    ]);
+    const blockOpts = uniqSorted(
+      [
+        ...byTehsil.map((b) => b.blockName),
+        ...projectLocsForFilter
+          .filter(
+            (l) =>
+              (districtFilter === 'All' || sameText(l.districtName, districtFilter)) &&
+              (tehsilFilter === 'All' || sameText(l.tehsil, tehsilFilter))
+          )
+          .map((l) => l.block),
+        ...scopedLocDir
+          .filter(
+            (l) =>
+              (stateFilter === 'All' || sameText(l.stateName, stateFilter)) &&
+              (districtFilter === 'All' || sameText(l.districtName, districtFilter)) &&
+              (tehsilFilter === 'All' || sameText(l.tehsilName, tehsilFilter))
+          )
+          .map((l) => l.blockName),
+      ],
+      blockFilter
+    );
 
     const byBlock =
       blockFilter === 'All'
         ? byTehsil
         : byTehsil.filter((b) => sameText(b.blockName, blockFilter));
 
-    const clusterOpts = uniqSorted([
-      ...byBlock.map((b) => b.clusterName || b.cluster),
-      ...locationDirectory
-        .filter(
-          (l) =>
-            (stateFilter === 'All' || sameText(l.stateName, stateFilter)) &&
-            (districtFilter === 'All' || sameText(l.districtName, districtFilter)) &&
-            (blockFilter === 'All' || sameText(l.blockName, blockFilter))
-        )
-        .map((l) => l.clusterName),
-    ]);
+    const clusterOpts = uniqSorted(
+      [
+        ...byBlock.map((b) => b.clusterName || b.cluster),
+        ...projectLocsForFilter
+          .filter(
+            (l) =>
+              (districtFilter === 'All' || sameText(l.districtName, districtFilter)) &&
+              (blockFilter === 'All' || sameText(l.block, blockFilter))
+          )
+          .map((l) => l.cluster),
+        ...scopedLocDir
+          .filter(
+            (l) =>
+              (stateFilter === 'All' || sameText(l.stateName, stateFilter)) &&
+              (districtFilter === 'All' || sameText(l.districtName, districtFilter)) &&
+              (tehsilFilter === 'All' || sameText(l.tehsilName, tehsilFilter)) &&
+              (blockFilter === 'All' || sameText(l.blockName, blockFilter))
+          )
+          .map((l) => l.clusterName),
+      ],
+      clusterFilter
+    );
 
     const byCluster =
       clusterFilter === 'All'
         ? byBlock
         : byBlock.filter((b) => sameText(b.clusterName || b.cluster, clusterFilter));
 
-    const gpOpts = uniqSorted([
-      ...byCluster.map((b) => b.gramPanchayat),
-      ...locationDirectory
-        .filter(
-          (l) =>
-            (stateFilter === 'All' || sameText(l.stateName, stateFilter)) &&
-            (districtFilter === 'All' || sameText(l.districtName, districtFilter)) &&
-            (blockFilter === 'All' || sameText(l.blockName, blockFilter)) &&
-            (clusterFilter === 'All' || sameText(l.clusterName, clusterFilter))
-        )
-        .map((l) => l.gramPanchayat),
-    ]);
+    const gpOpts = uniqSorted(
+      [
+        ...byCluster.map((b) => b.gramPanchayat),
+        ...projectLocsForFilter
+          .filter(
+            (l) =>
+              (districtFilter === 'All' || sameText(l.districtName, districtFilter)) &&
+              (blockFilter === 'All' || sameText(l.block, blockFilter)) &&
+              (clusterFilter === 'All' || sameText(l.cluster, clusterFilter))
+          )
+          .map((l) => l.gramPanchayat),
+        ...scopedLocDir
+          .filter(
+            (l) =>
+              (stateFilter === 'All' || sameText(l.stateName, stateFilter)) &&
+              (districtFilter === 'All' || sameText(l.districtName, districtFilter)) &&
+              (tehsilFilter === 'All' || sameText(l.tehsilName, tehsilFilter)) &&
+              (blockFilter === 'All' || sameText(l.blockName, blockFilter)) &&
+              (clusterFilter === 'All' || sameText(l.clusterName, clusterFilter))
+          )
+          .map((l) => l.gramPanchayat),
+      ],
+      gramPanchayatFilter
+    );
 
     const byGp =
       gramPanchayatFilter === 'All'
         ? byCluster
         : byCluster.filter((b) => sameText(b.gramPanchayat, gramPanchayatFilter));
 
-    const villageOpts = uniqSorted([
-      ...byGp.map((b) => b.village || b.villageName),
-      ...(stateFilter === 'All' &&
-      districtFilter === 'All' &&
-      tehsilFilter === 'All' &&
-      blockFilter === 'All' &&
-      clusterFilter === 'All' &&
-      gramPanchayatFilter === 'All' &&
-      projectFilter === 'All'
-        ? allVillages
-        : []),
-    ]);
+    const villageOpts = uniqSorted(
+      [
+        ...byGp.map((b) => b.village || b.villageName),
+        ...projectLocsForFilter
+          .filter(
+            (l) =>
+              (districtFilter === 'All' || sameText(l.districtName, districtFilter)) &&
+              (tehsilFilter === 'All' || sameText(l.tehsil, tehsilFilter)) &&
+              (blockFilter === 'All' || sameText(l.block, blockFilter)) &&
+              (clusterFilter === 'All' || sameText(l.cluster, clusterFilter)) &&
+              (gramPanchayatFilter === 'All' || sameText(l.gramPanchayat, gramPanchayatFilter))
+          )
+          .map((l) => l.village),
+        ...scopedLocDir
+          .filter(
+            (l) =>
+              (stateFilter === 'All' || sameText(l.stateName, stateFilter)) &&
+              (districtFilter === 'All' || sameText(l.districtName, districtFilter)) &&
+              (tehsilFilter === 'All' || sameText(l.tehsilName, tehsilFilter)) &&
+              (blockFilter === 'All' || sameText(l.blockName, blockFilter)) &&
+              (clusterFilter === 'All' || sameText(l.clusterName, clusterFilter)) &&
+              (gramPanchayatFilter === 'All' || sameText(l.gramPanchayat, gramPanchayatFilter))
+          )
+          .map((l) => l.villageName),
+        ...(stateFilter === 'All' &&
+        districtFilter === 'All' &&
+        tehsilFilter === 'All' &&
+        blockFilter === 'All' &&
+        clusterFilter === 'All' &&
+        gramPanchayatFilter === 'All' &&
+        projectFilter === 'All'
+          ? allVillages
+          : []),
+      ],
+      villageFilter
+    );
 
-    const categoryOpts = uniqSorted([
-      ...BENEFICIARY_CATEGORIES,
-      ...beneficiaries.map((b) => b.category),
-    ]);
+    const categoryOpts = uniqSorted(
+      [...BENEFICIARY_CATEGORIES, ...beneficiaries.map((b) => b.category)],
+      categoryFilter
+    );
 
     const quickBeneficiaryOpts = byGp
       .filter((b) => villageFilter === 'All' || sameText(b.village || b.villageName, villageFilter))
@@ -652,6 +749,8 @@ export default function BeneficiaryMaster({
     };
   }, [
     beneficiaries,
+    scopedProjects,
+    scopedProjectLocations,
     locationDirectory,
     allVillages,
     projectFilter,
@@ -662,6 +761,7 @@ export default function BeneficiaryMaster({
     clusterFilter,
     gramPanchayatFilter,
     villageFilter,
+    categoryFilter,
   ]);
 
   const activeDropdownFilterCount = useMemo(() => {
@@ -1697,6 +1797,13 @@ export default function BeneficiaryMaster({
                       value={projectFilter}
                       onChange={(e) => {
                         setProjectFilter(e.target.value);
+                        setStateFilter('All');
+                        setDistrictFilter('All');
+                        setTehsilFilter('All');
+                        setBlockFilter('All');
+                        setClusterFilter('All');
+                        setGramPanchayatFilter('All');
+                        setVillageFilter('All');
                         setSelectedBeneficiaryId('All');
                       }}
                       className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${

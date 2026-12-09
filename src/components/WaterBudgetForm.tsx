@@ -25,6 +25,7 @@ import {
   EMPTY_PROJECT_GEO,
   ProjectGeoSelection,
   MONTH_OPTIONS,
+  useGeoSelectionResolver,
 } from './FormFieldControls';
 import {
   Droplets,
@@ -325,6 +326,7 @@ export default function WaterBudgetForm({
   onClearExternalEdit,
 }: WaterBudgetFormProps) {
   const { allVillages } = usePortalConfig();
+  const resolveGeoSelection = useGeoSelectionResolver();
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
   const [village, setVillage] = useState<VillageType>('');
   const [budgetYear, setBudgetYear] = useState<string>('');
@@ -591,7 +593,7 @@ export default function WaterBudgetForm({
     setIsEditing(true);
     setEditId(rec.id);
     onShowEntryForm?.();
-    setProjectGeo({
+    const resolvedGeo = resolveGeoSelection({
       organizationId: rec.organizationId || '',
       organizationName: rec.organizationName || '',
       projectId: rec.projectId || '',
@@ -603,7 +605,8 @@ export default function WaterBudgetForm({
       clusterName: rec.clusterName || '',
       villageName: rec.village || '',
     });
-    setVillage(rec.village);
+    setProjectGeo(resolvedGeo);
+    setVillage((resolvedGeo.villageName || rec.village) as VillageType);
     const matchedMonth =
       rec.month ||
       MONTH_OPTIONS.find((m) => (rec.monthYear || '').toLowerCase().includes(m.toLowerCase().slice(0, 3))) ||
@@ -1089,7 +1092,9 @@ export default function WaterBudgetForm({
             value={projectGeo}
             onChange={(next) => {
               setProjectGeo(next);
-              if (next.villageName) setVillage(next.villageName as VillageType);
+              if (next.villageName !== projectGeo.villageName || next.villageName) {
+                setVillage(next.villageName as VillageType);
+              }
             }}
             showVillage
           />
@@ -1109,7 +1114,18 @@ export default function WaterBudgetForm({
               fieldKey="village_name"
               label="गाँव का नाम (Village)"
               value={village}
-              onChange={(v) => setVillage(v as VillageType)}
+              onChange={(v) => {
+                setVillage(v as VillageType);
+                setProjectGeo((prev) =>
+                  resolveGeoSelection({
+                    organizationId: prev.organizationId,
+                    organizationName: prev.organizationName,
+                    projectId: prev.projectId,
+                    projectName: prev.projectName,
+                    villageName: v,
+                  })
+                );
+              }}
               defaultOptions={allVillages}
               required
             />

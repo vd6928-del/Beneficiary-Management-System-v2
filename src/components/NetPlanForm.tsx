@@ -26,6 +26,7 @@ import {
   EMPTY_PROJECT_GEO,
   ProjectGeoSelection,
   deriveYearMonthFromDate,
+  useGeoSelectionResolver,
 } from './FormFieldControls';
 import {
   AlertCircle,
@@ -243,6 +244,7 @@ export default function NetPlanForm({
   onClearExternalEdit,
 }: NetPlanFormProps) {
   const { allVillages, getOptions } = usePortalConfig();
+  const resolveGeoSelection = useGeoSelectionResolver();
   const seasonOptions = useMemo(() => getOptions('netplan_season', SEASON_OPTIONS), [getOptions]);
   const irrigationOptions = useMemo(() => getOptions('netplan_irrigation', IRRIGATION_OPTIONS), [getOptions]);
   const slopeOptions = useMemo(() => getOptions('netplan_slope', SLOPE_OPTIONS), [getOptions]);
@@ -350,8 +352,22 @@ export default function NetPlanForm({
   const handleBeneficiaryAutofill = (b: Beneficiary) => {
     setFarmerName(b.name);
     setUniqueId(b.uniqueId);
-    if (b.village) {
-      setVillage(b.village);
+    const resolvedGeo = resolveGeoSelection({
+      organizationId: b.organizationId || projectGeo.organizationId,
+      organizationName: b.organizationName || projectGeo.organizationName,
+      projectId: b.projectId || projectGeo.projectId,
+      projectName: b.projectName || projectGeo.projectName,
+      stateName: b.stateName || '',
+      districtName: b.districtName || '',
+      tehsilName: b.tehsilName || '',
+      blockName: b.blockName || '',
+      clusterName: b.clusterName || b.cluster || '',
+      gramPanchayat: b.gramPanchayat || '',
+      villageName: b.village || b.villageName || '',
+    });
+    setProjectGeo(resolvedGeo);
+    if (resolvedGeo.villageName || b.village) {
+      setVillage((resolvedGeo.villageName || b.village) as VillageType);
     }
     setNetPlanData((prev) => ({
       ...prev,
@@ -575,7 +591,7 @@ export default function NetPlanForm({
     setFormError(null);
     setActivePage(1);
     onShowEntryForm?.();
-    setProjectGeo({
+    const resolvedGeo = resolveGeoSelection({
       organizationId: record.organizationId || '',
       organizationName: record.organizationName || '',
       projectId: record.projectId || '',
@@ -587,7 +603,8 @@ export default function NetPlanForm({
       clusterName: record.clusterName || '',
       villageName: record.village || '',
     });
-    setVillage(record.village || '');
+    setProjectGeo(resolvedGeo);
+    setVillage(resolvedGeo.villageName || record.village || '');
     setFarmerName(record.farmerName || '');
     setUniqueId(record.uniqueId || '');
     setKhasraNo(record.khasraNo || '');
@@ -853,8 +870,11 @@ export default function NetPlanForm({
               <ProjectGeoLinkSelector
                 value={projectGeo}
                 onChange={(next) => {
+                  const prevGeo = projectGeo;
                   setProjectGeo(next);
-                  if (next.villageName) setVillage(next.villageName as VillageType);
+                  if (next.villageName !== prevGeo.villageName || next.villageName) {
+                    setVillage(next.villageName as VillageType);
+                  }
                 }}
                 showVillage
               />

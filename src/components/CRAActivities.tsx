@@ -14,6 +14,7 @@ import {
   ManagedDropdown,
   ProjectGeoLinkSelector,
   ProjectGeoSelection,
+  useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
@@ -91,6 +92,7 @@ export default function CRAActivities({
   onClearExternalEdit,
 }: CRAActivitiesProps) {
   const { allVillages, allClusters } = usePortalConfig();
+  const resolveGeoSelection = useGeoSelectionResolver();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -126,8 +128,12 @@ export default function CRAActivities({
 
   const handleProjectGeoChange = (next: ProjectGeoSelection) => {
     setProjectGeo(next);
-    if (next.clusterName) setCluster(next.clusterName);
-    if (next.villageName) setVillage(next.villageName);
+    if (next.clusterName !== projectGeo.clusterName || next.clusterName) {
+      setCluster(next.clusterName);
+    }
+    if (next.villageName !== projectGeo.villageName || next.villageName) {
+      setVillage(next.villageName);
+    }
   };
 
   const handleAutofill = (b: Beneficiary) => {
@@ -135,22 +141,23 @@ export default function CRAActivities({
     setNameOfFarmer(b.name);
     setFatherHusbandName(b.fatherHusbandName);
     setGender(b.gender);
-    setVillage(b.village);
-    if (b.cluster) setCluster(b.cluster);
-    if (b.projectId || b.organizationId || b.stateName || b.districtName) {
-      setProjectGeo((prev) => ({
-        ...prev,
-        organizationId: b.organizationId || prev.organizationId,
-        organizationName: b.organizationName || prev.organizationName,
-        projectId: b.projectId || prev.projectId,
-        projectName: b.projectName || prev.projectName,
-        stateName: b.stateName || prev.stateName,
-        districtName: b.districtName || prev.districtName,
-        tehsilName: b.tehsilName || prev.tehsilName,
-        blockName: b.blockName || prev.blockName,
-        clusterName: b.clusterName || b.cluster || prev.clusterName,
-        villageName: b.village || prev.villageName,
-      }));
+    const resolvedGeo = resolveGeoSelection({
+      organizationId: b.organizationId || projectGeo.organizationId,
+      organizationName: b.organizationName || projectGeo.organizationName,
+      projectId: b.projectId || projectGeo.projectId,
+      projectName: b.projectName || projectGeo.projectName,
+      stateName: b.stateName || '',
+      districtName: b.districtName || '',
+      tehsilName: b.tehsilName || '',
+      blockName: b.blockName || '',
+      clusterName: b.clusterName || b.cluster || '',
+      gramPanchayat: b.gramPanchayat || '',
+      villageName: b.village || b.villageName || '',
+    });
+    setProjectGeo(resolvedGeo);
+    setVillage(resolvedGeo.villageName || b.village);
+    if (resolvedGeo.clusterName || b.cluster) {
+      setCluster(resolvedGeo.clusterName || b.cluster);
     }
     setFormError(null);
   };
@@ -166,8 +173,21 @@ export default function CRAActivities({
     setIsEditing(true);
     setEditId(act.id);
     setFormError(null);
-    setCluster(act.cluster);
-    setVillage(act.village);
+    const resolvedGeo = resolveGeoSelection({
+      organizationId: act.organizationId || '',
+      organizationName: act.organizationName || '',
+      projectId: act.projectId || '',
+      projectName: act.projectName || '',
+      stateName: act.stateName || '',
+      districtName: act.districtName || '',
+      tehsilName: act.tehsilName || '',
+      blockName: act.blockName || '',
+      clusterName: act.clusterName || act.cluster || '',
+      villageName: act.village || '',
+    });
+    setProjectGeo(resolvedGeo);
+    setCluster(resolvedGeo.clusterName || act.cluster);
+    setVillage(resolvedGeo.villageName || act.village);
     setUniqueId(act.uniqueId);
     setNameOfFarmer(act.nameOfFarmer);
     setFatherHusbandName(act.fatherHusbandName);
@@ -186,18 +206,6 @@ export default function CRAActivities({
     setUnit3Name(act.unit3Name || '');
     setUnit3Value(act.unit3Value !== undefined ? act.unit3Value : '');
     setRemark(act.remark || '');
-    setProjectGeo({
-      organizationId: act.organizationId || '',
-      organizationName: act.organizationName || '',
-      projectId: act.projectId || '',
-      projectName: act.projectName || '',
-      stateName: act.stateName || '',
-      districtName: act.districtName || '',
-      tehsilName: act.tehsilName || '',
-      blockName: act.blockName || '',
-      clusterName: act.clusterName || act.cluster || '',
-      villageName: act.village || '',
-    });
     onShowEntryForm?.();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };

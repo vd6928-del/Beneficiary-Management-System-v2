@@ -15,6 +15,7 @@ import {
   ProjectGeoLinkSelector,
   ProjectGeoSelection,
   YEAR_OPTIONS,
+  useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
@@ -121,6 +122,7 @@ export default function Convergence({
   onClearExternalEdit,
 }: ConvergenceProps) {
   const { allVillages, allClusters } = usePortalConfig();
+  const resolveGeoSelection = useGeoSelectionResolver();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -196,8 +198,12 @@ export default function Convergence({
 
   const handleProjectGeoChange = (next: ProjectGeoSelection) => {
     setProjectGeo(next);
-    if (next.clusterName) setCluster(next.clusterName);
-    if (next.villageName) setVillage(next.villageName);
+    if (next.clusterName !== projectGeo.clusterName || next.clusterName) {
+      setCluster(next.clusterName);
+    }
+    if (next.villageName !== projectGeo.villageName || next.villageName) {
+      setVillage(next.villageName);
+    }
   };
 
   const handleAutofill = (b: Beneficiary) => {
@@ -205,23 +211,24 @@ export default function Convergence({
     setNameOfBeneficiary(b.name);
     setFatherHusbandName(b.fatherHusbandName);
     setGender(b.gender);
-    setVillage(b.village);
-    if (b.cluster) setCluster(b.cluster);
     setSamagraId(b.samagraId || b.uniqueId);
-    if (b.projectId || b.organizationId || b.stateName || b.districtName) {
-      setProjectGeo((prev) => ({
-        ...prev,
-        organizationId: b.organizationId || prev.organizationId,
-        organizationName: b.organizationName || prev.organizationName,
-        projectId: b.projectId || prev.projectId,
-        projectName: b.projectName || prev.projectName,
-        stateName: b.stateName || prev.stateName,
-        districtName: b.districtName || prev.districtName,
-        tehsilName: b.tehsilName || prev.tehsilName,
-        blockName: b.blockName || prev.blockName,
-        clusterName: b.clusterName || b.cluster || prev.clusterName,
-        villageName: b.village || prev.villageName,
-      }));
+    const resolvedGeo = resolveGeoSelection({
+      organizationId: b.organizationId || projectGeo.organizationId,
+      organizationName: b.organizationName || projectGeo.organizationName,
+      projectId: b.projectId || projectGeo.projectId,
+      projectName: b.projectName || projectGeo.projectName,
+      stateName: b.stateName || '',
+      districtName: b.districtName || '',
+      tehsilName: b.tehsilName || '',
+      blockName: b.blockName || '',
+      clusterName: b.clusterName || b.cluster || '',
+      gramPanchayat: b.gramPanchayat || '',
+      villageName: b.village || b.villageName || '',
+    });
+    setProjectGeo(resolvedGeo);
+    setVillage(resolvedGeo.villageName || b.village);
+    if (resolvedGeo.clusterName || b.cluster) {
+      setCluster(resolvedGeo.clusterName || b.cluster);
     }
     setFormError(null);
   };
@@ -238,8 +245,21 @@ export default function Convergence({
     setIsEditing(true);
     setEditId(c.id);
     setFormError(null);
-    setCluster(c.cluster);
-    setVillage(c.village);
+    const resolvedGeo = resolveGeoSelection({
+      organizationId: c.organizationId || '',
+      organizationName: c.organizationName || '',
+      projectId: c.projectId || '',
+      projectName: c.projectName || '',
+      stateName: c.stateName || '',
+      districtName: c.districtName || '',
+      tehsilName: c.tehsilName || '',
+      blockName: c.blockName || '',
+      clusterName: c.clusterName || c.cluster || '',
+      villageName: c.village || '',
+    });
+    setProjectGeo(resolvedGeo);
+    setCluster(resolvedGeo.clusterName || c.cluster);
+    setVillage(resolvedGeo.villageName || c.village);
     setSamagraId(c.samagraId);
     setNameOfBeneficiary(c.nameOfBeneficiary);
     setFatherHusbandName(c.fatherHusbandName);
@@ -289,19 +309,6 @@ export default function Convergence({
     setHasPhoto(c.evidencePhoto === 'Yes');
     setHasProceedings(c.evidenceProceedings === 'Yes');
     setHasLetter(c.evidenceLetter === 'Yes');
-
-    setProjectGeo({
-      organizationId: c.organizationId || '',
-      organizationName: c.organizationName || '',
-      projectId: c.projectId || '',
-      projectName: c.projectName || '',
-      stateName: c.stateName || '',
-      districtName: c.districtName || '',
-      tehsilName: c.tehsilName || '',
-      blockName: c.blockName || '',
-      clusterName: c.clusterName || c.cluster || '',
-      villageName: c.village || '',
-    });
 
     onShowEntryForm?.();
     window.scrollTo({ top: 0, behavior: 'smooth' });
