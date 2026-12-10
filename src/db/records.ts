@@ -112,6 +112,8 @@ export function subscribeAllModuleDataForUser(
 
   let settled = false;
   let initialNotified = false;
+  let inFlight = false;
+  let consecutiveBgFailures = 0;
 
   const markInitialComplete = () => {
     if (!initialNotified && !settled) {
@@ -120,13 +122,24 @@ export function subscribeAllModuleDataForUser(
     }
   };
 
-  const refresh = async () => {
+  const refresh = async (source: 'initial' | 'topic' | 'interval' | 'resume') => {
+    if (settled || inFlight) return;
+    if (
+      source === 'interval' &&
+      ((typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false))
+    ) {
+      return;
+    }
+
+    inFlight = true;
     try {
       const payload = await getAllModuleDataForUser(user, {
         excludeModules: options.excludeModules,
       });
       if (settled) return;
 
+      consecutiveBgFailures = 0;
       for (const mod of targetModules) {
         const modErr = payload._errors?.[mod];
         if (modErr) {
@@ -141,25 +154,53 @@ export function subscribeAllModuleDataForUser(
       markInitialComplete();
     } catch (err) {
       if (settled) return;
-      for (const mod of targetModules) {
-        options.onError?.(mod, err);
+      consecutiveBgFailures += 1;
+      const shouldReport =
+        !initialNotified || source === 'topic' || consecutiveBgFailures >= 2;
+      if (shouldReport) {
+        for (const mod of targetModules) {
+          options.onError?.(mod, err);
+        }
       }
       markInitialComplete();
+    } finally {
+      inFlight = false;
     }
   };
 
-  void refresh();
+  void refresh('initial');
   const unsubTopic = subscribePortalTopic('records', () => {
-    void refresh();
+    void refresh('topic');
   });
   const timer = setInterval(() => {
-    void refresh();
+    void refresh('interval');
   }, 30000);
+
+  const onOnlineOrVisible = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (consecutiveBgFailures > 0) {
+      void refresh('resume');
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', onOnlineOrVisible);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onOnlineOrVisible);
+  }
 
   return () => {
     settled = true;
     unsubTopic();
     clearInterval(timer);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', onOnlineOrVisible);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onOnlineOrVisible);
+    }
   };
 }
 

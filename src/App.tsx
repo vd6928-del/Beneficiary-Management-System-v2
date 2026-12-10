@@ -633,7 +633,9 @@ export default function App() {
     setDataError(null);
     setModuleErrors({});
 
+    let lastLoggedBatchErrMsg = '';
     const handleModuleUpdate = (mod: ModuleKey, records: any[]) => {
+      lastLoggedBatchErrMsg = '';
       setModuleErrors((prev) => {
         if (!prev[mod]) return prev;
         const copy = { ...prev };
@@ -688,7 +690,6 @@ export default function App() {
       }
     };
 
-    let lastLoggedBatchErrMsg = '';
     const unsubModules = subscribeAllModuleDataForUser(
       profile,
       handleModuleUpdate,
@@ -702,11 +703,20 @@ export default function App() {
             err,
             'Unable to sync records from Cloud Database right now. Please retry.'
           );
+          const rawMsg = err instanceof Error ? err.message : String(err || '');
           const isPermissionDenied =
             String((err as any)?.code || '').includes('permission-denied') ||
             msg.toLowerCase().includes('permission denied');
+          const isTransientNetworkErr =
+            rawMsg.includes('Failed to fetch') ||
+            rawMsg.includes('Unable to reach the backend API');
           if (isPermissionDenied) {
             console.warn(`Access notice for ${mod}:`, msg);
+          } else if (isTransientNetworkErr) {
+            if (msg !== lastLoggedBatchErrMsg) {
+              lastLoggedBatchErrMsg = msg;
+              console.warn(`Cloud Database sync temporarily interrupted (${mod}):`, msg);
+            }
           } else if (msg !== lastLoggedBatchErrMsg) {
             lastLoggedBatchErrMsg = msg;
             console.error(`Live Cloud Database sync failed (${mod}):`, err);
