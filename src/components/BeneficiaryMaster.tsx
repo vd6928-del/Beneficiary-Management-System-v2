@@ -1015,9 +1015,9 @@ export default function BeneficiaryMaster({
           ref={formCardRef}
           className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6"
         >
-          <div className="flex flex-wrap items-start justify-between gap-3 -mx-6 -mt-6 px-6 py-4 rounded-t-2xl mb-5 bg-[#8FBC8F] border-b border-[#7aa87a]">
+          <div className="flex flex-wrap items-start justify-between gap-3 -mx-6 -mt-6 px-6 py-4 rounded-t-2xl mb-5 bg-[#D1E5FE] border-b border-[#b2d1f7]">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-white/85 flex items-center justify-center text-emerald-800 shrink-0 shadow-xs">
+              <div className="w-10 h-10 rounded-xl bg-white/90 flex items-center justify-center text-blue-700 shrink-0 shadow-xs">
                 <UserPlus className="w-5 h-5" />
               </div>
               <div>

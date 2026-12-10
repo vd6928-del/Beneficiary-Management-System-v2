@@ -811,7 +811,7 @@ export function ProjectGeoLinkSelector({
         <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-center gap-2">
           <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
           <span>
-            Location Directory abhi khali hai. Pehle <strong>Location Directory</strong> tab mein sabhi 7 mandatory fields (State se Village tak) save karein, tabhi sabhi dropdowns yahan automatically populate honge.
+            The Location Directory is currently empty. Please save all mandatory fields in the <strong>Location Directory</strong> tab first, so that all dropdowns here populate automatically.
           </span>
         </div>
       )}
