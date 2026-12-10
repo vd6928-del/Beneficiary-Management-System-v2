@@ -16,6 +16,10 @@ import {
   type FormSelectionKey,
   type GeoProjectFilters,
 } from '../utils/analytics';
+import {
+  normalizeLinkedCategory,
+  normalizeLinkedGender,
+} from '../lib/landRecordsRules';
 import RecordDetailModal from './RecordDetailModal';
 import {
   ArrowDown,
@@ -721,6 +725,91 @@ export default function AllFormsTableView({
           })),
         };
 
+      case 'landRecords': {
+        const beneficiaryLookup = new Map<string, (typeof filtered.beneficiaries)[number]>();
+        for (const b of filtered.beneficiaries || []) {
+          const key = (b.uniqueId || '').trim().toLowerCase();
+          if (key && !beneficiaryLookup.has(key)) {
+            beneficiaryLookup.set(key, b);
+          }
+        }
+        const enrichedLandRows = (filtered.landRecords || []).map((l) => {
+          const matched = l.uniqueId
+            ? beneficiaryLookup.get(l.uniqueId.trim().toLowerCase())
+            : undefined;
+          const resolvedFarmerName = l.farmerName || matched?.name || '';
+          const resolvedFatherHusbandName =
+            l.fatherHusbandName || matched?.fatherHusbandName || '';
+          const resolvedGender = normalizeLinkedGender(l.gender || matched?.gender || '');
+          const resolvedCategory = normalizeLinkedCategory(l.category || matched?.category || '');
+          return {
+            ...l,
+            farmerName: resolvedFarmerName,
+            fatherHusbandName: resolvedFatherHusbandName,
+            gender: resolvedGender,
+            category: resolvedCategory,
+          };
+        });
+
+        return {
+          formTitle: 'Baseline & Household Data: Land Records Detail',
+          openTabId: 'landRecords',
+          exportFileName: 'Table_Land_Records_Detail',
+          columns: [
+            { key: 'khasraNumber', label: 'Khasra / Survey No.' },
+            { key: 'uniqueId', label: 'Unique ID' },
+            { key: 'farmerName', label: 'Beneficiary Name' },
+            { key: 'fatherHusbandName', label: 'Father / Husband Name' },
+            { key: 'gender', label: 'Gender' },
+            { key: 'category', label: 'Category' },
+            { key: 'organizationName', label: 'Organization' },
+            { key: 'projectName', label: 'Project' },
+            { key: 'districtName', label: 'District' },
+            { key: 'blockName', label: 'Block' },
+            { key: 'village', label: 'Village' },
+            { key: 'ownershipType', label: 'Ownership' },
+            { key: 'landType', label: 'Land Type' },
+            { key: 'totalLandHoldingHa', label: 'Holding (ha)', align: 'right', numeric: true, sumSuffix: ' ha' },
+            { key: 'cultivableAreaHa', label: 'Cultivable (ha)', align: 'right', numeric: true, sumSuffix: ' ha' },
+            { key: 'netSownAreaHa', label: 'Net Sown (ha)', align: 'right', numeric: true, sumSuffix: ' ha' },
+            { key: 'kharifSummary', label: 'Kharif (Sown / Fallow)' },
+            { key: 'rabiSummary', label: 'Rabi (Sown / Fallow)' },
+            { key: 'zayadSummary', label: 'Zayad (Sown / Fallow)' },
+            { key: 'irrigationStatus', label: 'Irrigation Status' },
+            { key: 'soilTypes', label: 'Soil Types' },
+            { key: 'existingTreesCount', label: 'Trees', align: 'right', numeric: true },
+          ],
+          rows: enrichedLandRows.map((l) => ({
+            _rawRecord: l,
+            _tabId: 'landRecords',
+            _title: `Land Record — Khasra ${l.khasraNumber || '—'} (${l.village})`,
+            _subtitle: [l.farmerName, l.ownershipType, l.projectName].filter(Boolean).join(' · '),
+            khasraNumber: l.khasraNumber || '—',
+            uniqueId: l.uniqueId || '—',
+            farmerName: l.farmerName || '—',
+            fatherHusbandName: l.fatherHusbandName || '—',
+            gender: l.gender || '—',
+            category: l.category || '—',
+            organizationName: l.organizationName || '—',
+            projectName: l.projectName || '—',
+            districtName: l.districtName || '—',
+            blockName: l.blockName || '—',
+            village: l.village,
+            ownershipType: l.ownershipType,
+            landType: l.landType,
+            totalLandHoldingHa: toNum(l.totalLandHoldingHa),
+            cultivableAreaHa: toNum(l.cultivableAreaHa),
+            netSownAreaHa: toNum(l.netSownAreaHa),
+            kharifSummary: `${toNum(l.kharifSownAreaHa)} / ${toNum(l.kharifFallowLandHa)} ha`,
+            rabiSummary: `${toNum(l.rabiSownAreaHa)} / ${toNum(l.rabiFallowLandHa)} ha`,
+            zayadSummary: `${toNum(l.zayadSownAreaHa)} / ${toNum(l.zayadFallowLandHa)} ha`,
+            irrigationStatus: l.irrigationStatus,
+            soilTypes: (l.soilTypes || []).join(', ') || '—',
+            existingTreesCount: toNum(l.existingTreesCount),
+          })),
+        };
+      }
+
       default: {
         // Temporary / Custom form selected
         if (selectedCustomForm) {
@@ -1005,6 +1094,22 @@ export default function AllFormsTableView({
             amountRs: 0,
             date: c.entryDate || formatDateShort(c.createdAt),
           })),
+          ...(filtered.landRecords || []).map((l) => ({
+            _rawRecord: l,
+            _tabId: 'landRecords',
+            _title: `Land Records Detail — Khasra ${l.khasraNumber || '—'}`,
+            _subtitle: `${l.village} · ${l.ownershipType}`,
+            formName: 'Land Records Detail',
+            village: l.village,
+            district: l.districtName || '—',
+            state: l.stateName || '—',
+            entityName: l.farmerName || `Khasra ${l.khasraNumber || '—'}`,
+            detail: `${l.ownershipType} · ${l.landType} · ${l.irrigationStatus}`,
+            keyMetric: `Cultivable ${toNum(l.cultivableAreaHa).toFixed(2)} ha · Net Sown ${toNum(l.netSownAreaHa).toFixed(2)} ha`,
+            areaHa: toNum(l.cultivableAreaHa),
+            amountRs: 0,
+            date: l.entryDate || formatDateShort(l.createdAt),
+          })),
         ];
 
         return {
@@ -1136,9 +1241,12 @@ export default function AllFormsTableView({
               <option value="all">
                 All Forms Combined ({analytics.totals.totalFormEntries} entries)
               </option>
-              <optgroup label="Master Directory">
+              <optgroup label="Baseline &amp; Household Data">
                 <option value="beneficiaries">
-                  Master Beneficiary Catalog ({filtered.beneficiaries.length})
+                  Beneficiary Register ({filtered.beneficiaries.length})
+                </option>
+                <option value="landRecords">
+                  Land Records Detail ({(filtered.landRecords || []).length})
                 </option>
               </optgroup>
               <optgroup label="Pre-defined Forms (1–13)">

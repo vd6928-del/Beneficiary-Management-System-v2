@@ -817,37 +817,35 @@ export function ProjectGeoLinkSelector({
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {orderedOrganizations.length > 0 && (
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
-              <Building2 className="w-3 h-3 text-slate-500" />
-              Organization
-              {isOrgScopedWorkspace && (
-                <span className="ml-1 text-[10px] font-medium text-indigo-600">
-                  (Workspace Locked)
-                </span>
-              )}
-            </label>
-            <select
-              value={effectiveOrgId}
-              disabled={orgLockActive}
-              onChange={(e) => handleFieldChange('organizationId', e.target.value)}
-              className={selectClass}
-            >
-              {!orgLockActive && (
-                <option value="">-- Select Organization --</option>
-              )}
-              {(orgLockActive && lockedTargetOrg
-                ? [lockedTargetOrg]
-                : orderedOrganizations
-              ).map((org) => (
-                <option key={org.id} value={org.id}>
-                  {org.name} ({org.code})
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        <div>
+          <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
+            <Building2 className="w-3 h-3 text-slate-500" />
+            Organization
+            {isOrgScopedWorkspace && (
+              <span className="ml-1 text-[10px] font-medium text-indigo-600">
+                (Workspace Locked)
+              </span>
+            )}
+          </label>
+          <select
+            value={effectiveOrgId}
+            disabled={orgLockActive}
+            onChange={(e) => handleFieldChange('organizationId', e.target.value)}
+            className={selectClass}
+          >
+            {!orgLockActive && (
+              <option value="">-- Select Organization --</option>
+            )}
+            {(orgLockActive && lockedTargetOrg
+              ? [lockedTargetOrg]
+              : orderedOrganizations
+            ).map((org) => (
+              <option key={org.id} value={org.id}>
+                {org.name} {org.code ? `(${org.code})` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
 
         <div>
           <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">

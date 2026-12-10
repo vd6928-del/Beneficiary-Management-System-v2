@@ -18,7 +18,6 @@ import {
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
-import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
   AlertCircle,
   Check,
@@ -98,8 +97,6 @@ const DEFAULT_SCHEMES = [
 ];
 
 const DROPDOWN_MANAGER_FIELDS = [
-  { fieldKey: 'village_name', label: 'Village' },
-  { fieldKey: 'cluster_name', label: 'Cluster' },
   { fieldKey: 'convergence_dept', label: 'Department' },
   { fieldKey: 'convergence_theme', label: 'Theme' },
   { fieldKey: 'convergence_work_type', label: 'Type of Work' },
@@ -121,7 +118,6 @@ export default function Convergence({
   externalEditRecord,
   onClearExternalEdit,
 }: ConvergenceProps) {
-  const { allVillages, allClusters } = usePortalConfig();
   const resolveGeoSelection = useGeoSelectionResolver();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -198,12 +194,8 @@ export default function Convergence({
 
   const handleProjectGeoChange = (next: ProjectGeoSelection) => {
     setProjectGeo(next);
-    if (next.clusterName !== projectGeo.clusterName || next.clusterName) {
-      setCluster(next.clusterName);
-    }
-    if (next.villageName !== projectGeo.villageName || next.villageName) {
-      setVillage(next.villageName);
-    }
+    setCluster(next.clusterName || '');
+    setVillage(next.villageName || '');
   };
 
   const handleAutofill = (b: Beneficiary) => {
@@ -514,7 +506,11 @@ export default function Convergence({
             </div>
           )}
 
-          <ProjectGeoLinkSelector value={projectGeo} onChange={handleProjectGeoChange} />
+          <ProjectGeoLinkSelector
+            value={projectGeo}
+            onChange={handleProjectGeoChange}
+            requiredFields={{ villageName: true }}
+          />
 
           <BeneficiarySearchSelect
             beneficiaries={beneficiaries}
@@ -523,6 +519,7 @@ export default function Convergence({
             selectedName={nameOfBeneficiary}
             onClear={clearSelectedBeneficiary}
             label="Select Beneficiary strictly from Beneficiary Master"
+            geoFilter={projectGeo}
             required
           />
 
@@ -612,26 +609,7 @@ export default function Convergence({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <ManagedDropdown
-                  fieldKey="village_name"
-                  label="Village"
-                  value={village}
-                  onChange={setVillage}
-                  defaultOptions={allVillages}
-                  required
-                  accentRingClass="focus:ring-orange-500"
-                />
-                <ManagedDropdown
-                  fieldKey="cluster_name"
-                  label="Cluster"
-                  value={cluster}
-                  onChange={setCluster}
-                  defaultOptions={allClusters}
-                  placeholder="Select Cluster"
-                  accentRingClass="focus:ring-orange-500"
-                />
-              </div>
+
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>

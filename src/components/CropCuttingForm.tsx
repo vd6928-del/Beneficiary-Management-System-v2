@@ -552,6 +552,7 @@ export default function CropCuttingForm({
       allowedVillages,
       fallbackDropdowns,
       lockedFields,
+      allowParentReconcile: true,
     });
     applyGeoState({
       ...resolved,

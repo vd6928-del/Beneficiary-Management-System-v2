@@ -17,7 +17,6 @@ import {
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
-import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
   AlertCircle,
   Check,
@@ -60,8 +59,6 @@ const DEFAULT_NUTRITION_ACTIVITIES = [
 ];
 
 const DROPDOWN_MANAGER_FIELDS = [
-  { fieldKey: 'village_name', label: 'Village' },
-  { fieldKey: 'cluster_name', label: 'Cluster' },
   { fieldKey: 'season', label: 'Season' },
   { fieldKey: 'nutrition_theme', label: 'Theme' },
   { fieldKey: 'nutrition_activity', label: 'Activity Name' },
@@ -80,7 +77,6 @@ export default function HealthNutrition({
   externalEditRecord,
   onClearExternalEdit,
 }: HealthNutritionProps) {
-  const { allVillages, allClusters } = usePortalConfig();
   const resolveGeoSelection = useGeoSelectionResolver();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -111,12 +107,8 @@ export default function HealthNutrition({
 
   const handleProjectGeoChange = (next: ProjectGeoSelection) => {
     setProjectGeo(next);
-    if (next.clusterName !== projectGeo.clusterName || next.clusterName) {
-      setCluster(next.clusterName);
-    }
-    if (next.villageName !== projectGeo.villageName || next.villageName) {
-      setVillage(next.villageName);
-    }
+    setCluster(next.clusterName || '');
+    setVillage(next.villageName || '');
   };
 
   const handleAutofill = (b: Beneficiary) => {
@@ -330,7 +322,11 @@ export default function HealthNutrition({
             </div>
           )}
 
-          <ProjectGeoLinkSelector value={projectGeo} onChange={handleProjectGeoChange} />
+          <ProjectGeoLinkSelector
+            value={projectGeo}
+            onChange={handleProjectGeoChange}
+            requiredFields={{ villageName: true }}
+          />
 
           <BeneficiarySearchSelect
             beneficiaries={beneficiaries}
@@ -338,6 +334,7 @@ export default function HealthNutrition({
             selectedUniqueId={uniqueId}
             selectedName={nameOfFarmer}
             onClear={clearSelectedBeneficiary}
+            geoFilter={projectGeo}
             required
           />
 
@@ -396,27 +393,7 @@ export default function HealthNutrition({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <ManagedDropdown
-                fieldKey="village_name"
-                label="Village"
-                value={village}
-                onChange={setVillage}
-                defaultOptions={allVillages}
-                required
-                accentRingClass="focus:ring-rose-500"
-              />
 
-              <ManagedDropdown
-                fieldKey="cluster_name"
-                label="Cluster"
-                value={cluster}
-                onChange={setCluster}
-                defaultOptions={allClusters}
-                placeholder="Select Cluster"
-                accentRingClass="focus:ring-rose-500"
-              />
-            </div>
 
             <DatePeriodPicker
               year={year}

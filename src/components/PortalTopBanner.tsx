@@ -269,6 +269,7 @@ export default function PortalTopBanner({
     // 2. Live records across all forms
     const allRecordArrays: Array<Record<string, any>[]> = [
       domainData.beneficiaries,
+      domainData.landRecords || [],
       domainData.activities,
       domainData.trainings,
       domainData.nutritionLogs,

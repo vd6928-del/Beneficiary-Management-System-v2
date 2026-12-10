@@ -35,6 +35,7 @@ export interface AssignableFormOption {
 
 export const ASSIGNABLE_FORMS: readonly AssignableFormOption[] = [
   { key: 'directory', label: 'Beneficiary Register (Master Directory)', shortLabel: 'Beneficiary Register', categoryId: 'master_governance' },
+  { key: 'landRecords', label: 'Land Records Detail', shortLabel: 'Land Records Detail', categoryId: 'master_governance' },
   { key: 'locationDirectory', label: 'Location Directory', shortLabel: 'Location Directory', categoryId: 'master_governance' },
   { key: 'cra', label: 'Form 1: CRA Activities', shortLabel: 'Form 1: CRA', categoryId: 'sustainable_agriculture' },
   { key: 'trainings', label: 'Form 2: Trainings & Meetings', shortLabel: 'Form 2: Trainings', categoryId: 'trainings_capacity_building' },
@@ -54,6 +55,7 @@ export const ASSIGNABLE_FORMS: readonly AssignableFormOption[] = [
 
 export const MODULE_TO_FORM_KEY: Record<string, string> = {
   beneficiaries: 'directory',
+  landRecords: 'landRecords',
   activities: 'cra',
   trainings: 'trainings',
   nutritionLogs: 'nutrition',

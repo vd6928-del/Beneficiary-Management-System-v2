@@ -16,6 +16,7 @@ import type { DbUser } from './users';
 
 const ALL_MODULES: ModuleKey[] = [
   'beneficiaries',
+  'landRecords',
   'activities',
   'trainings',
   'nutritionLogs',

@@ -15,13 +15,10 @@ import {
   type WaterStructureRow,
 } from '../types';
 import { generateId } from '../utils';
-import { usePortalConfig } from '../contexts/PortalConfigContext';
 import RecordDetailModal from './RecordDetailModal';
 import {
   ProjectGeoLinkSelector,
   DatePeriodPicker,
-  ManagedDropdown,
-  DropdownManagerButton,
   EMPTY_PROJECT_GEO,
   ProjectGeoSelection,
   MONTH_OPTIONS,
@@ -325,7 +322,6 @@ export default function WaterBudgetForm({
   externalEditRecord,
   onClearExternalEdit,
 }: WaterBudgetFormProps) {
-  const { allVillages } = usePortalConfig();
   const resolveGeoSelection = useGeoSelectionResolver();
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
   const [village, setVillage] = useState<VillageType>('');
@@ -1056,10 +1052,6 @@ export default function WaterBudgetForm({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <DropdownManagerButton
-              formTitle="Form 9: Water Budget"
-              fields={[{ fieldKey: 'village_name', label: 'Villages' }]}
-            />
             <button
               type="button"
               onClick={resetForm}
@@ -1092,11 +1084,10 @@ export default function WaterBudgetForm({
             value={projectGeo}
             onChange={(next) => {
               setProjectGeo(next);
-              if (next.villageName !== projectGeo.villageName || next.villageName) {
-                setVillage(next.villageName as VillageType);
-              }
+              setVillage((next.villageName || '') as VillageType);
             }}
             showVillage
+            requiredFields={{ villageName: true }}
           />
 
           <DatePeriodPicker
@@ -1109,27 +1100,7 @@ export default function WaterBudgetForm({
             dateLabel="Survey / Entry Date"
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <ManagedDropdown
-              fieldKey="village_name"
-              label="गाँव का नाम (Village)"
-              value={village}
-              onChange={(v) => {
-                setVillage(v as VillageType);
-                setProjectGeo((prev) =>
-                  resolveGeoSelection({
-                    organizationId: prev.organizationId,
-                    organizationName: prev.organizationName,
-                    projectId: prev.projectId,
-                    projectName: prev.projectName,
-                    villageName: v,
-                  })
-                );
-              }}
-              defaultOptions={allVillages}
-              required
-            />
-
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 1. गाँव का क्षेत्रफल (हेक्टेयर) <span className="text-rose-500">*</span>

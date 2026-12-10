@@ -37,8 +37,9 @@ function formatLabel(key: string): string {
     nameOfFarmer: 'Farmer Name',
     nameOfParticipant: 'Participant Name',
     nameOfBeneficiary: 'Beneficiary Name',
-    farmerName: 'Farmer Name',
+    farmerName: 'Beneficiary / Farmer Name',
     fatherHusbandName: 'Father / Husband Name',
+    gender: 'Gender',
     organizationName: 'Organization',
     projectName: 'Project Name',
     nameOfProject: 'Project Name',
@@ -92,6 +93,32 @@ function formatLabel(key: string): string {
     avgDemoProductivityKgHa: 'Avg Demo Productivity (kg/ha)',
     avgControlProductivityKgHa: 'Avg Control Productivity (kg/ha)',
     productivityGainPct: 'Demo vs Control Gain (%)',
+    ownershipType: 'Ownership Type',
+    khasraNumber: 'Khasra / Survey Number',
+    landType: 'Land Type',
+    soilTypes: 'Soil Type(s)',
+    totalLandHoldingHa: 'Total Land Holding (ha)',
+    cultivableAreaHa: 'Cultivable Area (ha)',
+    netSownAreaHa: 'Net Sown Area (ha)',
+    kharifSownAreaHa: 'Kharif Sown Area (ha)',
+    kharifFallowLandHa: 'Kharif Fallow Land (ha)',
+    rabiSownAreaHa: 'Rabi Sown Area (ha)',
+    rabiFallowLandHa: 'Rabi Fallow Land (ha)',
+    zayadSownAreaHa: 'Zayad Sown Area (ha)',
+    zayadFallowLandHa: 'Zayad Fallow Land (ha)',
+    irrigationSources: 'Irrigation Source(s)',
+    irrigationStatus: 'Irrigation Status',
+    majorKharifCrops: 'Major Kharif Crops',
+    majorRabiCrops: 'Major Rabi Crops',
+    horticulturePlantationAreaHa: 'Horticulture / Plantation Area (ha)',
+    majorZayadiCrops: 'Major Zayadi Crops',
+    microIrrigationSystems: 'Micro-Irrigation System(s)',
+    landSlope: 'Land Slope / Topography',
+    forestRevenueLandType: 'Forest / Revenue Land Type',
+    existingTreesCount: 'Existing Fruit / Timber Trees',
+    fodderPastureAreaHa: 'Fodder / Pasture Area (ha)',
+    organicFarmingAreaHa: 'Organic / Natural Farming Area (ha)',
+    gpsCoordinates: 'GPS Coordinates (Lat / Long)',
     createdByEmail: 'Recorded By',
     createdAt: 'Created At',
   };
@@ -109,7 +136,11 @@ function formatValue(val: unknown): string {
     return Number.isFinite(val) ? val.toLocaleString('en-IN', { maximumFractionDigits: 4 }) : '—';
   }
   if (Array.isArray(val)) {
-    return val.length === 0 ? '—' : `${val.length} items`;
+    if (val.length === 0) return '—';
+    if (val.every((item) => typeof item === 'string' || typeof item === 'number')) {
+      return val.join(', ');
+    }
+    return `${val.length} items`;
   }
   if (typeof val === 'object') {
     return JSON.stringify(val);
@@ -135,7 +166,10 @@ export default function RecordDetailModal({
       val !== undefined &&
       val !== null &&
       val !== '' &&
-      typeof val !== 'object'
+      (typeof val !== 'object' ||
+        (Array.isArray(val) &&
+          val.length > 0 &&
+          val.every((item) => typeof item === 'string' || typeof item === 'number')))
   );
 
   return (

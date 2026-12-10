@@ -5,7 +5,20 @@
 
 import React, { useMemo, useState } from 'react';
 import { Beneficiary } from '../types';
+import { sameGeo } from '../lib/geoHierarchy';
 import { AlertCircle, CheckCircle2, Search, UserCheck, X } from 'lucide-react';
+
+interface BeneficiaryGeoFilter {
+  organizationId?: string;
+  projectId?: string;
+  stateName?: string;
+  districtName?: string;
+  tehsilName?: string;
+  blockName?: string;
+  clusterName?: string;
+  gramPanchayat?: string;
+  villageName?: string;
+}
 
 interface BeneficiarySearchSelectProps {
   beneficiaries: Beneficiary[];
@@ -13,6 +26,7 @@ interface BeneficiarySearchSelectProps {
   selectedUniqueId?: string;
   selectedName?: string;
   onClear?: () => void;
+  geoFilter?: BeneficiaryGeoFilter;
   label?: string;
   required?: boolean;
 }
@@ -23,6 +37,7 @@ export default function BeneficiarySearchSelect({
   selectedUniqueId,
   selectedName,
   onClear,
+  geoFilter,
   label = 'Select Farmer / Beneficiary from Beneficiary Master',
   required = true,
 }: BeneficiarySearchSelectProps) {
@@ -47,22 +62,58 @@ export default function BeneficiarySearchSelect({
     return null;
   }, [beneficiaries, selectedUniqueId, selectedName]);
 
+  const geoScopedBeneficiaries = useMemo(() => {
+    if (!geoFilter) return beneficiaries;
+    return beneficiaries.filter((b) => {
+      if (geoFilter.organizationId && b.organizationId && b.organizationId !== geoFilter.organizationId) {
+        return false;
+      }
+      if (geoFilter.projectId && b.projectId && b.projectId !== geoFilter.projectId) {
+        return false;
+      }
+      if (geoFilter.stateName && b.stateName && !sameGeo(b.stateName, geoFilter.stateName)) {
+        return false;
+      }
+      if (geoFilter.districtName && b.districtName && !sameGeo(b.districtName, geoFilter.districtName)) {
+        return false;
+      }
+      if (geoFilter.tehsilName && b.tehsilName && !sameGeo(b.tehsilName, geoFilter.tehsilName)) {
+        return false;
+      }
+      if (geoFilter.blockName && b.blockName && !sameGeo(b.blockName, geoFilter.blockName)) {
+        return false;
+      }
+      const bCluster = b.clusterName || b.cluster;
+      if (geoFilter.clusterName && bCluster && !sameGeo(bCluster, geoFilter.clusterName)) {
+        return false;
+      }
+      if (geoFilter.gramPanchayat && b.gramPanchayat && !sameGeo(b.gramPanchayat, geoFilter.gramPanchayat)) {
+        return false;
+      }
+      if (geoFilter.villageName && !sameGeo(b.village || b.villageName, geoFilter.villageName)) {
+        return false;
+      }
+      return true;
+    });
+  }, [beneficiaries, geoFilter]);
+
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     const list = !q
-      ? beneficiaries
-      : beneficiaries.filter(
+      ? geoScopedBeneficiaries
+      : geoScopedBeneficiaries.filter(
           (b) =>
             b.name.toLowerCase().includes(q) ||
             b.uniqueId.toLowerCase().includes(q) ||
             (b.fatherHusbandName && b.fatherHusbandName.toLowerCase().includes(q)) ||
+            (b.category && b.category.toLowerCase().includes(q)) ||
             (b.mobileNo && b.mobileNo.includes(q)) ||
             (b.aadhaarNo && b.aadhaarNo.toLowerCase().includes(q)) ||
             (b.samagraId && b.samagraId.toLowerCase().includes(q)) ||
             b.village.toLowerCase().includes(q)
         );
     return list.slice(0, 25);
-  }, [beneficiaries, searchTerm]);
+  }, [geoScopedBeneficiaries, searchTerm]);
 
   const hasSelection = Boolean(selectedBeneficiary || (selectedUniqueId && selectedName));
 
@@ -76,7 +127,7 @@ export default function BeneficiarySearchSelect({
           </span>
         </label>
         <span className="text-[10px] font-semibold text-emerald-700 bg-white px-2 py-0.5 rounded border border-emerald-200">
-          Master Catalog Only ({beneficiaries.length})
+          Master Catalog Only ({geoScopedBeneficiaries.length})
         </span>
       </div>
 
@@ -102,7 +153,14 @@ export default function BeneficiarySearchSelect({
                 <span className="font-semibold text-slate-700">
                   {selectedBeneficiary.village}
                 </span>{' '}
-                · {selectedBeneficiary.gender}
+                · Gender:{' '}
+                <span className="font-semibold text-slate-700">
+                  {selectedBeneficiary.gender || 'N/A'}
+                </span>{' '}
+                · Category:{' '}
+                <span className="font-semibold text-slate-700">
+                  {selectedBeneficiary.category || 'Not Set in Register'}
+                </span>
               </p>
             )}
           </div>
@@ -181,6 +239,7 @@ export default function BeneficiarySearchSelect({
                   <div className="text-[11px] text-gray-500 mt-0.5 truncate">
                     Father/Husband: {b.fatherHusbandName || 'N/A'} · Village:{' '}
                     <span className="text-emerald-700 font-medium">{b.village}</span>
+                    {b.category ? ` · ${b.category}` : ''}
                     {b.mobileNo ? ` · ${b.mobileNo}` : ''}
                   </div>
                 </div>

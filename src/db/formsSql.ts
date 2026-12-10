@@ -4,8 +4,12 @@
  */
 
 import crypto from 'crypto';
-import { desc, eq, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { sqlDb } from './sqlPool.ts';
+import {
+  normalizeLinkedCategory,
+  normalizeLinkedGender,
+} from '../lib/landRecordsRules.ts';
 import {
   beneficiaries,
   convergences,
@@ -15,6 +19,7 @@ import {
   dugwellLogs,
   ffsLogs,
   healthNutrition,
+  landRecords,
   netPlans,
   rainfallLogs,
   sprinklers,
@@ -46,6 +51,7 @@ import type { ModuleKey } from '../types.ts';
 export type FormModuleKey = Exclude<ModuleKey, 'beneficiaries'>;
 
 export const FORM_MODULE_TABLES = {
+  landRecords: landRecords,
   activities: craActivities,
   trainings: trainingsMeetings,
   nutritionLogs: healthNutrition,
@@ -63,6 +69,7 @@ export const FORM_MODULE_TABLES = {
 
 export const ALL_MODULE_KEYS: ModuleKey[] = [
   'beneficiaries',
+  'landRecords',
   'activities',
   'trainings',
   'nutritionLogs',
@@ -162,6 +169,23 @@ function sanitizeJsonObject(input: unknown, fallback: Record<string, unknown> = 
   } catch {
     return fallback;
   }
+}
+
+function sanitizeStringArray(input: unknown, maxItems = 60, maxLen = 120): string[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of input) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().slice(0, maxLen);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= maxItems) break;
+  }
+  return out;
 }
 
 function isManagerOrAbove(actor: BackendActor): boolean {
@@ -742,6 +766,88 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         cropCuttingData: sanitizeJsonObject(body.cropCuttingData, { rows: [] }),
       };
     }
+
+    case 'landRecords': {
+      const totalLandHoldingHa = Math.max(0, Number(asNumber(body.totalLandHoldingHa).toFixed(4)));
+      const cultivableAreaHa = Math.max(0, Number(asNumber(body.cultivableAreaHa).toFixed(4)));
+      const netSownAreaHa = Math.max(0, Number(asNumber(body.netSownAreaHa).toFixed(4)));
+      const kharifSownAreaHa = Math.max(0, Number(asNumber(body.kharifSownAreaHa).toFixed(4)));
+      const kharifFallowLandHa = Math.max(0, Number(asNumber(body.kharifFallowLandHa).toFixed(4)));
+      const rabiSownAreaHa = Math.max(0, Number(asNumber(body.rabiSownAreaHa).toFixed(4)));
+      const rabiFallowLandHa = Math.max(0, Number(asNumber(body.rabiFallowLandHa).toFixed(4)));
+      const zayadSownAreaHa = Math.max(0, Number(asNumber(body.zayadSownAreaHa).toFixed(4)));
+      const zayadFallowLandHa = Math.max(0, Number(asNumber(body.zayadFallowLandHa).toFixed(4)));
+
+      if (kharifSownAreaHa + kharifFallowLandHa - cultivableAreaHa > 1e-6) {
+        throw new HttpStatusError(
+          400,
+          'Validation failed: Kharif Sown Area + Kharif Fallow Land cannot exceed Cultivable Area.'
+        );
+      }
+      if (rabiSownAreaHa + rabiFallowLandHa - cultivableAreaHa > 1e-6) {
+        throw new HttpStatusError(
+          400,
+          'Validation failed: Rabi Sown Area + Rabi Fallow Land cannot exceed Cultivable Area.'
+        );
+      }
+      if (zayadSownAreaHa + zayadFallowLandHa - cultivableAreaHa > 1e-6) {
+        throw new HttpStatusError(
+          400,
+          'Validation failed: Zayad Sown Area + Zayad Fallow Land cannot exceed Cultivable Area.'
+        );
+      }
+
+      const ownershipType = asString(body.ownershipType, 'Self-owned Land', 80) || 'Self-owned Land';
+      const landType = asString(body.landType, 'Irrigated', 80) || 'Irrigated';
+      const irrigationStatus =
+        asString(body.irrigationStatus, 'Fully Irrigated', 80) || 'Fully Irrigated';
+      const landSlope = asString(body.landSlope, 'Flat', 80) || 'Flat';
+      const forestRevenueLandType =
+        asString(body.forestRevenueLandType, 'Private Revenue Land', 80) || 'Private Revenue Land';
+
+      const cleanGender = normalizeLinkedGender(asString(body.gender, '', 40));
+      const cleanCategory = normalizeLinkedCategory(asString(body.category, '', 120));
+
+      return {
+        village: asString(body.village, '', 120),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        cluster: asString(body.cluster, '', 120),
+        farmerName: asString(body.farmerName, '', 160),
+        uniqueId: asString(body.uniqueId, '', 120),
+        fatherHusbandName: asString(body.fatherHusbandName, '', 160),
+        gender: cleanGender,
+        category: cleanCategory,
+        ownershipType,
+        khasraNumber: asString(body.khasraNumber, '', 120),
+        landType,
+        soilTypes: sanitizeStringArray(body.soilTypes),
+        totalLandHoldingHa,
+        cultivableAreaHa,
+        netSownAreaHa,
+        kharifSownAreaHa,
+        kharifFallowLandHa,
+        rabiSownAreaHa,
+        rabiFallowLandHa,
+        zayadSownAreaHa,
+        zayadFallowLandHa,
+        irrigationSources: sanitizeStringArray(body.irrigationSources),
+        irrigationStatus,
+        majorKharifCrops: sanitizeStringArray(body.majorKharifCrops),
+        majorRabiCrops: sanitizeStringArray(body.majorRabiCrops),
+        horticulturePlantationAreaHa: Math.max(
+          0,
+          Number(asNumber(body.horticulturePlantationAreaHa).toFixed(4))
+        ),
+        majorZayadiCrops: sanitizeStringArray(body.majorZayadiCrops),
+        microIrrigationSystems: sanitizeStringArray(body.microIrrigationSystems),
+        landSlope,
+        forestRevenueLandType,
+        existingTreesCount: Math.max(0, asInt(body.existingTreesCount)),
+        fodderPastureAreaHa: Math.max(0, Number(asNumber(body.fodderPastureAreaHa).toFixed(4))),
+        organicFarmingAreaHa: Math.max(0, Number(asNumber(body.organicFarmingAreaHa).toFixed(4))),
+        gpsCoordinates: asString(body.gpsCoordinates, '', 120),
+      };
+    }
   }
 }
 
@@ -775,6 +881,7 @@ export async function listAllModulesForActorSql(
   const excluded = new Set<ModuleKey>(excludeModules);
   const result: Record<ModuleKey, any[]> = {
     beneficiaries: [],
+    landRecords: [],
     activities: [],
     trainings: [],
     nutritionLogs: [],
@@ -872,17 +979,61 @@ export async function createModuleRecordSql(
     );
   }
 
+  let resolvedBody = body;
+  if (module === 'landRecords') {
+    resolvedBody = await enrichLandRecordPayloadWithBeneficiary(actor, body);
+  }
+
   const table = FORM_MODULE_TABLES[module] as any;
   const cleanId =
-    asString(body.id, '', 128).replace(/[^a-zA-Z0-9_-]/g, '_') || crypto.randomUUID();
+    asString(resolvedBody.id, '', 128).replace(/[^a-zA-Z0-9_-]/g, '_') || crypto.randomUUID();
   const values = {
     id: cleanId,
-    ...buildAuditGeoCreateColumns(actor, body, village),
-    ...buildFormMutableColumns(module, { ...body, village }),
+    ...buildAuditGeoCreateColumns(actor, resolvedBody, village),
+    ...buildFormMutableColumns(module, { ...resolvedBody, village }),
   };
 
   const insertedRows = (await sqlDb.insert(table).values(values).returning()) as Record<string, any>[];
   return serializeFormRow(insertedRows[0]);
+}
+
+async function enrichLandRecordPayloadWithBeneficiary(
+  actor: BackendActor,
+  body: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const uniqueId = asString(body.uniqueId, '', 120);
+  if (!uniqueId) return body;
+
+  const ownerFilter =
+    actor.role === 'admin' && actor.ownerUid === actor.uid
+      ? or(eq(beneficiaries.ownerUid, actor.ownerUid), isNull(beneficiaries.ownerUid))
+      : eq(beneficiaries.ownerUid, actor.ownerUid);
+
+  const matchedRows = await sqlDb
+    .select({
+      name: beneficiaries.name,
+      fatherHusbandName: beneficiaries.fatherHusbandName,
+      gender: beneficiaries.gender,
+      category: beneficiaries.category,
+    })
+    .from(beneficiaries)
+    .where(and(ownerFilter, eq(beneficiaries.uniqueId, uniqueId)))
+    .limit(1);
+
+  const master = matchedRows[0];
+  if (!master) return body;
+
+  return {
+    ...body,
+    farmerName: asString(body.farmerName, '', 160) || master.name || '',
+    fatherHusbandName: asString(body.fatherHusbandName, '', 160) || master.fatherHusbandName || '',
+    gender:
+      normalizeLinkedGender(master.gender) ||
+      normalizeLinkedGender(asString(body.gender, '', 40)),
+    category:
+      normalizeLinkedCategory(master.category) ||
+      normalizeLinkedCategory(asString(body.category, '', 120)),
+  };
 }
 
 export async function updateModuleRecordSql(
@@ -994,9 +1145,14 @@ export async function updateModuleRecordSql(
     );
   }
 
+  const resolvedBody =
+    module === 'landRecords'
+      ? await enrichLandRecordPayloadWithBeneficiary(actor, safeBody)
+      : safeBody;
+
   const updateSet = {
-    ...buildFormMutableColumns(module, safeBody),
-    ...buildAuditGeoUpdateColumns(existing, safeBody, targetVillage),
+    ...buildFormMutableColumns(module, resolvedBody),
+    ...buildAuditGeoUpdateColumns(existing, resolvedBody, targetVillage),
     ownerUid: existing.ownerUid || actor.ownerUid,
   };
 

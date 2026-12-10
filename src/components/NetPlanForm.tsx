@@ -755,7 +755,6 @@ export default function NetPlanForm({
             <DropdownManagerButton
               formTitle="Form 10: भूमि नियोजन पत्रिका (Net Plan)"
               fields={[
-                { fieldKey: 'village_name', label: 'Villages' },
                 { fieldKey: 'netplan_season', label: 'Seasons (मौसम)' },
                 { fieldKey: 'netplan_irrigation', label: 'Irrigation Types' },
                 { fieldKey: 'netplan_slope', label: 'Slope % (ढलान)' },
@@ -870,13 +869,11 @@ export default function NetPlanForm({
               <ProjectGeoLinkSelector
                 value={projectGeo}
                 onChange={(next) => {
-                  const prevGeo = projectGeo;
                   setProjectGeo(next);
-                  if (next.villageName !== prevGeo.villageName || next.villageName) {
-                    setVillage(next.villageName as VillageType);
-                  }
+                  setVillage((next.villageName || '') as VillageType);
                 }}
                 showVillage
+                requiredFields={{ villageName: true }}
               />
 
               {/* Strict Selection from Beneficiary Master */}
@@ -886,6 +883,7 @@ export default function NetPlanForm({
                 selectedUniqueId={uniqueId}
                 selectedName={farmerName}
                 onClear={handleClearBeneficiary}
+                geoFilter={projectGeo}
                 label="पंजीकृत कृषक चयन (Required: Strictly from Beneficiary Master)"
                 required
               />
@@ -916,16 +914,7 @@ export default function NetPlanForm({
                   <span className="text-[11px] text-slate-500">सभी क्षेत्रफल हेक्टेयर (Ha) में दर्ज करें</span>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <ManagedDropdown
-                    fieldKey="village_name"
-                    label="गाँव का नाम (Village)"
-                    value={village}
-                    onChange={(v) => setVillage(v as VillageType)}
-                    defaultOptions={allVillages}
-                    required
-                  />
-
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       कृषक का नाम <span className="text-rose-500">*</span>

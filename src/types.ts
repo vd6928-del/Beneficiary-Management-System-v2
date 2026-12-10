@@ -38,6 +38,7 @@ export const VILLAGES: string[] = [
 
 export type ModuleKey =
   | 'beneficiaries'
+  | 'landRecords'
   | 'activities'
   | 'trainings'
   | 'nutritionLogs'
@@ -957,5 +958,40 @@ export interface Form13CropCuttingRecord extends RecordAuditGeoMetadata {
   cropCuttingData: CropCuttingSheetData;
 }
 
-
-
+export interface LandRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village: VillageType;
+  gramPanchayat?: string;
+  cluster?: string;
+  farmerName?: string;
+  uniqueId?: string;
+  fatherHusbandName?: string;
+  gender?: 'Male' | 'Female' | 'Other' | '';
+  category?: string;
+  ownershipType: string;
+  khasraNumber: string;
+  landType: string;
+  soilTypes: string[];
+  totalLandHoldingHa: number;
+  cultivableAreaHa: number;
+  netSownAreaHa: number;
+  kharifSownAreaHa: number;
+  kharifFallowLandHa: number;
+  rabiSownAreaHa: number;
+  rabiFallowLandHa: number;
+  zayadSownAreaHa: number;
+  zayadFallowLandHa: number;
+  irrigationSources: string[];
+  irrigationStatus: string;
+  majorKharifCrops: string[];
+  majorRabiCrops: string[];
+  horticulturePlantationAreaHa: number;
+  majorZayadiCrops: string[];
+  microIrrigationSystems: string[];
+  landSlope: string;
+  forestRevenueLandType: string;
+  existingTreesCount: number;
+  fodderPastureAreaHa: number;
+  organicFarmingAreaHa: number;
+  gpsCoordinates: string;
+}

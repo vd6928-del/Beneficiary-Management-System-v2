@@ -17,7 +17,6 @@ import {
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
-import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
   AlertCircle,
   BookOpen,
@@ -79,9 +78,6 @@ const DEFAULT_FFS_TOPICS = [
 ];
 
 const DROPDOWN_MANAGER_FIELDS = [
-  { fieldKey: 'village_name', label: 'Village' },
-  { fieldKey: 'cluster_name', label: 'Cluster' },
-  { fieldKey: 'gram_panchayat', label: 'Gram Panchayat' },
   { fieldKey: 'season', label: 'Season' },
   { fieldKey: 'ffs_theme', label: 'Theme' },
   { fieldKey: 'ffs_activity', label: 'Activity Name' },
@@ -102,7 +98,6 @@ export default function FarmerFieldSchool({
   externalEditRecord,
   onClearExternalEdit,
 }: FarmerFieldSchoolProps) {
-  const { allVillages, allClusters, allGramPanchayats } = usePortalConfig();
   const resolveGeoSelection = useGeoSelectionResolver();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -142,24 +137,12 @@ export default function FarmerFieldSchool({
 
   const handleProjectGeoChange = (next: ProjectGeoSelection) => {
     setProjectGeo(next);
-    if (next.projectName !== projectGeo.projectName || next.projectName) {
-      setNameOfProject(next.projectName);
-    }
-    if (next.districtName !== projectGeo.districtName || next.districtName) {
-      setDist(next.districtName);
-    }
-    if (next.blockName !== projectGeo.blockName || next.blockName) {
-      setBlock(next.blockName);
-    }
-    if (next.clusterName !== projectGeo.clusterName || next.clusterName) {
-      setCluster(next.clusterName);
-    }
-    if (next.gramPanchayat !== projectGeo.gramPanchayat || next.gramPanchayat) {
-      setGramPanchayat(next.gramPanchayat);
-    }
-    if (next.villageName !== projectGeo.villageName || next.villageName) {
-      setVillage(next.villageName);
-    }
+    setNameOfProject(next.projectName || '');
+    setDist(next.districtName || '');
+    setBlock(next.blockName || '');
+    setCluster(next.clusterName || '');
+    setGramPanchayat(next.gramPanchayat || '');
+    setVillage(next.villageName || '');
   };
 
   const handleAutofill = (b: Beneficiary) => {
@@ -411,7 +394,11 @@ export default function FarmerFieldSchool({
             </div>
           )}
 
-          <ProjectGeoLinkSelector value={projectGeo} onChange={handleProjectGeoChange} />
+          <ProjectGeoLinkSelector
+            value={projectGeo}
+            onChange={handleProjectGeoChange}
+            requiredFields={{ villageName: true }}
+          />
 
           <BeneficiarySearchSelect
             beneficiaries={beneficiaries}
@@ -419,6 +406,7 @@ export default function FarmerFieldSchool({
             selectedUniqueId={uniqueId}
             selectedName={nameOfFarmer}
             onClear={clearSelectedBeneficiary}
+            geoFilter={projectGeo}
             required
           />
 
@@ -488,35 +476,7 @@ export default function FarmerFieldSchool({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <ManagedDropdown
-                fieldKey="village_name"
-                label="Village"
-                value={village}
-                onChange={setVillage}
-                defaultOptions={allVillages}
-                required
-                accentRingClass="focus:ring-emerald-500"
-              />
-              <ManagedDropdown
-                fieldKey="cluster_name"
-                label="Cluster"
-                value={cluster}
-                onChange={setCluster}
-                defaultOptions={allClusters}
-                placeholder="Select Cluster"
-                accentRingClass="focus:ring-emerald-500"
-              />
-              <ManagedDropdown
-                fieldKey="gram_panchayat"
-                label="Gram Panchayat"
-                value={gramPanchayat}
-                onChange={setGramPanchayat}
-                defaultOptions={allGramPanchayats}
-                placeholder="Select GP"
-                accentRingClass="focus:ring-emerald-500"
-              />
-            </div>
+
 
             <DatePeriodPicker
               year={year}

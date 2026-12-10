@@ -527,6 +527,7 @@ export default function DugwellMonitoringForm({
       allowedVillages,
       fallbackDropdowns,
       lockedFields,
+      allowParentReconcile: true,
     });
     applyGeoState({
       ...resolved,

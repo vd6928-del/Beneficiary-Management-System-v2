@@ -922,6 +922,53 @@ export const cropCuttingLogs = pgTable(
   ]
 );
 
+// Baseline & Household Data: Land Records Detail
+export const landRecords = pgTable(
+  'land_records',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull(),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    cluster: text('cluster').notNull().default(''),
+    farmerName: text('farmer_name').notNull().default(''),
+    uniqueId: text('unique_id').notNull().default(''),
+    fatherHusbandName: text('father_husband_name').notNull().default(''),
+    gender: text('gender').notNull().default(''),
+    category: text('category').notNull().default(''),
+    ownershipType: text('ownership_type').notNull().default('Self-owned Land'),
+    khasraNumber: text('khasra_number').notNull().default(''),
+    landType: text('land_type').notNull().default('Irrigated'),
+    soilTypes: jsonb('soil_types').$type<string[]>().notNull().default([]),
+    totalLandHoldingHa: doublePrecision('total_land_holding_ha').notNull().default(0),
+    cultivableAreaHa: doublePrecision('cultivable_area_ha').notNull().default(0),
+    netSownAreaHa: doublePrecision('net_sown_area_ha').notNull().default(0),
+    kharifSownAreaHa: doublePrecision('kharif_sown_area_ha').notNull().default(0),
+    kharifFallowLandHa: doublePrecision('kharif_fallow_land_ha').notNull().default(0),
+    rabiSownAreaHa: doublePrecision('rabi_sown_area_ha').notNull().default(0),
+    rabiFallowLandHa: doublePrecision('rabi_fallow_land_ha').notNull().default(0),
+    zayadSownAreaHa: doublePrecision('zayad_sown_area_ha').notNull().default(0),
+    zayadFallowLandHa: doublePrecision('zayad_fallow_land_ha').notNull().default(0),
+    irrigationSources: jsonb('irrigation_sources').$type<string[]>().notNull().default([]),
+    irrigationStatus: text('irrigation_status').notNull().default('Fully Irrigated'),
+    majorKharifCrops: jsonb('major_kharif_crops').$type<string[]>().notNull().default([]),
+    majorRabiCrops: jsonb('major_rabi_crops').$type<string[]>().notNull().default([]),
+    horticulturePlantationAreaHa: doublePrecision('horticulture_plantation_area_ha').notNull().default(0),
+    majorZayadiCrops: jsonb('major_zayadi_crops').$type<string[]>().notNull().default([]),
+    microIrrigationSystems: jsonb('micro_irrigation_systems').$type<string[]>().notNull().default([]),
+    landSlope: text('land_slope').notNull().default('Flat'),
+    forestRevenueLandType: text('forest_revenue_land_type').notNull().default('Private Revenue Land'),
+    existingTreesCount: integer('existing_trees_count').notNull().default(0),
+    fodderPastureAreaHa: doublePrecision('fodder_pasture_area_ha').notNull().default(0),
+    organicFarmingAreaHa: doublePrecision('organic_farming_area_ha').notNull().default(0),
+    gpsCoordinates: text('gps_coordinates').notNull().default(''),
+  },
+  (table) => [
+    index('idx_land_records_owner_uid').on(table.ownerUid),
+    index('idx_land_records_project_id').on(table.projectId),
+  ]
+);
+
 export type SqlUserRow = typeof users.$inferSelect;
 export type SqlRoleInvitationRow = typeof roleInvitations.$inferSelect;
 export type SqlOrganizationRow = typeof organizations.$inferSelect;

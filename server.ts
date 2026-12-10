@@ -9,8 +9,8 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import path from 'path';
 import {
   closeDatabasePool,
-  initDatabase,
   isSqlConfigured,
+  isTransientSqlError,
   pool,
 } from './src/db/sqlPool.ts';
 import {
@@ -267,9 +267,16 @@ function handleRouteError(res: Response, error: unknown, fallbackMessage: string
     });
     return;
   }
-  if (code === '28P01' || code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'ETIMEDOUT') {
+  if (
+    code === '28P01' ||
+    code === 'ECONNREFUSED' ||
+    code === 'ENOTFOUND' ||
+    code === 'ETIMEDOUT' ||
+    isTransientSqlError(error)
+  ) {
     res.status(503).json({
-      error: 'Unable to connect to Cloud SQL PostgreSQL. Verify Cloud SQL connection and credentials.',
+      error:
+        'Cloud SQL connection was temporarily interrupted. Please retry in a moment.',
     });
     return;
   }
@@ -1293,10 +1300,6 @@ app.all('/api/*', (_req, res) => {
 });
 
 async function startServer() {
-  if (isSqlConfigured()) {
-    await initDatabase();
-  }
-
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

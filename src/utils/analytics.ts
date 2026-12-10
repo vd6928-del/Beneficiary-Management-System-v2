@@ -19,6 +19,7 @@ import {
   Form11RainfallRecord,
   Form12DugwellRecord,
   Form13CropCuttingRecord,
+  LandRecord,
   LocationDirectoryEntry,
   OrganizationRecord,
   ProjectLocation,
@@ -44,6 +45,7 @@ export const EMPTY_GEO_PROJECT_FILTERS: GeoProjectFilters = {
 export interface AllDomainData {
   organizations?: OrganizationRecord[];
   beneficiaries: Beneficiary[];
+  landRecords?: LandRecord[];
   activities: Form1CRAActivity[];
   trainings: Form2TrainingMeeting[];
   nutritionLogs: Form3HealthNutrition[];
@@ -66,6 +68,7 @@ export interface AllDomainData {
 export type FormSelectionKey =
   | 'all'
   | 'beneficiaries'
+  | 'landRecords'
   | 'activities'
   | 'trainings'
   | 'nutritionLogs'
@@ -85,6 +88,7 @@ export interface FormSummaryItem {
   key: FormSelectionKey;
   tabId:
     | 'directory'
+    | 'landRecords'
     | 'cra'
     | 'trainings'
     | 'nutrition'
@@ -293,6 +297,7 @@ export function buildFilterOptions(
     villageName?: string;
   }> = [
     ...data.beneficiaries,
+    ...(data.landRecords || []),
     ...data.activities,
     ...data.trainings,
     ...data.nutritionLogs,
@@ -509,6 +514,7 @@ function recordMatchesFilters(
 export interface FilteredAnalyticsResult {
   filtered: {
     beneficiaries: Beneficiary[];
+    landRecords: LandRecord[];
     activities: Form1CRAActivity[];
     trainings: Form2TrainingMeeting[];
     nutritionLogs: Form3HealthNutrition[];
@@ -649,6 +655,7 @@ export function computeFilteredAnalytics(
     );
 
   const beneficiaries = filterList(data.beneficiaries);
+  const landRecords = filterList(data.landRecords || []);
   const activities = filterList(data.activities);
   const trainings = filterList(data.trainings);
   const nutritionLogs = filterList(data.nutritionLogs);
@@ -685,6 +692,7 @@ export function computeFilteredAnalytics(
   };
 
   beneficiaries.forEach((b) => registerFarm(b.uniqueId || b.samagraId, b.name, b.village));
+  landRecords.forEach((l) => registerFarm(l.uniqueId || l.khasraNumber, l.farmerName, l.village));
   activities.forEach((a) => registerFarm(a.uniqueId, a.nameOfFarmer, a.village));
   nutritionLogs.forEach((n) => registerFarm(n.uniqueId, n.nameOfFarmer, n.village));
   convergences.forEach((c) => registerFarm(c.samagraId, c.nameOfBeneficiary, c.village));
@@ -712,6 +720,7 @@ export function computeFilteredAnalytics(
   };
 
   const benVillages = countVillages(beneficiaries);
+  const lrVillages = countVillages(landRecords);
   const actVillages = countVillages(activities);
   const trnVillages = countVillages(trainings);
   const nutVillages = countVillages(nutritionLogs);
@@ -820,6 +829,7 @@ export function computeFilteredAnalytics(
   tallyType(cropDemoRecords);
 
   const totalFormEntries =
+    landRecords.length +
     activities.length +
     trainings.length +
     nutritionLogs.length +
@@ -835,6 +845,7 @@ export function computeFilteredAnalytics(
     cropCuttingLogs.length;
 
   const formCounts = [
+    landRecords.length,
     activities.length,
     trainings.length,
     nutritionLogs.length,
@@ -853,6 +864,8 @@ export function computeFilteredAnalytics(
 
   const fmtHa = (n: number) => `${n.toFixed(2)} Ha`;
   const fmtRs = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+  const landCultivableHa = landRecords.reduce((s, r) => s + toNum(r.cultivableAreaHa), 0);
+  const landTotalHoldingHa = landRecords.reduce((s, r) => s + toNum(r.totalLandHoldingHa), 0);
 
   const formSummaries: FormSummaryItem[] = [
     {
@@ -868,6 +881,18 @@ export function computeFilteredAnalytics(
         beneficiaries.filter((b) => b.gender === 'Female').length
       }F`,
       secondaryMetricText: `${beneficiaries.filter((b) => b.headOfHH === 'Yes').length} Household Heads`,
+    },
+    {
+      key: 'landRecords',
+      tabId: 'landRecords',
+      code: 'Baseline',
+      name: 'Land Records Detail',
+      shortName: 'Land Records Detail',
+      count: landRecords.length,
+      villagesCount: lrVillages,
+      primaryMetricLabel: 'Cultivable Area',
+      primaryMetricValue: fmtHa(landCultivableHa),
+      secondaryMetricText: `${fmtHa(landTotalHoldingHa)} total holding · ${landRecords.reduce((s, r) => s + toNum(r.existingTreesCount), 0)} trees`,
     },
     {
       key: 'activities',
@@ -1060,6 +1085,7 @@ export function computeFilteredAnalytics(
   return {
     filtered: {
       beneficiaries,
+      landRecords,
       activities,
       trainings,
       nutritionLogs,
@@ -1076,9 +1102,9 @@ export function computeFilteredAnalytics(
       customForms,
     },
     totals: {
-      predefinedFormCount: 13,
+      predefinedFormCount: 14,
       temporaryFormCount: customForms.length,
-      totalFormsConfigured: 13 + customForms.length,
+      totalFormsConfigured: 14 + customForms.length,
       formsWithEntriesCount,
       totalBeneficiaries: beneficiaries.length,
       totalFormEntries,

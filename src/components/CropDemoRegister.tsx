@@ -10,7 +10,6 @@ import {
   VillageType,
 } from '../types';
 import { generateId } from '../utils';
-import { usePortalConfig } from '../contexts/PortalConfigContext';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
 import {
   ProjectGeoLinkSelector,
@@ -309,7 +308,6 @@ export default function CropDemoRegister({
   externalEditRecord,
   onClearExternalEdit,
 }: CropDemoRegisterProps) {
-  const { allVillages, allClusters, allGramPanchayats } = usePortalConfig();
   const resolveGeoSelection = useGeoSelectionResolver();
   const [form, setForm] = useState<FormState>(INITIAL_FORM_STATE);
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
@@ -550,12 +548,8 @@ export default function CropDemoRegister({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.nameOfProject.trim()) {
-      setFormError('Name of Project is required. Please select or enter a Project in Section 1.');
-      setActiveSection('project');
-      return;
-    }
-    if (!form.village) {
+    const resolvedVillage = projectGeo.villageName || form.village;
+    if (!resolvedVillage) {
       setFormError('Village is required. Please select a Village in Section 1.');
       setActiveSection('project');
       return;
@@ -578,13 +572,14 @@ export default function CropDemoRegister({
     setFormError(null);
 
     const toYesNo = (v: YesNo | ''): YesNo => (v === 'Yes' ? 'Yes' : 'No');
+    const resolvedProjectName = projectGeo.projectName || form.nameOfProject.trim();
 
     const record: Form8CropDemoRecord = {
       id: isEditing && editId ? editId : generateId(),
       organizationId: projectGeo.organizationId || undefined,
       organizationName: projectGeo.organizationName || undefined,
       projectId: projectGeo.projectId || undefined,
-      projectName: projectGeo.projectName || form.nameOfProject.trim(),
+      projectName: resolvedProjectName || undefined,
       stateName: projectGeo.stateName || undefined,
       districtName: projectGeo.districtName || form.dist.trim() || undefined,
       tehsilName: projectGeo.tehsilName || undefined,
@@ -593,12 +588,12 @@ export default function CropDemoRegister({
       month: month || undefined,
       entryDate: form.sowingTransplantingDate || undefined,
       sn: form.sn.trim() || String(records.length + 1),
-      nameOfProject: form.nameOfProject.trim(),
-      dist: form.dist.trim(),
-      block: form.block.trim(),
-      cluster: form.cluster.trim(),
-      gramPanchayat: form.gramPanchayat.trim(),
-      village: form.village,
+      nameOfProject: resolvedProjectName,
+      dist: projectGeo.districtName || form.dist.trim(),
+      block: projectGeo.blockName || form.block.trim(),
+      cluster: projectGeo.clusterName || form.cluster.trim(),
+      gramPanchayat: projectGeo.gramPanchayat || form.gramPanchayat.trim(),
+      village: resolvedVillage,
       theme: form.theme.trim(),
       activityName: form.activityName.trim(),
       year: form.year.trim(),
@@ -917,9 +912,6 @@ export default function CropDemoRegister({
             <DropdownManagerButton
               formTitle="Form 8: Crop Demo Register"
               fields={[
-                { fieldKey: 'village_name', label: 'Villages' },
-                { fieldKey: 'cluster_name', label: 'Clusters' },
-                { fieldKey: 'gram_panchayat', label: 'Gram Panchayats' },
                 { fieldKey: 'season', label: 'Seasons' },
                 { fieldKey: 'crop_demo_theme', label: 'Themes' },
                 { fieldKey: 'crop_demo_activity', label: 'Activities' },
@@ -983,38 +975,19 @@ export default function CropDemoRegister({
               <ProjectGeoLinkSelector
                 value={projectGeo}
                 onChange={(next) => {
-                  const prevGeo = projectGeo;
                   setProjectGeo(next);
                   setForm((prev) => ({
                     ...prev,
-                    nameOfProject:
-                      next.projectName !== prevGeo.projectName || next.projectName
-                        ? next.projectName
-                        : prev.nameOfProject,
-                    dist:
-                      next.districtName !== prevGeo.districtName || next.districtName
-                        ? next.districtName
-                        : prev.dist,
-                    block:
-                      next.blockName !== prevGeo.blockName || next.blockName
-                        ? next.blockName
-                        : prev.block,
-                    cluster:
-                      next.clusterName !== prevGeo.clusterName || next.clusterName
-                        ? next.clusterName
-                        : prev.cluster,
-                    gramPanchayat:
-                      next.gramPanchayat !== prevGeo.gramPanchayat || next.gramPanchayat
-                        ? next.gramPanchayat
-                        : prev.gramPanchayat,
-                    village: (
-                      next.villageName !== prevGeo.villageName || next.villageName
-                        ? next.villageName
-                        : prev.village
-                    ) as VillageType,
+                    nameOfProject: next.projectName || '',
+                    dist: next.districtName || '',
+                    block: next.blockName || '',
+                    cluster: next.clusterName || '',
+                    gramPanchayat: next.gramPanchayat || '',
+                    village: (next.villageName || '') as VillageType,
                   }));
                 }}
                 showVillage
+                requiredFields={{ villageName: true }}
               />
 
               <DatePeriodPicker
@@ -1033,33 +1006,6 @@ export default function CropDemoRegister({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 {renderTextInput('S.N.', 'sn', 'Auto or manual S.N.')}
-                {renderTextInput('Name of Project', 'nameOfProject', 'e.g., CRA Mandla Phase II', true)}
-                {renderTextInput('Dist', 'dist', 'e.g., Mandla')}
-                {renderTextInput('Block', 'block', 'e.g., Ghughri')}
-                <ManagedDropdown
-                  fieldKey="cluster_name"
-                  label="Cluster"
-                  value={form.cluster}
-                  onChange={(v) => setField('cluster', v)}
-                  defaultOptions={allClusters}
-                  placeholder="Select Cluster"
-                />
-                <ManagedDropdown
-                  fieldKey="gram_panchayat"
-                  label="Gram Panchayat"
-                  value={form.gramPanchayat}
-                  onChange={(v) => setField('gramPanchayat', v)}
-                  defaultOptions={allGramPanchayats}
-                  placeholder="Select Gram Panchayat"
-                />
-                <ManagedDropdown
-                  fieldKey="village_name"
-                  label="Village"
-                  value={form.village}
-                  onChange={(v) => setField('village', v as VillageType)}
-                  defaultOptions={allVillages}
-                  required
-                />
                 <ManagedDropdown
                   fieldKey="crop_demo_theme"
                   label="Theme"
@@ -1113,6 +1059,7 @@ export default function CropDemoRegister({
                   selectedUniqueId={selectedMasterUniqueId}
                   selectedName={form.nameOfFarmer}
                   onClear={handleClearFarmer}
+                  geoFilter={projectGeo}
                   label="Select Farmer from Beneficiary Master Directory (Required)"
                   required
                 />

@@ -227,7 +227,7 @@ export default function RainfallLogForm({
   externalEditRecord,
   onClearExternalEdit,
 }: RainfallLogFormProps) {
-  const { allVillages, allClusters, allGramPanchayats, projectLocations } = usePortalConfig();
+  const { allVillages, projectLocations } = usePortalConfig();
   const resolveGeoSelection = useGeoSelectionResolver();
 
   const villageList = useMemo(() => {
@@ -372,8 +372,6 @@ export default function RainfallLogForm({
     } else if (!vNorm) {
       setEditingRecordId(null);
       setVillageCode('');
-      setGramPanchayat('');
-      setCluster('');
       setStationId('');
       setGaugeType('Manual / Ordinary');
       setGpsCoordinates('');
@@ -383,7 +381,6 @@ export default function RainfallLogForm({
       setObserverSignatureDate('');
       setVerifiedByDate('');
       setEntries(createEmptyMonthEntries(dCount));
-      setProjectGeo(EMPTY_PROJECT_GEO);
     } else {
       // Fresh sheet for this village + month; try to pre-fill station metadata from another month of the same village or projectLocations
       setEditingRecordId(null);
@@ -981,9 +978,6 @@ export default function RainfallLogForm({
               <DropdownManagerButton
                 formTitle="Form 11: Daily Rainfall Log Sheet"
                 fields={[
-                  { fieldKey: 'village', label: 'Village Name' },
-                  { fieldKey: 'cluster', label: 'Watershed / Cluster Name' },
-                  { fieldKey: 'gramPanchayat', label: 'Gram Panchayat (GP)' },
                   { fieldKey: 'rainfall_weather_remarks', label: 'Weather Intensity & Field Remarks' },
                 ]}
               />
@@ -1035,38 +1029,23 @@ export default function RainfallLogForm({
             </div>
           )}
 
-          {/* Primary Controls Bar: Village Selector (opens selected village directly), Year, Month, Mode Switcher */}
+          {/* Primary Controls Bar: 9-Level Location Selector (opens selected village directly), Year, Month, Active Sheet */}
           <div className="p-5 bg-slate-50 border-b border-slate-200 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-              {/* Village Dropdown — Selecting a village immediately opens that village's rainfall sheet */}
-              <div className="md:col-span-4">
-                <ManagedDropdown
-                  fieldKey="village"
-                  label="Select Village (Opens Village Sheet)"
-                  value={village}
-                  onChange={(val) => {
-                    setVillage(val);
-                    if (val) {
-                      setProjectGeo((prev) =>
-                        resolveGeoSelection({
-                          organizationId: prev.organizationId,
-                          organizationName: prev.organizationName,
-                          projectId: prev.projectId,
-                          projectName: prev.projectName,
-                          villageName: val,
-                        })
-                      );
-                    }
-                  }}
-                  defaultOptions={villageList}
-                  required
-                  placeholder="-- Select Village --"
-                  accentRingClass="focus:ring-sky-500"
-                />
-              </div>
+            <ProjectGeoLinkSelector
+              value={projectGeo}
+              onChange={(next) => {
+                setProjectGeo(next);
+                setCluster(next.clusterName || '');
+                setGramPanchayat(next.gramPanchayat || '');
+                setVillage(next.villageName || '');
+              }}
+              compact
+              requiredFields={{ villageName: true }}
+            />
 
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
               {/* Year Selector */}
-              <div className="md:col-span-2">
+              <div className="md:col-span-3">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Year <span className="text-red-500">*</span>
                 </label>
@@ -1084,7 +1063,7 @@ export default function RainfallLogForm({
               </div>
 
               {/* Month Selector (active for Daily & Full Month modes) */}
-              <div className="md:col-span-3">
+              <div className="md:col-span-4">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Month {entryMode === 'yearly' && <span className="text-slate-400">(All 12 Shown)</span>}
                 </label>
@@ -1103,7 +1082,7 @@ export default function RainfallLogForm({
               </div>
 
               {/* Active Record Context Indicator */}
-              <div className="md:col-span-3 flex flex-col justify-end">
+              <div className="md:col-span-5 flex flex-col justify-end">
                 <div className="px-3 py-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
@@ -1480,37 +1459,7 @@ export default function RainfallLogForm({
 
                 {showStationDetails && (
                   <div className="p-4 bg-white space-y-4 border-t border-slate-200">
-                    <ProjectGeoLinkSelector
-                      value={projectGeo}
-                      onChange={(next) => {
-                        const prevGeo = projectGeo;
-                        setProjectGeo(next);
-                        if (next.clusterName !== prevGeo.clusterName || next.clusterName) {
-                          setCluster(next.clusterName);
-                        }
-                        if (next.gramPanchayat !== prevGeo.gramPanchayat || next.gramPanchayat) {
-                          setGramPanchayat(next.gramPanchayat);
-                        }
-                        if (next.villageName !== prevGeo.villageName || next.villageName) {
-                          setVillage(next.villageName);
-                        }
-                      }}
-                      compact
-                    />
-
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                      <div>
-                        <ManagedDropdown
-                          fieldKey="gramPanchayat"
-                          label="Gram Panchayat (GP)"
-                          value={gramPanchayat}
-                          onChange={setGramPanchayat}
-                          defaultOptions={allGramPanchayats}
-                          placeholder="-- Select GP --"
-                          accentRingClass="focus:ring-sky-500"
-                        />
-                      </div>
-
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
                           Village Code
@@ -1521,18 +1470,6 @@ export default function RainfallLogForm({
                           onChange={(e) => setVillageCode(e.target.value)}
                           placeholder="e.g. VLG-01"
                           className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
-                        />
-                      </div>
-
-                      <div>
-                        <ManagedDropdown
-                          fieldKey="cluster"
-                          label="Watershed / Cluster Name"
-                          value={cluster}
-                          onChange={setCluster}
-                          defaultOptions={allClusters}
-                          placeholder="-- Select Cluster --"
-                          accentRingClass="focus:ring-sky-500"
                         />
                       </div>
 

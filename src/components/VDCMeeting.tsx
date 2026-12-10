@@ -17,7 +17,6 @@ import {
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
-import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
   AlertCircle,
   Check,
@@ -53,7 +52,6 @@ const DEFAULT_VDC_PLACES = [
 ];
 
 const DROPDOWN_MANAGER_FIELDS = [
-  { fieldKey: 'village_name', label: 'Village' },
   { fieldKey: 'vdc_place', label: 'Place of Meeting' },
 ];
 
@@ -70,7 +68,6 @@ export default function VDCMeeting({
   externalEditRecord,
   onClearExternalEdit,
 }: VDCMeetingProps) {
-  const { allVillages } = usePortalConfig();
   const resolveGeoSelection = useGeoSelectionResolver();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -101,9 +98,7 @@ export default function VDCMeeting({
 
   const handleProjectGeoChange = (next: ProjectGeoSelection) => {
     setProjectGeo(next);
-    if (next.villageName !== projectGeo.villageName || next.villageName) {
-      setVillage(next.villageName);
-    }
+    setVillage(next.villageName || '');
   };
 
   const handleAutofill = (b: Beneficiary) => {
@@ -321,7 +316,11 @@ export default function VDCMeeting({
             </div>
           )}
 
-          <ProjectGeoLinkSelector value={projectGeo} onChange={handleProjectGeoChange} />
+          <ProjectGeoLinkSelector
+            value={projectGeo}
+            onChange={handleProjectGeoChange}
+            requiredFields={{ villageName: true }}
+          />
 
           <BeneficiarySearchSelect
             beneficiaries={beneficiaries}
@@ -330,32 +329,21 @@ export default function VDCMeeting({
             selectedName={nameOfParticipant}
             onClear={clearSelectedBeneficiary}
             label="Select VDC Participant strictly from Beneficiary Master"
+            geoFilter={projectGeo}
             required
           />
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <ManagedDropdown
-                fieldKey="village_name"
-                label="Village"
-                value={village}
-                onChange={setVillage}
-                defaultOptions={allVillages}
-                required
-                accentRingClass="focus:ring-orange-500"
-              />
-
-              <ManagedDropdown
-                fieldKey="vdc_place"
-                label="Place of Meeting"
-                value={placeOfMeeting}
-                onChange={setPlaceOfMeeting}
-                defaultOptions={DEFAULT_VDC_PLACES}
-                required
-                placeholder="Select Venue"
-                accentRingClass="focus:ring-orange-500"
-              />
-            </div>
+            <ManagedDropdown
+              fieldKey="vdc_place"
+              label="Place of Meeting"
+              value={placeOfMeeting}
+              onChange={setPlaceOfMeeting}
+              defaultOptions={DEFAULT_VDC_PLACES}
+              required
+              placeholder="Select Venue"
+              accentRingClass="focus:ring-orange-500"
+            />
 
             <DatePeriodPicker
               year={year}

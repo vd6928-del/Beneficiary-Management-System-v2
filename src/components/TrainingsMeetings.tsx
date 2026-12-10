@@ -17,7 +17,6 @@ import {
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
-import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
   AlertCircle,
   Check,
@@ -63,9 +62,6 @@ const DEFAULT_TRAINING_ACTIVITIES = [
 ];
 
 const DROPDOWN_MANAGER_FIELDS = [
-  { fieldKey: 'village_name', label: 'Village' },
-  { fieldKey: 'cluster_name', label: 'Cluster' },
-  { fieldKey: 'gram_panchayat', label: 'Gram Panchayat' },
   { fieldKey: 'training_theme', label: 'Theme' },
   { fieldKey: 'training_activity', label: 'Activity Name' },
 ];
@@ -83,7 +79,6 @@ export default function TrainingsMeetings({
   externalEditRecord,
   onClearExternalEdit,
 }: TrainingsMeetingsProps) {
-  const { allVillages, allClusters, allGramPanchayats } = usePortalConfig();
   const resolveGeoSelection = useGeoSelectionResolver();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -115,15 +110,9 @@ export default function TrainingsMeetings({
 
   const handleProjectGeoChange = (next: ProjectGeoSelection) => {
     setProjectGeo(next);
-    if (next.clusterName !== projectGeo.clusterName || next.clusterName) {
-      setCluster(next.clusterName);
-    }
-    if (next.gramPanchayat !== projectGeo.gramPanchayat || next.gramPanchayat) {
-      setGramPanchayat(next.gramPanchayat);
-    }
-    if (next.villageName !== projectGeo.villageName || next.villageName) {
-      setVillage(next.villageName);
-    }
+    setCluster(next.clusterName || '');
+    setGramPanchayat(next.gramPanchayat || '');
+    setVillage(next.villageName || '');
   };
 
   const handleAutofill = (b: Beneficiary) => {
@@ -348,7 +337,11 @@ export default function TrainingsMeetings({
             </div>
           )}
 
-          <ProjectGeoLinkSelector value={projectGeo} onChange={handleProjectGeoChange} />
+          <ProjectGeoLinkSelector
+            value={projectGeo}
+            onChange={handleProjectGeoChange}
+            requiredFields={{ villageName: true }}
+          />
 
           <BeneficiarySearchSelect
             beneficiaries={beneficiaries}
@@ -357,6 +350,7 @@ export default function TrainingsMeetings({
             selectedName={nameOfParticipant}
             onClear={clearSelectedBeneficiary}
             label="Select Participant strictly from Beneficiary Master"
+            geoFilter={projectGeo}
             required
           />
 
@@ -428,35 +422,7 @@ export default function TrainingsMeetings({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <ManagedDropdown
-                fieldKey="village_name"
-                label="Village"
-                value={village}
-                onChange={setVillage}
-                defaultOptions={allVillages}
-                required
-                accentRingClass="focus:ring-indigo-500"
-              />
-              <ManagedDropdown
-                fieldKey="cluster_name"
-                label="Cluster"
-                value={cluster}
-                onChange={setCluster}
-                defaultOptions={allClusters}
-                placeholder="Select Cluster"
-                accentRingClass="focus:ring-indigo-500"
-              />
-              <ManagedDropdown
-                fieldKey="gram_panchayat"
-                label="Gram Panchayat"
-                value={gramPanchayat}
-                onChange={setGramPanchayat}
-                defaultOptions={allGramPanchayats}
-                placeholder="Select GP"
-                accentRingClass="focus:ring-indigo-500"
-              />
-            </div>
+
 
             <DatePeriodPicker
               year={year}

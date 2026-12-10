@@ -207,7 +207,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           email: normalizedEmail,
           displayName: user.displayName,
           photoUrl: user.photoURL,
-        });
+        }).catch(() => null);
         const finalProfile = touched || existingProfile;
         if (finalProfile.role === 'admin') {
           void backfillLegacyTenantOwnership(finalProfile);

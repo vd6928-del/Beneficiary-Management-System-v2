@@ -113,7 +113,7 @@ export async function authorizedFetch(
       mergedHeaders.set(key, value);
     }
 
-    const maxAttempts = isIdempotentRead ? 3 : 1;
+    const maxAttempts = isIdempotentRead ? 2 : 1;
     let lastNetworkErr: unknown = null;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -128,14 +128,14 @@ export async function authorizedFetch(
           attempt < maxAttempts &&
           (response.status === 502 || response.status === 503 || response.status === 504)
         ) {
-          await sleepMs(attempt * 450);
+          await sleepMs(600 + Math.floor(Math.random() * 400));
           continue;
         }
         return response;
       } catch (err) {
         lastNetworkErr = err;
         if (attempt < maxAttempts) {
-          await sleepMs(attempt * 450);
+          await sleepMs(600 + Math.floor(Math.random() * 400));
           continue;
         }
       }

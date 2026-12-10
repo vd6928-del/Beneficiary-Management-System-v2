@@ -45,6 +45,7 @@ export default defineConfig({
     'portal_audit_logs',
     'beneficiaries',
     'beneficiary_documents',
+    'land_records',
     'cra_activities',
     'trainings_meetings',
     'health_nutrition',

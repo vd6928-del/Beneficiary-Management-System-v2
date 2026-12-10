@@ -65,10 +65,14 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
   cropCuttingLogs: 'cropCuttingLogs',
   crop_cutting_data: 'cropCuttingLogs',
   form13_crop_cutting: 'cropCuttingLogs',
+  land_records: 'landRecords',
+  landRecords: 'landRecords',
+  land_records_detail: 'landRecords',
 };
 
 export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   beneficiaries: 'Beneficiary Register',
+  landRecords: 'Land Records Detail',
   activities: 'Form 1: CRA Activities',
   trainings: 'Form 2: Trainings & Meetings',
   nutritionLogs: 'Form 3: Health & Nutrition',
@@ -97,6 +101,9 @@ export interface LocalStorageScanResult {
 }
 
 function inferModuleFromRecord(row: Record<string, unknown>): ModuleKey | null {
+  if ('khasraNumber' in row || 'ownershipType' in row) {
+    return 'landRecords';
+  }
   if ('topicOfFFS' in row || 'dateOfFFS' in row || 'totalPresenceIncludingPrevious' in row) {
     return 'ffsLogs';
   }
@@ -257,6 +264,8 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
       return `${village}|${String(row.hydrologicalYear || '').trim()}|${String(row.watershedName || '').trim().toLowerCase()}`;
     case 'cropCuttingLogs':
       return `${village}|${String(row.year || '').trim()}|${String(row.season || '').trim().toLowerCase()}|${String(row.crop || '').trim().toLowerCase()}`;
+    case 'landRecords':
+      return `${village}|${String(row.khasraNumber || '').trim().toLowerCase()}|${String(row.farmerName || '').trim().toLowerCase()}`;
   }
 }
 
@@ -345,6 +354,7 @@ export function dismissLocalStorageSyncBanner(): void {
 export async function buildFullFirestoreBackup(
   domainData: {
     beneficiaries: unknown[];
+    landRecords?: unknown[];
     activities: unknown[];
     trainings: unknown[];
     nutritionLogs: unknown[];
@@ -418,6 +428,7 @@ export async function buildFullFirestoreBackup(
     exportedBy: actor.email,
     source: 'Cloud Run PostgreSQL API',
     beneficiaries: domainData.beneficiaries,
+    land_records: domainData.landRecords || [],
     cra_activities: domainData.activities,
     trainings_meetings: domainData.trainings,
     health_nutrition: domainData.nutritionLogs,

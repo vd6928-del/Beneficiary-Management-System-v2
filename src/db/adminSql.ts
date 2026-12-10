@@ -17,6 +17,7 @@ import {
   dugwellLogs,
   ffsLogs,
   healthNutrition,
+  landRecords,
   locationDirectory,
   netPlans,
   organizations,
@@ -229,39 +230,41 @@ export async function getAuthSessionSql(
   preferredOwnerUid?: string | null
 ) {
   const uid = decoded.uid;
-  const email = (decoded.email || '').trim().toLowerCase();
-  const isOwner = Boolean(email && email === getAppOwnerEmail() && decoded.email_verified === true);
+      const email = (decoded.email || '').trim().toLowerCase();
+      const isOwner = Boolean(
+        email && email === getAppOwnerEmail() && decoded.email_verified === true
+      );
 
-  const [userRows, invRow] = await Promise.all([
-    sqlDb.select().from(users).where(eq(users.uid, uid)).limit(1),
-    isOwner ? Promise.resolve(null) : findLatestInvitationForEmail(email, preferredOwnerUid),
-  ]);
+      const [userRows, invRow] = await Promise.all([
+        sqlDb.select().from(users).where(eq(users.uid, uid)).limit(1),
+        isOwner ? Promise.resolve(null) : findLatestInvitationForEmail(email, preferredOwnerUid),
+      ]);
 
-  const existingRow = userRows[0];
-  let existingProfile = existingRow ? serializeUserRow(existingRow) : null;
+      const existingRow = userRows[0];
+      let existingProfile = existingRow ? serializeUserRow(existingRow) : null;
 
-  // Ensure the App Owner always stays elevated as active Admin on their own tenant
-  if (isOwner && existingRow && existingRow.role !== 'admin') {
-    const [promoted] = await sqlDb
-      .update(users)
-      .set({
-        role: 'admin',
-        ownerUid: uid,
-        hasOwnAdminAccount: true,
-        activeAccountMode: 'own_admin',
-        updatedAt: new Date(),
-      })
-      .where(eq(users.uid, uid))
-      .returning();
-    if (promoted) {
-      existingProfile = serializeUserRow(promoted);
-    }
-  }
+      // Ensure the App Owner always stays elevated as active Admin on their own tenant
+      if (isOwner && existingRow && existingRow.role !== 'admin') {
+        const [promoted] = await sqlDb
+          .update(users)
+          .set({
+            role: 'admin',
+            ownerUid: uid,
+            hasOwnAdminAccount: true,
+            activeAccountMode: 'own_admin',
+            updatedAt: new Date(),
+          })
+          .where(eq(users.uid, uid))
+          .returning();
+        if (promoted) {
+          existingProfile = serializeUserRow(promoted);
+        }
+      }
 
-  return {
-    existingProfile,
-    invitation: invRow ? serializeInvitationRow(invRow) : null,
-  };
+      return {
+        existingProfile,
+        invitation: invRow ? serializeInvitationRow(invRow) : null,
+      };
 }
 
 export async function touchUserLoginSql(
@@ -269,46 +272,46 @@ export async function touchUserLoginSql(
   body: Record<string, unknown>
 ) {
   const uid = decoded.uid;
-  const email = (decoded.email || '').trim().toLowerCase();
-  const existingRows = await sqlDb.select().from(users).where(eq(users.uid, uid)).limit(1);
-  const existing = existingRows[0];
-  if (!existing) {
-    return null;
-  }
-  if (existing.isActive === false) {
-    return serializeUserRow(existing);
-  }
+      const email = (decoded.email || '').trim().toLowerCase();
+      const existingRows = await sqlDb.select().from(users).where(eq(users.uid, uid)).limit(1);
+      const existing = existingRows[0];
+      if (!existing) {
+        return null;
+      }
+      if (existing.isActive === false) {
+        return serializeUserRow(existing);
+      }
 
-  const fallbackName = cleanStr(
-    body.displayName ?? decoded.name ?? email.split('@')[0],
-    160,
-    'User'
-  );
-  const photoUrl = cleanOptStr(body.photoUrl ?? decoded.picture, 500) ?? existing.photoUrl;
-  let nextOwnerUid = existing.ownerUid?.trim() || '';
-  if (!nextOwnerUid) {
-    if (existing.role === 'admin' && existing.activeAccountMode !== 'assigned_role') {
-      nextOwnerUid = uid;
-    } else {
-      const inv = await findLatestInvitationForEmail(email);
-      nextOwnerUid = inv?.ownerUid?.trim() || inv?.invitedByUid || uid;
-    }
-  }
+      const fallbackName = cleanStr(
+        body.displayName ?? decoded.name ?? email.split('@')[0],
+        160,
+        'User'
+      );
+      const photoUrl = cleanOptStr(body.photoUrl ?? decoded.picture, 500) ?? existing.photoUrl;
+      let nextOwnerUid = existing.ownerUid?.trim() || '';
+      if (!nextOwnerUid) {
+        if (existing.role === 'admin' && existing.activeAccountMode !== 'assigned_role') {
+          nextOwnerUid = uid;
+        } else {
+          const inv = await findLatestInvitationForEmail(email);
+          nextOwnerUid = inv?.ownerUid?.trim() || inv?.invitedByUid || uid;
+        }
+      }
 
-  const [updated] = await sqlDb
-    .update(users)
-    .set({
-      email: email || existing.email,
-      displayName: existing.displayName || fallbackName,
-      photoUrl,
-      ownerUid: nextOwnerUid,
-      lastLoginAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(eq(users.uid, uid))
-    .returning();
+      const [updated] = await sqlDb
+        .update(users)
+        .set({
+          email: email || existing.email,
+          displayName: existing.displayName || fallbackName,
+          photoUrl,
+          ownerUid: nextOwnerUid,
+          lastLoginAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(users.uid, uid))
+        .returning();
 
-  return serializeUserRow(updated ?? existing);
+      return serializeUserRow(updated ?? existing);
 }
 
 export async function activateOwnAdminSql(
@@ -566,6 +569,7 @@ export async function backfillLegacyTenantOwnershipSql(actor: BackendActor): Pro
 
   const formTables = [
     beneficiaries,
+    landRecords,
     craActivities,
     trainingsMeetings,
     healthNutrition,

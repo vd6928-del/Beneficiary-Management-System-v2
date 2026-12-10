@@ -2556,30 +2556,30 @@ export default function ProjectManagement({
   return (
     <div className="space-y-6">
       {/* Header Card */}
-      <div className="bg-[#808080] rounded-xl border border-[#6e6e6e] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+      <div className="bg-[#B8CDFA] rounded-xl border border-[#98b3f2] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
         <div className="flex items-start gap-4">
           <div className="w-11 h-11 rounded-xl bg-white/90 text-blue-700 flex items-center justify-center shrink-0 shadow-xs">
             <Building2 className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-white">
+            <h2 className="text-lg font-bold text-slate-900">
               Organizations, Projects &amp; Geographic Hierarchy
             </h2>
-            <p className="text-xs text-white/90 mt-1">
+            <p className="text-xs text-slate-700 mt-1">
               Manage <strong>Organizations</strong>, <strong>Projects</strong>, and{' '}
               <strong>Geographic Hierarchy (State, District, Tehsil, Block, Cluster, Gram Panchayat, Village)</strong> in tabular format.
             </p>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-white/90 mt-2 font-mono tabular-nums">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-800 mt-2 font-mono tabular-nums">
               <span>
-                Organizations: <strong className="text-white">{organizations.length}</strong>
+                Organizations: <strong className="text-slate-950">{organizations.length}</strong>
               </span>
-              <span aria-hidden="true" className="text-white/40">·</span>
+              <span aria-hidden="true" className="text-slate-500">·</span>
               <span>
-                Projects: <strong className="text-blue-100">{visibleProjects.length}</strong>
+                Projects: <strong className="text-blue-900">{visibleProjects.length}</strong>
               </span>
-              <span aria-hidden="true" className="text-white/40">·</span>
+              <span aria-hidden="true" className="text-slate-500">·</span>
               <span>
-                Geographic Entries: <strong className="text-emerald-100">{filteredGeographicLocations.length}</strong>
+                Geographic Entries: <strong className="text-emerald-900">{filteredGeographicLocations.length}</strong>
               </span>
             </div>
           </div>
@@ -3278,15 +3278,15 @@ export default function ProjectManagement({
       {/* TABLE 1: ORGANIZATIONS */}
       {(viewSection === 'all' || viewSection === 'organizations') && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-          <div className="px-5 py-3.5 bg-[#808080] border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-2">
+          <div className="px-5 py-3.5 bg-[#B8CDFA] border-b border-[#98b3f2] flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Building2 className="w-4 h-4 text-white shrink-0" />
-              <h3 className="text-sm font-bold text-white">
+              <Building2 className="w-4 h-4 text-blue-700 shrink-0" />
+              <h3 className="text-sm font-bold text-slate-900">
                 {isOrganizationLocked
                   ? 'Assigned Organization'
                   : 'Organizations Directory'}
               </h3>
-              <span className="text-xs text-white/85 font-mono tabular-nums">
+              <span className="text-xs text-slate-700 font-mono tabular-nums">
                 ({filteredOrganizations.length}
                 {filteredOrganizations.length !== organizations.length
                   ? ` of ${organizations.length}`
@@ -3459,15 +3459,15 @@ export default function ProjectManagement({
       {/* TABLE 2: PROJECTS */}
       {(viewSection === 'all' || viewSection === 'projects') && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-          <div className="px-5 py-3.5 bg-[#808080] border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-2">
+          <div className="px-5 py-3.5 bg-[#B8CDFA] border-b border-[#98b3f2] flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <FolderKanban className="w-4 h-4 text-white shrink-0" />
-              <h3 className="text-sm font-bold text-white">
+              <FolderKanban className="w-4 h-4 text-blue-700 shrink-0" />
+              <h3 className="text-sm font-bold text-slate-900">
                 {selectedOrganization
                   ? `${selectedOrganization.name} — Projects`
                   : 'Projects Directory'}
               </h3>
-              <span className="text-xs text-white/85 font-mono tabular-nums">
+              <span className="text-xs text-slate-700 font-mono tabular-nums">
                 ({filteredProjects.length}
                 {filteredProjects.length !== visibleProjects.length
                   ? ` of ${visibleProjects.length}`
@@ -3645,13 +3645,13 @@ export default function ProjectManagement({
       {/* TABLE 3: GEOGRAPHIC HIERARCHY */}
       {(viewSection === 'all' || viewSection === 'hierarchy') && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-          <div className="px-5 py-3.5 bg-[#808080] border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-2">
+          <div className="px-5 py-3.5 bg-[#B8CDFA] border-b border-[#98b3f2] flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <MapPin className="w-4 h-4 text-white shrink-0" />
-              <h3 className="text-sm font-bold text-white">
+              <MapPin className="w-4 h-4 text-blue-700 shrink-0" />
+              <h3 className="text-sm font-bold text-slate-900">
                 Registered Geographic Hierarchy
               </h3>
-              <span className="text-xs text-white/85 font-mono tabular-nums">
+              <span className="text-xs text-slate-700 font-mono tabular-nums">
                 ({filteredGeographicLocations.length} entries)
               </span>
             </div>

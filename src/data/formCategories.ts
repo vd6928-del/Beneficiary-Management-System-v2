@@ -55,6 +55,7 @@ export const VALID_CATEGORY_IDS = new Set<FormCategoryId>(
  */
 export const DEFAULT_FORM_CATEGORY_MAP: Record<string, FormCategoryId> = {
   directory: 'master_governance',
+  landRecords: 'master_governance',
   locationDirectory: 'master_governance',
   vdc: 'social_development',
   waterBudget: 'watershed_development',

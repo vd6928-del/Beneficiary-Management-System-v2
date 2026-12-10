@@ -51,6 +51,8 @@ import {
   ChevronDown,
   ChevronUp,
   Plus,
+  X,
+  RefreshCw,
 } from 'lucide-react';
 
 interface BeneficiaryMasterProps {
@@ -58,7 +60,7 @@ interface BeneficiaryMasterProps {
   allBeneficiaries?: Beneficiary[];
   onAdd: (b: Beneficiary) => boolean | void | Promise<boolean | void>;
   onUpdate: (b: Beneficiary) => boolean | void | Promise<boolean | void>;
-  onDelete: (id: string) => void;
+  onDelete: (id: string) => void | Promise<void>;
   onExportCSV: () => void;
   hideSummaryTable?: boolean;
   hideEntryForm?: boolean;
@@ -119,6 +121,24 @@ function getPageNumbers(current: number, total: number): Array<number | 'ellipsi
   return pages;
 }
 
+function generateDeleteMathCaptcha(): { expression: string; answer: number } {
+  const ops = ['+', '-', '×'] as const;
+  const op = ops[Math.floor(Math.random() * ops.length)];
+  if (op === '+') {
+    const a = Math.floor(Math.random() * 15) + 4;
+    const b = Math.floor(Math.random() * 15) + 3;
+    return { expression: `${a} + ${b}`, answer: a + b };
+  }
+  if (op === '-') {
+    const a = Math.floor(Math.random() * 16) + 10;
+    const b = Math.floor(Math.random() * (a - 3)) + 2;
+    return { expression: `${a} - ${b}`, answer: a - b };
+  }
+  const a = Math.floor(Math.random() * 8) + 2;
+  const b = Math.floor(Math.random() * 8) + 2;
+  return { expression: `${a} × ${b}`, answer: a * b };
+}
+
 export default function BeneficiaryMaster({
   beneficiaries,
   allBeneficiaries,
@@ -134,6 +154,8 @@ export default function BeneficiaryMaster({
 }: BeneficiaryMasterProps) {
   const { profile, permissions } = useAuth();
   const {
+    organizations,
+    userAssignedOrganizationIds,
     allVillages,
     scopedProjects,
     scopedProjectLocations,
@@ -148,8 +170,28 @@ export default function BeneficiaryMaster({
   const [viewRecord, setViewRecord] = useState<Beneficiary | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Beneficiary | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteCaptcha, setDeleteCaptcha] = useState<{ expression: string; answer: number }>(() =>
+    generateDeleteMathCaptcha()
+  );
+  const [deleteCaptchaInput, setDeleteCaptchaInput] = useState('');
+  const [deleteCaptchaError, setDeleteCaptchaError] = useState<string | null>(null);
   const formCardRef = useRef<HTMLDivElement | null>(null);
   const directorySectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (deleteTarget) {
+      setDeleteCaptcha(generateDeleteMathCaptcha());
+      setDeleteCaptchaInput('');
+      setDeleteCaptchaError(null);
+    }
+  }, [deleteTarget]);
+
+  const isDeleteCaptchaSolved =
+    deleteCaptchaInput.trim() !== '' &&
+    /^-?\d+$/.test(deleteCaptchaInput.trim()) &&
+    Number(deleteCaptchaInput.trim()) === deleteCaptcha.answer;
 
   const reportFormError = useCallback((message: string) => {
     setFormError(message);
@@ -174,6 +216,7 @@ export default function BeneficiaryMaster({
   const [searchTerm, setSearchTerm] = useState('');
   const [showDropdownFilters, setShowDropdownFilters] = useState(true);
   const [selectedBeneficiaryId, setSelectedBeneficiaryId] = useState<string>('All');
+  const [organizationFilter, setOrganizationFilter] = useState<string>('All');
   const [projectFilter, setProjectFilter] = useState<string>('All');
   const [stateFilter, setStateFilter] = useState<string>('All');
   const [districtFilter, setDistrictFilter] = useState<string>('All');
@@ -291,6 +334,32 @@ export default function BeneficiaryMaster({
     setHamletTola('');
     setHeadOfHH('');
     setCategory('');
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!permissions?.canDeleteRecords || !deleteTarget || deletingId) return;
+    if (!canEditRecordForProfile(profile, deleteTarget)) return;
+    if (!isDeleteCaptchaSolved) {
+      setDeleteCaptchaError(
+        'Incorrect Math CAPTCHA answer. Please solve the equation correctly to confirm deletion.'
+      );
+      return;
+    }
+    const targetId = deleteTarget.id;
+    setDeletingId(targetId);
+    setDeleteCaptchaError(null);
+    try {
+      await Promise.resolve(onDelete(targetId));
+      if (isEditing && editId === targetId) {
+        resetForm();
+      }
+      if (viewRecord?.id === targetId) {
+        setViewRecord(null);
+      }
+      setDeleteTarget(null);
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const resetFarmerFieldsKeepLocation = () => {
@@ -508,32 +577,74 @@ export default function BeneficiaryMaster({
       return out.sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
     };
 
+    const scopedOrgs =
+      userAssignedOrganizationIds && userAssignedOrganizationIds.length > 0
+        ? organizations.filter((o) => userAssignedOrganizationIds.includes(o.id))
+        : organizations;
+
+    const organizationOpts = uniqSorted(
+      [
+        ...scopedOrgs.map((o) => o.name),
+        ...scopedProjects.map((p) => p.organizationName),
+        ...beneficiaries.map((b) => b.organizationName),
+      ],
+      organizationFilter
+    );
+
+    const matchedOrgIds = new Set(
+      scopedOrgs
+        .filter((o) => organizationFilter === 'All' || sameText(o.name, organizationFilter))
+        .map((o) => o.id)
+    );
+
+    const orgProjects =
+      organizationFilter === 'All'
+        ? scopedProjects
+        : scopedProjects.filter(
+            (p) =>
+              (p.organizationId && matchedOrgIds.has(p.organizationId)) ||
+              sameText(p.organizationName, organizationFilter)
+          );
+
+    const byOrganization =
+      organizationFilter === 'All'
+        ? beneficiaries
+        : beneficiaries.filter(
+            (b) =>
+              sameText(b.organizationName, organizationFilter) ||
+              (b.organizationId && matchedOrgIds.has(b.organizationId))
+          );
+
     const projectOpts = uniqSorted(
       [
-        ...scopedProjects.map((p) => p.name),
-        ...beneficiaries.map((b) => b.projectName),
+        ...orgProjects.map((p) => p.name),
+        ...byOrganization.map((b) => b.projectName),
       ],
       projectFilter
     );
 
     const matchedProjectIds = new Set(
-      scopedProjects
+      orgProjects
         .filter((p) => projectFilter === 'All' || sameText(p.name, projectFilter))
         .map((p) => p.id)
     );
     const projectLocsForFilter =
-      projectFilter === 'All'
+      organizationFilter === 'All' && projectFilter === 'All'
         ? scopedProjectLocations
         : scopedProjectLocations.filter((l) => matchedProjectIds.has(l.projectId));
     const projectRecordsForFilter =
       projectFilter === 'All'
-        ? scopedProjects
-        : scopedProjects.filter((p) => sameText(p.name, projectFilter));
+        ? orgProjects
+        : orgProjects.filter((p) => sameText(p.name, projectFilter));
 
     const byProject =
       projectFilter === 'All'
-        ? beneficiaries
-        : beneficiaries.filter((b) => sameText(b.projectName, projectFilter));
+        ? byOrganization
+        : byOrganization.filter(
+            (b) =>
+              sameText(b.projectName, projectFilter) ||
+              (b.projectId && matchedProjectIds.has(b.projectId))
+          );
 
     const projectStatesSet = new Set(
       [
@@ -542,11 +653,13 @@ export default function BeneficiaryMaster({
       ].filter(Boolean)
     );
     const scopedLocDir =
-      projectFilter === 'All' || projectStatesSet.size === 0
+      organizationFilter === 'All' && projectFilter === 'All'
         ? locationDirectory
-        : locationDirectory.filter((l) =>
-            projectStatesSet.has(normText(l.stateName).toLowerCase())
-          );
+        : projectStatesSet.size > 0
+          ? locationDirectory.filter((l) =>
+              projectStatesSet.has(normText(l.stateName).toLowerCase())
+            )
+          : [];
 
     const stateOpts = uniqSorted(
       [
@@ -712,13 +825,14 @@ export default function BeneficiaryMaster({
               (gramPanchayatFilter === 'All' || sameText(l.gramPanchayat, gramPanchayatFilter))
           )
           .map((l) => l.villageName),
-        ...(stateFilter === 'All' &&
+        ...(organizationFilter === 'All' &&
+        projectFilter === 'All' &&
+        stateFilter === 'All' &&
         districtFilter === 'All' &&
         tehsilFilter === 'All' &&
         blockFilter === 'All' &&
         clusterFilter === 'All' &&
-        gramPanchayatFilter === 'All' &&
-        projectFilter === 'All'
+        gramPanchayatFilter === 'All'
           ? allVillages
           : []),
       ],
@@ -736,6 +850,7 @@ export default function BeneficiaryMaster({
       .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
 
     return {
+      organizationOpts,
       projectOpts,
       stateOpts,
       districtOpts,
@@ -749,10 +864,13 @@ export default function BeneficiaryMaster({
     };
   }, [
     beneficiaries,
+    organizations,
+    userAssignedOrganizationIds,
     scopedProjects,
     scopedProjectLocations,
     locationDirectory,
     allVillages,
+    organizationFilter,
     projectFilter,
     stateFilter,
     districtFilter,
@@ -767,6 +885,7 @@ export default function BeneficiaryMaster({
   const activeDropdownFilterCount = useMemo(() => {
     let count = 0;
     if (selectedBeneficiaryId !== 'All') count += 1;
+    if (organizationFilter !== 'All') count += 1;
     if (projectFilter !== 'All') count += 1;
     if (stateFilter !== 'All') count += 1;
     if (districtFilter !== 'All') count += 1;
@@ -781,6 +900,7 @@ export default function BeneficiaryMaster({
     return count;
   }, [
     selectedBeneficiaryId,
+    organizationFilter,
     projectFilter,
     stateFilter,
     districtFilter,
@@ -799,6 +919,7 @@ export default function BeneficiaryMaster({
   const handleClearAllFilters = () => {
     setSearchTerm('');
     setSelectedBeneficiaryId('All');
+    setOrganizationFilter('All');
     setProjectFilter('All');
     setStateFilter('All');
     setDistrictFilter('All');
@@ -816,11 +937,38 @@ export default function BeneficiaryMaster({
   // Filtered Beneficiaries
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
+    const matchedOrgIds =
+      organizationFilter === 'All'
+        ? null
+        : new Set(
+            organizations
+              .filter((o) => sameText(o.name, organizationFilter))
+              .map((o) => o.id)
+          );
+    const matchedProjectIds =
+      projectFilter === 'All'
+        ? null
+        : new Set(
+            scopedProjects
+              .filter((p) => sameText(p.name, projectFilter))
+              .map((p) => p.id)
+          );
     return beneficiaries.filter((b) => {
       if (selectedBeneficiaryId !== 'All' && b.id !== selectedBeneficiaryId) {
         return false;
       }
-      if (projectFilter !== 'All' && !sameText(b.projectName, projectFilter)) {
+      if (
+        organizationFilter !== 'All' &&
+        !sameText(b.organizationName, organizationFilter) &&
+        !(b.organizationId && matchedOrgIds?.has(b.organizationId))
+      ) {
+        return false;
+      }
+      if (
+        projectFilter !== 'All' &&
+        !sameText(b.projectName, projectFilter) &&
+        !(b.projectId && matchedProjectIds?.has(b.projectId))
+      ) {
         return false;
       }
       if (stateFilter !== 'All' && !sameText(b.stateName, stateFilter)) {
@@ -874,8 +1022,11 @@ export default function BeneficiaryMaster({
     });
   }, [
     beneficiaries,
+    organizations,
+    scopedProjects,
     searchTerm,
     selectedBeneficiaryId,
+    organizationFilter,
     projectFilter,
     stateFilter,
     districtFilter,
@@ -964,6 +1115,7 @@ export default function BeneficiaryMaster({
   }, [
     searchTerm,
     selectedBeneficiaryId,
+    organizationFilter,
     projectFilter,
     stateFilter,
     districtFilter,
@@ -1504,11 +1656,82 @@ export default function BeneficiaryMaster({
             </div>
           </div>
 
-          {/* Dropdown Selection Filters Panel */}
+          {/* Dropdown Selection Filters Panel (Strict 1-Sided Hierarchy: Organization -> Project -> State -> District -> Tehsil -> Block -> Cluster -> GP -> Village) */}
           {showDropdownFilters && (
             <div className="px-6 py-4 border-b border-gray-200 bg-slate-50/80">
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                {/* State */}
+                {/* 1. Organization */}
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                    Organization
+                  </label>
+                  <select
+                    value={organizationFilter}
+                    onChange={(e) => {
+                      setOrganizationFilter(e.target.value);
+                      setProjectFilter('All');
+                      setStateFilter('All');
+                      setDistrictFilter('All');
+                      setTehsilFilter('All');
+                      setBlockFilter('All');
+                      setClusterFilter('All');
+                      setGramPanchayatFilter('All');
+                      setVillageFilter('All');
+                      setSelectedBeneficiaryId('All');
+                    }}
+                    className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      organizationFilter !== 'All'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                        : 'bg-white border-gray-200 text-slate-700'
+                    }`}
+                  >
+                    <option value="All">
+                      All Organizations ({dropdownOptions.organizationOpts.length})
+                    </option>
+                    {dropdownOptions.organizationOpts.map((org) => (
+                      <option key={org} value={org}>
+                        {org}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 2. Project */}
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                    Project
+                  </label>
+                  <select
+                    value={projectFilter}
+                    onChange={(e) => {
+                      setProjectFilter(e.target.value);
+                      setStateFilter('All');
+                      setDistrictFilter('All');
+                      setTehsilFilter('All');
+                      setBlockFilter('All');
+                      setClusterFilter('All');
+                      setGramPanchayatFilter('All');
+                      setVillageFilter('All');
+                      setSelectedBeneficiaryId('All');
+                    }}
+                    className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      projectFilter !== 'All'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                        : 'bg-white border-gray-200 text-slate-700'
+                    }`}
+                  >
+                    <option value="All">
+                      All Projects ({dropdownOptions.projectOpts.length})
+                    </option>
+                    {dropdownOptions.projectOpts.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 3. State */}
                 <div>
                   <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
                     State
@@ -1786,43 +2009,6 @@ export default function BeneficiaryMaster({
                     <option value="No">No</option>
                   </select>
                 </div>
-
-                {/* Project */}
-                {dropdownOptions.projectOpts.length > 0 && (
-                  <div className="sm:col-span-2">
-                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                      Project
-                    </label>
-                    <select
-                      value={projectFilter}
-                      onChange={(e) => {
-                        setProjectFilter(e.target.value);
-                        setStateFilter('All');
-                        setDistrictFilter('All');
-                        setTehsilFilter('All');
-                        setBlockFilter('All');
-                        setClusterFilter('All');
-                        setGramPanchayatFilter('All');
-                        setVillageFilter('All');
-                        setSelectedBeneficiaryId('All');
-                      }}
-                      className={`w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
-                        projectFilter !== 'All'
-                          ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
-                          : 'bg-white border-gray-200 text-slate-700'
-                      }`}
-                    >
-                      <option value="All">
-                        All Projects ({dropdownOptions.projectOpts.length})
-                      </option>
-                      {dropdownOptions.projectOpts.map((p) => (
-                        <option key={p} value={p}>
-                          {p}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
               </div>
             </div>
           )}
@@ -2104,13 +2290,10 @@ export default function BeneficiaryMaster({
                             {permissions?.canDeleteRecords && isRowEditable && (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (window.confirm(`Are you sure you want to delete ${b.name}?`)) {
-                                    onDelete(b.id);
-                                  }
-                                }}
-                                className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 rounded transition"
-                                title="Delete Beneficiary"
+                                disabled={deletingId === b.id}
+                                onClick={() => setDeleteTarget(b)}
+                                className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 disabled:opacity-50 rounded transition"
+                                title="Delete Beneficiary (requires Math CAPTCHA)"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -2244,6 +2427,151 @@ export default function BeneficiaryMaster({
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal with Math CAPTCHA */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleConfirmDelete();
+            }}
+            className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">
+                  Confirm Beneficiary Deletion
+                </h4>
+                <p className="text-xs text-slate-600 mt-1">
+                  Are you sure you want to permanently delete{' '}
+                  <strong className="text-slate-900">{deleteTarget.name}</strong>
+                  {deleteTarget.uniqueId ? (
+                    <>
+                      {' '}
+                      (<span className="font-mono font-semibold">ID: {deleteTarget.uniqueId}</span>)
+                    </>
+                  ) : null}
+                  {[
+                    deleteTarget.village || deleteTarget.villageName,
+                    deleteTarget.blockName,
+                    deleteTarget.districtName,
+                  ]
+                    .filter(Boolean)
+                    .length > 0 && (
+                    <>
+                      {' '}
+                      from{' '}
+                      {[
+                        deleteTarget.village || deleteTarget.villageName,
+                        deleteTarget.blockName,
+                        deleteTarget.districtName,
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </>
+                  )}
+                  ? This action cannot be undone.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(deletingId)}
+                onClick={() => setDeleteTarget(null)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Math CAPTCHA Box */}
+            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="beneficiary-delete-math-captcha-input"
+                  className="text-xs font-semibold text-slate-700"
+                >
+                  Solve Math CAPTCHA to unlock Delete
+                </label>
+                <button
+                  type="button"
+                  disabled={Boolean(deletingId)}
+                  onClick={() => {
+                    setDeleteCaptcha(generateDeleteMathCaptcha());
+                    setDeleteCaptchaInput('');
+                    setDeleteCaptchaError(null);
+                  }}
+                  className="px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded inline-flex items-center gap-1 transition"
+                  title="Generate a new math question"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  New Question
+                </button>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div className="px-3.5 py-2 bg-white border border-slate-300 rounded-lg font-mono tabular-nums text-sm font-bold text-slate-900 tracking-wider select-none whitespace-nowrap">
+                  {deleteCaptcha.expression} = ?
+                </div>
+                <input
+                  id="beneficiary-delete-math-captcha-input"
+                  type="text"
+                  inputMode="numeric"
+                  autoFocus
+                  autoComplete="off"
+                  disabled={Boolean(deletingId)}
+                  value={deleteCaptchaInput}
+                  onChange={(e) => {
+                    setDeleteCaptchaInput(e.target.value);
+                    if (deleteCaptchaError) setDeleteCaptchaError(null);
+                  }}
+                  placeholder="Enter answer"
+                  className={`flex-1 px-3 py-2 border rounded-lg text-sm font-mono tabular-nums bg-white focus:outline-none focus:ring-2 ${
+                    deleteCaptchaInput.trim() === ''
+                      ? 'border-slate-300 focus:ring-blue-500'
+                      : isDeleteCaptchaSolved
+                        ? 'border-emerald-400 text-emerald-800 focus:ring-emerald-500'
+                        : 'border-rose-300 text-rose-800 focus:ring-rose-500'
+                  }`}
+                />
+              </div>
+
+              {deleteCaptchaInput.trim() !== '' && isDeleteCaptchaSolved && (
+                <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
+                  <Check className="w-3.5 h-3.5" />
+                  CAPTCHA verified — you can proceed with deletion.
+                </p>
+              )}
+              {deleteCaptchaError && (
+                <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  {deleteCaptchaError}
+                </p>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={Boolean(deletingId)}
+                onClick={() => setDeleteTarget(null)}
+                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 rounded-lg text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={Boolean(deletingId) || !isDeleteCaptchaSolved}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deletingId ? 'Deleting...' : 'Confirm Delete'}</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

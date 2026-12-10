@@ -19,6 +19,7 @@ import {
   Form11RainfallRecord,
   Form12DugwellRecord,
   Form13CropCuttingRecord,
+  LandRecord,
   type CustomForm,
   type ModuleKey,
   type ProjectLocation,
@@ -103,6 +104,7 @@ import NetPlanForm from './components/NetPlanForm';
 import RainfallLogForm from './components/RainfallLogForm';
 import DugwellMonitoringForm from './components/DugwellMonitoringForm';
 import CropCuttingForm from './components/CropCuttingForm';
+import LandRecordsForm from './components/LandRecordsForm';
 import LoginScreen from './components/LoginScreen';
 import SecurityAccessPanel from './components/SecurityAccessPanel';
 import ProjectManagement from './components/ProjectManagement';
@@ -155,11 +157,13 @@ import {
   Building2,
   ArrowLeftRight,
   UserPlus,
+  Layers,
 } from 'lucide-react';
 
 type ActiveTab =
   | 'dashboard'
   | 'directory'
+  | 'landRecords'
   | 'locationDirectory'
   | 'allRecords'
   | 'projects'
@@ -279,6 +283,7 @@ export default function App() {
 
   // Core Domain States (Loaded from authenticated Cloud Run PostgreSQL API)
   const [beneficiaries, setBeneficiaries] = useState<Beneficiary[]>([]);
+  const [landRecords, setLandRecords] = useState<LandRecord[]>([]);
   const [activities, setActivities] = useState<Form1CRAActivity[]>([]);
   const [trainings, setTrainings] = useState<Form2TrainingMeeting[]>([]);
   const [nutritionLogs, setNutritionLogs] = useState<Form3HealthNutrition[]>([]);
@@ -307,6 +312,7 @@ export default function App() {
   const [ownAdminStateName, setOwnAdminStateName] = useState('');
 
   // Sidebar Navigation Dropdown States
+  const [beneficiaryMasterDropdownOpen, setBeneficiaryMasterDropdownOpen] = useState<boolean>(false);
   const [coreSystemsDropdownOpen, setCoreSystemsDropdownOpen] = useState<boolean>(false);
   const [predefinedDropdownOpen, setPredefinedDropdownOpen] = useState<boolean>(false);
   const [tempFormsDropdownOpen, setTempFormsDropdownOpen] = useState<boolean>(false);
@@ -479,6 +485,7 @@ export default function App() {
     if (includeBeneficiaries) {
       setBeneficiaries(Array.isArray(data?.beneficiaries) ? data.beneficiaries : []);
     }
+    setLandRecords(Array.isArray(data?.landRecords) ? data.landRecords : []);
     setActivities(Array.isArray(data?.activities) ? data.activities : []);
     setTrainings(Array.isArray(data?.trainings) ? data.trainings : []);
     setNutritionLogs(Array.isArray(data?.nutritionLogs) ? data.nutritionLogs : []);
@@ -635,6 +642,9 @@ export default function App() {
       });
       switch (mod) {
         case 'beneficiaries':
+          break;
+        case 'landRecords':
+          setLandRecords(records);
           break;
         case 'activities':
           setActivities(records);
@@ -872,11 +882,16 @@ export default function App() {
     () => cropCuttingLogs.filter(recordMatchesWorkspace),
     [cropCuttingLogs, recordMatchesWorkspace]
   );
+  const orgScopedLandRecords = useMemo(
+    () => landRecords.filter(recordMatchesWorkspace),
+    [landRecords, recordMatchesWorkspace]
+  );
 
   // Shared Domain Analytics & Cascading Filter Options (Organization -> State -> District -> Project -> Village)
   const domainData = useMemo(
     () => ({
       beneficiaries,
+      landRecords,
       activities,
       trainings,
       nutritionLogs,
@@ -898,6 +913,7 @@ export default function App() {
     }),
     [
       beneficiaries,
+      landRecords,
       activities,
       trainings,
       nutritionLogs,
@@ -938,6 +954,7 @@ export default function App() {
     (tabId: string) => {
       const formGatedTabs: ActiveTab[] = [
         'directory',
+        'landRecords',
         'locationDirectory',
         'tempForms',
         'cra',
@@ -960,6 +977,9 @@ export default function App() {
           'Access restricted: This form is not assigned to your account. Contact your Admin, State Incharge, or Project Manager.'
         );
         return;
+      }
+      if (tabId === 'directory' || tabId === 'landRecords') {
+        setBeneficiaryMasterDropdownOpen(true);
       }
       const predefinedIds: ActiveTab[] = [
         'cra',
@@ -1113,6 +1133,7 @@ export default function App() {
     }
     const formGatedTabs: ActiveTab[] = [
       'directory',
+      'landRecords',
       'locationDirectory',
       'tempForms',
       'cra',
@@ -1568,6 +1589,7 @@ export default function App() {
     try {
       const result = await syncLocalStorageEntriesToFirestore(profile, {
         beneficiaries,
+        landRecords,
         activities,
         trainings,
         nutritionLogs,
@@ -1623,6 +1645,7 @@ export default function App() {
       const dataGroup = await buildFullFirestoreBackup(
         {
           beneficiaries: orgScopedBeneficiaries,
+          landRecords: orgScopedLandRecords,
           activities: orgScopedActivities,
           trainings: orgScopedTrainings,
           nutritionLogs: orgScopedNutritionLogs,
@@ -1830,6 +1853,7 @@ export default function App() {
   const isViewOnly = isViewOnlyProfile(profile);
   const allFormTabIds: ActiveTab[] = [
     'directory',
+    'landRecords',
     'locationDirectory',
     'cra',
     'trainings',
@@ -1851,6 +1875,7 @@ export default function App() {
   const effectiveIsViewOnly = isViewOnly || isCurrentFormViewOnly;
   const effectiveHideEntryForm = effectiveIsViewOnly ? true : hideEntryForm;
   const canOpenDirectory = canAccessForm(profile, 'directory');
+  const canOpenLandRecords = canAccessForm(profile, 'landRecords');
   const canOpenLocationDirectory = canAccessForm(profile, 'locationDirectory');
   const canOpenTempForms = canAccessForm(profile, 'tempForms');
   const visiblePredefinedTabs = tabs
@@ -1867,6 +1892,17 @@ export default function App() {
             icon: Users,
             kind: 'master' as const,
             tabId: 'directory',
+          },
+        ]
+      : []),
+    ...(canOpenLandRecords
+      ? [
+          {
+            key: 'landRecords',
+            label: 'Land Records Detail',
+            icon: Layers,
+            kind: 'master' as const,
+            tabId: 'landRecords',
           },
         ]
       : []),
@@ -1892,7 +1928,6 @@ export default function App() {
 
   const coreSystemCount =
     2 +
-    (canOpenDirectory ? 1 : 0) +
     (canOpenLocationDirectory ? 1 : 0) +
     (permissions.canManageProjects ? 1 : 0) +
     (permissions.canViewUsers ? 1 : 0);
@@ -2098,6 +2133,75 @@ export default function App() {
             </div>
           )}
 
+          {/* DROPDOWN: Baseline & Household Data (Above Core Systems) */}
+          {(canOpenDirectory || canOpenLandRecords) && (
+            <div className="px-3">
+              <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setBeneficiaryMasterDropdownOpen((prev) => !prev)}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                    activeTab === 'directory' || activeTab === 'landRecords'
+                      ? 'bg-blue-600/15 text-slate-950'
+                      : 'text-slate-900 hover:bg-white/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Users className="w-4 h-4 text-blue-800 shrink-0" />
+                    <span className="text-xs font-bold truncate">Baseline &amp; Household Data</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-900/10 text-slate-800 font-semibold">
+                      {(canOpenDirectory ? 1 : 0) + (canOpenLandRecords ? 1 : 0)}
+                    </span>
+                    {beneficiaryMasterDropdownOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-600" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
+                    )}
+                  </span>
+                </button>
+
+                {beneficiaryMasterDropdownOpen && (
+                  <div className="border-t border-[#7894F2] py-1.5 space-y-0.5 bg-[#DCE4FF]">
+                    {canOpenDirectory && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('directory')}
+                        className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
+                          activeTab === 'directory'
+                            ? 'bg-blue-600 text-white'
+                            : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
+                        }`}
+                      >
+                        <Users className="w-3.5 h-3.5 shrink-0" />
+                        <span className="text-[11px] font-medium truncate">
+                          Beneficiary Register
+                        </span>
+                      </button>
+                    )}
+                    {canOpenLandRecords && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('landRecords')}
+                        className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
+                          activeTab === 'landRecords'
+                            ? 'bg-blue-600 text-white'
+                            : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
+                        }`}
+                      >
+                        <Layers className="w-3.5 h-3.5 shrink-0" />
+                        <span className="text-[11px] font-medium truncate">
+                          Land Records Detail
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* DROPDOWN 0: Core Systems */}
           <div className="px-3">
             <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
@@ -2107,7 +2211,6 @@ export default function App() {
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
                   ([
                     'dashboard',
-                    'directory',
                     'locationDirectory',
                     'allRecords',
                     'projects',
@@ -2135,27 +2238,24 @@ export default function App() {
 
               {coreSystemsDropdownOpen && (
                 <div className="border-t border-[#7894F2] py-1.5 space-y-0.5 bg-[#DCE4FF]">
-                  {tabs
-                    .slice(0, 2)
-                    .filter((tab) => tab.id === 'dashboard' || canOpenDirectory)
-                    .map((tab) => {
-                      const Icon = tab.icon;
-                      const isActive = activeTab === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          onClick={() => setActiveTab(tab.id)}
-                          className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
-                            isActive
-                              ? 'bg-blue-600 text-white'
-                              : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
-                          }`}
-                        >
-                          <Icon className="w-3.5 h-3.5 shrink-0" />
-                          <span className="text-[11px] font-medium truncate">{tab.label}</span>
-                        </button>
-                      );
-                    })}
+                  {tabs.slice(0, 1).map((tab) => {
+                    const Icon = tab.icon;
+                    const isActive = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
+                          isActive
+                            ? 'bg-blue-600 text-white'
+                            : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span className="text-[11px] font-medium truncate">{tab.label}</span>
+                      </button>
+                    );
+                  })}
 
                   {canOpenLocationDirectory && (
                     <button
@@ -2465,23 +2565,26 @@ export default function App() {
                 ? 'SYS-DB'
                 : activeTab === 'directory'
                   ? 'CAT-01'
-                  : activeTab === 'locationDirectory'
-                    ? 'LOC-DIR'
-                    : activeTab === 'allRecords'
-                      ? 'TBL-ALL'
-                      : activeTab === 'projects'
-                        ? 'PRJ-MGR'
-                        : activeTab === 'tempForms'
-                          ? 'TMP-FRM'
-                          : activeTab === 'security'
-                            ? 'SEC-RBAC'
-                            : activeTab === 'userDirectory'
-                              ? 'USR-DIR'
-                              : `CRA-${String(tabs.findIndex((t) => t.id === activeTab) - 1).padStart(2, '0')}`}
+                  : activeTab === 'landRecords'
+                    ? 'LAND-01'
+                    : activeTab === 'locationDirectory'
+                      ? 'LOC-DIR'
+                      : activeTab === 'allRecords'
+                        ? 'TBL-ALL'
+                        : activeTab === 'projects'
+                          ? 'PRJ-MGR'
+                          : activeTab === 'tempForms'
+                            ? 'TMP-FRM'
+                            : activeTab === 'security'
+                              ? 'SEC-RBAC'
+                              : activeTab === 'userDirectory'
+                                ? 'USR-DIR'
+                                : `CRA-${String(tabs.findIndex((t) => t.id === activeTab) - 1).padStart(2, '0')}`}
             </span>
             <h2 className="text-base font-bold text-slate-900 truncate">
               {activeTab === 'dashboard' && 'System Dashboard & All Forms Summary'}
               {activeTab === 'directory' && 'Beneficiary Register'}
+              {activeTab === 'landRecords' && 'Land Records Detail'}
               {activeTab === 'locationDirectory' &&
                 'Location Directory (State, District, Tehsil, Block, Cluster, GP & Village)'}
               {activeTab === 'allRecords' && 'All Forms Tabular Records & Data Explorer'}
@@ -2755,6 +2858,7 @@ export default function App() {
             {(() => {
               const tabToModule: Partial<Record<ActiveTab, ModuleKey>> = {
                 directory: 'beneficiaries',
+                landRecords: 'landRecords',
                 cra: 'activities',
                 trainings: 'trainings',
                 nutrition: 'nutritionLogs',
@@ -2910,6 +3014,30 @@ export default function App() {
                 hideEntryForm={effectiveHideEntryForm}
                 onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'directory' ? pendingEdit.record : null}
+                onClearExternalEdit={() => setPendingEdit(null)}
+              />
+            )}
+
+            {activeTab === 'landRecords' && (
+              <LandRecordsForm
+                landRecords={orgScopedLandRecords}
+                beneficiaries={orgScopedBeneficiaries}
+                onAdd={async (l) => {
+                  await handleCreateRecord('landRecords', l, setLandRecords, {
+                    throwOnError: true,
+                  });
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord('landRecords', updated, setLandRecords, {
+                    throwOnError: true,
+                  });
+                }}
+                onDelete={(id) => handleDeleteRecord('landRecords', id, setLandRecords)}
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+                externalEditRecord={pendingEdit?.tab === 'landRecords' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}

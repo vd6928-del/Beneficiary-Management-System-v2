@@ -17,7 +17,6 @@ import {
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
-import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
   AlertCircle,
   Check,
@@ -70,8 +69,6 @@ const DEFAULT_UNITS = [
 ];
 
 const DROPDOWN_MANAGER_FIELDS = [
-  { fieldKey: 'village_name', label: 'Village' },
-  { fieldKey: 'cluster_name', label: 'Cluster' },
   { fieldKey: 'season', label: 'Season' },
   { fieldKey: 'cra_theme', label: 'Theme' },
   { fieldKey: 'cra_activity', label: 'Activity Name' },
@@ -91,7 +88,6 @@ export default function CRAActivities({
   externalEditRecord,
   onClearExternalEdit,
 }: CRAActivitiesProps) {
-  const { allVillages, allClusters } = usePortalConfig();
   const resolveGeoSelection = useGeoSelectionResolver();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -128,12 +124,8 @@ export default function CRAActivities({
 
   const handleProjectGeoChange = (next: ProjectGeoSelection) => {
     setProjectGeo(next);
-    if (next.clusterName !== projectGeo.clusterName || next.clusterName) {
-      setCluster(next.clusterName);
-    }
-    if (next.villageName !== projectGeo.villageName || next.villageName) {
-      setVillage(next.villageName);
-    }
+    setCluster(next.clusterName || '');
+    setVillage(next.villageName || '');
   };
 
   const handleAutofill = (b: Beneficiary) => {
@@ -360,7 +352,11 @@ export default function CRAActivities({
           )}
 
           {/* Organization / Project / Geo Hierarchy */}
-          <ProjectGeoLinkSelector value={projectGeo} onChange={handleProjectGeoChange} />
+          <ProjectGeoLinkSelector
+            value={projectGeo}
+            onChange={handleProjectGeoChange}
+            requiredFields={{ villageName: true }}
+          />
 
           {/* Strict Master Beneficiary Selector */}
           <BeneficiarySearchSelect
@@ -369,6 +365,7 @@ export default function CRAActivities({
             selectedUniqueId={uniqueId}
             selectedName={nameOfFarmer}
             onClear={clearSelectedBeneficiary}
+            geoFilter={projectGeo}
             required
           />
 
@@ -431,27 +428,7 @@ export default function CRAActivities({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <ManagedDropdown
-                fieldKey="village_name"
-                label="Village"
-                value={village}
-                onChange={(v) => setVillage(v)}
-                defaultOptions={allVillages}
-                required
-                accentRingClass="focus:ring-teal-500"
-              />
 
-              <ManagedDropdown
-                fieldKey="cluster_name"
-                label="Cluster"
-                value={cluster}
-                onChange={setCluster}
-                defaultOptions={allClusters}
-                placeholder="Select Cluster"
-                accentRingClass="focus:ring-teal-500"
-              />
-            </div>
 
             {/* Year, Month & Entry Date */}
             <DatePeriodPicker
