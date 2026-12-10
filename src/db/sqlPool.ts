@@ -63,9 +63,9 @@ function buildPgPoolConfig(maxConnections = 10): PoolConfig {
     database: resolved.database || undefined,
     max: maxConnections,
     connectionTimeoutMillis: 15000,
-    idleTimeoutMillis: 20000,
+    idleTimeoutMillis: 5000,
     keepAlive: true,
-    keepAliveInitialDelayMillis: 10000,
+    keepAliveInitialDelayMillis: 5000,
     allowExitOnIdle: false,
     ...(sslConfig ? { ssl: sslConfig } : { ssl: false }),
   };

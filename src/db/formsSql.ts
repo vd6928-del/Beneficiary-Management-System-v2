@@ -5,7 +5,7 @@
 
 import crypto from 'crypto';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
-import { sqlDb } from './sqlPool.ts';
+import { isTransientSqlError, sqlDb } from './sqlPool.ts';
 import {
   normalizeLinkedCategory,
   normalizeLinkedGender,
@@ -863,15 +863,27 @@ export async function listFormRecordsSql(actor: BackendActor, module: FormModule
       ? or(eq(table.ownerUid, actor.ownerUid), isNull(table.ownerUid))
       : eq(table.ownerUid, actor.ownerUid);
 
-  const rows = (await sqlDb
-    .select()
-    .from(table)
-    .where(scopeFilter)
-    .orderBy(desc(table.createdAt))) as Record<string, any>[];
+  try {
+    const rows = (await sqlDb
+      .select()
+      .from(table)
+      .where(scopeFilter)
+      .orderBy(desc(table.createdAt))) as Record<string, any>[];
 
-  return rows
-    .filter((r) => canReadFormRow(actor, module, r))
-    .map(serializeFormRow);
+    return rows
+      .filter((r) => canReadFormRow(actor, module, r))
+      .map(serializeFormRow);
+  } catch (err) {
+    if (isTransientSqlError(err)) {
+      console.warn(`Transient Cloud SQL error loading ${module}:`, err);
+      throw new HttpStatusError(
+        503,
+        'Cloud SQL connection was temporarily interrupted. Please retry in a moment.'
+      );
+    }
+    console.error(`Database query failed loading ${module}:`, err);
+    throw new Error(`Unable to load ${module} records right now.`, { cause: err });
+  }
 }
 
 export async function listAllModulesForActorSql(
@@ -899,7 +911,7 @@ export async function listAllModulesForActorSql(
   const errors: Partial<Record<ModuleKey, string>> = {};
 
   const targetModules = ALL_MODULE_KEYS.filter((m) => !excluded.has(m));
-  const CONCURRENCY = 4;
+  const CONCURRENCY = 2;
   for (let i = 0; i < targetModules.length; i += CONCURRENCY) {
     const batch = targetModules.slice(i, i + CONCURRENCY);
     await Promise.all(
@@ -911,7 +923,19 @@ export async function listAllModulesForActorSql(
             result[mod] = await listFormRecordsSql(actor, mod);
           }
         } catch (err: any) {
-          errors[mod] = err?.message || `Failed to load ${mod}`;
+          if (err instanceof HttpStatusError) {
+            errors[mod] = err.message;
+            return;
+          }
+          if (isTransientSqlError(err)) {
+            console.warn(`Transient Cloud SQL error loading ${mod}:`, err);
+            throw new HttpStatusError(
+              503,
+              'Cloud SQL connection was temporarily interrupted. Please retry in a moment.'
+            );
+          }
+          console.error(`Failed to load ${mod} records from Cloud SQL:`, err);
+          errors[mod] = `Unable to load ${mod} records right now.`;
         }
       })
     );
