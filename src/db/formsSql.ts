@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import {
   ensureLandRecordsSchemaOnDemand,
+  ensureTrainingsMeetingsSchemaOnDemand,
   extractSqlErrorCode,
   isTransientSqlError,
   sqlDb,
@@ -15,6 +16,10 @@ import {
   normalizeLinkedCategory,
   normalizeLinkedGender,
 } from '../lib/landRecordsRules.ts';
+import {
+  generateUniqueSixDigitMeetingId,
+  isValidSixDigitMeetingId,
+} from '../lib/trainingMeetingUtils.ts';
 import {
   beneficiaries,
   convergences,
@@ -51,7 +56,7 @@ import {
   getEffectivePermissions,
   MODULE_TO_FORM_KEY,
 } from '../lib/roles.ts';
-import type { ModuleKey } from '../types.ts';
+import type { ModuleKey, TrainingParticipant } from '../types.ts';
 
 export type FormModuleKey = Exclude<ModuleKey, 'beneficiaries'>;
 
@@ -370,16 +375,64 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         remark: asOptionalString(body.remark, 1000),
       };
 
-    case 'trainings':
+    case 'trainings': {
+      const rawParticipants = Array.isArray(body.participants) ? body.participants : [];
+      const seen = new Set<string>();
+      const cleanedParticipants: TrainingParticipant[] = [];
+      for (const item of rawParticipants) {
+        if (!item || typeof item !== 'object') continue;
+        const row = item as Record<string, unknown>;
+        const uId = asString(row.uniqueId, '', 120);
+        const name = asString(row.nameOfParticipant, '', 160);
+        if (!uId && !name) continue;
+        const dedupeKey = (uId || name).toLowerCase();
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+        cleanedParticipants.push({
+          uniqueId: uId,
+          nameOfParticipant: name || uId,
+          fatherHusbandName: asString(row.fatherHusbandName, '', 160),
+          gender: asGender(row.gender),
+          mobileNo: asString(row.mobileNo, '', 30) || undefined,
+          village: asString(row.village ?? body.village, '', 120) || undefined,
+          beneficiaryType: asBeneficiaryType(row.beneficiaryType ?? body.beneficiaryType),
+        });
+        if (cleanedParticipants.length >= 500) break;
+      }
+
+      if (cleanedParticipants.length === 0) {
+        const fallbackUniqueId = asString(body.uniqueId, '', 120);
+        const fallbackName = asString(body.nameOfParticipant, '', 160);
+        if (fallbackUniqueId || fallbackName) {
+          cleanedParticipants.push({
+            uniqueId: fallbackUniqueId,
+            nameOfParticipant: fallbackName || fallbackUniqueId,
+            fatherHusbandName: asString(body.fatherHusbandName, '', 160),
+            gender: asGender(body.gender),
+            mobileNo: asString(body.mobileNo, '', 30) || undefined,
+            village: asString(body.village, '', 120) || undefined,
+            beneficiaryType: asBeneficiaryType(body.beneficiaryType),
+          });
+        }
+      }
+
+      const primary = cleanedParticipants[0];
+      const rawMeetingId = asString(body.meetingId, '', 20);
+      const meetingId = isValidSixDigitMeetingId(rawMeetingId)
+        ? rawMeetingId.trim()
+        : generateUniqueSixDigitMeetingId([]);
+
       return {
+        meetingId,
         cluster: asString(body.cluster, '', 120),
         gramPanchayat: asString(body.gramPanchayat, '', 120),
         village: asString(body.village, '', 120),
-        uniqueId: asString(body.uniqueId, '', 120),
-        nameOfParticipant: asString(body.nameOfParticipant, '', 160),
-        fatherHusbandName: asString(body.fatherHusbandName, '', 160),
-        gender: asGender(body.gender),
-        mobileNo: asString(body.mobileNo, '', 30),
+        uniqueId: primary?.uniqueId || asString(body.uniqueId, '', 120),
+        nameOfParticipant: primary?.nameOfParticipant || asString(body.nameOfParticipant, '', 160),
+        fatherHusbandName: primary?.fatherHusbandName || asString(body.fatherHusbandName, '', 160),
+        gender: primary?.gender || asGender(body.gender),
+        mobileNo: primary?.mobileNo || asString(body.mobileNo, '', 30),
+        participants: cleanedParticipants,
         theme: asString(body.theme, '', 160),
         activityName: asString(body.activityName, '', 240),
         dateOfTrainingMeeting: asString(body.dateOfTrainingMeeting, '', 40),
@@ -388,6 +441,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         agenda: asString(body.agenda, '', 1000),
         remarks: asOptionalString(body.remarks, 1000),
       };
+    }
 
     case 'nutritionLogs':
       return {
@@ -875,6 +929,17 @@ async function withLandRecordsSchemaRecovery<T>(
         { cause: err }
       );
     }
+    if (module === 'trainings' && (code === '42P01' || code === '42703')) {
+      const healed = await ensureTrainingsMeetingsSchemaOnDemand();
+      if (healed) {
+        return await operation();
+      }
+      throw new HttpStatusError(
+        503,
+        'Trainings & Meetings database table needs schema update. Please retry after schema update.',
+        { cause: err }
+      );
+    }
     throw err;
   }
 }
@@ -1060,6 +1125,8 @@ export async function createModuleRecordSql(
   let resolvedBody = body;
   if (module === 'landRecords') {
     resolvedBody = await enrichLandRecordPayloadWithBeneficiary(actor, body);
+  } else if (module === 'trainings') {
+    resolvedBody = await enrichTrainingMeetingPayload(actor, body);
   }
 
   const table = FORM_MODULE_TABLES[module] as any;
@@ -1113,6 +1180,110 @@ async function enrichLandRecordPayloadWithBeneficiary(
     category:
       normalizeLinkedCategory(master.category) ||
       normalizeLinkedCategory(asString(body.category, '', 120)),
+  };
+}
+
+async function enrichTrainingMeetingPayload(
+  actor: BackendActor,
+  body: Record<string, unknown>,
+  existingRecord?: Record<string, any>
+): Promise<Record<string, unknown>> {
+  const ownerFilter =
+    actor.role === 'admin' && actor.ownerUid === actor.uid
+      ? or(eq(beneficiaries.ownerUid, actor.ownerUid), isNull(beneficiaries.ownerUid))
+      : eq(beneficiaries.ownerUid, actor.ownerUid);
+
+  const requestedMeetingId = asString(body.meetingId ?? existingRecord?.meetingId, '', 20);
+  let resolvedMeetingId = isValidSixDigitMeetingId(requestedMeetingId)
+    ? requestedMeetingId.trim()
+    : '';
+
+  if (!resolvedMeetingId) {
+    const existingRows = await withLandRecordsSchemaRecovery('trainings', () =>
+      sqlDb
+        .select({ meetingId: trainingsMeetings.meetingId })
+        .from(trainingsMeetings)
+        .where(
+          actor.role === 'admin' && actor.ownerUid === actor.uid
+            ? or(eq(trainingsMeetings.ownerUid, actor.ownerUid), isNull(trainingsMeetings.ownerUid))
+            : eq(trainingsMeetings.ownerUid, actor.ownerUid)
+        )
+    );
+    resolvedMeetingId = generateUniqueSixDigitMeetingId(
+      existingRows.map((r) => r.meetingId)
+    );
+  }
+
+  const rawParticipants = Array.isArray(body.participants) ? body.participants : [];
+  const baseList: Record<string, unknown>[] =
+    rawParticipants.length > 0
+      ? rawParticipants.filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
+      : asString(body.uniqueId, '', 120) || asString(body.nameOfParticipant, '', 160)
+        ? [
+            {
+              uniqueId: body.uniqueId,
+              nameOfParticipant: body.nameOfParticipant,
+              fatherHusbandName: body.fatherHusbandName,
+              gender: body.gender,
+              mobileNo: body.mobileNo,
+              village: body.village,
+              beneficiaryType: body.beneficiaryType,
+            },
+          ]
+        : [];
+
+  if (baseList.length === 0) {
+    return {
+      ...body,
+      meetingId: resolvedMeetingId,
+      participants: [],
+    };
+  }
+
+  const masterRows = await sqlDb
+    .select({
+      uniqueId: beneficiaries.uniqueId,
+      name: beneficiaries.name,
+      fatherHusbandName: beneficiaries.fatherHusbandName,
+      gender: beneficiaries.gender,
+      mobileNo: beneficiaries.mobileNo,
+      village: beneficiaries.village,
+    })
+    .from(beneficiaries)
+    .where(ownerFilter);
+
+  const masterMap = new Map<string, (typeof masterRows)[number]>();
+  for (const row of masterRows) {
+    const key = String(row.uniqueId || '').trim().toLowerCase();
+    if (key && !masterMap.has(key)) {
+      masterMap.set(key, row);
+    }
+  }
+
+  const enrichedParticipants = baseList.map((item) => {
+    const uId = asString(item.uniqueId, '', 120);
+    const matched = uId ? masterMap.get(uId.toLowerCase()) : undefined;
+    return {
+      uniqueId: matched?.uniqueId || uId,
+      nameOfParticipant: matched?.name || asString(item.nameOfParticipant, '', 160),
+      fatherHusbandName: matched?.fatherHusbandName || asString(item.fatherHusbandName, '', 160),
+      gender: matched?.gender ? asGender(matched.gender) : asGender(item.gender),
+      mobileNo: asString(item.mobileNo, '', 30) || matched?.mobileNo || undefined,
+      village: asString(item.village, '', 120) || matched?.village || asString(body.village, '', 120) || undefined,
+      beneficiaryType: asBeneficiaryType(item.beneficiaryType ?? body.beneficiaryType),
+    };
+  });
+
+  const primary = enrichedParticipants[0];
+  return {
+    ...body,
+    meetingId: resolvedMeetingId,
+    participants: enrichedParticipants,
+    uniqueId: primary?.uniqueId || asString(body.uniqueId, '', 120),
+    nameOfParticipant: primary?.nameOfParticipant || asString(body.nameOfParticipant, '', 160),
+    fatherHusbandName: primary?.fatherHusbandName || asString(body.fatherHusbandName, '', 160),
+    gender: primary?.gender || asGender(body.gender),
+    mobileNo: primary?.mobileNo || asString(body.mobileNo, '', 30),
   };
 }
 
@@ -1230,7 +1401,9 @@ export async function updateModuleRecordSql(
   const resolvedBody =
     module === 'landRecords'
       ? await enrichLandRecordPayloadWithBeneficiary(actor, safeBody)
-      : safeBody;
+      : module === 'trainings'
+        ? await enrichTrainingMeetingPayload(actor, safeBody, existing)
+        : safeBody;
 
   const updateSet = {
     ...buildFormMutableColumns(module, resolvedBody),

@@ -3,10 +3,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
-import { Form2TrainingMeeting, Beneficiary, VillageType } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Beneficiary,
+  Form2TrainingMeeting,
+  TrainingParticipant,
+  VillageType,
+} from '../types';
 import { generateId } from '../utils';
-import BeneficiarySearchSelect from './BeneficiarySearchSelect';
+import {
+  generateUniqueSixDigitMeetingId,
+  getDisplayMeetingId,
+  getMeetingParticipants,
+  getMeetingParticipantSummary,
+} from '../lib/trainingMeetingUtils';
+import { sameGeo } from '../lib/geoHierarchy';
 import {
   DatePeriodPicker,
   DropdownManagerButton,
@@ -14,17 +25,34 @@ import {
   ManagedDropdown,
   ProjectGeoLinkSelector,
   ProjectGeoSelection,
+  YEAR_OPTIONS,
+  formatYearFY,
+  normalizeYearDropdownOptions,
   useGeoSelectionResolver,
 } from './FormFieldControls';
-import RecordDetailModal from './RecordDetailModal';
 import {
   AlertCircle,
+  Calendar,
   Check,
+  CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Edit2,
   Eye,
+  FileText,
+  Filter,
+  Hash,
+  LayoutList,
+  MapPin,
+  Plus,
+  RefreshCw,
+  RotateCcw,
   Search,
+  Square,
+  Table2,
   Trash2,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -35,13 +63,15 @@ interface TrainingsMeetingsProps {
   onAdd: (t: Form2TrainingMeeting) => void;
   onUpdate: (t: Form2TrainingMeeting) => void;
   onDelete: (id: string) => void;
-  onExportCSV: () => void;
+  onExportCSV: (customRows?: Record<string, any>[]) => void;
   hideSummaryTable?: boolean;
   hideEntryForm?: boolean;
   onShowEntryForm?: () => void;
   externalEditRecord?: Form2TrainingMeeting | null;
   onClearExternalEdit?: () => void;
 }
+
+const MEETINGS_PER_PAGE = 15;
 
 const DEFAULT_TRAINING_THEMES = [
   'General Capacity Building',
@@ -80,6 +110,7 @@ export default function TrainingsMeetings({
   onClearExternalEdit,
 }: TrainingsMeetingsProps) {
   const resolveGeoSelection = useGeoSelectionResolver();
+
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -87,26 +118,118 @@ export default function TrainingsMeetings({
 
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
 
-  // Form Fields
+  // Meeting-level Form Fields
+  const [meetingId, setMeetingId] = useState<string>(() =>
+    generateUniqueSixDigitMeetingId(trainings.map((t) => getDisplayMeetingId(t)))
+  );
   const [cluster, setCluster] = useState('');
   const [gramPanchayat, setGramPanchayat] = useState('');
   const [village, setVillage] = useState<VillageType>('');
-  const [uniqueId, setUniqueId] = useState('');
-  const [nameOfParticipant, setNameOfParticipant] = useState('');
-  const [fatherHusbandName, setFatherHusbandName] = useState('');
-  const [gender, setGender] = useState<'Male' | 'Female' | 'Other' | ''>('');
-  const [mobileNo, setMobileNo] = useState('');
   const [theme, setTheme] = useState('');
   const [activityName, setActivityName] = useState('');
   const [dateOfTrainingMeeting, setDateOfTrainingMeeting] = useState('');
   const [year, setYear] = useState('');
   const [month, setMonth] = useState('');
-  const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect' | ''>('');
+  const [beneficiaryType, setBeneficiaryType] = useState<'Direct' | 'Indirect'>('Direct');
   const [agenda, setAgenda] = useState('');
   const [remarks, setRemarks] = useState('');
 
-  // Table Search
+  // Multi-beneficiary selection state
+  const [participants, setParticipants] = useState<TrainingParticipant[]>([]);
+  const [selectedBeneficiaryUniqueId, setSelectedBeneficiaryUniqueId] = useState('');
+  const [beneficiarySearch, setBeneficiarySearch] = useState('');
+  const [includeAllProjectVillages, setIncludeAllProjectVillages] = useState(false);
+  const [showMultiPicker, setShowMultiPicker] = useState(false);
+  const [multiCheckedIds, setMultiCheckedIds] = useState<string[]>([]);
+
+  // Display / Filter / Pagination state for Show Table section
+  const [viewMode, setViewMode] = useState<'form' | 'table'>('form');
+  const [showFilterPanel, setShowFilterPanel] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [filterYear, setFilterYear] = useState('ALL');
+  const [filterVillage, setFilterVillage] = useState('ALL');
+  const [filterTheme, setFilterTheme] = useState('ALL');
+  const [filterActivity, setFilterActivity] = useState('ALL');
+  const [filterType, setFilterType] = useState<'ALL' | 'Direct' | 'Indirect'>('ALL');
+  const [filterGender, setFilterGender] = useState<'ALL' | 'Male' | 'Female' | 'Other'>('ALL');
+  const [filterDateFrom, setFilterDateFrom] = useState('');
+  const [filterDateTo, setFilterDateTo] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const existingMeetingIds = useMemo(
+    () => trainings.map((t) => getDisplayMeetingId(t)),
+    [trainings]
+  );
+
+  useEffect(() => {
+    if (!isEditing && !meetingId) {
+      setMeetingId(generateUniqueSixDigitMeetingId(existingMeetingIds));
+    }
+  }, [isEditing, meetingId, existingMeetingIds]);
+
+  const beneficiaryLookup = useMemo(() => {
+    const map = new Map<string, Beneficiary>();
+    for (const b of beneficiaries) {
+      const key = String(b.uniqueId || '').trim().toLowerCase();
+      if (key && !map.has(key)) {
+        map.set(key, b);
+      }
+    }
+    return map;
+  }, [beneficiaries]);
+
+  // Scoped beneficiaries for the linked Unique ID dropdown and multi-picker
+  const geoScopedBeneficiaries = useMemo(() => {
+    return beneficiaries
+      .filter((b) => {
+        if (projectGeo.organizationId && b.organizationId && b.organizationId !== projectGeo.organizationId) {
+          return false;
+        }
+        if (projectGeo.projectId && b.projectId && b.projectId !== projectGeo.projectId) {
+          return false;
+        }
+        if (projectGeo.stateName && b.stateName && !sameGeo(b.stateName, projectGeo.stateName)) {
+          return false;
+        }
+        if (projectGeo.districtName && b.districtName && !sameGeo(b.districtName, projectGeo.districtName)) {
+          return false;
+        }
+        if (!includeAllProjectVillages) {
+          const bCluster = b.clusterName || b.cluster;
+          if (projectGeo.clusterName && bCluster && !sameGeo(bCluster, projectGeo.clusterName)) {
+            return false;
+          }
+          if (projectGeo.villageName && !sameGeo(b.village || b.villageName, projectGeo.villageName)) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .sort((a, b) => a.uniqueId.localeCompare(b.uniqueId));
+  }, [beneficiaries, projectGeo, includeAllProjectVillages]);
+
+  const dropdownFilteredBeneficiaries = useMemo(() => {
+    const q = beneficiarySearch.trim().toLowerCase();
+    if (!q) return geoScopedBeneficiaries;
+    return geoScopedBeneficiaries.filter(
+      (b) =>
+        b.uniqueId.toLowerCase().includes(q) ||
+        b.name.toLowerCase().includes(q) ||
+        (b.fatherHusbandName && b.fatherHusbandName.toLowerCase().includes(q)) ||
+        b.village.toLowerCase().includes(q) ||
+        (b.mobileNo && b.mobileNo.includes(q))
+    );
+  }, [geoScopedBeneficiaries, beneficiarySearch]);
+
+  const selectedLinkedBeneficiary = useMemo(() => {
+    if (!selectedBeneficiaryUniqueId) return null;
+    return beneficiaryLookup.get(selectedBeneficiaryUniqueId.trim().toLowerCase()) || null;
+  }, [selectedBeneficiaryUniqueId, beneficiaryLookup]);
+
+  const alreadyAddedKeys = useMemo(
+    () => new Set(participants.map((p) => p.uniqueId.trim().toLowerCase())),
+    [participants]
+  );
 
   const handleProjectGeoChange = (next: ProjectGeoSelection) => {
     setProjectGeo(next);
@@ -115,12 +238,8 @@ export default function TrainingsMeetings({
     setVillage(next.villageName || '');
   };
 
-  const handleAutofill = (b: Beneficiary) => {
-    setUniqueId(b.uniqueId);
-    setNameOfParticipant(b.name);
-    setFatherHusbandName(b.fatherHusbandName);
-    setGender(b.gender);
-    if (b.mobileNo) setMobileNo(b.mobileNo);
+  const syncGeoFromBeneficiaryIfEmpty = (b: Beneficiary) => {
+    if (projectGeo.villageName) return;
     const resolvedGeo = resolveGeoSelection({
       organizationId: b.organizationId || projectGeo.organizationId,
       organizationName: b.organizationName || projectGeo.organizationName,
@@ -142,15 +261,112 @@ export default function TrainingsMeetings({
     if (resolvedGeo.gramPanchayat || b.gramPanchayat) {
       setGramPanchayat(resolvedGeo.gramPanchayat || b.gramPanchayat);
     }
+  };
+
+  const handleAddSingleLinkedBeneficiary = () => {
+    if (!selectedLinkedBeneficiary) {
+      setFormError('Please select a Beneficiary Unique ID from the linked dropdown.');
+      return;
+    }
+    const key = selectedLinkedBeneficiary.uniqueId.trim().toLowerCase();
+    if (alreadyAddedKeys.has(key)) {
+      setFormError(
+        `${selectedLinkedBeneficiary.name} (#${selectedLinkedBeneficiary.uniqueId}) is already in this meeting roster.`
+      );
+      return;
+    }
+    const nextRow: TrainingParticipant = {
+      uniqueId: selectedLinkedBeneficiary.uniqueId,
+      nameOfParticipant: selectedLinkedBeneficiary.name,
+      fatherHusbandName: selectedLinkedBeneficiary.fatherHusbandName || '',
+      gender: selectedLinkedBeneficiary.gender,
+      mobileNo: selectedLinkedBeneficiary.mobileNo || '',
+      village: selectedLinkedBeneficiary.village,
+      beneficiaryType,
+    };
+    setParticipants((prev) => [...prev, nextRow]);
+    syncGeoFromBeneficiaryIfEmpty(selectedLinkedBeneficiary);
+    setSelectedBeneficiaryUniqueId('');
     setFormError(null);
   };
 
-  const clearSelectedBeneficiary = () => {
-    setUniqueId('');
-    setNameOfParticipant('');
-    setFatherHusbandName('');
-    setGender('');
-    setMobileNo('');
+  const handleToggleMultiCheck = (uniqueId: string) => {
+    setMultiCheckedIds((prev) =>
+      prev.includes(uniqueId) ? prev.filter((id) => id !== uniqueId) : [...prev, uniqueId]
+    );
+  };
+
+  const handleAddMultiCheckedBeneficiaries = () => {
+    if (multiCheckedIds.length === 0) return;
+    const toAdd: TrainingParticipant[] = [];
+    let firstBen: Beneficiary | null = null;
+    for (const uId of multiCheckedIds) {
+      const key = uId.trim().toLowerCase();
+      if (alreadyAddedKeys.has(key)) continue;
+      const b = beneficiaryLookup.get(key);
+      if (!b) continue;
+      if (!firstBen) firstBen = b;
+      toAdd.push({
+        uniqueId: b.uniqueId,
+        nameOfParticipant: b.name,
+        fatherHusbandName: b.fatherHusbandName || '',
+        gender: b.gender,
+        mobileNo: b.mobileNo || '',
+        village: b.village,
+        beneficiaryType,
+      });
+    }
+    if (toAdd.length > 0) {
+      setParticipants((prev) => [...prev, ...toAdd]);
+      if (firstBen) syncGeoFromBeneficiaryIfEmpty(firstBen);
+    }
+    setMultiCheckedIds([]);
+    setShowMultiPicker(false);
+    setFormError(null);
+  };
+
+  const handleChangeRowBeneficiaryByUniqueId = (rowIndex: number, newUniqueId: string) => {
+    const cleanKey = newUniqueId.trim().toLowerCase();
+    const matched = beneficiaryLookup.get(cleanKey);
+    if (!matched) return;
+    const duplicateIdx = participants.findIndex(
+      (p, idx) => idx !== rowIndex && p.uniqueId.trim().toLowerCase() === cleanKey
+    );
+    if (duplicateIdx !== -1) {
+      setFormError(
+        `${matched.name} (#${matched.uniqueId}) is already selected in row ${duplicateIdx + 1}.`
+      );
+      return;
+    }
+    setParticipants((prev) =>
+      prev.map((row, idx) =>
+        idx === rowIndex
+          ? {
+              ...row,
+              uniqueId: matched.uniqueId,
+              nameOfParticipant: matched.name,
+              fatherHusbandName: matched.fatherHusbandName || '',
+              gender: matched.gender,
+              mobileNo: matched.mobileNo || row.mobileNo || '',
+              village: matched.village,
+            }
+          : row
+      )
+    );
+    setFormError(null);
+  };
+
+  const handleUpdateParticipantRow = (
+    rowIndex: number,
+    patch: Partial<TrainingParticipant>
+  ) => {
+    setParticipants((prev) =>
+      prev.map((row, idx) => (idx === rowIndex ? { ...row, ...patch } : row))
+    );
+  };
+
+  const handleRemoveParticipantRow = (rowIndex: number) => {
+    setParticipants((prev) => prev.filter((_, idx) => idx !== rowIndex));
   };
 
   const handleEdit = (t: Form2TrainingMeeting) => {
@@ -171,22 +387,22 @@ export default function TrainingsMeetings({
       villageName: t.village || '',
     });
     setProjectGeo(resolvedGeo);
+    setMeetingId(getDisplayMeetingId(t));
     setCluster(resolvedGeo.clusterName || t.cluster);
     setGramPanchayat(resolvedGeo.gramPanchayat || t.gramPanchayat);
     setVillage(resolvedGeo.villageName || t.village);
-    setUniqueId(t.uniqueId);
-    setNameOfParticipant(t.nameOfParticipant);
-    setFatherHusbandName(t.fatherHusbandName);
-    setGender(t.gender);
-    setMobileNo(t.mobileNo);
     setTheme(t.theme);
     setActivityName(t.activityName);
     setDateOfTrainingMeeting(t.dateOfTrainingMeeting);
-    setYear(t.year);
+    setYear(formatYearFY(t.year, t.dateOfTrainingMeeting));
     setMonth(t.month || '');
-    setBeneficiaryType(t.beneficiaryType);
-    setAgenda(t.agenda);
+    setBeneficiaryType(t.beneficiaryType || 'Direct');
+    setAgenda(t.agenda || '');
     setRemarks(t.remarks || '');
+    setParticipants(getMeetingParticipants(t));
+    setSelectedBeneficiaryUniqueId('');
+    setShowMultiPicker(false);
+    setMultiCheckedIds([]);
     onShowEntryForm?.();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -203,50 +419,70 @@ export default function TrainingsMeetings({
     setEditId(null);
     setFormError(null);
     setProjectGeo(EMPTY_PROJECT_GEO);
+    setMeetingId(generateUniqueSixDigitMeetingId(existingMeetingIds));
     setCluster('');
     setGramPanchayat('');
     setVillage('');
-    setUniqueId('');
-    setNameOfParticipant('');
-    setFatherHusbandName('');
-    setGender('');
-    setMobileNo('');
     setTheme('');
     setActivityName('');
     setDateOfTrainingMeeting('');
     setYear('');
     setMonth('');
-    setBeneficiaryType('');
+    setBeneficiaryType('Direct');
     setAgenda('');
     setRemarks('');
+    setParticipants([]);
+    setSelectedBeneficiaryUniqueId('');
+    setBeneficiarySearch('');
+    setShowMultiPicker(false);
+    setMultiCheckedIds([]);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!uniqueId.trim() || !nameOfParticipant.trim()) {
-      setFormError('Please select a Participant strictly from the Beneficiary Master list.');
-      return;
-    }
     if (!village) {
-      setFormError('Please select a Village before submitting.');
-      return;
-    }
-    if (!gender) {
-      setFormError('Selected participant must have a valid Gender.');
-      return;
-    }
-    if (!beneficiaryType) {
-      setFormError('Please select Beneficiary Type (Direct or Indirect).');
+      setFormError('Please select Project & Village before saving the meeting form.');
       return;
     }
     if (!activityName.trim() || !dateOfTrainingMeeting) {
-      setFormError('Activity Name and Date of Training/Meeting are required.');
+      setFormError('Activity / Meeting Name and Date are required.');
       return;
     }
+    if (!agenda.trim()) {
+      setFormError('Please enter the Meeting Agenda.');
+      return;
+    }
+    if (participants.length === 0) {
+      setFormError(
+        'Please select and add at least one Beneficiary using the Beneficiary Unique ID linked dropdown.'
+      );
+      return;
+    }
+
+    const cleanMeetingId = /^\d{6}$/.test(meetingId.trim())
+      ? meetingId.trim()
+      : generateUniqueSixDigitMeetingId(existingMeetingIds);
+
+    // Ensure every participant's Name, Father/Husband Name & Gender stay linked to Master if present
+    const linkedParticipants: TrainingParticipant[] = participants.map((p) => {
+      const master = beneficiaryLookup.get(p.uniqueId.trim().toLowerCase());
+      return {
+        uniqueId: master?.uniqueId || p.uniqueId.trim(),
+        nameOfParticipant: master?.name || p.nameOfParticipant.trim(),
+        fatherHusbandName: master?.fatherHusbandName || p.fatherHusbandName.trim(),
+        gender: master?.gender || p.gender,
+        mobileNo: (p.mobileNo || master?.mobileNo || '').trim() || undefined,
+        village: p.village || master?.village || village,
+        beneficiaryType: p.beneficiaryType || beneficiaryType,
+      };
+    });
+
+    const primary = linkedParticipants[0];
     setFormError(null);
 
     const trainingData: Form2TrainingMeeting = {
       id: isEditing && editId ? editId : generateId(),
+      meetingId: cleanMeetingId,
       organizationId: projectGeo.organizationId || undefined,
       organizationName: projectGeo.organizationName || undefined,
       projectId: projectGeo.projectId || undefined,
@@ -259,16 +495,18 @@ export default function TrainingsMeetings({
       cluster: cluster.trim() || projectGeo.clusterName || '',
       gramPanchayat: gramPanchayat.trim(),
       village,
-      uniqueId: uniqueId.trim(),
-      nameOfParticipant: nameOfParticipant.trim(),
-      fatherHusbandName: fatherHusbandName.trim(),
-      gender,
-      mobileNo: mobileNo.trim(),
+      uniqueId: primary.uniqueId,
+      nameOfParticipant: primary.nameOfParticipant,
+      fatherHusbandName: primary.fatherHusbandName,
+      gender: primary.gender,
+      mobileNo: primary.mobileNo || '',
+      participants: linkedParticipants,
+      participantCount: linkedParticipants.length,
       theme: theme.trim(),
       activityName: activityName.trim(),
       dateOfTrainingMeeting,
       entryDate: dateOfTrainingMeeting,
-      year,
+      year: formatYearFY(year, dateOfTrainingMeeting),
       month: month || undefined,
       beneficiaryType,
       agenda: agenda.trim(),
@@ -287,35 +525,252 @@ export default function TrainingsMeetings({
     resetForm();
   };
 
-  const filtered = trainings.filter(
-    (t) =>
-      t.nameOfParticipant.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.uniqueId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.activityName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.agenda.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.village.toLowerCase().includes(searchTerm.toLowerCase())
+  // Distinct filter options derived from saved meetings
+  const filterOptions = useMemo(() => {
+    const villages = Array.from(
+      new Set(trainings.map((t) => (t.village || '').trim()).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b));
+    const themes = Array.from(
+      new Set(trainings.map((t) => (t.theme || '').trim()).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b));
+    const activities = Array.from(
+      new Set(trainings.map((t) => (t.activityName || '').trim()).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b));
+    const years = normalizeYearDropdownOptions(
+      trainings.map((t) => formatYearFY(t.year, t.dateOfTrainingMeeting)).filter(Boolean),
+      YEAR_OPTIONS
+    );
+    return { villages, themes, activities, years };
+  }, [trainings]);
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (filterYear !== 'ALL') count++;
+    if (filterVillage !== 'ALL') count++;
+    if (filterTheme !== 'ALL') count++;
+    if (filterActivity !== 'ALL') count++;
+    if (filterType !== 'ALL') count++;
+    if (filterGender !== 'ALL') count++;
+    if (filterDateFrom) count++;
+    if (filterDateTo) count++;
+    return count;
+  }, [
+    filterYear,
+    filterVillage,
+    filterTheme,
+    filterActivity,
+    filterType,
+    filterGender,
+    filterDateFrom,
+    filterDateTo,
+  ]);
+
+  const clearAllTableFilters = () => {
+    setSearchTerm('');
+    setFilterYear('ALL');
+    setFilterVillage('ALL');
+    setFilterTheme('ALL');
+    setFilterActivity('ALL');
+    setFilterType('ALL');
+    setFilterGender('ALL');
+    setFilterDateFrom('');
+    setFilterDateTo('');
+  };
+
+  const filteredMeetings = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return trainings.filter((t) => {
+      const mId = getDisplayMeetingId(t);
+      const list = getMeetingParticipants(t);
+      const fy = formatYearFY(t.year, t.dateOfTrainingMeeting);
+
+      if (filterYear !== 'ALL' && fy !== filterYear) return false;
+      if (filterVillage !== 'ALL' && t.village !== filterVillage) return false;
+      if (filterTheme !== 'ALL' && t.theme !== filterTheme) return false;
+      if (filterActivity !== 'ALL' && t.activityName !== filterActivity) return false;
+      if (filterType !== 'ALL' && t.beneficiaryType !== filterType) return false;
+      if (filterGender !== 'ALL' && !list.some((p) => p.gender === filterGender)) return false;
+      if (filterDateFrom && (t.dateOfTrainingMeeting || '') < filterDateFrom) return false;
+      if (filterDateTo && (t.dateOfTrainingMeeting || '') > filterDateTo) return false;
+
+      if (!q) return true;
+      const haystack = [
+        mId,
+        t.village,
+        t.gramPanchayat,
+        t.cluster,
+        t.theme,
+        t.activityName,
+        t.agenda,
+        t.remarks || '',
+        fy,
+        ...list.flatMap((p) => [
+          p.uniqueId,
+          p.nameOfParticipant,
+          p.fatherHusbandName,
+          p.mobileNo || '',
+        ]),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [
+    trainings,
+    searchTerm,
+    filterYear,
+    filterVillage,
+    filterTheme,
+    filterActivity,
+    filterType,
+    filterGender,
+    filterDateFrom,
+    filterDateTo,
+  ]);
+
+  const totalFilteredAttendees = useMemo(
+    () =>
+      filteredMeetings.reduce((acc, m) => acc + getMeetingParticipants(m).length, 0),
+    [filteredMeetings]
   );
+
+  const totalPages = Math.max(1, Math.ceil(filteredMeetings.length / MEETINGS_PER_PAGE));
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    searchTerm,
+    filterYear,
+    filterVillage,
+    filterTheme,
+    filterActivity,
+    filterType,
+    filterGender,
+    filterDateFrom,
+    filterDateTo,
+  ]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const paginatedMeetings = useMemo(() => {
+    const start = (currentPage - 1) * MEETINGS_PER_PAGE;
+    return filteredMeetings.slice(start, start + MEETINGS_PER_PAGE);
+  }, [filteredMeetings, currentPage]);
+
+  const paginationPageNumbers = useMemo(() => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const pages: Array<number | 'ellipsis'> = [1];
+    if (currentPage > 3) pages.push('ellipsis');
+    const start = Math.max(2, currentPage - 1);
+    const end = Math.min(totalPages - 1, currentPage + 1);
+    for (let p = start; p <= end; p++) pages.push(p);
+    if (currentPage < totalPages - 2) pages.push('ellipsis');
+    pages.push(totalPages);
+    return pages;
+  }, [totalPages, currentPage]);
+
+  const rosterStats = useMemo(() => {
+    let male = 0;
+    let female = 0;
+    let other = 0;
+    let direct = 0;
+    let indirect = 0;
+    for (const p of participants) {
+      if (p.gender === 'Male') male++;
+      else if (p.gender === 'Female') female++;
+      else other++;
+      if ((p.beneficiaryType || beneficiaryType) === 'Indirect') indirect++;
+      else direct++;
+    }
+    return { total: participants.length, male, female, other, direct, indirect };
+  }, [participants, beneficiaryType]);
+
+  const handleExportMeetingsCSV = () => {
+    const exportRows: Record<string, any>[] = [];
+    for (const m of filteredMeetings) {
+      const mId = getDisplayMeetingId(m);
+      const fy = formatYearFY(m.year, m.dateOfTrainingMeeting);
+      const list = getMeetingParticipants(m);
+      if (list.length === 0) {
+        exportRows.push({
+          'Meeting Unique ID (6-Digit)': mId,
+          Date: m.dateOfTrainingMeeting,
+          Year: fy,
+          Month: m.month || '',
+          Village: m.village,
+          'Gram Panchayat': m.gramPanchayat,
+          Cluster: m.cluster,
+          Theme: m.theme,
+          'Activity / Meeting': m.activityName,
+          Agenda: m.agenda,
+          'Total Beneficiaries': 0,
+          'Beneficiary Unique ID': '',
+          'Beneficiary Name': '',
+          'Father / Husband Name': '',
+          Gender: '',
+          'Mobile No': '',
+          'User Group Type': m.beneficiaryType,
+          Remarks: m.remarks || '',
+        });
+      } else {
+        list.forEach((p, idx) => {
+          exportRows.push({
+            'Meeting Unique ID (6-Digit)': mId,
+            Date: m.dateOfTrainingMeeting,
+            Year: fy,
+            Month: m.month || '',
+            Village: m.village,
+            'Gram Panchayat': m.gramPanchayat,
+            Cluster: m.cluster,
+            Theme: m.theme,
+            'Activity / Meeting': m.activityName,
+            Agenda: m.agenda,
+            'Total Beneficiaries': list.length,
+            'Participant Sr. No.': idx + 1,
+            'Beneficiary Unique ID': p.uniqueId,
+            'Beneficiary Name': p.nameOfParticipant,
+            'Father / Husband Name': p.fatherHusbandName,
+            Gender: p.gender,
+            'Mobile No': p.mobileNo || '',
+            'User Group Type': p.beneficiaryType || m.beneficiaryType,
+            Remarks: m.remarks || '',
+          });
+        });
+      }
+    }
+    onExportCSV(exportRows);
+  };
+
+  const pageStartIndex =
+    filteredMeetings.length === 0 ? 0 : (currentPage - 1) * MEETINGS_PER_PAGE + 1;
+  const pageEndIndex = Math.min(currentPage * MEETINGS_PER_PAGE, filteredMeetings.length);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-      {/* Left Column: Form */}
+      {/* Entry Form Panel */}
       {!hideEntryForm && (
         <div
           className={`${
             hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5'
-          } bg-white rounded-2xl border border-gray-100 shadow-sm p-6`}
+          } bg-white rounded-2xl border border-slate-200 shadow-sm p-6`}
         >
-          <div className="flex items-start justify-between gap-3 mb-5">
+          <div className="flex items-start justify-between gap-3 mb-5 pb-4 border-b border-slate-200">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center text-indigo-700 shrink-0">
                 <Users className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-xl font-bold text-gray-900">
-                  {isEditing ? 'Edit Training/Meeting' : 'Record Training/Meeting'}
+                <h2 className="text-xl font-bold text-slate-900">
+                  {isEditing ? 'Edit Meeting Form' : 'Training & Meeting Entry Form'}
                 </h2>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Form 2: Tracks farmer presence, agenda, and outcomes of key events.
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Form 2: Record one meeting with multiple linked beneficiaries and a 6-digit Meeting ID.
                 </p>
               </div>
             </div>
@@ -337,93 +792,51 @@ export default function TrainingsMeetings({
             </div>
           )}
 
+          {/* 6-Digit Unique Meeting ID Bar */}
+          <div className="mb-5 p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[11px] font-semibold text-indigo-900 flex items-center gap-1.5">
+                <Hash className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Meeting 6-Digit Unique ID</span>
+              </div>
+              <p className="text-[11px] text-indigo-700/80 mt-0.5">
+                Auto-assigned unique 6-digit reference ID for this training/meeting form.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={meetingId}
+                readOnly
+                className="w-28 px-3 py-1.5 rounded-lg border border-indigo-300 bg-white text-center font-mono tabular-nums text-base font-bold tracking-widest text-indigo-900 focus:outline-none"
+                aria-label="6-Digit Unique Meeting ID"
+              />
+              {!isEditing && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMeetingId(
+                      generateUniqueSixDigitMeetingId([...existingMeetingIds, meetingId])
+                    )
+                  }
+                  className="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white hover:bg-indigo-100 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+                  title="Generate a new 6-digit Meeting ID"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>New ID</span>
+                </button>
+              )}
+            </div>
+          </div>
+
           <ProjectGeoLinkSelector
             value={projectGeo}
             onChange={handleProjectGeoChange}
             requiredFields={{ villageName: true }}
           />
 
-          <BeneficiarySearchSelect
-            beneficiaries={beneficiaries}
-            onSelect={handleAutofill}
-            selectedUniqueId={uniqueId}
-            selectedName={nameOfParticipant}
-            onClear={clearSelectedBeneficiary}
-            label="Select Participant strictly from Beneficiary Master"
-            geoFilter={projectGeo}
-            required
-          />
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Beneficiary Unique ID <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={uniqueId}
-                  readOnly
-                  placeholder="Select from Beneficiary Master"
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono bg-slate-50 text-slate-700 cursor-not-allowed"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Name of Participant <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={nameOfParticipant}
-                  readOnly
-                  placeholder="Auto-filled from Beneficiary Master"
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-slate-50 text-slate-700 cursor-not-allowed"
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Father / Husband Name
-                </label>
-                <input
-                  type="text"
-                  value={fatherHusbandName}
-                  readOnly
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-slate-50 text-slate-700 cursor-not-allowed"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Gender</label>
-                <input
-                  type="text"
-                  value={gender}
-                  readOnly
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-slate-50 text-slate-700 cursor-not-allowed"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Mobile Number
-                </label>
-                <input
-                  type="tel"
-                  value={mobileNo}
-                  onChange={(e) => setMobileNo(e.target.value)}
-                  placeholder="10-digit mobile"
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-            </div>
-
-
-
+          <form onSubmit={handleSubmit} className="space-y-5">
+            {/* Schedule & Meeting Metadata */}
             <DatePeriodPicker
               year={year}
               month={month}
@@ -447,7 +860,7 @@ export default function TrainingsMeetings({
 
               <ManagedDropdown
                 fieldKey="training_activity"
-                label="Activity Name"
+                label="Activity / Meeting Name"
                 value={activityName}
                 onChange={setActivityName}
                 defaultOptions={DEFAULT_TRAINING_ACTIVITIES}
@@ -458,8 +871,8 @@ export default function TrainingsMeetings({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                User Group Type
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Default User Group Type
               </label>
               <div className="flex gap-2">
                 {(['Direct', 'Indirect'] as const).map((t) => (
@@ -467,10 +880,10 @@ export default function TrainingsMeetings({
                     key={t}
                     type="button"
                     onClick={() => setBeneficiaryType(t)}
-                    className={`flex-1 py-1.5 px-3 text-xs border rounded-lg font-medium transition-all ${
+                    className={`flex-1 py-1.5 px-3 text-xs border rounded-lg font-semibold transition-all whitespace-nowrap ${
                       beneficiaryType === t
                         ? 'bg-indigo-600 text-white border-indigo-600'
-                        : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
                     {t}
@@ -479,189 +892,1204 @@ export default function TrainingsMeetings({
               </div>
             </div>
 
+            {/* Multi-Beneficiary Selection Section */}
+            <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
+                    <UserPlus className="w-4 h-4 text-emerald-600" />
+                    <span>
+                      Link Beneficiaries to This Meeting <span className="text-rose-500">*</span>
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-emerald-800/80 mt-0.5">
+                    Select Beneficiary Unique ID to auto-link Beneficiary Name, Father/Husband Name &amp; Gender.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={includeAllProjectVillages}
+                      onChange={(e) => setIncludeAllProjectVillages(e.target.checked)}
+                      className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <span>All project villages</span>
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowMultiPicker((prev) => !prev)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition inline-flex items-center gap-1.5 whitespace-nowrap ${
+                      showMultiPicker
+                        ? 'bg-emerald-700 text-white border-emerald-700'
+                        : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                    }`}
+                  >
+                    <CheckSquare className="w-3.5 h-3.5" />
+                    <span>{showMultiPicker ? 'Close Multi-Select' : 'Multi-Select Beneficiaries'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Quick search filter for linked dropdown */}
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={beneficiarySearch}
+                  onChange={(e) => setBeneficiarySearch(e.target.value)}
+                  placeholder="Filter Beneficiary Unique ID dropdown by ID, name, father/husband, village, mobile..."
+                  className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                {beneficiarySearch && (
+                  <button
+                    type="button"
+                    onClick={() => setBeneficiarySearch('')}
+                    className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700"
+                    title="Clear search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Linked Beneficiary Unique ID Dropdown + Auto-linked Read-only Fields */}
+              <div className="p-3 bg-white rounded-xl border border-emerald-200 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-8">
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Beneficiary Unique ID (Linked Dropdown · {dropdownFilteredBeneficiaries.length})
+                    </label>
+                    <select
+                      value={selectedBeneficiaryUniqueId}
+                      onChange={(e) => setSelectedBeneficiaryUniqueId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    >
+                      <option value="">-- Select Beneficiary Unique ID --</option>
+                      {dropdownFilteredBeneficiaries.map((b) => {
+                        const isAdded = alreadyAddedKeys.has(b.uniqueId.trim().toLowerCase());
+                        return (
+                          <option key={b.id} value={b.uniqueId} disabled={isAdded}>
+                            #{b.uniqueId} — {b.name} (Rel: {b.fatherHusbandName || 'N/A'} · {b.gender} · {b.village})
+                            {isAdded ? ' [Added]' : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-4">
+                    <button
+                      type="button"
+                      onClick={handleAddSingleLinkedBeneficiary}
+                      disabled={!selectedLinkedBeneficiary}
+                      className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add to Meeting</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Auto-linked preview fields from selected Unique ID */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                      Beneficiary Name (Linked)
+                    </label>
+                    <input
+                      type="text"
+                      value={selectedLinkedBeneficiary?.name || ''}
+                      readOnly
+                      placeholder="Auto-filled from Unique ID"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 cursor-not-allowed"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                      Father / Husband Name (Linked)
+                    </label>
+                    <input
+                      type="text"
+                      value={selectedLinkedBeneficiary?.fatherHusbandName || ''}
+                      readOnly
+                      placeholder="Auto-filled from Unique ID"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 cursor-not-allowed"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                      Gender (Linked)
+                    </label>
+                    <input
+                      type="text"
+                      value={selectedLinkedBeneficiary?.gender || ''}
+                      readOnly
+                      placeholder="Auto-filled from Unique ID"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 cursor-not-allowed"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Multi-Select Checkbox Drawer */}
+              {showMultiPicker && (
+                <div className="p-3 rounded-xl border border-emerald-300 bg-white space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                    <span className="text-xs font-bold text-slate-800">
+                      Check Multiple Beneficiaries ({multiCheckedIds.length} selected)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const available = dropdownFilteredBeneficiaries
+                            .filter((b) => !alreadyAddedKeys.has(b.uniqueId.trim().toLowerCase()))
+                            .map((b) => b.uniqueId);
+                          setMultiCheckedIds(available);
+                        }}
+                        className="text-[11px] font-semibold text-emerald-700 hover:underline"
+                      >
+                        Select All ({dropdownFilteredBeneficiaries.filter((b) => !alreadyAddedKeys.has(b.uniqueId.trim().toLowerCase())).length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMultiCheckedIds([])}
+                        className="text-[11px] font-semibold text-slate-500 hover:underline"
+                      >
+                        Clear
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleAddMultiCheckedBeneficiaries}
+                        disabled={multiCheckedIds.length === 0}
+                        className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold transition whitespace-nowrap"
+                      >
+                        Add {multiCheckedIds.length || ''} Selected
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-52 overflow-y-auto divide-y divide-slate-100">
+                    {dropdownFilteredBeneficiaries.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-slate-400">
+                        No matching beneficiaries in Beneficiary Register for current filter.
+                      </p>
+                    ) : (
+                      dropdownFilteredBeneficiaries.map((b) => {
+                        const alreadyAdded = alreadyAddedKeys.has(b.uniqueId.trim().toLowerCase());
+                        const isChecked = multiCheckedIds.includes(b.uniqueId);
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            disabled={alreadyAdded}
+                            onClick={() => handleToggleMultiCheck(b.uniqueId)}
+                            className={`w-full px-2.5 py-2 text-left flex items-center justify-between gap-2 text-xs transition ${
+                              alreadyAdded
+                                ? 'bg-slate-50 text-slate-400 cursor-not-allowed'
+                                : isChecked
+                                  ? 'bg-emerald-50 text-emerald-950'
+                                  : 'hover:bg-slate-50 text-slate-800'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {alreadyAdded ? (
+                                <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                              ) : isChecked ? (
+                                <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
+                              ) : (
+                                <Square className="w-4 h-4 text-slate-400 shrink-0" />
+                              )}
+                              <div className="min-w-0 truncate">
+                                <span className="font-mono font-bold text-emerald-800 mr-2">
+                                  #{b.uniqueId}
+                                </span>
+                                <span className="font-semibold">{b.name}</span>
+                                <span className="text-slate-500 ml-2">
+                                  · {b.fatherHusbandName || 'N/A'} · {b.village}
+                                </span>
+                              </div>
+                            </div>
+                            <span className="text-[11px] font-medium text-slate-600 shrink-0">
+                              {alreadyAdded ? 'Added' : b.gender}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Selected Meeting Beneficiaries Roster Table */}
+              <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-slate-800">
+                    Meeting Attendance Roster ({rosterStats.total} beneficiaries)
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                    Male: {rosterStats.male} · Female: {rosterStats.female}
+                    {rosterStats.other > 0 ? ` · Other: ${rosterStats.other}` : ''}
+                  </div>
+                </div>
+
+                {participants.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-xs text-slate-500">
+                    No beneficiaries added yet. Choose a Beneficiary Unique ID above or click Multi-Select Beneficiaries.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto max-h-72 overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0 z-10">
+                        <tr>
+                          <th className="px-2.5 py-2 font-semibold w-8">#</th>
+                          <th className="px-2.5 py-2 font-semibold">Beneficiary Unique ID</th>
+                          <th className="px-2.5 py-2 font-semibold">Beneficiary Name</th>
+                          <th className="px-2.5 py-2 font-semibold">Father / Husband Name</th>
+                          <th className="px-2.5 py-2 font-semibold">Gender</th>
+                          <th className="px-2.5 py-2 font-semibold">Mobile</th>
+                          <th className="px-2.5 py-2 font-semibold">Type</th>
+                          <th className="px-2.5 py-2 text-right font-semibold">Remove</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {participants.map((row, idx) => (
+                          <tr key={`${row.uniqueId}-${idx}`} className="hover:bg-slate-50/70">
+                            <td className="px-2.5 py-2 font-mono tabular-nums text-slate-400">
+                              {idx + 1}
+                            </td>
+                            <td className="px-2.5 py-2 min-w-[165px]">
+                              <select
+                                value={row.uniqueId}
+                                onChange={(e) =>
+                                  handleChangeRowBeneficiaryByUniqueId(idx, e.target.value)
+                                }
+                                className="w-full px-2 py-1 rounded border border-slate-200 bg-white font-mono text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                              >
+                                {!beneficiaryLookup.has(row.uniqueId.trim().toLowerCase()) && (
+                                  <option value={row.uniqueId}>#{row.uniqueId}</option>
+                                )}
+                                {geoScopedBeneficiaries.map((b) => (
+                                  <option key={b.id} value={b.uniqueId}>
+                                    #{b.uniqueId} — {b.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-2.5 py-2 font-semibold text-slate-900 whitespace-nowrap">
+                              {row.nameOfParticipant}
+                            </td>
+                            <td className="px-2.5 py-2 text-slate-600 whitespace-nowrap">
+                              {row.fatherHusbandName || '—'}
+                            </td>
+                            <td className="px-2.5 py-2 text-slate-700 whitespace-nowrap">
+                              {row.gender}
+                            </td>
+                            <td className="px-2.5 py-2 min-w-[105px]">
+                              <input
+                                type="tel"
+                                value={row.mobileNo || ''}
+                                onChange={(e) =>
+                                  handleUpdateParticipantRow(idx, { mobileNo: e.target.value })
+                                }
+                                placeholder="Mobile"
+                                className="w-full px-2 py-1 rounded border border-slate-200 text-[11px] font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                              />
+                            </td>
+                            <td className="px-2.5 py-2">
+                              <select
+                                value={row.beneficiaryType || beneficiaryType}
+                                onChange={(e) =>
+                                  handleUpdateParticipantRow(idx, {
+                                    beneficiaryType:
+                                      e.target.value === 'Indirect' ? 'Indirect' : 'Direct',
+                                  })
+                                }
+                                className="px-2 py-1 rounded border border-slate-200 bg-white text-[11px] font-medium text-slate-700"
+                              >
+                                <option value="Direct">Direct</option>
+                                <option value="Indirect">Indirect</option>
+                              </select>
+                            </td>
+                            <td className="px-2.5 py-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveParticipantRow(idx)}
+                                className="p-1 text-slate-400 hover:text-rose-600 rounded transition"
+                                title="Remove participant"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Agenda of Training/Meeting <span className="text-red-500">*</span>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Agenda of Training / Meeting <span className="text-rose-500">*</span>
               </label>
               <textarea
                 value={agenda}
                 onChange={(e) => setAgenda(e.target.value)}
-                placeholder="Provide a detailed description of topics covered..."
+                placeholder="Provide a detailed description of topics covered in this meeting..."
                 rows={3}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Remarks</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Remarks / Key Decisions
+              </label>
               <textarea
                 value={remarks}
                 onChange={(e) => setRemarks(e.target.value)}
                 placeholder="Outcome, next actions, feedback..."
                 rows={2}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
 
-            <div className="pt-4 flex gap-3">
+            <div className="pt-2 flex gap-3">
               {isEditing && (
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="flex-1 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-sm font-semibold transition"
+                  className="flex-1 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-semibold transition whitespace-nowrap"
                 >
                   Cancel
                 </button>
               )}
               <button
                 type="submit"
-                className="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
+                className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2 whitespace-nowrap"
               >
                 <Check className="w-4 h-4" />
-                {isEditing ? 'Update Training' : 'Record Attendance'}
+                <span>
+                  {isEditing
+                    ? `Update Meeting Form (#${meetingId})`
+                    : `Save Meeting Form (${participants.length} Beneficiaries)`}
+                </span>
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Right Column: Submitted Table */}
+      {/* Show Table / Saved Meetings Section */}
       {!hideSummaryTable && (
         <div
           className={`${
             hideEntryForm ? 'lg:col-span-12' : 'lg:col-span-7'
-          } bg-white rounded-2xl border border-gray-100 shadow-sm p-6 overflow-hidden`}
+          } bg-white rounded-2xl border border-slate-200 shadow-sm p-6 overflow-hidden space-y-5`}
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-            <div className="flex items-center gap-2">
-              <Users className="w-5 h-5 text-indigo-600" />
-              <h2 className="text-xl font-bold text-gray-900 font-sans">
-                Trainings &amp; Meetings Attendance
-              </h2>
-              <span className="bg-indigo-100 text-indigo-800 text-xs font-semibold px-2 py-0.5 rounded-full">
-                {filtered.length} attendees
-              </span>
+          {/* Section Header + View Mode Switcher + Filter Toggle + Export */}
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <Users className="w-5 h-5 text-indigo-600 shrink-0" />
+                <h2 className="text-xl font-bold text-slate-900">
+                  Trainings &amp; Meetings Register
+                </h2>
+              </div>
+              <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
+                {filteredMeetings.length} meeting(s) · {totalFilteredAttendees} total beneficiary
+                attendance · Max {MEETINGS_PER_PAGE} meetings per page
+              </p>
             </div>
 
-            <button
-              onClick={onExportCSV}
-              className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 transition"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Export CSV
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Form View vs Tabular View Segmented Toggle */}
+              <div
+                className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200"
+                role="tablist"
+                aria-label="Meetings view mode"
+              >
+                <button
+                  type="button"
+                  onClick={() => setViewMode('form')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition inline-flex items-center gap-1.5 whitespace-nowrap ${
+                    viewMode === 'form'
+                      ? 'bg-white text-indigo-700 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Form View</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition inline-flex items-center gap-1.5 whitespace-nowrap ${
+                    viewMode === 'table'
+                      ? 'bg-white text-indigo-700 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Table2 className="w-3.5 h-3.5" />
+                  <span>Tabular View</span>
+                </button>
+              </div>
+
+              {/* Filtering View Toggle */}
+              <button
+                type="button"
+                onClick={() => setShowFilterPanel((prev) => !prev)}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap ${
+                  showFilterPanel || activeFilterCount > 0
+                    ? 'bg-indigo-50 border-indigo-200 text-indigo-800'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5" />
+                <span>
+                  Filtering View{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportMeetingsCSV}
+                disabled={filteredMeetings.length === 0}
+                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white rounded-lg text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export CSV</span>
+              </button>
+            </div>
           </div>
 
-          <div className="relative mb-6">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Search attendees, activities, agendas, or villages..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
-            />
+          {/* Search & Filtering View Panel */}
+          <div className="space-y-3">
+            <div className="relative">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search by 6-digit Meeting ID, Beneficiary Unique ID, participant name, village, theme, activity or agenda..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pl-9 pr-9 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-700"
+                  title="Clear search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {showFilterPanel && (
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <LayoutList className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Filtering View Controls</span>
+                  </div>
+                  {(activeFilterCount > 0 || searchTerm) && (
+                    <button
+                      type="button"
+                      onClick={clearAllTableFilters}
+                      className="text-xs font-semibold text-indigo-700 hover:text-indigo-900 inline-flex items-center gap-1"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reset All Filters</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                      Financial Year
+                    </label>
+                    <select
+                      value={filterYear}
+                      onChange={(e) => setFilterYear(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                    >
+                      <option value="ALL">All Years (2020-21 to 2050-51)</option>
+                      {filterOptions.years.map((y) => (
+                        <option key={y} value={y}>
+                          {y}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                      Village
+                    </label>
+                    <select
+                      value={filterVillage}
+                      onChange={(e) => setFilterVillage(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                    >
+                      <option value="ALL">All Villages</option>
+                      {filterOptions.villages.map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                      Theme
+                    </label>
+                    <select
+                      value={filterTheme}
+                      onChange={(e) => setFilterTheme(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                    >
+                      <option value="ALL">All Themes</option>
+                      {filterOptions.themes.map((th) => (
+                        <option key={th} value={th}>
+                          {th}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                      Activity / Meeting
+                    </label>
+                    <select
+                      value={filterActivity}
+                      onChange={(e) => setFilterActivity(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                    >
+                      <option value="ALL">All Activities</option>
+                      {filterOptions.activities.map((act) => (
+                        <option key={act} value={act}>
+                          {act}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                      User Group Type
+                    </label>
+                    <select
+                      value={filterType}
+                      onChange={(e) =>
+                        setFilterType(e.target.value as 'ALL' | 'Direct' | 'Indirect')
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                    >
+                      <option value="ALL">All Types</option>
+                      <option value="Direct">Direct</option>
+                      <option value="Indirect">Indirect</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                      Participant Gender
+                    </label>
+                    <select
+                      value={filterGender}
+                      onChange={(e) =>
+                        setFilterGender(
+                          e.target.value as 'ALL' | 'Male' | 'Female' | 'Other'
+                        )
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                    >
+                      <option value="ALL">All Genders</option>
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                      From Date
+                    </label>
+                    <input
+                      type="date"
+                      value={filterDateFrom}
+                      onChange={(e) => setFilterDateFrom(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                      To Date
+                    </label>
+                    <input
+                      type="date"
+                      value={filterDateTo}
+                      onChange={(e) => setFilterDateTo(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-gray-100 max-h-[600px] overflow-y-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-100">
-                  <th className="p-3">Participant</th>
-                  <th className="p-3">Location &amp; Mob</th>
-                  <th className="p-3">Activity &amp; Agenda</th>
-                  <th className="p-3">Theme &amp; Date</th>
-                  <th className="p-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {filtered.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="text-center py-12 text-gray-400">
-                      No attendee records found.
-                    </td>
-                  </tr>
-                ) : (
-                  filtered.map((t) => (
-                    <tr key={t.id} className="hover:bg-gray-50/50 transition-colors">
-                      <td className="p-3">
-                        <div className="font-semibold text-gray-900">{t.nameOfParticipant}</div>
-                        <div className="font-mono text-[10px] text-gray-400">#{t.uniqueId}</div>
-                        <div className="text-[10px] text-gray-500">Rel: {t.fatherHusbandName}</div>
-                      </td>
-                      <td className="p-3">
-                        <div className="font-medium text-gray-700">{t.village}</div>
-                        <div className="text-[10px] text-gray-400">GP: {t.gramPanchayat}</div>
-                        {t.mobileNo && (
-                          <div className="text-[10px] text-gray-500 font-mono">{t.mobileNo}</div>
-                        )}
-                      </td>
-                      <td className="p-3">
-                        <div className="font-semibold text-indigo-900">{t.activityName}</div>
-                        <p
-                          className="text-[10px] text-gray-500 font-medium max-w-[200px]"
-                          title={t.agenda}
+          {/* Empty State */}
+          {filteredMeetings.length === 0 ? (
+            <div className="py-14 px-6 text-center border border-dashed border-slate-200 rounded-xl space-y-2.5">
+              <Users className="w-9 h-9 text-slate-300 mx-auto" />
+              <p className="text-sm font-semibold text-slate-800">
+                No training or meeting forms match your filters
+              </p>
+              <p className="text-xs text-slate-500">
+                {activeFilterCount > 0 || searchTerm
+                  ? 'Clear one or more filters to view saved meetings.'
+                  : 'Create a meeting entry on the form to get started.'}
+              </p>
+              {(activeFilterCount > 0 || searchTerm) && (
+                <button
+                  type="button"
+                  onClick={clearAllTableFilters}
+                  className="mt-1 px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+                >
+                  Clear Filters
+                </button>
+              )}
+            </div>
+          ) : viewMode === 'form' ? (
+            /* FORM VIEW: Each meeting displayed as a full structured Meeting Form */
+            <div className="space-y-5">
+              {paginatedMeetings.map((meeting) => {
+                const mId = getDisplayMeetingId(meeting);
+                const list = getMeetingParticipants(meeting);
+                const fy = formatYearFY(meeting.year, meeting.dateOfTrainingMeeting);
+
+                return (
+                  <article
+                    key={meeting.id}
+                    className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+                  >
+                    {/* Meeting Form Header */}
+                    <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                          <span className="font-mono tabular-nums font-bold text-indigo-800">
+                            Meeting ID #{mId}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums">
+                            {meeting.dateOfTrainingMeeting || '—'}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-slate-700">{fy || '—'}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{meeting.beneficiaryType}</span>
+                        </div>
+                        <h3 className="text-sm font-bold text-slate-900">
+                          {meeting.activityName}
+                          {meeting.theme ? (
+                            <span className="font-normal text-slate-500"> · {meeting.theme}</span>
+                          ) : null}
+                        </h3>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setViewingRecord(meeting)}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 text-xs font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+                          title="Open Full Form Details"
                         >
-                          Agenda: <span className="text-gray-600 font-normal">{t.agenda}</span>
-                        </p>
-                      </td>
-                      <td className="p-3">
-                        <div className="font-medium text-gray-700">{t.theme}</div>
-                        <div className="text-[10px] text-gray-400 font-mono">
-                          {t.dateOfTrainingMeeting}
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>View Form</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleEdit(meeting)}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 text-xs font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+                          title="Edit Meeting"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDelete(meeting.id)}
+                          className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-700 transition"
+                          title="Delete Meeting"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Meeting Form Body: Geography + Agenda + Embedded Beneficiaries Roster */}
+                    <div className="p-4 space-y-3.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                        <div>
+                          <div className="text-[10px] font-semibold text-slate-400">
+                            Project &amp; Geography
+                          </div>
+                          <div className="font-semibold text-slate-800 mt-0.5">
+                            {meeting.village}
+                            {meeting.gramPanchayat ? ` · GP ${meeting.gramPanchayat}` : ''}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {[
+                              meeting.cluster || meeting.clusterName,
+                              meeting.blockName,
+                              meeting.districtName,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || '—'}
+                          </div>
                         </div>
-                        <div className="text-[10px] text-gray-500 font-semibold">
-                          {t.month ? `${t.month} • ` : ''}
-                          {t.year} • {t.beneficiaryType}
+
+                        <div className="sm:col-span-2">
+                          <div className="text-[10px] font-semibold text-slate-400">
+                            Agenda &amp; Outcomes
+                          </div>
+                          <p className="text-slate-700 mt-0.5 leading-relaxed">
+                            {meeting.agenda || '—'}
+                          </p>
+                          {meeting.remarks && (
+                            <p className="text-[11px] text-slate-500 mt-1">
+                              Remarks: {meeting.remarks}
+                            </p>
+                          )}
                         </div>
-                      </td>
-                      <td className="p-3 text-right">
-                        <div className="flex justify-end gap-1.5">
-                          <button
-                            onClick={() => setViewingRecord(t)}
-                            className="p-1.5 bg-gray-50 hover:bg-blue-50 text-gray-500 hover:text-blue-700 rounded transition"
-                            title="View Details"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => handleEdit(t)}
-                            className="p-1.5 bg-gray-50 hover:bg-indigo-50 text-gray-500 hover:text-indigo-700 rounded transition"
-                            title="Edit"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => onDelete(t.id)}
-                            className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 rounded transition"
-                            title="Delete"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                      </div>
+
+                      {/* Embedded Beneficiaries Table inside the Meeting Form */}
+                      <div className="border border-slate-200 rounded-lg overflow-hidden">
+                        <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-[11px] font-semibold text-slate-700">
+                          <span>Linked Beneficiaries ({list.length})</span>
+                          <span className="font-mono tabular-nums text-slate-500">
+                            M: {list.filter((p) => p.gender === 'Male').length} · F:{' '}
+                            {list.filter((p) => p.gender === 'Female').length}
+                          </span>
                         </div>
-                      </td>
-                    </tr>
-                  ))
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse text-xs">
+                            <thead>
+                              <tr className="bg-white border-b border-slate-200 text-[11px] text-slate-500">
+                                <th className="px-3 py-1.5 font-semibold w-10">#</th>
+                                <th className="px-3 py-1.5 font-semibold">Beneficiary Unique ID</th>
+                                <th className="px-3 py-1.5 font-semibold">Beneficiary Name</th>
+                                <th className="px-3 py-1.5 font-semibold">Father / Husband Name</th>
+                                <th className="px-3 py-1.5 font-semibold">Gender</th>
+                                <th className="px-3 py-1.5 font-semibold">Mobile</th>
+                                <th className="px-3 py-1.5 font-semibold">Type</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {list.map((p, idx) => (
+                                <tr key={`${p.uniqueId}-${idx}`} className="hover:bg-slate-50/60">
+                                  <td className="px-3 py-1.5 font-mono tabular-nums text-slate-400">
+                                    {idx + 1}
+                                  </td>
+                                  <td className="px-3 py-1.5 font-mono font-semibold text-indigo-800 whitespace-nowrap">
+                                    #{p.uniqueId || '—'}
+                                  </td>
+                                  <td className="px-3 py-1.5 font-semibold text-slate-900 whitespace-nowrap">
+                                    {p.nameOfParticipant}
+                                  </td>
+                                  <td className="px-3 py-1.5 text-slate-600 whitespace-nowrap">
+                                    {p.fatherHusbandName || '—'}
+                                  </td>
+                                  <td className="px-3 py-1.5 text-slate-700 whitespace-nowrap">
+                                    {p.gender}
+                                  </td>
+                                  <td className="px-3 py-1.5 font-mono text-slate-600 whitespace-nowrap">
+                                    {p.mobileNo || '—'}
+                                  </td>
+                                  <td className="px-3 py-1.5 text-slate-600 whitespace-nowrap">
+                                    {p.beneficiaryType || meeting.beneficiaryType}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            /* TABULAR VIEW: All meetings in high-density spreadsheet table */
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                    <th className="px-3 py-2.5 whitespace-nowrap">Meeting ID</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Date &amp; Year</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Village &amp; Cluster</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Theme &amp; Activity</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Beneficiaries</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Agenda</th>
+                    <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {paginatedMeetings.map((t) => {
+                    const mId = getDisplayMeetingId(t);
+                    const summary = getMeetingParticipantSummary(t);
+                    const fy = formatYearFY(t.year, t.dateOfTrainingMeeting);
+
+                    return (
+                      <tr key={t.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-3 py-2.5 font-mono tabular-nums font-bold text-indigo-800 whitespace-nowrap">
+                          #{mId}
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <div className="font-mono tabular-nums text-slate-800 font-medium">
+                            {t.dateOfTrainingMeeting || '—'}
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                            {fy || '—'} · {t.beneficiaryType}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-slate-900 whitespace-nowrap">
+                            {t.village}
+                          </div>
+                          <div className="text-[11px] text-slate-500 whitespace-nowrap">
+                            {[t.cluster || t.clusterName, t.gramPanchayat]
+                              .filter(Boolean)
+                              .join(' · ') || '—'}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-indigo-900">{t.activityName}</div>
+                          <div className="text-[11px] text-slate-500">{t.theme || '—'}</div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-mono tabular-nums font-bold text-emerald-800">
+                            {summary.count} {summary.count === 1 ? 'beneficiary' : 'beneficiaries'}
+                          </div>
+                          <div
+                            className="text-[11px] text-slate-600 max-w-[240px] truncate"
+                            title={summary.participants
+                              .map((p) => `#${p.uniqueId} ${p.nameOfParticipant}`)
+                              .join(', ')}
+                          >
+                            {summary.namesPreview}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <p
+                            className="text-[11px] text-slate-600 max-w-[220px] line-clamp-2"
+                            title={t.agenda}
+                          >
+                            {t.agenda || '—'}
+                          </p>
+                        </td>
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setViewingRecord(t)}
+                              className="p-1.5 bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 rounded transition"
+                              title="View Meeting Form"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleEdit(t)}
+                              className="p-1.5 bg-slate-50 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 rounded transition"
+                              title="Edit Meeting"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDelete(t.id)}
+                              className="p-1.5 bg-slate-50 hover:bg-rose-50 text-slate-500 hover:text-rose-700 rounded transition"
+                              title="Delete Meeting"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Pagination Bar (Max 15 Meetings Per Page) */}
+          {filteredMeetings.length > 0 && (
+            <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="text-slate-600 font-mono tabular-nums">
+                Showing {pageStartIndex}–{pageEndIndex} of {filteredMeetings.length} meetings (Page{' '}
+                {currentPage} of {totalPages})
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-slate-700 font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Previous</span>
+                </button>
+
+                {paginationPageNumbers.map((item, idx) =>
+                  item === 'ellipsis' ? (
+                    <span key={`e-${idx}`} className="px-2 text-slate-400">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => setCurrentPage(item)}
+                      className={`min-w-[32px] px-2.5 py-1.5 rounded-lg border font-mono tabular-nums font-semibold transition ${
+                        currentPage === item
+                          ? 'bg-indigo-600 border-indigo-600 text-white'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  )
                 )}
-              </tbody>
-            </table>
-          </div>
+
+                <button
+                  type="button"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-slate-700 font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      <RecordDetailModal
-        isOpen={Boolean(viewingRecord)}
-        title={viewingRecord ? `Training / Meeting: ${viewingRecord.activityName}` : ''}
-        subtitle={
-          viewingRecord
-            ? `Participant: ${viewingRecord.nameOfParticipant} (#${viewingRecord.uniqueId}) · ${viewingRecord.village}`
-            : ''
-        }
-        record={viewingRecord}
-        onClose={() => setViewingRecord(null)}
-        onEdit={viewingRecord ? () => handleEdit(viewingRecord) : undefined}
-      />
+      {/* Full Meeting Form View Modal */}
+      {viewingRecord && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <div className="text-xs font-mono tabular-nums font-bold text-indigo-700">
+                  Meeting 6-Digit ID #{getDisplayMeetingId(viewingRecord)} ·{' '}
+                  {formatYearFY(viewingRecord.year, viewingRecord.dateOfTrainingMeeting) || '—'} ·{' '}
+                  {viewingRecord.dateOfTrainingMeeting}
+                </div>
+                <h3 className="text-base font-bold text-slate-900 truncate mt-0.5">
+                  {viewingRecord.activityName}
+                </h3>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingRecord;
+                    setViewingRecord(null);
+                    handleEdit(target);
+                  }}
+                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap"
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                  <span>Edit Meeting Form</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewingRecord(null)}
+                  className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 rounded-lg transition"
+                  title="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6 space-y-5">
+              {/* Structured Form Header Summary */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-semibold text-slate-500 flex items-center gap-1">
+                    <MapPin className="w-3 h-3" />
+                    <span>Location &amp; Project</span>
+                  </div>
+                  <div className="font-bold text-slate-900 mt-1">{viewingRecord.village}</div>
+                  <div className="text-slate-600 mt-0.5">
+                    {[
+                      viewingRecord.gramPanchayat ? `GP ${viewingRecord.gramPanchayat}` : '',
+                      viewingRecord.cluster || viewingRecord.clusterName,
+                      viewingRecord.blockName,
+                      viewingRecord.districtName,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || '—'}
+                  </div>
+                  {viewingRecord.projectName && (
+                    <div className="text-[11px] text-indigo-700 font-medium mt-1">
+                      Project: {viewingRecord.projectName}
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-semibold text-slate-500 flex items-center gap-1">
+                    <Calendar className="w-3 h-3" />
+                    <span>Theme &amp; Schedule</span>
+                  </div>
+                  <div className="font-bold text-slate-900 mt-1">
+                    {viewingRecord.theme || 'General'}
+                  </div>
+                  <div className="text-slate-600 mt-0.5 font-mono tabular-nums">
+                    Date: {viewingRecord.dateOfTrainingMeeting || '—'}
+                  </div>
+                  <div className="text-slate-600 font-mono tabular-nums">
+                    Year: {formatYearFY(viewingRecord.year, viewingRecord.dateOfTrainingMeeting)} ·{' '}
+                    {viewingRecord.beneficiaryType}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-semibold text-slate-500 flex items-center gap-1">
+                    <Users className="w-3 h-3" />
+                    <span>Attendance Summary</span>
+                  </div>
+                  {(() => {
+                    const list = getMeetingParticipants(viewingRecord);
+                    return (
+                      <>
+                        <div className="text-lg font-bold text-indigo-800 font-mono tabular-nums mt-1">
+                          {list.length} Beneficiaries
+                        </div>
+                        <div className="text-slate-600 font-mono tabular-nums">
+                          Male: {list.filter((p) => p.gender === 'Male').length} · Female:{' '}
+                          {list.filter((p) => p.gender === 'Female').length}
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-semibold text-slate-500">
+                    Agenda of Training / Meeting
+                  </div>
+                  <p className="text-slate-800 mt-1 whitespace-pre-wrap leading-relaxed">
+                    {viewingRecord.agenda || '—'}
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-semibold text-slate-500">
+                    Remarks / Key Decisions
+                  </div>
+                  <p className="text-slate-800 mt-1 whitespace-pre-wrap leading-relaxed">
+                    {viewingRecord.remarks || '—'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Linked Participants Form Table */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-800">
+                  Meeting Participants Roster
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-white border-b border-slate-200 text-slate-500">
+                        <th className="px-3 py-2 font-semibold w-10">#</th>
+                        <th className="px-3 py-2 font-semibold">Beneficiary Unique ID</th>
+                        <th className="px-3 py-2 font-semibold">Beneficiary Name</th>
+                        <th className="px-3 py-2 font-semibold">Father / Husband Name</th>
+                        <th className="px-3 py-2 font-semibold">Gender</th>
+                        <th className="px-3 py-2 font-semibold">Mobile</th>
+                        <th className="px-3 py-2 font-semibold">Village</th>
+                        <th className="px-3 py-2 font-semibold">Type</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {getMeetingParticipants(viewingRecord).map((p, idx) => (
+                        <tr key={`${p.uniqueId}-${idx}`} className="hover:bg-slate-50/70">
+                          <td className="px-3 py-2 font-mono tabular-nums text-slate-400">
+                            {idx + 1}
+                          </td>
+                          <td className="px-3 py-2 font-mono font-bold text-indigo-800 whitespace-nowrap">
+                            #{p.uniqueId || '—'}
+                          </td>
+                          <td className="px-3 py-2 font-semibold text-slate-900 whitespace-nowrap">
+                            {p.nameOfParticipant}
+                          </td>
+                          <td className="px-3 py-2 text-slate-600 whitespace-nowrap">
+                            {p.fatherHusbandName || '—'}
+                          </td>
+                          <td className="px-3 py-2 text-slate-700 whitespace-nowrap">{p.gender}</td>
+                          <td className="px-3 py-2 font-mono text-slate-600 whitespace-nowrap">
+                            {p.mobileNo || '—'}
+                          </td>
+                          <td className="px-3 py-2 text-slate-600 whitespace-nowrap">
+                            {p.village || viewingRecord.village || '—'}
+                          </td>
+                          <td className="px-3 py-2 text-slate-600 whitespace-nowrap">
+                            {p.beneficiaryType || viewingRecord.beneficiaryType}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewingRecord(null)}
+                className="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold transition"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = viewingRecord;
+                  setViewingRecord(null);
+                  handleEdit(target);
+                }}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+                <span>Open in Form &amp; Edit</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -43,7 +43,13 @@ import {
   type GeoHierarchyState,
   type GeoLockedFields,
 } from '../lib/geoHierarchy';
-import { DropdownManagerButton, ManagedDropdown } from './FormFieldControls';
+import {
+  DropdownManagerButton,
+  ManagedDropdown,
+  YEAR_OPTIONS,
+  formatYearFY,
+  normalizeYearDropdownOptions,
+} from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
 
 interface DugwellMonitoringFormProps {
@@ -60,15 +66,7 @@ interface DugwellMonitoringFormProps {
   onOpenLocationDirectory?: () => void;
 }
 
-const HYDROLOGICAL_YEARS = [
-  '2023-24',
-  '2024-25',
-  '2025-26',
-  '2026-27',
-  '2027-28',
-  '2028-29',
-  '2029-30',
-];
+const HYDROLOGICAL_YEARS = YEAR_OPTIONS;
 
 function getDefaultHydrologicalYear(): string {
   const now = new Date();
@@ -590,7 +588,7 @@ export default function DugwellMonitoringForm({
 
     setVillageCode(rec.villageCode || '');
     setWatershedName(rec.watershedName || '');
-    setHydrologicalYear(rec.hydrologicalYear || getDefaultHydrologicalYear());
+    setHydrologicalYear(formatYearFY(rec.hydrologicalYear) || getDefaultHydrologicalYear());
     setMonitoringFrequency(rec.monitoringFrequency || 'Monthly');
     setObserverName(rec.observerName || '');
 
@@ -950,7 +948,11 @@ export default function DugwellMonitoringForm({
   );
 
   const tableYears = useMemo(
-    () => dedupeStrings(dugwellLogs.map((r) => r.hydrologicalYear)).sort().reverse(),
+    () =>
+      normalizeYearDropdownOptions(
+        dugwellLogs.map((r) => r.hydrologicalYear),
+        YEAR_OPTIONS
+      ),
     [dugwellLogs]
   );
 
@@ -958,7 +960,11 @@ export default function DugwellMonitoringForm({
     const q = tableSearch.trim().toLowerCase();
     return dugwellLogs.filter((rec) => {
       if (tableVillageFilter && rec.village !== tableVillageFilter) return false;
-      if (tableYearFilter && rec.hydrologicalYear !== tableYearFilter) return false;
+      if (
+        tableYearFilter &&
+        formatYearFY(rec.hydrologicalYear) !== tableYearFilter
+      )
+        return false;
       if (!q) return true;
       return (
         rec.village.toLowerCase().includes(q) ||
@@ -1010,7 +1016,7 @@ export default function DugwellMonitoringForm({
       Village: rec.village,
       'Village Code': rec.villageCode || '',
       'Watershed / Micro-Watershed': rec.watershedName || '',
-      'Hydrological Year': rec.hydrologicalYear,
+      'Hydrological Year': formatYearFY(rec.hydrologicalYear),
       'Monitoring Frequency': rec.monitoringFrequency,
       'Observer Name': rec.observerName || '',
       'Observation Wells': rec.totalObservationWells,
@@ -2248,7 +2254,7 @@ export default function DugwellMonitoringForm({
                   {filteredLogs.map((rec) => (
                     <tr key={rec.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-2.5 px-4 font-mono tabular-nums font-semibold text-slate-800 whitespace-nowrap">
-                        {rec.hydrologicalYear}
+                        {formatYearFY(rec.hydrologicalYear)}
                         <div className="text-[10px] font-sans font-normal text-slate-500">
                           {rec.monitoringFrequency}
                         </div>

@@ -14,6 +14,7 @@ import {
   ManagedDropdown,
   ProjectGeoLinkSelector,
   ProjectGeoSelection,
+  formatYearFY,
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
@@ -175,7 +176,7 @@ export default function SprinklerActivities({
     setCluster(resolvedGeo.clusterName || s.cluster);
     setGramPanchayat(resolvedGeo.gramPanchayat || s.gramPanchayat);
     setVillage(resolvedGeo.villageName || s.village);
-    setYear(s.year);
+    setYear(formatYearFY(s.year, s.entryDate));
     setMonth(s.month || '');
     setEntryDate(s.entryDate || '');
     setNameOfFarmer(s.nameOfFarmer);
@@ -700,7 +701,7 @@ export default function SprinklerActivities({
                         <div className="font-semibold text-sky-900">{s.activity}</div>
                         <div className="text-[10px] text-gray-500">
                           {s.theme} • {s.month ? `${s.month} ` : ''}
-                          {s.year} • {s.beneficiaryType}
+                          {formatYearFY(s.year, s.entryDate)} • {s.beneficiaryType}
                         </div>
                         {s.khasraNo && (
                           <div className="text-[10px] text-gray-400 font-mono">

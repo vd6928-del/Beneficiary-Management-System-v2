@@ -25,6 +25,7 @@ import {
   ProjectLocation,
   ProjectRecord,
 } from '../types';
+import { getMeetingParticipants } from '../lib/trainingMeetingUtils';
 
 export interface GeoProjectFilters {
   organization: string;
@@ -694,6 +695,10 @@ export function computeFilteredAnalytics(
   beneficiaries.forEach((b) => registerFarm(b.uniqueId || b.samagraId, b.name, b.village));
   landRecords.forEach((l) => registerFarm(l.uniqueId || l.khasraNumber, l.farmerName, l.village));
   activities.forEach((a) => registerFarm(a.uniqueId, a.nameOfFarmer, a.village));
+  trainings.forEach((t) => {
+    const participants = getMeetingParticipants(t);
+    participants.forEach((p) => registerFarm(p.uniqueId, p.nameOfParticipant, p.village || t.village));
+  });
   nutritionLogs.forEach((n) => registerFarm(n.uniqueId, n.nameOfFarmer, n.village));
   convergences.forEach((c) => registerFarm(c.samagraId, c.nameOfBeneficiary, c.village));
   sprinklers.forEach((s) => registerFarm(s.uniqueId, s.nameOfFarmer, s.village));
@@ -801,7 +806,10 @@ export function computeFilteredAnalytics(
 
   // Participation & Capacity Building
   const craUnit1Total = activities.reduce((s, r) => s + toNum(r.unit1Value), 0);
-  const trainingParticipantsCount = trainings.length;
+  const trainingParticipantsCount = trainings.reduce(
+    (sum, t) => sum + getMeetingParticipants(t).length,
+    0
+  );
   const ffsTotalAttendance = ffsLogs.reduce(
     (s, r) => s + toNum(r.totalPresenceIncludingPrevious),
     0
@@ -821,7 +829,20 @@ export function computeFilteredAnalytics(
     });
   };
   tallyType(activities);
-  tallyType(trainings);
+  trainings.forEach((t) => {
+    const participants = getMeetingParticipants(t);
+    if (participants.length > 0) {
+      participants.forEach((p) => {
+        const bType = p.beneficiaryType || t.beneficiaryType;
+        if (bType === 'Direct') directBeneficiariesCount++;
+        else if (bType === 'Indirect') indirectBeneficiariesCount++;
+      });
+    } else if (t.beneficiaryType === 'Direct') {
+      directBeneficiariesCount++;
+    } else if (t.beneficiaryType === 'Indirect') {
+      indirectBeneficiariesCount++;
+    }
+  });
   tallyType(nutritionLogs);
   tallyType(convergences);
   tallyType(sprinklers);

@@ -31,25 +31,13 @@ import {
   type GeoLockedFields,
 } from '../lib/geoHierarchy';
 
-export const YEAR_OPTIONS = [
-  '2022-23',
-  '2023-24',
-  '2024-25',
-  '2025-26',
-  '2026-27',
-  '2027-28',
-  '2028-29',
-  '2029-30',
-  '2022',
-  '2023',
-  '2024',
-  '2025',
-  '2026',
-  '2027',
-  '2028',
-  '2029',
-  '2030',
-];
+export const YEAR_OPTIONS: string[] = Array.from(
+  { length: 2050 - 2020 + 1 },
+  (_, idx) => {
+    const startYear = 2020 + idx;
+    return `${startYear}-${String(startYear + 1).slice(-2)}`;
+  }
+);
 
 export const MONTH_OPTIONS = [
   'January',
@@ -84,6 +72,66 @@ export function deriveYearMonthFromDate(dateStr: string): {
   const fyStart = m >= 4 ? y : y - 1;
   const fyYear = `${fyStart}-${String(fyStart + 1).slice(-2)}`;
   return { year: String(y), month: monthName, fyYear };
+}
+
+export function formatYearFY(
+  raw: string | number | undefined | null,
+  fallbackDate?: string
+): string {
+  const cleaned = String(raw ?? '').trim();
+  if (!cleaned) {
+    return fallbackDate ? deriveYearMonthFromDate(fallbackDate).fyYear : '';
+  }
+  const shortFyMatch = cleaned.match(/^(\d{4})\s*-\s*(\d{2})$/);
+  if (shortFyMatch) {
+    return `${shortFyMatch[1]}-${shortFyMatch[2]}`;
+  }
+  const longFyMatch = cleaned.match(/^(\d{4})\s*-\s*(\d{4})$/);
+  if (longFyMatch) {
+    return `${longFyMatch[1]}-${longFyMatch[2].slice(-2)}`;
+  }
+  const singleYearMatch = cleaned.match(/^(\d{4})$/);
+  if (singleYearMatch) {
+    const start = Number(singleYearMatch[1]);
+    if (Number.isFinite(start) && start >= 1900 && start <= 2100) {
+      return `${start}-${String(start + 1).slice(-2)}`;
+    }
+  }
+  return cleaned;
+}
+
+export function formatMonthYearFY(
+  monthYear: string | undefined | null,
+  fallbackMonth?: string,
+  fallbackYear?: string
+): string {
+  const cleaned = String(monthYear ?? '').trim();
+  if (cleaned) {
+    if (/\d{4}-\d{2}\b/.test(cleaned)) {
+      return cleaned;
+    }
+    return cleaned.replace(/\b(\d{4})\b/, (_, yr) => formatYearFY(yr));
+  }
+  const m = String(fallbackMonth ?? '').trim();
+  const y = formatYearFY(fallbackYear);
+  return [m, y].filter(Boolean).join(' ');
+}
+
+export function normalizeYearDropdownOptions(
+  options: string[],
+  baseYears: string[] = YEAR_OPTIONS
+): string[] {
+  const seen = new Set<string>();
+  const combined: string[] = [];
+  for (const item of [...baseYears, ...options]) {
+    const formatted = formatYearFY(item);
+    if (!formatted) continue;
+    if (!seen.has(formatted)) {
+      seen.add(formatted);
+      combined.push(formatted);
+    }
+  }
+  return combined.sort((a, b) => a.localeCompare(b));
 }
 
 interface ManagedDropdownProps {
@@ -138,15 +186,34 @@ export function ManagedDropdown({
     [getCustomOptionsForField, fieldKey]
   );
 
+  const isYearField =
+    fieldKey === 'dugwell_hydrological_year' ||
+    fieldKey === 'cropCutting.year' ||
+    fieldKey === 'reporting_year';
+
+  const normalizedValue = isYearField ? formatYearFY(value) : value;
+
   const mergedOptions = useMemo(() => {
     const base = isFieldWorkerVillageRestricted
       ? [...(profile?.assignedVillages || [])]
       : getOptions(fieldKey, defaultOptions);
-    if (value && !base.some((o) => o.toLowerCase() === value.toLowerCase())) {
-      return [value, ...base];
+    const list = isYearField ? normalizeYearDropdownOptions(base) : base;
+    if (
+      normalizedValue &&
+      !list.some((o) => o.toLowerCase() === normalizedValue.toLowerCase())
+    ) {
+      return [normalizedValue, ...list];
     }
-    return base;
-  }, [isFieldWorkerVillageRestricted, profile?.assignedVillages, getOptions, fieldKey, defaultOptions, value]);
+    return list;
+  }, [
+    isFieldWorkerVillageRestricted,
+    profile?.assignedVillages,
+    getOptions,
+    fieldKey,
+    defaultOptions,
+    isYearField,
+    normalizedValue,
+  ]);
 
   const handleSaveNewOption = async () => {
     const clean = newOptionText.trim();
@@ -196,7 +263,7 @@ export function ManagedDropdown({
       </div>
 
       <select
-        value={value}
+        value={normalizedValue}
         onChange={(e) => onChange(e.target.value)}
         required={required}
         disabled={disabled}
@@ -782,7 +849,7 @@ export function ProjectGeoLinkSelector({
     <div
       className={`${
         compact ? 'p-3' : 'p-4'
-      } mb-4 bg-slate-50/90 border border-slate-200 rounded-xl space-y-3`}
+      } mb-4 bg-slate-50/90 border border-[#B8CDFA] rounded-xl space-y-3`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
@@ -1041,11 +1108,16 @@ export function DatePeriodPicker({
   hideDate = false,
 }: DatePeriodPickerProps) {
   const { getOptions } = usePortalConfig();
+  const normalizedYear = formatYearFY(year);
   const yearChoices = useMemo(() => {
-    const opts = getOptions('reporting_year', YEAR_OPTIONS);
-    if (year && !opts.includes(year)) return [year, ...opts];
+    const opts = normalizeYearDropdownOptions(
+      getOptions('reporting_year', YEAR_OPTIONS)
+    );
+    if (normalizedYear && !opts.includes(normalizedYear)) {
+      return [normalizedYear, ...opts];
+    }
     return opts;
-  }, [getOptions, year]);
+  }, [getOptions, normalizedYear]);
 
   const handleDateChange = (nextDate: string) => {
     onChangeDate(nextDate);
@@ -1054,8 +1126,8 @@ export function DatePeriodPicker({
       if (derived.month) onChangeMonth(derived.month);
       if (useFinancialYearOnDateSync && derived.fyYear) {
         onChangeYear(derived.fyYear);
-      } else if (derived.year) {
-        onChangeYear(derived.year);
+      } else if (derived.fyYear || derived.year) {
+        onChangeYear(formatYearFY(derived.fyYear || derived.year));
       }
     }
   };
@@ -1068,7 +1140,7 @@ export function DatePeriodPicker({
           Year
         </label>
         <select
-          value={year}
+          value={normalizedYear}
           onChange={(e) => onChangeYear(e.target.value)}
           className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
         >

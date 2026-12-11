@@ -273,6 +273,54 @@ export async function ensureLandRecordsSchemaOnDemand(): Promise<boolean> {
   return landRecordsSchemaEnsureInFlight;
 }
 
+const TRAININGS_MEETINGS_ON_DEMAND_DDL = `
+ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "meeting_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "participants" jsonb DEFAULT '[]'::jsonb NOT NULL;
+`;
+
+let trainingsMeetingsSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureTrainingsMeetingsSchemaOnDemand(): Promise<boolean> {
+  if (trainingsMeetingsSchemaEnsureInFlight) {
+    return trainingsMeetingsSchemaEnsureInFlight;
+  }
+
+  trainingsMeetingsSchemaEnsureInFlight = (async () => {
+    try {
+      await pool.query(TRAININGS_MEETINGS_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(TRAININGS_MEETINGS_ON_DEMAND_DDL);
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand trainings_meetings admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand trainings_meetings schema ensure failed:', err);
+      return false;
+    } finally {
+      trainingsMeetingsSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return trainingsMeetingsSchemaEnsureInFlight;
+}
+
 export async function closeDatabasePool(): Promise<void> {
   if (global._postgresPool) {
     const p = global._postgresPool;

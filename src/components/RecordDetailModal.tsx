@@ -5,6 +5,7 @@
 
 import React from 'react';
 import { Edit2, Eye, X } from 'lucide-react';
+import { formatMonthYearFY, formatYearFY } from './FormFieldControls';
 
 interface RecordDetailModalProps {
   isOpen: boolean;
@@ -33,6 +34,7 @@ const HIDDEN_KEYS = new Set([
 
 function formatLabel(key: string): string {
   const customLabels: Record<string, string> = {
+    meetingId: 'Meeting 6-Digit Unique ID',
     uniqueId: 'Beneficiary Unique ID',
     nameOfFarmer: 'Farmer Name',
     nameOfParticipant: 'Participant Name',
@@ -129,9 +131,15 @@ function formatLabel(key: string): string {
     .trim();
 }
 
-function formatValue(val: unknown): string {
+function formatValue(val: unknown, key?: string): string {
   if (val === null || val === undefined || val === '') return '—';
   if (typeof val === 'boolean') return val ? 'Yes' : 'No';
+  if (key === 'year' || key === 'completionYear' || key === 'hydrologicalYear') {
+    return formatYearFY(String(val)) || String(val);
+  }
+  if (key === 'monthYear') {
+    return formatMonthYearFY(String(val)) || String(val);
+  }
   if (typeof val === 'number') {
     return Number.isFinite(val) ? val.toLocaleString('en-IN', { maximumFractionDigits: 4 }) : '—';
   }
@@ -226,11 +234,60 @@ export default function RecordDetailModal({
                   {formatLabel(key)}
                 </div>
                 <div className="text-sm font-semibold text-slate-800 mt-1 break-words">
-                  {formatValue(value)}
+                  {formatValue(value, key)}
                 </div>
               </div>
             ))}
           </div>
+          {Array.isArray(record.participants) && record.participants.length > 0 && (
+            <div className="mt-4 border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-800">
+                Meeting Participants ({record.participants.length})
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-white border-b border-slate-200 text-slate-500">
+                      <th className="px-3 py-1.5 font-semibold w-8">#</th>
+                      <th className="px-3 py-1.5 font-semibold">Unique ID</th>
+                      <th className="px-3 py-1.5 font-semibold">Beneficiary Name</th>
+                      <th className="px-3 py-1.5 font-semibold">Father / Husband Name</th>
+                      <th className="px-3 py-1.5 font-semibold">Gender</th>
+                      <th className="px-3 py-1.5 font-semibold">Mobile</th>
+                      <th className="px-3 py-1.5 font-semibold">Type</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {record.participants.map((p: any, idx: number) => (
+                      <tr key={`${p.uniqueId || idx}-${idx}`}>
+                        <td className="px-3 py-1.5 font-mono tabular-nums text-slate-400">
+                          {idx + 1}
+                        </td>
+                        <td className="px-3 py-1.5 font-mono font-semibold text-indigo-800 whitespace-nowrap">
+                          #{p.uniqueId || '—'}
+                        </td>
+                        <td className="px-3 py-1.5 font-semibold text-slate-900 whitespace-nowrap">
+                          {p.nameOfParticipant || '—'}
+                        </td>
+                        <td className="px-3 py-1.5 text-slate-600 whitespace-nowrap">
+                          {p.fatherHusbandName || '—'}
+                        </td>
+                        <td className="px-3 py-1.5 text-slate-700 whitespace-nowrap">
+                          {p.gender || '—'}
+                        </td>
+                        <td className="px-3 py-1.5 font-mono text-slate-600 whitespace-nowrap">
+                          {p.mobileNo || '—'}
+                        </td>
+                        <td className="px-3 py-1.5 text-slate-600 whitespace-nowrap">
+                          {p.beneficiaryType || record.beneficiaryType || 'Direct'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
           {extraContent}
         </div>
 

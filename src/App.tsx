@@ -3075,7 +3075,14 @@ export default function App() {
                 onAdd={(t) => handleCreateRecord('trainings', t, setTrainings)}
                 onUpdate={(updated) => handleUpdateRecord('trainings', updated, setTrainings)}
                 onDelete={(id) => handleDeleteRecord('trainings', id, setTrainings)}
-                onExportCSV={() => handleExportCSV(orgScopedTrainings, 'Trainings_Meetings_Form2')}
+                onExportCSV={(customRows) =>
+                  handleExportCSV(
+                    Array.isArray(customRows) && customRows.length > 0
+                      ? customRows
+                      : orgScopedTrainings,
+                    'Trainings_Meetings_Form2'
+                  )
+                }
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
                 onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}

@@ -16,7 +16,7 @@ import {
   timestamp,
 } from 'drizzle-orm/pg-core';
 import type { ScopedRoleAssignment, TeamWorkAssignmentRow } from '../lib/roles.ts';
-import type { CustomFormField } from '../types.ts';
+import type { CustomFormField, TrainingParticipant } from '../types.ts';
 
 // Pre-existing integer SERIAL sequences owned by legacy tables in public schema
 export const auditLogsIdSeq = pgSequence('audit_logs_id_seq', { maxValue: 2147483647 });
@@ -482,6 +482,7 @@ export const trainingsMeetings = pgTable(
   {
     id: text('id').primaryKey(),
     ...formAuditGeoColumns(),
+    meetingId: text('meeting_id').notNull().default(''),
     cluster: text('cluster').notNull().default(''),
     gramPanchayat: text('gram_panchayat').notNull().default(''),
     village: text('village').notNull(),
@@ -490,6 +491,7 @@ export const trainingsMeetings = pgTable(
     fatherHusbandName: text('father_husband_name').notNull().default(''),
     gender: text('gender').notNull(),
     mobileNo: text('mobile_no').notNull().default(''),
+    participants: jsonb('participants').$type<TrainingParticipant[]>().notNull().default([]),
     theme: text('theme').notNull(),
     activityName: text('activity_name').notNull(),
     dateOfTrainingMeeting: text('date_of_training_meeting').notNull(),

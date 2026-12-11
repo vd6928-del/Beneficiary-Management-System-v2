@@ -14,6 +14,7 @@ import {
   ManagedDropdown,
   ProjectGeoLinkSelector,
   ProjectGeoSelection,
+  formatYearFY,
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
@@ -168,7 +169,7 @@ export default function HealthNutrition({
     setFatherHusbandName(hn.fatherHusbandName);
     setGender(hn.gender);
     setBeneficiaryType(hn.beneficiaryType);
-    setYear(hn.year);
+    setYear(formatYearFY(hn.year, hn.entryDate));
     setMonth(hn.month || '');
     setEntryDate(hn.entryDate || '');
     setSeason(hn.season);
@@ -580,7 +581,7 @@ export default function HealthNutrition({
                         <div className="font-semibold text-rose-900">{hn.activityName}</div>
                         <div className="text-[10px] text-gray-500">
                           {hn.theme} • {hn.season} • {hn.month ? `${hn.month} ` : ''}
-                          {hn.year}
+                          {formatYearFY(hn.year, hn.entryDate)}
                         </div>
                         {hn.remark && (
                           <div className="text-[10px] text-gray-400 italic mt-0.5" title={hn.remark}>

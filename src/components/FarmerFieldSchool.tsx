@@ -14,6 +14,7 @@ import {
   ManagedDropdown,
   ProjectGeoLinkSelector,
   ProjectGeoSelection,
+  formatYearFY,
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
@@ -218,7 +219,7 @@ export default function FarmerFieldSchool({
     setVillage(resolvedGeo.villageName || f.village);
     setTheme(f.theme);
     setActivityName(f.activityName);
-    setYear(f.year);
+    setYear(formatYearFY(f.year, f.dateOfFFS));
     setMonth(f.month || '');
     setSeason(f.season);
     setDateOfFFS(f.dateOfFFS);
@@ -731,7 +732,7 @@ export default function FarmerFieldSchool({
                         <div className="text-[10px] text-gray-400 font-mono">{f.dateOfFFS}</div>
                         <div className="text-[10px] text-gray-500">
                           {f.season} • {f.month ? `${f.month} ` : ''}
-                          {f.year}
+                          {formatYearFY(f.year, f.dateOfFFS)}
                         </div>
                       </td>
                       <td className="p-3 text-right">

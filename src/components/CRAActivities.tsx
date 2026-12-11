@@ -14,6 +14,7 @@ import {
   ManagedDropdown,
   ProjectGeoLinkSelector,
   ProjectGeoSelection,
+  formatYearFY,
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
@@ -185,7 +186,7 @@ export default function CRAActivities({
     setFatherHusbandName(act.fatherHusbandName);
     setGender(act.gender);
     setBeneficiaryType(act.beneficiaryType);
-    setYear(act.year);
+    setYear(formatYearFY(act.year, act.entryDate));
     setMonth(act.month || '');
     setEntryDate(act.entryDate || '');
     setSeason(act.season);
@@ -697,7 +698,7 @@ export default function CRAActivities({
                         <div className="font-medium text-gray-700">{act.theme}</div>
                         <div className="text-[10px] text-gray-500">
                           {act.season} • {act.month ? `${act.month} ` : ''}
-                          {act.year}
+                          {formatYearFY(act.year, act.entryDate)}
                         </div>
                         {act.entryDate && (
                           <div className="text-[10px] font-mono text-gray-400">{act.entryDate}</div>

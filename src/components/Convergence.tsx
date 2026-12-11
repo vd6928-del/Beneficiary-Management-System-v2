@@ -15,6 +15,7 @@ import {
   ProjectGeoLinkSelector,
   ProjectGeoSelection,
   YEAR_OPTIONS,
+  formatYearFY,
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
@@ -271,7 +272,7 @@ export default function Convergence({
     setTypesOfActivitiesWork(c.typesOfActivitiesWork);
     setActivityName(c.activityName);
 
-    setEntryYear(c.completionYear || '');
+    setEntryYear(formatYearFY(c.completionYear || '', c.entryDate || c.planSubmittedDate));
     setMonth(c.month || '');
     setEntryDate(c.entryDate || c.planSubmittedDate || '');
 
@@ -295,7 +296,7 @@ export default function Convergence({
     setWorkStatus(c.workStatus);
     setWorkStartingDate(c.workStartingDate || '');
     setWorkCompletionDate(c.workCompletionDate || '');
-    setCompletionYear(c.completionYear || '');
+    setCompletionYear(formatYearFY(c.completionYear || '', c.workCompletionDate));
     setActualExpenses(c.actualExpenses !== undefined ? c.actualExpenses : '');
 
     setHasPhoto(c.evidencePhoto === 'Yes');
@@ -1131,8 +1132,13 @@ export default function Convergence({
                         >
                           {c.workStatus}
                         </span>
+                        {(c.completionYear || c.workCompletionDate) && (
+                          <div className="text-[9px] font-mono font-semibold text-blue-700 mt-0.5">
+                            Year: {formatYearFY(c.completionYear, c.workCompletionDate || c.entryDate)}
+                          </div>
+                        )}
                         {c.workStartingDate && (
-                          <div className="text-[9px] text-gray-400 mt-1 font-mono">
+                          <div className="text-[9px] text-gray-400 mt-0.5 font-mono">
                             Start: {c.workStartingDate}
                           </div>
                         )}

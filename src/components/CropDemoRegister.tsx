@@ -19,6 +19,7 @@ import {
   EMPTY_PROJECT_GEO,
   ProjectGeoSelection,
   deriveYearMonthFromDate,
+  formatYearFY,
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import {
@@ -445,7 +446,7 @@ export default function CropDemoRegister({
       village: resolvedGeo.villageName || r.village || '',
       theme: r.theme || '',
       activityName: r.activityName || '',
-      year: r.year || '',
+      year: formatYearFY(r.year, r.sowingTransplantingDate || r.entryDate),
       season: r.season || '',
 
       farmerIdSamagra: r.farmerIdSamagra || '',
@@ -1545,7 +1546,9 @@ export default function CropDemoRegister({
                       <div className="text-[11px] text-slate-500">
                         {r.village}
                         {r.block ? ` · ${r.block}` : ''}
-                        {r.year ? ` · ${r.year} (${r.season})` : ''}
+                        {r.year
+                          ? ` · ${formatYearFY(r.year, r.sowingTransplantingDate || r.entryDate)} (${r.season})`
+                          : ''}
                       </div>
                     </td>
                     <td className="py-3 px-4">

@@ -611,7 +611,7 @@ export default function NetPlanForm({
     const pDate = record.planDate || record.entryDate || '';
     setPlanDate(pDate);
     const derived = deriveYearMonthFromDate(pDate);
-    setPlanYear(derived.year || '');
+    setPlanYear(derived.fyYear || '');
     setPlanMonth(record.month || derived.month || '');
     setIrrigatedLandHa(record.irrigatedLandHa ? String(record.irrigatedLandHa) : '');
     setUnirrigatedLandHa(record.unirrigatedLandHa ? String(record.unirrigatedLandHa) : '');
@@ -898,7 +898,7 @@ export default function NetPlanForm({
                 onChangeDate={(d) => {
                   setPlanDate(d);
                   const derived = deriveYearMonthFromDate(d);
-                  if (derived.year) setPlanYear(derived.year);
+                  if (derived.fyYear) setPlanYear(derived.fyYear);
                   if (derived.month) setPlanMonth(derived.month);
                 }}
                 dateLabel="नियोजन दिनांक (Plan Date)"

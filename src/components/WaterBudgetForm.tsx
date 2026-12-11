@@ -22,6 +22,8 @@ import {
   EMPTY_PROJECT_GEO,
   ProjectGeoSelection,
   MONTH_OPTIONS,
+  formatMonthYearFY,
+  formatYearFY,
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import {
@@ -609,7 +611,7 @@ export default function WaterBudgetForm({
       '';
     const yearMatch = (rec.monthYear || '').match(/\d{4}(?:-\d{2})?/);
     setBudgetMonth(matchedMonth);
-    setBudgetYear(yearMatch ? yearMatch[0] : '');
+    setBudgetYear(formatYearFY(yearMatch ? yearMatch[0] : '', rec.entryDate));
     setEntryDate(rec.entryDate || '');
     setVillageAreaHa(rec.villageAreaHa ? String(rec.villageAreaHa) : '');
     setRainfallMm(rec.rainfallMm ? String(rec.rainfallMm) : '');
@@ -697,7 +699,7 @@ export default function WaterBudgetForm({
     const rows = waterBudgets.map((w, idx) => ({
       'S.N.': idx + 1,
       'Village (गाँव)': w.village,
-      'Month & Year (महिना और साल)': w.monthYear,
+      'Month & Year (महिना और साल)': formatMonthYearFY(w.monthYear, w.month),
       'Village Area (ha)': w.villageAreaHa,
       'Rainfall (mm)': w.rainfallMm,
       '1. Total Rainfall Water (Cr L)': w.totalRainfallWater,
@@ -1970,7 +1972,7 @@ export default function WaterBudgetForm({
                   <tr key={w.id} className="hover:bg-slate-50">
                     <td className="py-3 px-4">
                       <div className="font-bold text-slate-900">{w.village}</div>
-                      <div className="text-[11px] text-slate-500">{w.monthYear}</div>
+                      <div className="text-[11px] text-slate-500">{formatMonthYearFY(w.monthYear, w.month)}</div>
                     </td>
                     <td className="py-3 px-4 text-right font-mono">
                       <div>{w.villageAreaHa} हे.</div>

@@ -1494,10 +1494,10 @@ export default function BeneficiaryMaster({
       {!hideSummaryTable && (
         <div
           ref={directorySectionRef}
-          className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden"
+          className="bg-white rounded-2xl border border-[#B8CDFA] shadow-sm overflow-hidden"
         >
           {/* Directory Header Bar */}
-          <div className="px-6 py-4 border-b border-[#c3d0f7] flex flex-wrap items-center justify-between gap-4 bg-[#E1E9FF]">
+          <div className="px-6 py-4 border-b border-[#B8CDFA] flex flex-wrap items-center justify-between gap-4 bg-[#E1E9FF]">
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-white/90 text-emerald-700 flex items-center justify-center shrink-0 shadow-xs">
                 <Users className="w-5 h-5" />
@@ -1584,7 +1584,7 @@ export default function BeneficiaryMaster({
           </div>
 
           {/* Search & Page-Size Bar */}
-          <div className="px-6 py-3.5 border-b border-gray-200 bg-white flex flex-wrap items-center justify-between gap-3">
+          <div className="px-6 py-3.5 border-b border-[#B8CDFA] bg-white flex flex-wrap items-center justify-between gap-3">
             <div className="relative flex-1 min-w-[240px] max-w-md">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
               <input
@@ -1658,7 +1658,7 @@ export default function BeneficiaryMaster({
 
           {/* Dropdown Selection Filters Panel (Strict 1-Sided Hierarchy: Organization -> Project -> State -> District -> Tehsil -> Block -> Cluster -> GP -> Village) */}
           {showDropdownFilters && (
-            <div className="px-6 py-4 border-b border-gray-200 bg-slate-50/80">
+            <div className="px-6 py-4 border-b border-[#B8CDFA] bg-slate-50/80">
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
                 {/* 1. Organization */}
                 <div>
@@ -2017,7 +2017,7 @@ export default function BeneficiaryMaster({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#E1E9FF] border-b border-[#c3d0f7] text-[11px] font-semibold text-slate-900">
+                <tr className="bg-[#E1E9FF] border-b border-[#B8CDFA] text-[11px] font-semibold text-slate-900">
                   <th className="py-2.5 px-3 text-center w-14">S.N.</th>
                   <th className="py-2.5 px-3 min-w-[165px]">
                     <button
@@ -2114,7 +2114,7 @@ export default function BeneficiaryMaster({
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-gray-100 text-xs">
+              <tbody className="divide-y divide-[#B8CDFA] text-xs">
                 {paginatedRows.length === 0 ? (
                   <tr>
                     <td colSpan={12} className="px-6 py-12 text-center">
@@ -2150,7 +2150,7 @@ export default function BeneficiaryMaster({
                     return (
                       <tr
                         key={b.id}
-                        className={`transition-colors ${
+                        className={`border-b border-[#B8CDFA] transition-colors ${
                           isEditing && editId === b.id
                             ? 'bg-emerald-50/70 hover:bg-emerald-50'
                             : 'hover:bg-slate-50/80'
@@ -2309,7 +2309,7 @@ export default function BeneficiaryMaster({
           </div>
 
           {/* Pagination Footer (Max 200 entries per page) */}
-          <div className="px-6 py-3.5 border-t border-gray-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+          <div className="px-6 py-3.5 border-t border-[#B8CDFA] bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs text-slate-600">
               Showing{' '}
               <span className="font-semibold text-slate-900 font-mono tabular-nums">

@@ -43,7 +43,12 @@ import {
   type GeoHierarchyState,
   type GeoLockedFields,
 } from '../lib/geoHierarchy';
-import { ManagedDropdown } from './FormFieldControls';
+import {
+  ManagedDropdown,
+  YEAR_OPTIONS,
+  formatYearFY,
+  normalizeYearDropdownOptions,
+} from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
 
 interface CropCuttingFormProps {
@@ -61,7 +66,7 @@ interface CropCuttingFormProps {
   onOpenLocationDirectory?: () => void;
 }
 
-const DEFAULT_YEARS = ['2023-24', '2024-25', '2025-26', '2026-27', '2027-28'];
+const DEFAULT_YEARS = YEAR_OPTIONS;
 const DEFAULT_SEASONS = ['Kharif', 'Rabi', 'Summer / Zaid'];
 const DEFAULT_CROPS = [
   'Paddy',
@@ -459,7 +464,7 @@ export default function CropCuttingForm({
 
   // Dynamic dropdown options for Year / Season / Crop
   const yearOptions = useMemo(
-    () => getOptions('cropCutting.year', DEFAULT_YEARS),
+    () => normalizeYearDropdownOptions(getOptions('cropCutting.year', DEFAULT_YEARS)),
     [getOptions]
   );
   const seasonOptions = useMemo(
@@ -744,7 +749,8 @@ export default function CropCuttingForm({
       lockedFields,
     });
     applyGeoState(resolved);
-    setSheetYear(rec.year || '');
+    const formattedRecYear = formatYearFY(rec.year, rec.entryDate);
+    setSheetYear(formattedRecYear);
     setSheetSeason(rec.season || '');
     setSheetCrop(rec.crop || '');
     setObserverName(rec.observerName || '');
@@ -762,18 +768,19 @@ export default function CropCuttingForm({
       setRows(
         savedRows.map((r, idx) => ({
           ...createEmptyRow(idx + 1, {
-            year: rec.year || '',
+            year: formattedRecYear,
             season: rec.season || '',
             crop: rec.crop || '',
           }),
           ...r,
+          year: formatYearFY(r.year, rec.entryDate) || formattedRecYear,
           srNo: idx + 1,
         }))
       );
     } else {
       setRows(
         createInitialRows(10, {
-          year: rec.year || '',
+          year: formattedRecYear,
           season: rec.season || '',
           crop: rec.crop || '',
         })
@@ -906,7 +913,7 @@ export default function CropCuttingForm({
       .map(({ row, demo, control }) => ({
         'Sr. No.': row.srNo,
         'Name of the farmer': row.farmerName,
-        Year: row.year,
+        Year: formatYearFY(row.year) || row.year,
         Season: row.season,
         Crop: row.crop,
         'GPS co-ordinates': row.gpsCoordinates,
@@ -958,7 +965,7 @@ export default function CropCuttingForm({
       Tehsil: rec.tehsilName || '',
       District: rec.districtName || '',
       Project: rec.projectName || '',
-      Year: rec.year,
+      Year: formatYearFY(rec.year, rec.entryDate),
       Season: rec.season,
       Crop: rec.crop,
       'Farmer Rows': rec.totalFarmerRows,
@@ -996,7 +1003,7 @@ export default function CropCuttingForm({
         rec.projectName,
         rec.crop,
         rec.season,
-        rec.year,
+        formatYearFY(rec.year, rec.entryDate),
         rec.observerName,
       ]
         .filter(Boolean)
@@ -1679,7 +1686,7 @@ export default function CropCuttingForm({
                           </td>
                           <td className="p-1 border-r border-slate-200">
                             <select
-                              value={row.year}
+                              value={formatYearFY(row.year) || row.year}
                               onChange={(e) => updateRowField(idx, 'year', e.target.value)}
                               className="w-full px-1.5 py-1 text-[11px] rounded border border-slate-200 focus:border-blue-500 focus:outline-none bg-white"
                             >
@@ -1984,7 +1991,7 @@ export default function CropCuttingForm({
                   {filteredLogs.map((rec) => (
                     <tr key={rec.id} className="hover:bg-slate-50 transition-colors">
                       <td className="py-2.5 px-4 whitespace-nowrap font-medium text-slate-800">
-                        {rec.year} · {rec.season}
+                        {formatYearFY(rec.year, rec.entryDate)} · {rec.season}
                       </td>
                       <td className="py-2.5 px-4 font-semibold text-slate-900">
                         {rec.crop}

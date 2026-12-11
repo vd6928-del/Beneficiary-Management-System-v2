@@ -18,6 +18,11 @@ import {
   MONTH_OPTIONS,
   ManagedDropdown,
   ProjectGeoLinkSelector,
+  YEAR_OPTIONS,
+  deriveYearMonthFromDate,
+  formatMonthYearFY,
+  formatYearFY,
+  normalizeYearDropdownOptions,
   type ProjectGeoSelection,
   useGeoSelectionResolver,
 } from './FormFieldControls';
@@ -69,10 +74,21 @@ const DEFAULT_WEATHER_REMARKS = [
   'Gauge Overflow',
 ];
 
-const CALENDAR_YEARS = ['2022', '2023', '2024', '2025', '2026', '2027', '2028', '2029', '2030'];
+const CALENDAR_YEARS = YEAR_OPTIONS;
 
 function pad2(num: number): string {
   return String(num).padStart(2, '0');
+}
+
+function getCalendarYearForMonth(yearStr: string, monthNum: number): number {
+  const clean = String(yearStr || '').trim();
+  const fyMatch = clean.match(/^(\d{4})\s*-\s*(\d{2})$/);
+  if (fyMatch) {
+    const start = Number(fyMatch[1]);
+    return monthNum >= 4 ? start : start + 1;
+  }
+  const n = Number(clean.slice(0, 4));
+  return Number.isFinite(n) && n > 1900 ? n : new Date().getFullYear();
 }
 
 function getDaysInMonth(year: number, monthNumber: number): number {
@@ -239,7 +255,9 @@ export default function RainfallLogForm({
   }, [allVillages, rainfallLogs]);
 
   const today = useMemo(() => new Date(), []);
-  const defaultYear = String(today.getFullYear());
+  const defaultYear =
+    deriveYearMonthFromDate(today.toISOString().slice(0, 10)).fyYear ||
+    YEAR_OPTIONS[0];
   const defaultMonthNum = today.getMonth() + 1;
   const defaultDay = today.getDate();
 
@@ -265,7 +283,7 @@ export default function RainfallLogForm({
 
   // Section 2 daily entries
   const [entries, setEntries] = useState<Record<string, RainfallDayEntry>>(() =>
-    createEmptyMonthEntries(getDaysInMonth(Number(defaultYear), defaultMonthNum))
+    createEmptyMonthEntries(getDaysInMonth(today.getFullYear(), defaultMonthNum))
   );
 
   // Section 3 monthly summary & verification
@@ -290,19 +308,27 @@ export default function RainfallLogForm({
   const [viewingRecord, setViewingRecord] = useState<Form11RainfallRecord | null>(null);
 
   const monthName = MONTH_OPTIONS[monthNumber - 1] || 'January';
-  const daysInMonth = useMemo(() => getDaysInMonth(Number(year), monthNumber), [year, monthNumber]);
+  const activeCalendarYear = useMemo(
+    () => getCalendarYearForMonth(year, monthNumber),
+    [year, monthNumber]
+  );
+  const daysInMonth = useMemo(
+    () => getDaysInMonth(activeCalendarYear, monthNumber),
+    [activeCalendarYear, monthNumber]
+  );
   const selectedDayKey = pad2(Math.min(selectedDay, daysInMonth));
-  const selectedDateInputValue = `${year}-${pad2(monthNumber)}-${selectedDayKey}`;
+  const selectedDateInputValue = `${activeCalendarYear}-${pad2(monthNumber)}-${selectedDayKey}`;
 
   // Look up existing Firestore record for (village, year, monthNumber)
   const matchedMonthlyRecord = useMemo(() => {
     const vNorm = village.trim().toLowerCase();
     if (!vNorm) return null;
+    const targetFy = formatYearFY(year);
     return (
       rainfallLogs.find(
         (r) =>
           r.village.trim().toLowerCase() === vNorm &&
-          String(r.year).trim() === String(year).trim() &&
+          formatYearFY(r.year) === targetFy &&
           (r.monthNumber === monthNumber ||
             r.month.trim().toLowerCase() === monthName.toLowerCase())
       ) || null
@@ -317,8 +343,12 @@ export default function RainfallLogForm({
     explicitRecord?: Form11RainfallRecord | null
   ) => {
     const targetMonthName = MONTH_OPTIONS[targetMonthNum - 1] || 'January';
-    const dCount = getDaysInMonth(Number(targetYear), targetMonthNum);
+    const dCount = getDaysInMonth(
+      getCalendarYearForMonth(targetYear, targetMonthNum),
+      targetMonthNum
+    );
     const vNorm = targetVillage.trim().toLowerCase();
+    const targetFy = formatYearFY(targetYear);
 
     const record =
       explicitRecord !== undefined
@@ -326,7 +356,7 @@ export default function RainfallLogForm({
         : rainfallLogs.find(
             (r) =>
               r.village.trim().toLowerCase() === vNorm &&
-              String(r.year).trim() === String(targetYear).trim() &&
+              formatYearFY(r.year) === targetFy &&
               (r.monthNumber === targetMonthNum ||
                 r.month.trim().toLowerCase() === targetMonthName.toLowerCase())
           ) || null;
@@ -439,20 +469,23 @@ export default function RainfallLogForm({
   useEffect(() => {
     hydrateSheetForSelection(village, year, monthNumber, matchedMonthlyRecord);
     // Clamp selectedDay to valid daysInMonth
-    setSelectedDay((prev) => Math.min(prev, getDaysInMonth(Number(year), monthNumber)));
+    setSelectedDay((prev) =>
+      Math.min(prev, getDaysInMonth(getCalendarYearForMonth(year, monthNumber), monthNumber))
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [village, year, monthNumber, matchedMonthlyRecord?.id, matchedMonthlyRecord?.updatedAt]);
 
   // Handle external edit trigger from All Forms Table Explorer
   useEffect(() => {
     if (!externalEditRecord) return;
+    const normalizedEditYear = formatYearFY(externalEditRecord.year) || defaultYear;
     setVillage(externalEditRecord.village);
-    setYear(String(externalEditRecord.year || defaultYear));
+    setYear(normalizedEditYear);
     setMonthNumber(externalEditRecord.monthNumber || 1);
     setEntryMode('monthly');
     hydrateSheetForSelection(
       externalEditRecord.village,
-      String(externalEditRecord.year || defaultYear),
+      normalizedEditYear,
       externalEditRecord.monthNumber || 1,
       externalEditRecord
     );
@@ -491,15 +524,16 @@ export default function RainfallLogForm({
   // All 12 months for the selected Village & Year (used by Full Year View & Annual Calculator)
   const yearlyMonthsData = useMemo(() => {
     const vNorm = village.trim().toLowerCase();
+    const targetFy = formatYearFY(year);
     const recordsForVillageYear = rainfallLogs.filter(
       (r) =>
         r.village.trim().toLowerCase() === vNorm &&
-        String(r.year).trim() === String(year).trim()
+        formatYearFY(r.year) === targetFy
     );
 
     return MONTH_OPTIONS.map((mName, idx) => {
       const mNum = idx + 1;
-      const dCount = getDaysInMonth(Number(year), mNum);
+      const dCount = getDaysInMonth(getCalendarYearForMonth(year, mNum), mNum);
       const savedRec =
         recordsForVillageYear.find(
           (r) => r.monthNumber === mNum || r.month.trim().toLowerCase() === mName.toLowerCase()
@@ -615,7 +649,8 @@ export default function RainfallLogForm({
     const mNum = Number(mStr);
     const dNum = Number(dStr);
     if (!Number.isFinite(yNum) || !Number.isFinite(mNum) || !Number.isFinite(dNum)) return;
-    setYear(String(yNum));
+    const derived = deriveYearMonthFromDate(isoDate);
+    setYear(derived.fyYear || formatYearFY(yNum));
     setMonthNumber(Math.min(12, Math.max(1, mNum)));
     setSelectedDay(Math.min(getDaysInMonth(yNum, mNum), Math.max(1, dNum)));
   };
@@ -770,7 +805,10 @@ export default function RainfallLogForm({
       return;
     }
 
-    const payload = buildPayloadFromEntries(entries, `${year}-${pad2(monthNumber)}-01`);
+    const payload = buildPayloadFromEntries(
+      entries,
+      `${activeCalendarYear}-${pad2(monthNumber)}-01`
+    );
     if (matchedMonthlyRecord || editingRecordId) {
       onUpdate({ ...payload, id: matchedMonthlyRecord?.id || editingRecordId || payload.id });
       setStatusMessage(`Updated full month rainfall sheet for ${village} — ${monthName} ${year}.`);
@@ -873,18 +911,17 @@ export default function RainfallLogForm({
 
   // Saved records summary table filtering
   const availableTableYears = useMemo(() => {
-    const set = new Set<string>(CALENDAR_YEARS);
-    rainfallLogs.forEach((r) => {
-      if (r.year) set.add(String(r.year));
-    });
-    return Array.from(set).sort((a, b) => b.localeCompare(a));
+    return normalizeYearDropdownOptions(
+      rainfallLogs.map((r) => r.year),
+      CALENDAR_YEARS
+    );
   }, [rainfallLogs]);
 
   const filteredSavedRecords = useMemo(() => {
     const q = tableSearch.trim().toLowerCase();
     return rainfallLogs
       .filter((r) => {
-        if (tableYearFilter !== 'ALL' && String(r.year) !== tableYearFilter) return false;
+        if (tableYearFilter !== 'ALL' && formatYearFY(r.year) !== tableYearFilter) return false;
         if (
           tableVillageFilter !== 'ALL' &&
           r.village.trim().toLowerCase() !== tableVillageFilter.trim().toLowerCase()
@@ -895,13 +932,16 @@ export default function RainfallLogForm({
         return (
           r.village.toLowerCase().includes(q) ||
           r.monthYear.toLowerCase().includes(q) ||
+          formatMonthYearFY(r.monthYear, r.month, r.year).toLowerCase().includes(q) ||
           (r.stationId || '').toLowerCase().includes(q) ||
           (r.observerName || '').toLowerCase().includes(q) ||
           (r.cluster || '').toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {
-        const yDiff = Number(b.year || 0) - Number(a.year || 0);
+        const ay = Number(String(a.year || '').slice(0, 4)) || 0;
+        const by = Number(String(b.year || '').slice(0, 4)) || 0;
+        const yDiff = by - ay;
         if (yDiff !== 0) return yDiff;
         const mDiff = (b.monthNumber || 0) - (a.monthNumber || 0);
         if (mDiff !== 0) return mDiff;
@@ -2449,7 +2489,7 @@ export default function RainfallLogForm({
                       Cluster: r.cluster,
                       StationID: r.stationId,
                       GaugeType: r.gaugeType,
-                      Year: r.year,
+                      Year: formatYearFY(r.year),
                       Month: r.month,
                       TotalMonthlyRainfallMm: r.totalMonthlyRainfallMm,
                       NormalRainfallMm: r.normalRainfallMm ?? '',
@@ -2499,7 +2539,7 @@ export default function RainfallLogForm({
                   filteredSavedRecords.map((rec) => (
                     <tr key={rec.id} className="hover:bg-slate-50/80">
                       <td className="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
-                        {rec.monthYear || `${rec.month} ${rec.year}`}
+                        {formatMonthYearFY(rec.monthYear, rec.month, rec.year)}
                       </td>
                       <td className="px-4 py-2.5 font-medium text-slate-800">{rec.village}</td>
                       <td className="px-4 py-2.5 text-slate-600">
@@ -2533,7 +2573,7 @@ export default function RainfallLogForm({
                             type="button"
                             onClick={() => {
                               setVillage(rec.village);
-                              setYear(String(rec.year));
+                              setYear(formatYearFY(rec.year) || defaultYear);
                               setMonthNumber(rec.monthNumber || 1);
                               setEntryMode('monthly');
                               onShowEntryForm?.();
@@ -2568,7 +2608,7 @@ export default function RainfallLogForm({
         onClose={() => setViewingRecord(null)}
         title={
           viewingRecord
-            ? `Form 11: Daily Rainfall Log — ${viewingRecord.village} (${viewingRecord.monthYear})`
+            ? `Form 11: Daily Rainfall Log — ${viewingRecord.village} (${formatMonthYearFY(viewingRecord.monthYear, viewingRecord.month, viewingRecord.year)})`
             : ''
         }
         subtitle={
@@ -2585,7 +2625,7 @@ export default function RainfallLogForm({
                 const rec = viewingRecord;
                 setViewingRecord(null);
                 setVillage(rec.village);
-                setYear(String(rec.year));
+                setYear(formatYearFY(rec.year) || defaultYear);
                 setMonthNumber(rec.monthNumber || 1);
                 setEntryMode('monthly');
                 onShowEntryForm?.();

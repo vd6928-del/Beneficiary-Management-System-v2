@@ -192,6 +192,7 @@ export const SEED_CRA_ACTIVITIES: Form1CRAActivity[] = [
 export const SEED_TRAININGS: Form2TrainingMeeting[] = [
   {
     id: 'TR-001',
+    meetingId: '240512',
     cluster: 'Cluster-A',
     gramPanchayat: 'Sukhram GP',
     village: 'Sukhram',
@@ -200,6 +201,17 @@ export const SEED_TRAININGS: Form2TrainingMeeting[] = [
     fatherHusbandName: 'Harkesh Patel',
     gender: 'Male',
     mobileNo: '9876543210',
+    participants: [
+      {
+        uniqueId: 'BEN-SUK-001',
+        nameOfParticipant: 'Ramesh Kumar Patel',
+        fatherHusbandName: 'Harkesh Patel',
+        gender: 'Male',
+        mobileNo: '9876543210',
+        village: 'Sukhram',
+        beneficiaryType: 'Direct',
+      },
+    ],
     theme: 'Organic Farming',
     activityName: 'Preparation of Vermicompost & Jeevamrit',
     dateOfTrainingMeeting: '2026-05-12',
@@ -211,6 +223,7 @@ export const SEED_TRAININGS: Form2TrainingMeeting[] = [
   },
   {
     id: 'TR-002',
+    meetingId: '260601',
     cluster: 'Cluster-C',
     gramPanchayat: 'Gadadeori GP',
     village: 'Gadadeori',
@@ -219,6 +232,17 @@ export const SEED_TRAININGS: Form2TrainingMeeting[] = [
     fatherHusbandName: 'Shivpal Tekam',
     gender: 'Female',
     mobileNo: '6655443322',
+    participants: [
+      {
+        uniqueId: 'BEN-GAD-006',
+        nameOfParticipant: 'Anita Tekam',
+        fatherHusbandName: 'Shivpal Tekam',
+        gender: 'Female',
+        mobileNo: '6655443322',
+        village: 'Gadadeori',
+        beneficiaryType: 'Direct',
+      },
+    ],
     theme: 'Maternal Nutrition',
     activityName: 'Nutri-garden Setup Training',
     dateOfTrainingMeeting: '2026-06-01',
@@ -283,7 +307,7 @@ export const SEED_CONVERGENCE: Form4Convergence[] = [
     workStatus: 'Completed',
     workStartingDate: '2026-02-01',
     workCompletionDate: '2026-04-20',
-    completionYear: '2026',
+    completionYear: '2026-27',
     actualExpenses: 172500,
     evidencePhoto: 'Yes',
     evidenceProceedings: 'Yes',

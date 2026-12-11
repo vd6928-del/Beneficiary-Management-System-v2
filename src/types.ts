@@ -358,8 +358,19 @@ export interface Form1CRAActivity extends RecordAuditGeoMetadata {
   remark?: string;
 }
 
+export interface TrainingParticipant {
+  uniqueId: string;
+  nameOfParticipant: string;
+  fatherHusbandName: string;
+  gender: 'Male' | 'Female' | 'Other';
+  mobileNo?: string;
+  village?: string;
+  beneficiaryType?: 'Direct' | 'Indirect';
+}
+
 export interface Form2TrainingMeeting extends RecordAuditGeoMetadata {
   id: string;
+  meetingId?: string; // 6-digit unique numeric meeting ID (e.g. "482913")
   cluster: string;
   gramPanchayat: string;
   village: VillageType;
@@ -368,6 +379,8 @@ export interface Form2TrainingMeeting extends RecordAuditGeoMetadata {
   fatherHusbandName: string;
   gender: 'Male' | 'Female' | 'Other';
   mobileNo: string;
+  participants?: TrainingParticipant[];
+  participantCount?: number;
   theme: string;
   activityName: string;
   dateOfTrainingMeeting: string;

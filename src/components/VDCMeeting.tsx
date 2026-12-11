@@ -14,6 +14,7 @@ import {
   ManagedDropdown,
   ProjectGeoLinkSelector,
   ProjectGeoSelection,
+  formatYearFY,
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
@@ -154,7 +155,7 @@ export default function VDCMeeting({
     setProjectGeo(resolvedGeo);
     setVillage(resolvedGeo.villageName || v.village);
     setPlaceOfMeeting(v.placeOfMeeting);
-    setYear(v.year);
+    setYear(formatYearFY(v.year, v.date));
     setMonth(v.month || '');
     setDate(v.date);
     setNameOfParticipant(v.nameOfParticipant);
@@ -602,7 +603,7 @@ export default function VDCMeeting({
                         <div className="text-[10px] text-gray-500">{v.placeOfMeeting}</div>
                         <div className="text-[10px] text-gray-400 font-mono mt-0.5">
                           {v.date} ({v.month ? `${v.month} ` : ''}
-                          {v.year})
+                          {formatYearFY(v.year, v.date)})
                         </div>
                         <div className="text-[10px] font-semibold text-emerald-700 mt-1">
                           Attended: {v.meetingsAttended} meets
