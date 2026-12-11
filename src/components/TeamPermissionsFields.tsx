@@ -384,11 +384,11 @@ export function TeamPermissionsFields({
     <div className={compact ? 'space-y-3' : 'space-y-4'}>
       {/* 1. Theme Assignment Table (with Checkboxes) */}
       <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-        <div className="px-3.5 py-2.5 bg-[#808080] border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-2">
+        <div className="px-3.5 py-2.5 bg-[#B8CDFA] border-b border-[#98b4ee] flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <Layers className="w-3.5 h-3.5 text-white shrink-0" />
-            <h4 className="text-xs font-bold text-white">Theme Assignment Table</h4>
-            <span className="text-[11px] text-white/85 font-mono tabular-nums">
+            <Layers className="w-3.5 h-3.5 text-slate-900 shrink-0" />
+            <h4 className="text-xs font-bold text-slate-900">Theme Assignment Table</h4>
+            <span className="text-[11px] text-slate-800 font-mono tabular-nums">
               ·{' '}
               {assignedThemes.length === 0
                 ? 'All Themes'
@@ -495,11 +495,11 @@ export function TeamPermissionsFields({
 
       {/* 2. Form Assignment Table (One-by-One Checkbox Selection + Per-Form Data Edit / View Only) */}
       <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-        <div className="px-3.5 py-2.5 bg-[#808080] border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-2">
+        <div className="px-3.5 py-2.5 bg-[#B8CDFA] border-b border-[#98b4ee] flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <ClipboardList className="w-3.5 h-3.5 text-white shrink-0" />
-            <h4 className="text-xs font-bold text-white">Form Assignment Table</h4>
-            <span className="text-[11px] text-white/85 font-mono tabular-nums">
+            <ClipboardList className="w-3.5 h-3.5 text-slate-900 shrink-0" />
+            <h4 className="text-xs font-bold text-slate-900">Form Assignment Table</h4>
+            <span className="text-[11px] text-slate-800 font-mono tabular-nums">
               ·{' '}
               {assignedForms.length === 0
                 ? 'All Forms'
@@ -507,29 +507,29 @@ export function TeamPermissionsFields({
             </span>
             {supportsPerFormMode && (effectiveEditSet.size > 0 || effectiveViewSet.size > 0) ? (
               <>
-                <span className="text-[11px] text-white/50" aria-hidden="true">
+                <span className="text-[11px] text-slate-700/60" aria-hidden="true">
                   ·
                 </span>
-                <span className="text-[11px] font-semibold font-mono tabular-nums text-emerald-100">
+                <span className="text-[11px] font-semibold font-mono tabular-nums text-emerald-950">
                   {effectiveEditSet.size} Data Edit
                 </span>
-                <span className="text-[11px] text-white/50" aria-hidden="true">
+                <span className="text-[11px] text-slate-700/60" aria-hidden="true">
                   ·
                 </span>
-                <span className="text-[11px] font-semibold font-mono tabular-nums text-amber-100">
+                <span className="text-[11px] font-semibold font-mono tabular-nums text-amber-950">
                   {effectiveViewSet.size} View Only
                 </span>
               </>
             ) : (
               <>
-                <span className="text-[11px] text-white/50" aria-hidden="true">
+                <span className="text-[11px] text-slate-700/60" aria-hidden="true">
                   ·
                 </span>
-                <span className="text-[11px] font-semibold text-white/90">
+                <span className="text-[11px] font-semibold text-slate-800">
                   Default:{' '}
                   <span
                     className={
-                      accessMode === 'view_only' ? 'text-amber-200' : 'text-emerald-200'
+                      accessMode === 'view_only' ? 'text-amber-950' : 'text-emerald-950'
                     }
                   >
                     {accessMode === 'view_only' ? 'View Only' : 'Data Edit'}
@@ -540,7 +540,7 @@ export function TeamPermissionsFields({
           </div>
           <div className="flex items-center gap-3 text-[11px] shrink-0">
             {assignedThemes.length > 0 && (
-              <label className="inline-flex items-center gap-1.5 text-white/95 cursor-pointer select-none whitespace-nowrap">
+              <label className="inline-flex items-center gap-1.5 text-slate-900 cursor-pointer select-none whitespace-nowrap">
                 <input
                   type="checkbox"
                   checked={filterFormsByTheme}
@@ -555,7 +555,7 @@ export function TeamPermissionsFields({
                 type="button"
                 disabled={disabled}
                 onClick={handleClearAllForms}
-                className="font-semibold text-white hover:text-white/80 hover:underline whitespace-nowrap"
+                className="font-semibold text-slate-900 hover:text-slate-700 hover:underline whitespace-nowrap"
               >
                 Clear (All)
               </button>

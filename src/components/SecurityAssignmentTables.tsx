@@ -100,17 +100,17 @@ export function RoleAssignmentTable({
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-      <div className="px-3.5 py-2.5 bg-[#808080] border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3.5 py-2.5 bg-[#B8CDFA] border-b border-[#98b4ee] flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <Shield className="w-3.5 h-3.5 text-white shrink-0" />
-            <h4 className="text-xs font-bold text-white">{title}</h4>
-            <span className="text-[11px] text-white/85 font-mono tabular-nums">
+            <Shield className="w-3.5 h-3.5 text-slate-900 shrink-0" />
+            <h4 className="text-xs font-bold text-slate-900">{title}</h4>
+            <span className="text-[11px] text-slate-800 font-mono tabular-nums">
               · {assignableRoles.length + customRows.length} role(s)
             </span>
           </div>
           {!compact && (
-            <p className="text-[11px] text-white/90 mt-0.5">
+            <p className="text-[11px] text-slate-800 mt-0.5">
               Select a role using the checkbox, or click Add Row to define a custom designation mapped to a security level.
             </p>
           )}
@@ -456,22 +456,22 @@ export function VillageAssignmentTable({
   return (
     <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
       {/* Header Toolbar */}
-      <div className="px-3.5 py-2.5 bg-[#808080] border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3.5 py-2.5 bg-[#B8CDFA] border-b border-[#98b4ee] flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <MapPin className="w-3.5 h-3.5 text-white shrink-0" />
-            <h4 className="text-xs font-bold text-white">{title}</h4>
-            <span className="text-[11px] text-white/85 font-mono tabular-nums">
+            <MapPin className="w-3.5 h-3.5 text-slate-900 shrink-0" />
+            <h4 className="text-xs font-bold text-slate-900">{title}</h4>
+            <span className="text-[11px] text-slate-800 font-mono tabular-nums">
               · {selectedVillages.length} selected
             </span>
             {geoFilters?.sourceLabel && (
-              <span className="text-[11px] text-white/85">
+              <span className="text-[11px] text-slate-800">
                 · {geoFilters.sourceLabel}
               </span>
             )}
           </div>
           {subtitle && !compact && (
-            <p className="text-[11px] text-white/90 mt-0.5">{subtitle}</p>
+            <p className="text-[11px] text-slate-800 mt-0.5">{subtitle}</p>
           )}
         </div>
 
@@ -865,11 +865,11 @@ export function ProjectSelectionTable({
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-      <div className="px-3.5 py-2 bg-[#808080] border-b border-[#6e6e6e] flex flex-wrap items-center justify-between gap-2">
+      <div className="px-3.5 py-2 bg-[#B8CDFA] border-b border-[#98b4ee] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <FolderKanban className="w-3.5 h-3.5 text-white shrink-0" />
-          <h4 className="text-xs font-bold text-white">Project Assignment</h4>
-          <span className="text-[11px] text-white/85 font-mono tabular-nums">
+          <FolderKanban className="w-3.5 h-3.5 text-slate-900 shrink-0" />
+          <h4 className="text-xs font-bold text-slate-900">Project Assignment</h4>
+          <span className="text-[11px] text-slate-800 font-mono tabular-nums">
             · {selectedProjectIds.length} selected · synced with Project Team
           </span>
         </div>
@@ -878,7 +878,7 @@ export function ProjectSelectionTable({
             type="button"
             disabled={disabled}
             onClick={allSelected ? onClearAll : onSelectAll}
-            className="text-[11px] font-semibold text-white hover:underline whitespace-nowrap"
+            className="text-[11px] font-semibold text-slate-900 hover:underline whitespace-nowrap"
           >
             {allSelected ? 'Clear' : 'Select All'}
           </button>
@@ -1170,20 +1170,20 @@ export function ScopedRoleAssignmentsTable({
   const canAutoFill = selectedProjectIds.length > 0 || selectedOrgIds.length > 0;
 
   return (
-    <div className="rounded-lg border border-indigo-200 bg-white overflow-hidden">
-      <div className="px-3.5 py-2.5 bg-indigo-50/60 border-b border-indigo-200 flex flex-wrap items-center justify-between gap-2">
+    <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+      <div className="px-3.5 py-2.5 bg-[#B8CDFA] border-b border-[#98b4ee] flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <GitBranch className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
+            <GitBranch className="w-3.5 h-3.5 text-slate-900 shrink-0" />
             <h4 className="text-xs font-bold text-slate-900">
               Organization &amp; Project Wise Roles
             </h4>
-            <span className="text-[11px] text-indigo-700 font-mono tabular-nums font-semibold">
+            <span className="text-[11px] text-slate-800 font-mono tabular-nums font-semibold">
               · {rows.length > 0 ? `${rows.length} scope rule(s)` : 'Optional multi-scope override'}
             </span>
           </div>
           {!compact && (
-            <p className="text-[11px] text-slate-600 mt-0.5">
+            <p className="text-[11px] text-slate-800 mt-0.5">
               Assign the <strong>same role or different roles</strong> to this user across different Organizations or Projects (e.g., Project Manager in Project A and Field Worker / Team Member in Project B).
             </p>
           )}

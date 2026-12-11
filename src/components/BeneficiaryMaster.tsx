@@ -1150,12 +1150,12 @@ export default function BeneficiaryMaster({
 
   const renderSortIcon = (key: SortKey) => {
     if (sortKey !== key) {
-      return <ArrowUpDown className="w-3 h-3 text-white/60 shrink-0" />;
+      return <ArrowUpDown className="w-3 h-3 text-slate-500 shrink-0" />;
     }
     return sortDir === 'asc' ? (
-      <ArrowUp className="w-3 h-3 text-white shrink-0" />
+      <ArrowUp className="w-3 h-3 text-slate-900 shrink-0" />
     ) : (
-      <ArrowDown className="w-3 h-3 text-white shrink-0" />
+      <ArrowDown className="w-3 h-3 text-slate-900 shrink-0" />
     );
   };
 
@@ -1497,30 +1497,30 @@ export default function BeneficiaryMaster({
           className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden"
         >
           {/* Directory Header Bar */}
-          <div className="px-6 py-4 border-b border-gray-200 flex flex-wrap items-center justify-between gap-4 bg-slate-50/70">
+          <div className="px-6 py-4 border-b border-[#c3d0f7] flex flex-wrap items-center justify-between gap-4 bg-[#E1E9FF]">
             <div className="flex flex-wrap items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-white/90 text-emerald-700 flex items-center justify-center shrink-0 shadow-xs">
                 <Users className="w-5 h-5" />
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-lg font-bold text-gray-900">
+                  <h2 className="text-lg font-bold text-slate-900">
                     Beneficiary Register Entries
                   </h2>
-                  <span className="bg-emerald-100 text-emerald-800 text-xs font-semibold px-2.5 py-0.5 rounded-full font-mono tabular-nums">
+                  <span className="bg-white/90 text-emerald-800 border border-emerald-200 text-xs font-semibold px-2.5 py-0.5 rounded-full font-mono tabular-nums">
                     {totalEntries} {totalEntries === 1 ? 'entry' : 'entries'}
                     {hasAnyFilter && totalEntries !== beneficiaries.length
                       ? ` of ${beneficiaries.length}`
                       : ''}
                   </span>
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-700 mt-0.5">
                   Showing{' '}
-                  <span className="font-semibold text-slate-700 font-mono tabular-nums">
+                  <span className="font-semibold text-slate-900 font-mono tabular-nums">
                     {totalEntries === 0 ? 0 : startIndex + 1}–{endIndex}
                   </span>{' '}
                   of{' '}
-                  <span className="font-semibold text-slate-700 font-mono tabular-nums">
+                  <span className="font-semibold text-slate-900 font-mono tabular-nums">
                     {totalEntries}
                   </span>{' '}
                   entries (Max {MAX_PAGE_SIZE} per page)
@@ -2017,13 +2017,13 @@ export default function BeneficiaryMaster({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#808080] border-b border-[#6e6e6e] text-[11px] font-semibold text-white">
+                <tr className="bg-[#E1E9FF] border-b border-[#c3d0f7] text-[11px] font-semibold text-slate-900">
                   <th className="py-2.5 px-3 text-center w-14">S.N.</th>
                   <th className="py-2.5 px-3 min-w-[165px]">
                     <button
                       type="button"
                       onClick={() => handleToggleSort('uniqueId')}
-                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                      className="inline-flex items-center gap-1 hover:text-blue-700 transition"
                     >
                       <span>Unique ID</span>
                       {renderSortIcon('uniqueId')}
@@ -2033,7 +2033,7 @@ export default function BeneficiaryMaster({
                     <button
                       type="button"
                       onClick={() => handleToggleSort('name')}
-                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                      className="inline-flex items-center gap-1 hover:text-blue-700 transition"
                     >
                       <span>Beneficiary Name</span>
                       {renderSortIcon('name')}
@@ -2043,7 +2043,7 @@ export default function BeneficiaryMaster({
                     <button
                       type="button"
                       onClick={() => handleToggleSort('fatherHusbandName')}
-                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                      className="inline-flex items-center gap-1 hover:text-blue-700 transition"
                     >
                       <span>Father / Husband</span>
                       {renderSortIcon('fatherHusbandName')}
@@ -2053,7 +2053,7 @@ export default function BeneficiaryMaster({
                     <button
                       type="button"
                       onClick={() => handleToggleSort('gender')}
-                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                      className="inline-flex items-center gap-1 hover:text-blue-700 transition"
                     >
                       <span>Gender</span>
                       {renderSortIcon('gender')}
@@ -2063,7 +2063,7 @@ export default function BeneficiaryMaster({
                     <button
                       type="button"
                       onClick={() => handleToggleSort('category')}
-                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                      className="inline-flex items-center gap-1 hover:text-blue-700 transition"
                     >
                       <span>Category</span>
                       {renderSortIcon('category')}
@@ -2073,7 +2073,7 @@ export default function BeneficiaryMaster({
                     <button
                       type="button"
                       onClick={() => handleToggleSort('districtName')}
-                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                      className="inline-flex items-center gap-1 hover:text-blue-700 transition"
                     >
                       <span>State / District</span>
                       {renderSortIcon('districtName')}
@@ -2083,7 +2083,7 @@ export default function BeneficiaryMaster({
                     <button
                       type="button"
                       onClick={() => handleToggleSort('blockName')}
-                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                      className="inline-flex items-center gap-1 hover:text-blue-700 transition"
                     >
                       <span>Block / Tehsil</span>
                       {renderSortIcon('blockName')}
@@ -2093,7 +2093,7 @@ export default function BeneficiaryMaster({
                     <button
                       type="button"
                       onClick={() => handleToggleSort('cluster')}
-                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                      className="inline-flex items-center gap-1 hover:text-blue-700 transition"
                     >
                       <span>Cluster / GP</span>
                       {renderSortIcon('cluster')}
@@ -2103,7 +2103,7 @@ export default function BeneficiaryMaster({
                     <button
                       type="button"
                       onClick={() => handleToggleSort('village')}
-                      className="inline-flex items-center gap-1 hover:text-white/80 transition"
+                      className="inline-flex items-center gap-1 hover:text-blue-700 transition"
                     >
                       <span>Village</span>
                       {renderSortIcon('village')}

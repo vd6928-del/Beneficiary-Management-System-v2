@@ -3620,13 +3620,13 @@ export default function SecurityAccessPanel({
   return (
     <div className="space-y-6">
       {/* Top Banner */}
-      <div className="bg-[#808080] rounded-xl border border-[#6e6e6e] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+      <div className="bg-[#B8CDFA] rounded-xl border border-[#98b4ee] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
         <div className="flex items-start gap-4">
           <div className="w-11 h-11 rounded-xl bg-white/90 text-slate-900 flex items-center justify-center shrink-0 shadow-xs">
             <Shield className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-white">
+            <h2 className="text-lg font-bold text-slate-900">
               {isTeamMemberDelegatedMode
                 ? 'Field Worker Management (Delegated L2.1 Access)'
                 : isTeamMemberMode
@@ -3637,7 +3637,7 @@ export default function SecurityAccessPanel({
                       ? 'State Team Members & Role Assignment'
                       : 'Security Levels & Access Control'}
             </h2>
-            <p className="text-xs text-white/90 mt-1">
+            <p className="text-xs text-slate-800 mt-1">
               {isTeamMemberDelegatedMode
                 ? isTeamMemberVillagesOnlyMode
                   ? 'Your Project Manager has delegated village assignment rights for Field Workers in your assigned project(s).'
@@ -3793,19 +3793,19 @@ export default function SecurityAccessPanel({
                 inviteFormFullWidth ? 'lg:col-span-12' : 'lg:col-span-5'
               } bg-white rounded-xl border border-slate-200 p-6 shadow-sm`}
             >
-              <div className="flex items-center gap-2.5 -mx-6 -mt-6 px-6 py-4 rounded-t-xl mb-5 bg-[#808080] border-b border-[#6e6e6e]">
+              <div className="flex items-center gap-2.5 -mx-6 -mt-6 px-6 py-4 rounded-t-xl mb-5 bg-[#B8CDFA] border-b border-[#98b4ee]">
                 <div className="w-9 h-9 rounded-lg bg-white/90 text-blue-700 flex items-center justify-center shrink-0 shadow-xs">
                   <UserPlus className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-white">
+                  <h3 className="text-sm font-bold text-slate-900">
                     {isTeamMemberDelegatedMode
                       ? 'Create Field Worker'
                       : isPmScopedMode
                         ? 'Create Team Member (Level 2.1) or Field Worker'
                         : 'Create Team Member & Assign Role'}
                   </h3>
-                  <p className="text-[11px] text-white/90 mt-0.5">
+                  <p className="text-[11px] text-slate-800 mt-0.5">
                     {inviteRole === 'team_member'
                       ? 'Use the Level 2.1 Work Assignment Table below to assign Themes, Theme-filtered Forms, View/Edit/Hide checkboxes, and delegated permissions.'
                       : 'Create a new account or update an existing member with Role, Forms, Themes, and Village access.'}
