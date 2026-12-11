@@ -490,6 +490,7 @@ export const trainingsMeetings = pgTable(
     nameOfParticipant: text('name_of_participant').notNull(),
     fatherHusbandName: text('father_husband_name').notNull().default(''),
     gender: text('gender').notNull(),
+    aadhaarNo: text('aadhaar_no').notNull().default(''),
     mobileNo: text('mobile_no').notNull().default(''),
     participants: jsonb('participants').$type<TrainingParticipant[]>().notNull().default([]),
     theme: text('theme').notNull(),

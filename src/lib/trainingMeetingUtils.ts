@@ -88,6 +88,7 @@ export function getMeetingParticipants(
       nameOfParticipant: nameOfParticipant || uniqueId,
       fatherHusbandName: String(item.fatherHusbandName || '').trim(),
       gender: normalizeGender(item.gender),
+      aadhaarNo: String(item.aadhaarNo || '').trim() || undefined,
       mobileNo: String(item.mobileNo || '').trim() || undefined,
       village: String(item.village || record.village || '').trim() || undefined,
       beneficiaryType:
@@ -111,6 +112,7 @@ export function getMeetingParticipants(
       nameOfParticipant: fallbackName || fallbackUniqueId,
       fatherHusbandName: String(record.fatherHusbandName || '').trim(),
       gender: normalizeGender(record.gender),
+      aadhaarNo: String(record.aadhaarNo || '').trim() || undefined,
       mobileNo: String(record.mobileNo || '').trim() || undefined,
       village: String(record.village || '').trim() || undefined,
       beneficiaryType: record.beneficiaryType === 'Indirect' ? 'Indirect' : 'Direct',

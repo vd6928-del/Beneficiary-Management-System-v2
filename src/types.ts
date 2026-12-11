@@ -363,6 +363,7 @@ export interface TrainingParticipant {
   nameOfParticipant: string;
   fatherHusbandName: string;
   gender: 'Male' | 'Female' | 'Other';
+  aadhaarNo?: string;
   mobileNo?: string;
   village?: string;
   beneficiaryType?: 'Direct' | 'Indirect';
@@ -378,6 +379,7 @@ export interface Form2TrainingMeeting extends RecordAuditGeoMetadata {
   nameOfParticipant: string;
   fatherHusbandName: string;
   gender: 'Male' | 'Female' | 'Other';
+  aadhaarNo?: string;
   mobileNo: string;
   participants?: TrainingParticipant[];
   participantCount?: number;

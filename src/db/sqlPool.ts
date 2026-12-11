@@ -275,6 +275,7 @@ export async function ensureLandRecordsSchemaOnDemand(): Promise<boolean> {
 
 const TRAININGS_MEETINGS_ON_DEMAND_DDL = `
 ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "meeting_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "aadhaar_no" text DEFAULT '' NOT NULL;
 ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "participants" jsonb DEFAULT '[]'::jsonb NOT NULL;
 `;
 

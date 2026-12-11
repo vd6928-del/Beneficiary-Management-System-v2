@@ -26,6 +26,7 @@ import {
   ProjectGeoLinkSelector,
   ProjectGeoSelection,
   YEAR_OPTIONS,
+  deriveYearMonthFromDate,
   formatYearFY,
   normalizeYearDropdownOptions,
   useGeoSelectionResolver,
@@ -217,6 +218,7 @@ export default function TrainingsMeetings({
         b.name.toLowerCase().includes(q) ||
         (b.fatherHusbandName && b.fatherHusbandName.toLowerCase().includes(q)) ||
         b.village.toLowerCase().includes(q) ||
+        (b.aadhaarNo && b.aadhaarNo.toLowerCase().includes(q)) ||
         (b.mobileNo && b.mobileNo.includes(q))
     );
   }, [geoScopedBeneficiaries, beneficiarySearch]);
@@ -280,6 +282,7 @@ export default function TrainingsMeetings({
       nameOfParticipant: selectedLinkedBeneficiary.name,
       fatherHusbandName: selectedLinkedBeneficiary.fatherHusbandName || '',
       gender: selectedLinkedBeneficiary.gender,
+      aadhaarNo: selectedLinkedBeneficiary.aadhaarNo || '',
       mobileNo: selectedLinkedBeneficiary.mobileNo || '',
       village: selectedLinkedBeneficiary.village,
       beneficiaryType,
@@ -311,6 +314,7 @@ export default function TrainingsMeetings({
         nameOfParticipant: b.name,
         fatherHusbandName: b.fatherHusbandName || '',
         gender: b.gender,
+        aadhaarNo: b.aadhaarNo || '',
         mobileNo: b.mobileNo || '',
         village: b.village,
         beneficiaryType,
@@ -347,6 +351,7 @@ export default function TrainingsMeetings({
               nameOfParticipant: matched.name,
               fatherHusbandName: matched.fatherHusbandName || '',
               gender: matched.gender,
+              aadhaarNo: matched.aadhaarNo || row.aadhaarNo || '',
               mobileNo: matched.mobileNo || row.mobileNo || '',
               village: matched.village,
             }
@@ -394,12 +399,22 @@ export default function TrainingsMeetings({
     setTheme(t.theme);
     setActivityName(t.activityName);
     setDateOfTrainingMeeting(t.dateOfTrainingMeeting);
-    setYear(formatYearFY(t.year, t.dateOfTrainingMeeting));
-    setMonth(t.month || '');
+    const derivedPeriod = deriveYearMonthFromDate(t.dateOfTrainingMeeting || '');
+    setYear(derivedPeriod.fyYear || formatYearFY(t.year, t.dateOfTrainingMeeting));
+    setMonth(derivedPeriod.month || t.month || '');
     setBeneficiaryType(t.beneficiaryType || 'Direct');
     setAgenda(t.agenda || '');
     setRemarks(t.remarks || '');
-    setParticipants(getMeetingParticipants(t));
+    setParticipants(
+      getMeetingParticipants(t).map((p) => {
+        const master = beneficiaryLookup.get(p.uniqueId.trim().toLowerCase());
+        return {
+          ...p,
+          aadhaarNo: p.aadhaarNo || master?.aadhaarNo || '',
+          mobileNo: p.mobileNo || master?.mobileNo || '',
+        };
+      })
+    );
     setSelectedBeneficiaryUniqueId('');
     setShowMultiPicker(false);
     setMultiCheckedIds([]);
@@ -463,7 +478,12 @@ export default function TrainingsMeetings({
       ? meetingId.trim()
       : generateUniqueSixDigitMeetingId(existingMeetingIds);
 
-    // Ensure every participant's Name, Father/Husband Name & Gender stay linked to Master if present
+    const derivedPeriod = deriveYearMonthFromDate(dateOfTrainingMeeting);
+    const resolvedYear =
+      derivedPeriod.fyYear || formatYearFY(year, dateOfTrainingMeeting);
+    const resolvedMonth = derivedPeriod.month || month || undefined;
+
+    // Ensure every participant's Name, Father/Husband Name, Gender, Aadhaar & Mobile stay linked to Master if present
     const linkedParticipants: TrainingParticipant[] = participants.map((p) => {
       const master = beneficiaryLookup.get(p.uniqueId.trim().toLowerCase());
       return {
@@ -471,6 +491,7 @@ export default function TrainingsMeetings({
         nameOfParticipant: master?.name || p.nameOfParticipant.trim(),
         fatherHusbandName: master?.fatherHusbandName || p.fatherHusbandName.trim(),
         gender: master?.gender || p.gender,
+        aadhaarNo: (p.aadhaarNo || master?.aadhaarNo || '').trim() || undefined,
         mobileNo: (p.mobileNo || master?.mobileNo || '').trim() || undefined,
         village: p.village || master?.village || village,
         beneficiaryType: p.beneficiaryType || beneficiaryType,
@@ -499,6 +520,7 @@ export default function TrainingsMeetings({
       nameOfParticipant: primary.nameOfParticipant,
       fatherHusbandName: primary.fatherHusbandName,
       gender: primary.gender,
+      aadhaarNo: primary.aadhaarNo || '',
       mobileNo: primary.mobileNo || '',
       participants: linkedParticipants,
       participantCount: linkedParticipants.length,
@@ -506,8 +528,8 @@ export default function TrainingsMeetings({
       activityName: activityName.trim(),
       dateOfTrainingMeeting,
       entryDate: dateOfTrainingMeeting,
-      year: formatYearFY(year, dateOfTrainingMeeting),
-      month: month || undefined,
+      year: resolvedYear,
+      month: resolvedMonth,
       beneficiaryType,
       agenda: agenda.trim(),
       remarks: remarks.trim() || undefined,
@@ -608,6 +630,7 @@ export default function TrainingsMeetings({
           p.uniqueId,
           p.nameOfParticipant,
           p.fatherHusbandName,
+          p.aadhaarNo || '',
           p.mobileNo || '',
         ]),
       ]
@@ -714,6 +737,7 @@ export default function TrainingsMeetings({
           'Beneficiary Name': '',
           'Father / Husband Name': '',
           Gender: '',
+          'Aadhaar No': '',
           'Mobile No': '',
           'User Group Type': m.beneficiaryType,
           Remarks: m.remarks || '',
@@ -737,6 +761,7 @@ export default function TrainingsMeetings({
             'Beneficiary Name': p.nameOfParticipant,
             'Father / Husband Name': p.fatherHusbandName,
             Gender: p.gender,
+            'Aadhaar No': p.aadhaarNo || '',
             'Mobile No': p.mobileNo || '',
             'User Group Type': p.beneficiaryType || m.beneficiaryType,
             Remarks: m.remarks || '',
@@ -846,6 +871,7 @@ export default function TrainingsMeetings({
               onChangeDate={setDateOfTrainingMeeting}
               dateLabel="Training / Meeting Date"
               requireDate
+              lockYearMonth
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -874,22 +900,16 @@ export default function TrainingsMeetings({
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Default User Group Type
               </label>
-              <div className="flex gap-2">
-                {(['Direct', 'Indirect'] as const).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setBeneficiaryType(t)}
-                    className={`flex-1 py-1.5 px-3 text-xs border rounded-lg font-semibold transition-all whitespace-nowrap ${
-                      beneficiaryType === t
-                        ? 'bg-indigo-600 text-white border-indigo-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {t}
-                  </button>
-                ))}
-              </div>
+              <select
+                value={beneficiaryType}
+                onChange={(e) =>
+                  setBeneficiaryType(e.target.value === 'Indirect' ? 'Indirect' : 'Direct')
+                }
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="Direct">Direct</option>
+                <option value="Indirect">Indirect</option>
+              </select>
             </div>
 
             {/* Multi-Beneficiary Selection Section */}
@@ -903,7 +923,7 @@ export default function TrainingsMeetings({
                     </span>
                   </h3>
                   <p className="text-[11px] text-emerald-800/80 mt-0.5">
-                    Select Beneficiary Unique ID to auto-link Beneficiary Name, Father/Husband Name &amp; Gender.
+                    Select Beneficiary Unique ID to auto-link Name, Father/Husband Name, Gender, Aadhaar No. &amp; Mobile No.
                   </p>
                 </div>
 
@@ -940,7 +960,7 @@ export default function TrainingsMeetings({
                   type="text"
                   value={beneficiarySearch}
                   onChange={(e) => setBeneficiarySearch(e.target.value)}
-                  placeholder="Filter Beneficiary Unique ID dropdown by ID, name, father/husband, village, mobile..."
+                  placeholder="Filter Beneficiary Unique ID dropdown by ID, name, father/husband, village, Aadhaar or mobile..."
                   className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
                 {beneficiarySearch && (
@@ -1028,6 +1048,32 @@ export default function TrainingsMeetings({
                       readOnly
                       placeholder="Auto-filled from Unique ID"
                       className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 cursor-not-allowed"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                      Aadhaar Number (Linked)
+                    </label>
+                    <input
+                      type="text"
+                      value={selectedLinkedBeneficiary?.aadhaarNo || ''}
+                      readOnly
+                      placeholder="Auto-filled from Unique ID"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-mono text-xs text-slate-700 cursor-not-allowed"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                      Mobile Number (Linked)
+                    </label>
+                    <input
+                      type="text"
+                      value={selectedLinkedBeneficiary?.mobileNo || ''}
+                      readOnly
+                      placeholder="Auto-filled from Unique ID"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-mono text-xs text-slate-700 cursor-not-allowed"
                     />
                   </div>
                 </div>
@@ -1148,7 +1194,8 @@ export default function TrainingsMeetings({
                           <th className="px-2.5 py-2 font-semibold">Beneficiary Name</th>
                           <th className="px-2.5 py-2 font-semibold">Father / Husband Name</th>
                           <th className="px-2.5 py-2 font-semibold">Gender</th>
-                          <th className="px-2.5 py-2 font-semibold">Mobile</th>
+                          <th className="px-2.5 py-2 font-semibold">Aadhaar No.</th>
+                          <th className="px-2.5 py-2 font-semibold">Mobile No.</th>
                           <th className="px-2.5 py-2 font-semibold">Type</th>
                           <th className="px-2.5 py-2 text-right font-semibold">Remove</th>
                         </tr>
@@ -1186,14 +1233,28 @@ export default function TrainingsMeetings({
                             <td className="px-2.5 py-2 text-slate-700 whitespace-nowrap">
                               {row.gender}
                             </td>
-                            <td className="px-2.5 py-2 min-w-[105px]">
+                            <td className="px-2.5 py-2 min-w-[125px]">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={14}
+                                value={row.aadhaarNo || ''}
+                                onChange={(e) =>
+                                  handleUpdateParticipantRow(idx, { aadhaarNo: e.target.value })
+                                }
+                                placeholder="Aadhaar No."
+                                className="w-full px-2 py-1 rounded border border-slate-200 text-[11px] font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                              />
+                            </td>
+                            <td className="px-2.5 py-2 min-w-[108px]">
                               <input
                                 type="tel"
+                                maxLength={15}
                                 value={row.mobileNo || ''}
                                 onChange={(e) =>
                                   handleUpdateParticipantRow(idx, { mobileNo: e.target.value })
                                 }
-                                placeholder="Mobile"
+                                placeholder="Mobile No."
                                 className="w-full px-2 py-1 rounded border border-slate-200 text-[11px] font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                               />
                             </td>
@@ -1691,6 +1752,7 @@ export default function TrainingsMeetings({
                                 <th className="px-3 py-1.5 font-semibold">Beneficiary Name</th>
                                 <th className="px-3 py-1.5 font-semibold">Father / Husband Name</th>
                                 <th className="px-3 py-1.5 font-semibold">Gender</th>
+                                <th className="px-3 py-1.5 font-semibold">Aadhaar No.</th>
                                 <th className="px-3 py-1.5 font-semibold">Mobile</th>
                                 <th className="px-3 py-1.5 font-semibold">Type</th>
                               </tr>
@@ -1712,6 +1774,9 @@ export default function TrainingsMeetings({
                                   </td>
                                   <td className="px-3 py-1.5 text-slate-700 whitespace-nowrap">
                                     {p.gender}
+                                  </td>
+                                  <td className="px-3 py-1.5 font-mono text-slate-600 whitespace-nowrap">
+                                    {p.aadhaarNo || '—'}
                                   </td>
                                   <td className="px-3 py-1.5 font-mono text-slate-600 whitespace-nowrap">
                                     {p.mobileNo || '—'}
@@ -2028,6 +2093,7 @@ export default function TrainingsMeetings({
                         <th className="px-3 py-2 font-semibold">Beneficiary Name</th>
                         <th className="px-3 py-2 font-semibold">Father / Husband Name</th>
                         <th className="px-3 py-2 font-semibold">Gender</th>
+                        <th className="px-3 py-2 font-semibold">Aadhaar No.</th>
                         <th className="px-3 py-2 font-semibold">Mobile</th>
                         <th className="px-3 py-2 font-semibold">Village</th>
                         <th className="px-3 py-2 font-semibold">Type</th>
@@ -2049,6 +2115,9 @@ export default function TrainingsMeetings({
                             {p.fatherHusbandName || '—'}
                           </td>
                           <td className="px-3 py-2 text-slate-700 whitespace-nowrap">{p.gender}</td>
+                          <td className="px-3 py-2 font-mono text-slate-600 whitespace-nowrap">
+                            {p.aadhaarNo || '—'}
+                          </td>
                           <td className="px-3 py-2 font-mono text-slate-600 whitespace-nowrap">
                             {p.mobileNo || '—'}
                           </td>
