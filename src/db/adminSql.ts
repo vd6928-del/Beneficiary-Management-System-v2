@@ -6,7 +6,11 @@
 import crypto from 'crypto';
 import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { DecodedIdToken } from 'firebase-admin/auth';
-import { sqlDb } from './sqlPool.ts';
+import {
+  ensureLandRecordsSchemaOnDemand,
+  extractSqlErrorCode,
+  sqlDb,
+} from './sqlPool.ts';
 import {
   beneficiaries,
   convergences,
@@ -587,12 +591,29 @@ export async function backfillLegacyTenantOwnershipSql(actor: BackendActor): Pro
 
   let updatedCount = 0;
   for (const tbl of formTables) {
-    const res = await sqlDb
-      .update(tbl)
-      .set({ ownerUid: actor.uid })
-      .where(and(isNull(tbl.ownerUid), eq(tbl.createdByUid, actor.uid)))
-      .returning({ id: tbl.id });
-    updatedCount += res.length;
+    try {
+      const res = await sqlDb
+        .update(tbl)
+        .set({ ownerUid: actor.uid })
+        .where(and(isNull(tbl.ownerUid), eq(tbl.createdByUid, actor.uid)))
+        .returning({ id: tbl.id });
+      updatedCount += res.length;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      if (tbl === landRecords && (code === '42P01' || code === '42703')) {
+        const healed = await ensureLandRecordsSchemaOnDemand();
+        if (healed) {
+          const res = await sqlDb
+            .update(tbl)
+            .set({ ownerUid: actor.uid })
+            .where(and(isNull(tbl.ownerUid), eq(tbl.createdByUid, actor.uid)))
+            .returning({ id: tbl.id });
+          updatedCount += res.length;
+        }
+        continue;
+      }
+      throw err;
+    }
   }
   return updatedCount;
 }

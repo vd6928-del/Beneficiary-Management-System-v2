@@ -9,6 +9,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import path from 'path';
 import {
   closeDatabasePool,
+  extractSqlErrorCode,
   isSqlConfigured,
   isTransientSqlError,
   pool,
@@ -235,23 +236,12 @@ app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
   next(err);
 });
 
-function extractPgErrorCode(error: unknown): string {
-  let curr: any = error;
-  for (let depth = 0; depth < 4 && curr; depth++) {
-    if (typeof curr.code === 'string' && curr.code) {
-      return curr.code;
-    }
-    curr = curr.cause;
-  }
-  return '';
-}
-
 function handleRouteError(res: Response, error: unknown, fallbackMessage: string): void {
   if (error instanceof HttpStatusError) {
     res.status(error.status).json({ error: error.message });
     return;
   }
-  const code = extractPgErrorCode(error);
+  const code = extractSqlErrorCode(error);
   console.error(fallbackMessage, error);
   if (code === '42P01' || code === '42703') {
     res.status(503).json({

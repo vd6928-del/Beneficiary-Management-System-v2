@@ -5,7 +5,12 @@
 
 import crypto from 'crypto';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
-import { isTransientSqlError, sqlDb } from './sqlPool.ts';
+import {
+  ensureLandRecordsSchemaOnDemand,
+  extractSqlErrorCode,
+  isTransientSqlError,
+  sqlDb,
+} from './sqlPool.ts';
 import {
   normalizeLinkedCategory,
   normalizeLinkedGender,
@@ -851,6 +856,29 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
   }
 }
 
+async function withLandRecordsSchemaRecovery<T>(
+  module: FormModuleKey,
+  operation: () => Promise<T>
+): Promise<T> {
+  try {
+    return await operation();
+  } catch (err) {
+    const code = extractSqlErrorCode(err);
+    if (module === 'landRecords' && (code === '42P01' || code === '42703')) {
+      const healed = await ensureLandRecordsSchemaOnDemand();
+      if (healed) {
+        return await operation();
+      }
+      throw new HttpStatusError(
+        503,
+        'Land Records database table is not initialized yet. Please retry after schema update or grant CREATE/ALTER privilege on schema public.',
+        { cause: err }
+      );
+    }
+    throw err;
+  }
+}
+
 export async function listFormRecordsSql(actor: BackendActor, module: FormModuleKey) {
   const formKey = MODULE_TO_FORM_KEY[module];
   if (formKey && !canAccessForm(actor, formKey)) {
@@ -864,21 +892,44 @@ export async function listFormRecordsSql(actor: BackendActor, module: FormModule
       : eq(table.ownerUid, actor.ownerUid);
 
   try {
-    const rows = (await sqlDb
-      .select()
-      .from(table)
-      .where(scopeFilter)
-      .orderBy(desc(table.createdAt))) as Record<string, any>[];
+    const rows = (await withLandRecordsSchemaRecovery(module, () =>
+      sqlDb
+        .select()
+        .from(table)
+        .where(scopeFilter)
+        .orderBy(desc(table.createdAt))
+    )) as Record<string, any>[];
 
     return rows
       .filter((r) => canReadFormRow(actor, module, r))
       .map(serializeFormRow);
   } catch (err) {
+    if (err instanceof HttpStatusError) {
+      throw err;
+    }
+    const code = extractSqlErrorCode(err);
+    if (code === '42P01' || code === '42703') {
+      console.error(`Missing table or column loading ${module} (${code}):`, err);
+      throw new HttpStatusError(
+        503,
+        'Cloud SQL database tables or columns are not initialized yet. Please run schema setup and retry.',
+        { cause: err }
+      );
+    }
+    if (code === '42501') {
+      console.error(`Database permission denied loading ${module}:`, err);
+      throw new HttpStatusError(
+        503,
+        `Cloud SQL permission denied while loading ${module}. Grant SELECT privilege to the database user.`,
+        { cause: err }
+      );
+    }
     if (isTransientSqlError(err)) {
       console.warn(`Transient Cloud SQL error loading ${module}:`, err);
       throw new HttpStatusError(
         503,
-        'Cloud SQL connection was temporarily interrupted. Please retry in a moment.'
+        'Cloud SQL connection was temporarily interrupted. Please retry in a moment.',
+        { cause: err }
       );
     }
     console.error(`Database query failed loading ${module}:`, err);
@@ -924,6 +975,9 @@ export async function listAllModulesForActorSql(
           }
         } catch (err: any) {
           if (err instanceof HttpStatusError) {
+            if (err.status >= 500) {
+              throw err;
+            }
             errors[mod] = err.message;
             return;
           }
@@ -1017,7 +1071,9 @@ export async function createModuleRecordSql(
     ...buildFormMutableColumns(module, { ...resolvedBody, village }),
   };
 
-  const insertedRows = (await sqlDb.insert(table).values(values).returning()) as Record<string, any>[];
+  const insertedRows = (await withLandRecordsSchemaRecovery(module, () =>
+    sqlDb.insert(table).values(values).returning()
+  )) as Record<string, any>[];
   return serializeFormRow(insertedRows[0]);
 }
 
@@ -1076,11 +1132,13 @@ export async function updateModuleRecordSql(
     throw new HttpStatusError(400, 'Invalid record ID.');
   }
 
-  const rows = (await sqlDb
-    .select()
-    .from(table)
-    .where(eq(table.id, cleanId))
-    .limit(1)) as Record<string, any>[];
+  const rows = (await withLandRecordsSchemaRecovery(module, () =>
+    sqlDb
+      .select()
+      .from(table)
+      .where(eq(table.id, cleanId))
+      .limit(1)
+  )) as Record<string, any>[];
   const existing = rows[0];
   if (!existing) {
     throw new HttpStatusError(404, 'Record not found.');
@@ -1180,11 +1238,13 @@ export async function updateModuleRecordSql(
     ownerUid: existing.ownerUid || actor.ownerUid,
   };
 
-  const [updated] = await sqlDb
-    .update(table)
-    .set(updateSet)
-    .where(eq(table.id, existing.id))
-    .returning();
+  const [updated] = await withLandRecordsSchemaRecovery(module, () =>
+    sqlDb
+      .update(table)
+      .set(updateSet)
+      .where(eq(table.id, existing.id))
+      .returning()
+  );
 
   return serializeFormRow(updated);
 }
@@ -1211,11 +1271,13 @@ export async function deleteModuleRecordSql(
   const cleanId = asString(id, '', 128);
   if (!cleanId) return false;
 
-  const rows = (await sqlDb
-    .select()
-    .from(table)
-    .where(eq(table.id, cleanId))
-    .limit(1)) as Record<string, any>[];
+  const rows = (await withLandRecordsSchemaRecovery(module, () =>
+    sqlDb
+      .select()
+      .from(table)
+      .where(eq(table.id, cleanId))
+      .limit(1)
+  )) as Record<string, any>[];
   const existing = rows[0];
   if (!existing) return false;
 
@@ -1293,7 +1355,9 @@ export async function seedAllModulesSql(
     }
     for (let i = 0; i < batchValues.length; i += 200) {
       const chunk = batchValues.slice(i, i + 200);
-      await sqlDb.insert(table).values(chunk).onConflictDoNothing();
+      await withLandRecordsSchemaRecovery(mod, () =>
+        sqlDb.insert(table).values(chunk).onConflictDoNothing()
+      );
       inserted += chunk.length;
     }
   }

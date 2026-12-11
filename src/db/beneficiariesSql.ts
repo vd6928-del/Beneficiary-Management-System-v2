@@ -5,7 +5,7 @@
 
 import crypto from 'crypto';
 import { and, desc, eq, isNull, ne, or } from 'drizzle-orm';
-import { sqlDb } from './sqlPool.ts';
+import { isTransientSqlError, sqlDb } from './sqlPool.ts';
 import {
   beneficiaries,
   beneficiaryDocuments,
@@ -246,6 +246,14 @@ export async function listBeneficiariesForActor(
     return scoped.map(serializeBeneficiaryRow);
   } catch (error) {
     if (error instanceof HttpStatusError) throw error;
+    if (isTransientSqlError(error)) {
+      console.warn('Transient Cloud SQL error in listBeneficiariesForActor:', error);
+      throw new HttpStatusError(
+        503,
+        'Cloud SQL connection was temporarily interrupted. Please retry in a moment.',
+        { cause: error }
+      );
+    }
     console.error('Database query failed in listBeneficiariesForActor:', error);
     throw new HttpStatusError(500, 'Failed to fetch beneficiaries from Cloud SQL.', { cause: error });
   }
