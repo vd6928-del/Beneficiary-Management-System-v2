@@ -108,8 +108,6 @@ export default function DashboardOverview({
         filtered.nutritionLogs.filter((r) => sameVillage(r.village, v)).length +
         filtered.convergences.filter((r) => sameVillage(r.village, v)).length +
         filtered.sprinklers.filter((r) => sameVillage(r.village, v)).length +
-        filtered.ffsLogs.filter((r) => sameVillage(r.village, v)).length +
-        filtered.vdcMeetings.filter((r) => sameVillage(r.village, v)).length +
         filtered.cropDemoRecords.filter((r) => sameVillage(r.village, v)).length +
         filtered.waterBudgets.filter((r) => sameVillage(r.village, v)).length +
         filtered.netPlans.filter((r) => sameVillage(r.village, v)).length;
@@ -142,7 +140,7 @@ export default function DashboardOverview({
   const indirectPercentage =
     totalCategorized > 0 ? 100 - directPercentage : 0;
 
-  // Recent Activity Feed across ALL 10 Pre-defined Forms
+  // Recent Activity Feed across Pre-defined Forms
   const recentActivities = useMemo(() => {
     const items = [
       ...filtered.activities.map((a) => ({
@@ -157,7 +155,7 @@ export default function DashboardOverview({
       ...filtered.trainings.map((t) => ({
         formKey: 'trainings' as FormSelectionKey,
         code: 'Form 2',
-        type: 'Training / Meet',
+        type: 'Training / Meeting',
         name: t.nameOfParticipant,
         detail: t.activityName || t.agenda,
         village: t.village,
@@ -189,24 +187,6 @@ export default function DashboardOverview({
         detail: s.activity,
         village: s.village,
         date: s.createdAt,
-      })),
-      ...filtered.ffsLogs.map((f) => ({
-        formKey: 'ffsLogs' as FormSelectionKey,
-        code: 'Form 6',
-        type: 'FFS Session',
-        name: f.nameOfFarmer,
-        detail: `${f.nameOfCrop} — ${f.topicOfFFS}`,
-        village: f.village,
-        date: f.createdAt,
-      })),
-      ...filtered.vdcMeetings.map((vd) => ({
-        formKey: 'vdcMeetings' as FormSelectionKey,
-        code: 'Form 7',
-        type: 'VDC Meeting',
-        name: vd.nameOfParticipant,
-        detail: vd.agenda,
-        village: vd.village,
-        date: vd.createdAt,
       })),
       ...filtered.cropDemoRecords.map((cd) => ({
         formKey: 'cropDemoRecords' as FormSelectionKey,

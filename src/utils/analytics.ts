@@ -12,8 +12,6 @@ import {
   Form3HealthNutrition,
   Form4Convergence,
   Form5SprinklerActivity,
-  Form6FarmerFieldSchool,
-  Form7VDCMeetingRecord,
   Form8CropDemoRecord,
   Form9WaterBudgetRecord,
   Form11RainfallRecord,
@@ -52,8 +50,6 @@ export interface AllDomainData {
   nutritionLogs: Form3HealthNutrition[];
   convergences: Form4Convergence[];
   sprinklers: Form5SprinklerActivity[];
-  ffsLogs: Form6FarmerFieldSchool[];
-  vdcMeetings: Form7VDCMeetingRecord[];
   cropDemoRecords: Form8CropDemoRecord[];
   waterBudgets: Form9WaterBudgetRecord[];
   netPlans: Form10NetPlanRecord[];
@@ -75,8 +71,6 @@ export type FormSelectionKey =
   | 'nutritionLogs'
   | 'convergences'
   | 'sprinklers'
-  | 'ffsLogs'
-  | 'vdcMeetings'
   | 'cropDemoRecords'
   | 'waterBudgets'
   | 'netPlans'
@@ -95,8 +89,6 @@ export interface FormSummaryItem {
     | 'nutrition'
     | 'convergence'
     | 'sprinkler'
-    | 'ffs'
-    | 'vdc'
     | 'cropDemo'
     | 'waterBudget'
     | 'netPlan'
@@ -304,8 +296,6 @@ export function buildFilterOptions(
     ...data.nutritionLogs,
     ...data.convergences,
     ...data.sprinklers,
-    ...data.ffsLogs,
-    ...data.vdcMeetings,
     ...data.cropDemoRecords,
     ...data.waterBudgets,
     ...data.netPlans,
@@ -390,9 +380,6 @@ export function buildFilterOptions(
     }
   };
 
-  for (const f of data.ffsLogs.filter((r) => recordMatchesOrganization(r, orgCtx))) {
-    addTextProject(f.nameOfProject, f.stateName, f.districtName || f.dist, f.village, f.organizationId);
-  }
   for (const c of data.cropDemoRecords.filter((r) => recordMatchesOrganization(r, orgCtx))) {
     addTextProject(c.nameOfProject, c.stateName, c.districtName || c.dist, c.village, c.organizationId);
   }
@@ -521,8 +508,6 @@ export interface FilteredAnalyticsResult {
     nutritionLogs: Form3HealthNutrition[];
     convergences: Form4Convergence[];
     sprinklers: Form5SprinklerActivity[];
-    ffsLogs: Form6FarmerFieldSchool[];
-    vdcMeetings: Form7VDCMeetingRecord[];
     cropDemoRecords: Form8CropDemoRecord[];
     waterBudgets: Form9WaterBudgetRecord[];
     netPlans: Form10NetPlanRecord[];
@@ -581,9 +566,6 @@ export interface FilteredAnalyticsResult {
     // Participation & Capacity Building Calculations
     craUnit1Total: number;
     trainingParticipantsCount: number;
-    ffsTotalAttendance: number;
-    ffsExposureVisits: number;
-    vdcMeetingsAttendedTotal: number;
     directBeneficiariesCount: number;
     indirectBeneficiariesCount: number;
   };
@@ -662,8 +644,6 @@ export function computeFilteredAnalytics(
   const nutritionLogs = filterList(data.nutritionLogs);
   const convergences = filterList(data.convergences);
   const sprinklers = filterList(data.sprinklers);
-  const ffsLogs = filterList(data.ffsLogs);
-  const vdcMeetings = filterList(data.vdcMeetings);
   const cropDemoRecords = filterList(data.cropDemoRecords);
   const waterBudgets = filterList(data.waterBudgets);
   const netPlans = filterList(data.netPlans);
@@ -702,7 +682,6 @@ export function computeFilteredAnalytics(
   nutritionLogs.forEach((n) => registerFarm(n.uniqueId, n.nameOfFarmer, n.village));
   convergences.forEach((c) => registerFarm(c.samagraId, c.nameOfBeneficiary, c.village));
   sprinklers.forEach((s) => registerFarm(s.uniqueId, s.nameOfFarmer, s.village));
-  ffsLogs.forEach((f) => registerFarm(f.uniqueId, f.nameOfFarmer, f.village));
   cropDemoRecords.forEach((c) => registerFarm(c.farmerIdSamagra, c.nameOfFarmer, c.village));
   netPlans.forEach((n) => registerFarm(n.uniqueId || n.khasraNo, n.farmerName, n.village));
   cropCuttingLogs.forEach((cc) => {
@@ -731,8 +710,6 @@ export function computeFilteredAnalytics(
   const nutVillages = countVillages(nutritionLogs);
   const convVillages = countVillages(convergences);
   const sprVillages = countVillages(sprinklers);
-  const ffsVillages = countVillages(ffsLogs);
-  const vdcVillages = countVillages(vdcMeetings);
   const cropVillages = countVillages(cropDemoRecords);
   const wbVillages = countVillages(waterBudgets);
   const npVillages = countVillages(netPlans);
@@ -810,15 +787,6 @@ export function computeFilteredAnalytics(
     (sum, t) => sum + getMeetingParticipants(t).length,
     0
   );
-  const ffsTotalAttendance = ffsLogs.reduce(
-    (s, r) => s + toNum(r.totalPresenceIncludingPrevious),
-    0
-  );
-  const ffsExposureVisits = ffsLogs.reduce(
-    (s, r) => s + toNum(r.totalPresenceInExposureVisit),
-    0
-  );
-  const vdcMeetingsAttendedTotal = vdcMeetings.reduce((s, r) => s + toNum(r.meetingsAttended), 0);
 
   let directBeneficiariesCount = 0;
   let indirectBeneficiariesCount = 0;
@@ -846,7 +814,6 @@ export function computeFilteredAnalytics(
   tallyType(nutritionLogs);
   tallyType(convergences);
   tallyType(sprinklers);
-  tallyType(ffsLogs);
   tallyType(cropDemoRecords);
 
   const totalFormEntries =
@@ -856,8 +823,6 @@ export function computeFilteredAnalytics(
     nutritionLogs.length +
     convergences.length +
     sprinklers.length +
-    ffsLogs.length +
-    vdcMeetings.length +
     cropDemoRecords.length +
     waterBudgets.length +
     netPlans.length +
@@ -872,8 +837,6 @@ export function computeFilteredAnalytics(
     nutritionLogs.length,
     convergences.length,
     sprinklers.length,
-    ffsLogs.length,
-    vdcMeetings.length,
     cropDemoRecords.length,
     waterBudgets.length,
     netPlans.length,
@@ -976,30 +939,6 @@ export function computeFilteredAnalytics(
       primaryMetricLabel: 'Irrigated Area',
       primaryMetricValue: fmtHa(sprinklerAreaHa),
       secondaryMetricText: `Farmer share: ${fmtRs(sprinklerContributionAmount)}`,
-    },
-    {
-      key: 'ffsLogs',
-      tabId: 'ffs',
-      code: 'Form 6',
-      name: 'Farmer Field School (FFS)',
-      shortName: 'FFS Training',
-      count: ffsLogs.length,
-      villagesCount: ffsVillages,
-      primaryMetricLabel: 'Total Attendance',
-      primaryMetricValue: String(ffsTotalAttendance),
-      secondaryMetricText: `${ffsExposureVisits} Exposure visits`,
-    },
-    {
-      key: 'vdcMeetings',
-      tabId: 'vdc',
-      code: 'Form 7',
-      name: 'VDC Meetings',
-      shortName: 'VDC Meetings',
-      count: vdcMeetings.length,
-      villagesCount: vdcVillages,
-      primaryMetricLabel: 'Meetings Logged',
-      primaryMetricValue: String(vdcMeetingsAttendedTotal),
-      secondaryMetricText: `${vdcMeetings.filter((v) => v.headOfHH === 'Yes').length} HH Heads attended`,
     },
     {
       key: 'cropDemoRecords',
@@ -1112,8 +1051,6 @@ export function computeFilteredAnalytics(
       nutritionLogs,
       convergences,
       sprinklers,
-      ffsLogs,
-      vdcMeetings,
       cropDemoRecords,
       waterBudgets,
       netPlans,
@@ -1123,9 +1060,9 @@ export function computeFilteredAnalytics(
       customForms,
     },
     totals: {
-      predefinedFormCount: 14,
+      predefinedFormCount: 12,
       temporaryFormCount: customForms.length,
-      totalFormsConfigured: 14 + customForms.length,
+      totalFormsConfigured: 12 + customForms.length,
       formsWithEntriesCount,
       totalBeneficiaries: beneficiaries.length,
       totalFormEntries,
@@ -1168,9 +1105,6 @@ export function computeFilteredAnalytics(
 
       craUnit1Total,
       trainingParticipantsCount,
-      ffsTotalAttendance,
-      ffsExposureVisits,
-      vdcMeetingsAttendedTotal,
       directBeneficiariesCount,
       indirectBeneficiariesCount,
     },

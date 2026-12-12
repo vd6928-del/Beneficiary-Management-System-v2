@@ -265,7 +265,7 @@ export default function AllFormsTableView({
             { key: 'nameOfParticipant', label: 'Participants' },
             { key: 'beneficiaryType', label: 'Type' },
             { key: 'theme', label: 'Theme' },
-            { key: 'activityName', label: 'Training / Meet' },
+            { key: 'activityName', label: 'Training / Meeting' },
             { key: 'agenda', label: 'Agenda' },
           ],
           rows: filtered.trainings.map((t) => {
@@ -408,80 +408,6 @@ export default function AllFormsTableView({
               mobileNo: s.mobileNo || '—',
             };
           }),
-        };
-
-      case 'ffsLogs':
-        return {
-          formTitle: 'Form 6: Farmer Field School (FFS)',
-          openTabId: 'ffs',
-          exportFileName: 'Table_Form6_FFS_Training',
-          columns: [
-            { key: 'dateOfFFS', label: 'FFS Date' },
-            { key: 'year', label: 'Year' },
-            { key: 'nameOfProject', label: 'Project' },
-            { key: 'dist', label: 'District' },
-            { key: 'village', label: 'Village' },
-            { key: 'nameOfFarmer', label: 'Farmer Name' },
-            { key: 'gender', label: 'Gender' },
-            { key: 'nameOfCrop', label: 'Crop' },
-            { key: 'topicOfFFS', label: 'FFS Topic' },
-            { key: 'totalPresenceIncludingPrevious', label: 'Total Presence', align: 'right', numeric: true },
-            { key: 'totalPresenceInExposureVisit', label: 'Exposure Visits', align: 'right', numeric: true },
-          ],
-          rows: filtered.ffsLogs.map((f) => ({
-            _rawRecord: f,
-            _tabId: 'ffs',
-            _title: `Form 6: FFS Training — ${f.nameOfFarmer}`,
-            _subtitle: `${f.village} · ${f.nameOfCrop} (${f.dateOfFFS || ''})`,
-            dateOfFFS: f.dateOfFFS || '—',
-            year: formatYearFY(f.year, f.dateOfFFS) || '—',
-            nameOfProject: f.nameOfProject || '—',
-            dist: f.dist || f.districtName || 'Mandla',
-            village: f.village,
-            nameOfFarmer: f.nameOfFarmer,
-            gender: f.gender,
-            nameOfCrop: f.nameOfCrop,
-            topicOfFFS: f.topicOfFFS,
-            totalPresenceIncludingPrevious: toNum(f.totalPresenceIncludingPrevious),
-            totalPresenceInExposureVisit: toNum(f.totalPresenceInExposureVisit),
-          })),
-        };
-
-      case 'vdcMeetings':
-        return {
-          formTitle: 'Form 7: VDC Meetings',
-          openTabId: 'vdc',
-          exportFileName: 'Table_Form7_VDC_Meetings',
-          columns: [
-            { key: 'date', label: 'Date' },
-            { key: 'year', label: 'Year' },
-            { key: 'village', label: 'Village' },
-            { key: 'placeOfMeeting', label: 'Place' },
-            { key: 'nameOfParticipant', label: 'Participant' },
-            { key: 'headOfHH', label: 'Head of HH' },
-            { key: 'hamletTola', label: 'Hamlet / Tola' },
-            { key: 'meetingsAttended', label: 'Meetings', align: 'right', numeric: true },
-            { key: 'agenda', label: 'Agenda' },
-            { key: 'decisionTaken', label: 'Decision Taken' },
-            { key: 'activityImplementation', label: 'Implementation' },
-          ],
-          rows: filtered.vdcMeetings.map((v) => ({
-            _rawRecord: v,
-            _tabId: 'vdc',
-            _title: `Form 7: VDC Meeting — ${v.nameOfParticipant}`,
-            _subtitle: `${v.village} · ${v.date || ''}`,
-            date: v.date || '—',
-            year: formatYearFY(v.year, v.date) || '—',
-            village: v.village,
-            placeOfMeeting: v.placeOfMeeting,
-            nameOfParticipant: v.nameOfParticipant,
-            headOfHH: v.headOfHH,
-            hamletTola: v.hamletTola || '—',
-            meetingsAttended: toNum(v.meetingsAttended),
-            agenda: v.agenda,
-            decisionTaken: v.decisionTaken,
-            activityImplementation: v.activityImplementation,
-          })),
         };
 
       case 'cropDemoRecords':
@@ -997,38 +923,6 @@ export default function AllFormsTableView({
             amountRs: toNum(s.contributionAmount),
             date: formatDateShort(s.createdAt),
           })),
-          ...filtered.ffsLogs.map((f) => ({
-            _rawRecord: f,
-            _tabId: 'ffs',
-            _title: `Form 6: FFS Training — ${f.nameOfFarmer}`,
-            _subtitle: `${f.village} · ${f.nameOfCrop}`,
-            formName: 'Form 6: FFS Training',
-            village: f.village,
-            district: f.dist || f.districtName || 'Mandla',
-            state: f.stateName || 'Madhya Pradesh',
-            entityName: f.nameOfFarmer,
-            detail: `${f.nameOfCrop} — ${f.topicOfFFS}`,
-            keyMetric: `${toNum(f.totalPresenceIncludingPrevious)} attendance`,
-            areaHa: 0,
-            amountRs: 0,
-            date: f.dateOfFFS || formatDateShort(f.createdAt),
-          })),
-          ...filtered.vdcMeetings.map((v) => ({
-            _rawRecord: v,
-            _tabId: 'vdc',
-            _title: `Form 7: VDC Meeting — ${v.nameOfParticipant}`,
-            _subtitle: `${v.village} · ${v.date || ''}`,
-            formName: 'Form 7: VDC Meetings',
-            village: v.village,
-            district: v.districtName || 'Mandla',
-            state: v.stateName || 'Madhya Pradesh',
-            entityName: v.nameOfParticipant,
-            detail: v.agenda,
-            keyMetric: `${toNum(v.meetingsAttended)} meetings`,
-            areaHa: 0,
-            amountRs: 0,
-            date: v.date || formatDateShort(v.createdAt),
-          })),
           ...filtered.cropDemoRecords.map((c) => ({
             _rawRecord: c,
             _tabId: 'cropDemo',
@@ -1319,12 +1213,6 @@ export default function AllFormsTableView({
                 </option>
                 <option value="sprinklers">
                   Form 5: Sprinkler Interventions ({filtered.sprinklers.length})
-                </option>
-                <option value="ffsLogs">
-                  Form 6: FFS Training Logs ({filtered.ffsLogs.length})
-                </option>
-                <option value="vdcMeetings">
-                  Form 7: VDC Meetings ({filtered.vdcMeetings.length})
                 </option>
                 <option value="cropDemoRecords">
                   Form 8: Crop Demo Sheet ({filtered.cropDemoRecords.length})

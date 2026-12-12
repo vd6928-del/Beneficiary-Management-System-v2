@@ -443,12 +443,6 @@ export default function AnalyticsRightSidebar({
                 {fmtNum(totals.netPlanTotalEarthworkCum, 1)} m³ · {totals.netPlanProposedPlants}
               </dd>
             </div>
-            <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-slate-700">FFS + VDC Attendance</dt>
-              <dd className="font-semibold text-slate-900 font-mono tabular-nums">
-                {totals.ffsTotalAttendance} · {totals.vdcMeetingsAttendedTotal}
-              </dd>
-            </div>
           </dl>
         </section>
 

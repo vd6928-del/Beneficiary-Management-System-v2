@@ -275,8 +275,6 @@ export default function PortalTopBanner({
       domainData.nutritionLogs,
       domainData.convergences,
       domainData.sprinklers,
-      domainData.ffsLogs,
-      domainData.vdcMeetings,
       domainData.cropDemoRecords,
       domainData.waterBudgets,
       domainData.netPlans,

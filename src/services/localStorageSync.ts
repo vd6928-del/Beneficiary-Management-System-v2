@@ -34,13 +34,6 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
   form4_convergence: 'convergences',
   sprinklers: 'sprinklers',
   form5_sprinklers: 'sprinklers',
-  ffs_logs: 'ffsLogs',
-  ffsLogs: 'ffsLogs',
-  ffs_training: 'ffsLogs',
-  form6_ffs: 'ffsLogs',
-  vdc_meetings: 'vdcMeetings',
-  vdcMeetings: 'vdcMeetings',
-  form7_vdc: 'vdcMeetings',
   crop_demo_records: 'cropDemoRecords',
   cropDemoRecords: 'cropDemoRecords',
   crop_demo_sheet: 'cropDemoRecords',
@@ -78,8 +71,6 @@ export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   nutritionLogs: 'Form 3: Health & Nutrition',
   convergences: 'Form 4: Convergence',
   sprinklers: 'Form 5: Sprinklers',
-  ffsLogs: 'Form 6: FFS Training',
-  vdcMeetings: 'Form 7: VDC Meetings',
   cropDemoRecords: 'Form 8: Crop Demo Sheet',
   waterBudgets: 'Form 9: Water Budget',
   netPlans: 'Form 10: भूमि नियोजन पत्रिका (Net Plan)',
@@ -104,9 +95,6 @@ function inferModuleFromRecord(row: Record<string, unknown>): ModuleKey | null {
   if ('khasraNumber' in row || 'ownershipType' in row) {
     return 'landRecords';
   }
-  if ('topicOfFFS' in row || 'dateOfFFS' in row || 'totalPresenceIncludingPrevious' in row) {
-    return 'ffsLogs';
-  }
   if ('cropCuttingData' in row || 'avgDemoProductivityKgHa' in row) {
     return 'cropCuttingLogs';
   }
@@ -124,9 +112,6 @@ function inferModuleFromRecord(row: Record<string, unknown>): ModuleKey | null {
   }
   if ('farmerIdSamagra' in row || 'demoCrop' in row || 'isSriSciDemoFarmer' in row) {
     return 'cropDemoRecords';
-  }
-  if ('placeOfMeeting' in row || 'decisionTaken' in row || 'meetingsAttended' in row) {
-    return 'vdcMeetings';
   }
   if ('areaCoveredHac' in row || 'contributionAmount' in row || 'receiptNo' in row) {
     return 'sprinklers';
@@ -157,7 +142,7 @@ function isValidLocalRecord(row: unknown): row is Record<string, unknown> {
 
 /**
  * Scans browser localStorage for any legacy unsynced form entries (e.g., older
- * FFS training or Pre-defined Form entries saved before Cloud SQL migration).
+ * form entries saved before Cloud SQL migration).
  */
 export function detectUnsyncedLocalStorageEntries(): LocalStorageScanResult {
   const empty: LocalStorageScanResult = {
@@ -248,10 +233,6 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
       return `${village}|${String(row.samagraId || '').trim().toLowerCase()}|${String(row.activityName || '').trim().toLowerCase()}|${String(row.khasraNo || '').trim().toLowerCase()}`;
     case 'sprinklers':
       return `${village}|${String(row.uniqueId || '').trim().toLowerCase()}|${String(row.receiptNo || '').trim().toLowerCase()}`;
-    case 'ffsLogs':
-      return `${village}|${String(row.uniqueId || '').trim().toLowerCase()}|${String(row.dateOfFFS || '')}|${String(row.topicOfFFS || '').trim().toLowerCase()}`;
-    case 'vdcMeetings':
-      return `${village}|${String(row.date || '')}|${String(row.nameOfParticipant || '').trim().toLowerCase()}|${String(row.placeOfMeeting || '').trim().toLowerCase()}`;
     case 'cropDemoRecords':
       return `${village}|${String(row.farmerIdSamagra || '').trim().toLowerCase()}|${String(row.demoCrop || '').trim().toLowerCase()}|${String(row.year || '')}`;
     case 'waterBudgets':
@@ -360,8 +341,6 @@ export async function buildFullFirestoreBackup(
     nutritionLogs: unknown[];
     convergences: unknown[];
     sprinklers: unknown[];
-    ffsLogs: unknown[];
-    vdcMeetings: unknown[];
     cropDemoRecords: unknown[];
     waterBudgets: unknown[];
     netPlans: unknown[];
@@ -434,8 +413,6 @@ export async function buildFullFirestoreBackup(
     health_nutrition: domainData.nutritionLogs,
     convergences: domainData.convergences,
     sprinklers: domainData.sprinklers,
-    ffs_logs: domainData.ffsLogs,
-    vdc_meetings: domainData.vdcMeetings,
     crop_demo_records: domainData.cropDemoRecords,
     water_budgets: domainData.waterBudgets,
     net_plans: domainData.netPlans,

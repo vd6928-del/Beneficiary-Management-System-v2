@@ -11,8 +11,6 @@ import {
   Form3HealthNutrition,
   Form4Convergence,
   Form5SprinklerActivity,
-  Form6FarmerFieldSchool,
-  Form7VDCMeetingRecord,
   Form8CropDemoRecord,
   Form9WaterBudgetRecord,
   Form10NetPlanRecord,
@@ -34,8 +32,6 @@ import {
   SEED_HEALTH_NUTRITION,
   SEED_CONVERGENCE,
   SEED_SPRINKLER,
-  SEED_FFS,
-  SEED_VDC_MEETINGS,
 } from './utils';
 import { useAuth } from './contexts/AuthContext';
 import { usePortalConfig } from './contexts/PortalConfigContext';
@@ -96,8 +92,6 @@ import TrainingsMeetings from './components/TrainingsMeetings';
 import HealthNutrition from './components/HealthNutrition';
 import Convergence from './components/Convergence';
 import SprinklerActivities from './components/SprinklerActivities';
-import FarmerFieldSchool from './components/FarmerFieldSchool';
-import VDCMeeting from './components/VDCMeeting';
 import CropDemoRegister from './components/CropDemoRegister';
 import WaterBudgetForm from './components/WaterBudgetForm';
 import NetPlanForm from './components/NetPlanForm';
@@ -122,8 +116,6 @@ import {
   Heart,
   Network,
   Droplets,
-  BookOpen,
-  MessageSquare,
   FolderDown,
   Shield,
   LogOut,
@@ -173,8 +165,6 @@ type ActiveTab =
   | 'nutrition'
   | 'convergence'
   | 'sprinkler'
-  | 'ffs'
-  | 'vdc'
   | 'cropDemo'
   | 'waterBudget'
   | 'netPlan'
@@ -289,8 +279,6 @@ export default function App() {
   const [nutritionLogs, setNutritionLogs] = useState<Form3HealthNutrition[]>([]);
   const [convergences, setConvergences] = useState<Form4Convergence[]>([]);
   const [sprinklers, setSprinklers] = useState<Form5SprinklerActivity[]>([]);
-  const [ffsLogs, setFfsLogs] = useState<Form6FarmerFieldSchool[]>([]);
-  const [vdcMeetings, setVdcMeetings] = useState<Form7VDCMeetingRecord[]>([]);
   const [cropDemoRecords, setCropDemoRecords] = useState<Form8CropDemoRecord[]>([]);
   const [waterBudgets, setWaterBudgets] = useState<Form9WaterBudgetRecord[]>([]);
   const [netPlans, setNetPlans] = useState<Form10NetPlanRecord[]>([]);
@@ -491,8 +479,6 @@ export default function App() {
     setNutritionLogs(Array.isArray(data?.nutritionLogs) ? data.nutritionLogs : []);
     setConvergences(Array.isArray(data?.convergences) ? data.convergences : []);
     setSprinklers(Array.isArray(data?.sprinklers) ? data.sprinklers : []);
-    setFfsLogs(Array.isArray(data?.ffsLogs) ? data.ffsLogs : []);
-    setVdcMeetings(Array.isArray(data?.vdcMeetings) ? data.vdcMeetings : []);
     setCropDemoRecords(Array.isArray(data?.cropDemoRecords) ? data.cropDemoRecords : []);
     setWaterBudgets(Array.isArray(data?.waterBudgets) ? data.waterBudgets : []);
     setNetPlans(Array.isArray(data?.netPlans) ? data.netPlans : []);
@@ -662,12 +648,6 @@ export default function App() {
           break;
         case 'sprinklers':
           setSprinklers(records);
-          break;
-        case 'ffsLogs':
-          setFfsLogs(records);
-          break;
-        case 'vdcMeetings':
-          setVdcMeetings(records);
           break;
         case 'cropDemoRecords':
           setCropDemoRecords(records);
@@ -860,14 +840,6 @@ export default function App() {
     () => sprinklers.filter(recordMatchesWorkspace),
     [sprinklers, recordMatchesWorkspace]
   );
-  const orgScopedFfsLogs = useMemo(
-    () => ffsLogs.filter(recordMatchesWorkspace),
-    [ffsLogs, recordMatchesWorkspace]
-  );
-  const orgScopedVdcMeetings = useMemo(
-    () => vdcMeetings.filter(recordMatchesWorkspace),
-    [vdcMeetings, recordMatchesWorkspace]
-  );
   const orgScopedCropDemoRecords = useMemo(
     () => cropDemoRecords.filter(recordMatchesWorkspace),
     [cropDemoRecords, recordMatchesWorkspace]
@@ -907,8 +879,6 @@ export default function App() {
       nutritionLogs,
       convergences,
       sprinklers,
-      ffsLogs,
-      vdcMeetings,
       cropDemoRecords,
       waterBudgets,
       netPlans,
@@ -929,8 +899,6 @@ export default function App() {
       nutritionLogs,
       convergences,
       sprinklers,
-      ffsLogs,
-      vdcMeetings,
       cropDemoRecords,
       waterBudgets,
       netPlans,
@@ -972,8 +940,6 @@ export default function App() {
         'nutrition',
         'convergence',
         'sprinkler',
-        'ffs',
-        'vdc',
         'cropDemo',
         'waterBudget',
         'netPlan',
@@ -997,8 +963,6 @@ export default function App() {
         'nutrition',
         'convergence',
         'sprinkler',
-        'ffs',
-        'vdc',
         'cropDemo',
         'waterBudget',
         'netPlan',
@@ -1151,8 +1115,6 @@ export default function App() {
       'nutrition',
       'convergence',
       'sprinkler',
-      'ffs',
-      'vdc',
       'cropDemo',
       'waterBudget',
       'netPlan',
@@ -1565,8 +1527,6 @@ export default function App() {
           nutritionLogs: SEED_HEALTH_NUTRITION,
           convergences: SEED_CONVERGENCE,
           sprinklers: SEED_SPRINKLER,
-          ffsLogs: SEED_FFS,
-          vdcMeetings: SEED_VDC_MEETINGS,
         },
         profile,
         { excludeModules: ['beneficiaries'] }
@@ -1605,8 +1565,6 @@ export default function App() {
         nutritionLogs,
         convergences,
         sprinklers,
-        ffsLogs,
-        vdcMeetings,
         cropDemoRecords,
         waterBudgets,
         netPlans,
@@ -1661,8 +1619,6 @@ export default function App() {
           nutritionLogs: orgScopedNutritionLogs,
           convergences: orgScopedConvergences,
           sprinklers: orgScopedSprinklers,
-          ffsLogs: orgScopedFfsLogs,
-          vdcMeetings: orgScopedVdcMeetings,
           cropDemoRecords: orgScopedCropDemoRecords,
           waterBudgets: orgScopedWaterBudgets,
           netPlans: orgScopedNetPlans,
@@ -1843,21 +1799,19 @@ export default function App() {
   };
 
   const tabs = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'directory', label: 'Beneficiary Register', icon: Users },
-    { id: 'cra', label: 'CRA Activities', icon: Sprout },
-    { id: 'trainings', label: 'Trainings & meets', icon: Users2 },
-    { id: 'nutrition', label: 'Health & nutrition', icon: Heart },
-    { id: 'convergence', label: 'Convergence', icon: Network },
-    { id: 'sprinkler', label: 'Sprinklers', icon: Droplets },
-    { id: 'ffs', label: 'FFS training', icon: BookOpen },
-    { id: 'vdc', label: 'VDC meetings', icon: MessageSquare },
-    { id: 'cropDemo', label: 'Crop Demo Sheet', icon: Wheat },
-    { id: 'waterBudget', label: 'Water Budget', icon: Waves },
-    { id: 'netPlan', label: 'भूमि नियोजन पत्रिका', icon: MapIcon },
-    { id: 'rainfall', label: 'Daily Rainfall Log', icon: CloudRain },
-    { id: 'dugwell', label: 'Dugwell Water Level', icon: Gauge },
-    { id: 'cropCutting', label: 'Crop Cutting Data', icon: Scissors },
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, formNumber: null },
+    { id: 'directory', label: 'Beneficiary Register', icon: Users, formNumber: null },
+    { id: 'cra', label: 'CRA Activities', icon: Sprout, formNumber: 1 },
+    { id: 'trainings', label: 'Trainings & Meetings', icon: Users2, formNumber: 2 },
+    { id: 'nutrition', label: 'Health & nutrition', icon: Heart, formNumber: 3 },
+    { id: 'convergence', label: 'Convergence', icon: Network, formNumber: 4 },
+    { id: 'sprinkler', label: 'Sprinklers', icon: Droplets, formNumber: 5 },
+    { id: 'cropDemo', label: 'Crop Demo Sheet', icon: Wheat, formNumber: 8 },
+    { id: 'waterBudget', label: 'Water Budget', icon: Waves, formNumber: 9 },
+    { id: 'netPlan', label: 'भूमि नियोजन पत्रिका', icon: MapIcon, formNumber: 10 },
+    { id: 'rainfall', label: 'Daily Rainfall Log', icon: CloudRain, formNumber: 11 },
+    { id: 'dugwell', label: 'Dugwell Water Level', icon: Gauge, formNumber: 12 },
+    { id: 'cropCutting', label: 'Crop Cutting Data', icon: Scissors, formNumber: 13 },
   ] as const;
 
   const isViewOnly = isViewOnlyProfile(profile);
@@ -1870,8 +1824,6 @@ export default function App() {
     'nutrition',
     'convergence',
     'sprinkler',
-    'ffs',
-    'vdc',
     'cropDemo',
     'waterBudget',
     'netPlan',
@@ -1890,7 +1842,7 @@ export default function App() {
   const canOpenTempForms = canAccessForm(profile, 'tempForms');
   const visiblePredefinedTabs = tabs
     .slice(2)
-    .map((tab, idx) => ({ tab, formNumber: idx + 1 }))
+    .map((tab) => ({ tab, formNumber: tab.formNumber ?? 0 }))
     .filter(({ tab }) => canAccessForm(profile, tab.id));
 
   const categorizablePredefinedItems: CategorizableFormItem[] = [
@@ -2589,7 +2541,7 @@ export default function App() {
                               ? 'SEC-RBAC'
                               : activeTab === 'userDirectory'
                                 ? 'USR-DIR'
-                                : `CRA-${String(tabs.findIndex((t) => t.id === activeTab) - 1).padStart(2, '0')}`}
+                                : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
             </span>
             <h2 className="text-base font-bold text-slate-900 truncate">
               {activeTab === 'dashboard' && 'System Dashboard & All Forms Summary'}
@@ -2615,8 +2567,6 @@ export default function App() {
               {activeTab === 'nutrition' && 'Form 3: Health & Nutrition Monitoring'}
               {activeTab === 'convergence' && 'Form 4: Convergence Project Records'}
               {activeTab === 'sprinkler' && 'Form 5: Sprinkler Intervention Details'}
-              {activeTab === 'ffs' && 'Form 6: Farmer Field School training Logs'}
-              {activeTab === 'vdc' && 'Form 7: VDC Meeting Minutes'}
               {activeTab === 'cropDemo' && 'Form 8: Comprehensive Crop Demo & Farmer Progress Sheet'}
               {activeTab === 'waterBudget' && 'Form 9: पानी का बजट (Village Water Budget)'}
               {activeTab === 'netPlan' && 'Form 10: भूमि नियोजन पत्रिका (Net Planning Form)'}
@@ -2874,8 +2824,6 @@ export default function App() {
                 nutrition: 'nutritionLogs',
                 convergence: 'convergences',
                 sprinkler: 'sprinklers',
-                ffs: 'ffsLogs',
-                vdc: 'vdcMeetings',
                 cropDemo: 'cropDemoRecords',
                 waterBudget: 'waterBudgets',
                 netPlan: 'netPlans',
@@ -3139,42 +3087,6 @@ export default function App() {
                 hideEntryForm={effectiveHideEntryForm}
                 onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'sprinkler' ? pendingEdit.record : null}
-                onClearExternalEdit={() => setPendingEdit(null)}
-              />
-            )}
-
-            {activeTab === 'ffs' && (
-              <FarmerFieldSchool
-                ffsLogs={orgScopedFfsLogs}
-                beneficiaries={orgScopedBeneficiaries}
-                onAdd={(f) => handleCreateRecord('ffsLogs', f, setFfsLogs)}
-                onUpdate={(updated) => handleUpdateRecord('ffsLogs', updated, setFfsLogs)}
-                onDelete={(id) => handleDeleteRecord('ffsLogs', id, setFfsLogs)}
-                onExportCSV={() =>
-                  handleExportCSV(orgScopedFfsLogs, 'Farmer_Field_School_Form6')
-                }
-                hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
-                externalEditRecord={pendingEdit?.tab === 'ffs' ? pendingEdit.record : null}
-                onClearExternalEdit={() => setPendingEdit(null)}
-              />
-            )}
-
-            {activeTab === 'vdc' && (
-              <VDCMeeting
-                vdcMeetings={orgScopedVdcMeetings}
-                beneficiaries={orgScopedBeneficiaries}
-                onAdd={(v) => handleCreateRecord('vdcMeetings', v, setVdcMeetings)}
-                onUpdate={(updated) => handleUpdateRecord('vdcMeetings', updated, setVdcMeetings)}
-                onDelete={(id) => handleDeleteRecord('vdcMeetings', id, setVdcMeetings)}
-                onExportCSV={() =>
-                  handleExportCSV(orgScopedVdcMeetings, 'VDC_Meeting_Minutes_Form7')
-                }
-                hideSummaryTable={hideFormSummaryTable}
-                hideEntryForm={effectiveHideEntryForm}
-                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
-                externalEditRecord={pendingEdit?.tab === 'vdc' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}

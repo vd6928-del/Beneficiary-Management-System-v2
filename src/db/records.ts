@@ -22,8 +22,6 @@ const ALL_MODULES: ModuleKey[] = [
   'nutritionLogs',
   'convergences',
   'sprinklers',
-  'ffsLogs',
-  'vdcMeetings',
   'cropDemoRecords',
   'waterBudgets',
   'netPlans',

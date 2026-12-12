@@ -44,8 +44,6 @@ export type ModuleKey =
   | 'nutritionLogs'
   | 'convergences'
   | 'sprinklers'
-  | 'ffsLogs'
-  | 'vdcMeetings'
   | 'cropDemoRecords'
   | 'waterBudgets'
   | 'netPlans'
@@ -371,7 +369,7 @@ export interface TrainingParticipant {
 
 export interface Form2TrainingMeeting extends RecordAuditGeoMetadata {
   id: string;
-  meetingId?: string; // 6-digit unique numeric meeting ID (e.g. "482913")
+  meetingId?: string; // 6-character alphanumeric unique meeting ID (e.g. "K7M4P2")
   cluster: string;
   gramPanchayat: string;
   village: VillageType;
@@ -469,48 +467,6 @@ export interface Form5SprinklerActivity extends RecordAuditGeoMetadata {
   photo1?: string;
   photo2?: string;
   relatedDocuments?: string;
-}
-
-export interface Form6FarmerFieldSchool extends RecordAuditGeoMetadata {
-  id: string;
-  nameOfProject: string;
-  dist: string;
-  block: string;
-  cluster: string;
-  gramPanchayat: string;
-  village: VillageType;
-  theme: string;
-  activityName: string;
-  year: string;
-  season: string;
-  dateOfFFS: string;
-  nameOfFarmer: string;
-  fatherHusbandName: string;
-  gender: 'Male' | 'Female' | 'Other';
-  uniqueId: string;
-  beneficiaryType: 'Direct' | 'Indirect';
-  mobileNo: string;
-  totalPresenceIncludingPrevious: number;
-  totalPresenceInExposureVisit: number;
-  nameOfCrop: string;
-  topicOfFFS: string;
-}
-
-export interface Form7VDCMeetingRecord extends RecordAuditGeoMetadata {
-  id: string;
-  village: VillageType;
-  placeOfMeeting: string;
-  year: string;
-  date: string;
-  nameOfParticipant: string;
-  headOfHH: 'Yes' | 'No';
-  hamletTola: string;
-  samagraIdNo: string;
-  mobileNo: string;
-  meetingsAttended: number;
-  agenda: string;
-  decisionTaken: string;
-  activityImplementation: string;
 }
 
 export interface Form8CropDemoRecord extends RecordAuditGeoMetadata {

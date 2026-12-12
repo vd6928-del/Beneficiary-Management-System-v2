@@ -10,8 +10,6 @@ import {
   Form3HealthNutrition,
   Form4Convergence,
   Form5SprinklerActivity,
-  Form6FarmerFieldSchool,
-  Form7VDCMeetingRecord,
   VillageType
 } from './types';
 
@@ -192,7 +190,7 @@ export const SEED_CRA_ACTIVITIES: Form1CRAActivity[] = [
 export const SEED_TRAININGS: Form2TrainingMeeting[] = [
   {
     id: 'TR-001',
-    meetingId: '240512',
+    meetingId: 'KM2405',
     cluster: 'Cluster-A',
     gramPanchayat: 'Sukhram GP',
     village: 'Sukhram',
@@ -223,7 +221,7 @@ export const SEED_TRAININGS: Form2TrainingMeeting[] = [
   },
   {
     id: 'TR-002',
-    meetingId: '260601',
+    meetingId: 'AT2606',
     cluster: 'Cluster-C',
     gramPanchayat: 'Gadadeori GP',
     village: 'Gadadeori',
@@ -339,54 +337,6 @@ export const SEED_SPRINKLER: Form5SprinklerActivity[] = [
     photo2: 'Available',
     relatedDocuments: 'Verified subsidy invoice and land map.',
     createdAt: new Date(Date.now() - 11 * 24 * 3600 * 1000).toISOString()
-  }
-];
-
-export const SEED_FFS: Form6FarmerFieldSchool[] = [
-  {
-    id: 'FFS-001',
-    nameOfProject: 'CRA Sustainable Farming',
-    dist: 'Mandla',
-    block: 'Ghughri',
-    cluster: 'Cluster-A',
-    gramPanchayat: 'Ghughri GP',
-    village: 'Ghughri',
-    theme: 'Integrated Pest Management (IPM)',
-    activityName: 'FFS Session 1 to 5',
-    year: '2025-26',
-    season: 'Rabi',
-    dateOfFFS: '2026-05-20',
-    nameOfFarmer: 'Sushila Devi',
-    fatherHusbandName: 'Sanjay Kumar',
-    gender: 'Female',
-    uniqueId: 'BEN-GHU-002',
-    beneficiaryType: 'Direct',
-    mobileNo: '9123456789',
-    totalPresenceIncludingPrevious: 5,
-    totalPresenceInExposureVisit: 1,
-    nameOfCrop: 'Gram (Chickpea)',
-    topicOfFFS: 'Identification of Trichogramma cards and pheromone traps setup.',
-    createdAt: new Date(Date.now() - 12 * 24 * 3600 * 1000).toISOString()
-  }
-];
-
-export const SEED_VDC_MEETINGS: Form7VDCMeetingRecord[] = [
-  {
-    id: 'VDC-001',
-    village: 'Jeora',
-    placeOfMeeting: 'Community Hall Jeora',
-    year: '2025-26',
-    date: '2026-06-15',
-    nameOfParticipant: 'Vijay Vishwakarma',
-    headOfHH: 'Yes',
-    hamletTola: 'Vishwakarma Mohalla',
-    samagraIdNo: '612394857',
-    mobileNo: '9564738291',
-    meetingsAttended: 4,
-    agenda: 'Planning for next season water management and scheduling sprinkler demo shifts.',
-    decisionTaken: 'Decided to establish a common pump sharing calendar and clean local irrigation canal before monsoon.',
-    activityImplementation: 'Community voluntary labor (Shramdaan) scheduled for cleaning canal on 20th June.',
-    createdAt: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString()
   }
 ];
 

@@ -27,14 +27,12 @@ import {
   cropCuttingLogs,
   cropDemoRecords,
   dugwellLogs,
-  ffsLogs,
   healthNutrition,
   landRecords,
   netPlans,
   rainfallLogs,
   sprinklers,
   trainingsMeetings,
-  vdcMeetings,
   waterBudgets,
 } from './schema.ts';
 import type { BackendActor } from '../middleware/auth.ts';
@@ -67,8 +65,6 @@ export const FORM_MODULE_TABLES = {
   nutritionLogs: healthNutrition,
   convergences: convergences,
   sprinklers: sprinklers,
-  ffsLogs: ffsLogs,
-  vdcMeetings: vdcMeetings,
   cropDemoRecords: cropDemoRecords,
   waterBudgets: waterBudgets,
   netPlans: netPlans,
@@ -85,8 +81,6 @@ export const ALL_MODULE_KEYS: ModuleKey[] = [
   'nutritionLogs',
   'convergences',
   'sprinklers',
-  'ffsLogs',
-  'vdcMeetings',
   'cropDemoRecords',
   'waterBudgets',
   'netPlans',
@@ -421,7 +415,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
       const primary = cleanedParticipants[0];
       const rawMeetingId = asString(body.meetingId, '', 20);
       const meetingId = isValidSixDigitMeetingId(rawMeetingId)
-        ? rawMeetingId.trim()
+        ? rawMeetingId.trim().toUpperCase()
         : generateUniqueSixDigitMeetingId([]);
 
       return {
@@ -523,48 +517,6 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         photo1: asOptionalString(body.photo1, 500),
         photo2: asOptionalString(body.photo2, 500),
         relatedDocuments: asOptionalString(body.relatedDocuments, 500),
-      };
-
-    case 'ffsLogs':
-      return {
-        nameOfProject: asString(body.nameOfProject, '', 200),
-        dist: asString(body.dist, '', 120),
-        block: asString(body.block, '', 120),
-        cluster: asString(body.cluster, '', 120),
-        gramPanchayat: asString(body.gramPanchayat, '', 120),
-        village: asString(body.village, '', 120),
-        theme: asString(body.theme, '', 160),
-        activityName: asString(body.activityName, '', 240),
-        year: asString(body.year, '', 40),
-        season: asString(body.season, '', 60),
-        dateOfFFS: asString(body.dateOfFFS, '', 40),
-        nameOfFarmer: asString(body.nameOfFarmer, '', 160),
-        fatherHusbandName: asString(body.fatherHusbandName, '', 160),
-        gender: asGender(body.gender),
-        uniqueId: asString(body.uniqueId, '', 120),
-        beneficiaryType: asBeneficiaryType(body.beneficiaryType),
-        mobileNo: asString(body.mobileNo, '', 30),
-        totalPresenceIncludingPrevious: asInt(body.totalPresenceIncludingPrevious),
-        totalPresenceInExposureVisit: asInt(body.totalPresenceInExposureVisit),
-        nameOfCrop: asString(body.nameOfCrop, '', 120),
-        topicOfFFS: asString(body.topicOfFFS, '', 300),
-      };
-
-    case 'vdcMeetings':
-      return {
-        village: asString(body.village, '', 120),
-        placeOfMeeting: asString(body.placeOfMeeting, '', 200),
-        year: asString(body.year, '', 40),
-        date: asString(body.date, '', 40),
-        nameOfParticipant: asString(body.nameOfParticipant, '', 160),
-        headOfHH: asString(body.headOfHH, 'Yes', 20),
-        hamletTola: asString(body.hamletTola, '', 120),
-        samagraIdNo: asString(body.samagraIdNo, '', 100),
-        mobileNo: asString(body.mobileNo, '', 30),
-        meetingsAttended: asInt(body.meetingsAttended, 1),
-        agenda: asString(body.agenda, '', 1000),
-        decisionTaken: asString(body.decisionTaken, '', 1000),
-        activityImplementation: asString(body.activityImplementation, '', 1000),
       };
 
     case 'cropDemoRecords': {
@@ -1018,8 +970,6 @@ export async function listAllModulesForActorSql(
     nutritionLogs: [],
     convergences: [],
     sprinklers: [],
-    ffsLogs: [],
-    vdcMeetings: [],
     cropDemoRecords: [],
     waterBudgets: [],
     netPlans: [],
@@ -1198,7 +1148,7 @@ async function enrichTrainingMeetingPayload(
 
   const requestedMeetingId = asString(body.meetingId ?? existingRecord?.meetingId, '', 20);
   let resolvedMeetingId = isValidSixDigitMeetingId(requestedMeetingId)
-    ? requestedMeetingId.trim()
+    ? requestedMeetingId.trim().toUpperCase()
     : '';
 
   if (!resolvedMeetingId) {

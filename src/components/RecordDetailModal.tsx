@@ -34,7 +34,7 @@ const HIDDEN_KEYS = new Set([
 
 function formatLabel(key: string): string {
   const customLabels: Record<string, string> = {
-    meetingId: 'Meeting 6-Digit Unique ID',
+    meetingId: 'Meeting Alphanumeric Unique ID',
     uniqueId: 'Beneficiary Unique ID',
     nameOfFarmer: 'Farmer Name',
     nameOfParticipant: 'Participant Name',

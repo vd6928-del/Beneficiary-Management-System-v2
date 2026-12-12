@@ -57,7 +57,6 @@ export const DEFAULT_FORM_CATEGORY_MAP: Record<string, FormCategoryId> = {
   directory: 'master_governance',
   landRecords: 'master_governance',
   locationDirectory: 'master_governance',
-  vdc: 'social_development',
   waterBudget: 'watershed_development',
   netPlan: 'watershed_development',
   rainfall: 'watershed_development',
@@ -69,7 +68,6 @@ export const DEFAULT_FORM_CATEGORY_MAP: Record<string, FormCategoryId> = {
   convergence: 'convergence_govt_schemes',
   nutrition: 'healthcare_nutrition',
   trainings: 'trainings_capacity_building',
-  ffs: 'trainings_capacity_building',
 };
 
 const STORAGE_KEY = 'cra_portal_form_category_assignments_v1';

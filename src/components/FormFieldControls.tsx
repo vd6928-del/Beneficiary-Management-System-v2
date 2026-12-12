@@ -134,6 +134,25 @@ export function normalizeYearDropdownOptions(
   return combined.sort((a, b) => a.localeCompare(b));
 }
 
+const ADD_NEW_PARENT_SENTINEL = '__ADD_NEW_PARENT__';
+
+export function buildScopedDropdownFieldKey(
+  baseFieldKey: string,
+  parentValue: string
+): string {
+  const cleanParent = parentValue.trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!cleanParent) return baseFieldKey;
+  return `${baseFieldKey}::${cleanParent}`.slice(0, 120);
+}
+
+export interface ParentThemeLinkConfig {
+  parentFieldKey: string;
+  parentLabel: string;
+  parentValue: string;
+  parentDefaultOptions: string[];
+  onParentChange: (newParentValue: string) => void;
+}
+
 interface ManagedDropdownProps {
   fieldKey: string;
   label: string;
@@ -145,6 +164,7 @@ interface ManagedDropdownProps {
   disabled?: boolean;
   className?: string;
   accentRingClass?: string;
+  parentLink?: ParentThemeLinkConfig;
 }
 
 /**
@@ -162,9 +182,11 @@ export function ManagedDropdown({
   disabled = false,
   className = '',
   accentRingClass = 'focus:ring-blue-500',
+  parentLink,
 }: ManagedDropdownProps) {
   const { profile } = useAuth();
   const {
+    dropdownOptions,
     getOptions,
     getCustomOptionsForField,
     canManageDropdowns,
@@ -174,6 +196,10 @@ export function ManagedDropdown({
   const [adding, setAdding] = useState(false);
   const [newOptionText, setNewOptionText] = useState('');
   const [saving, setSaving] = useState(false);
+  const [selectedParentForAdd, setSelectedParentForAdd] = useState('');
+  const [newParentText, setNewParentText] = useState('');
+  const [savingParent, setSavingParent] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   const isFieldWorkerVillageRestricted =
     fieldKey === 'village_name' &&
@@ -181,10 +207,43 @@ export function ManagedDropdown({
     Array.isArray(profile.assignedVillages) &&
     profile.assignedVillages.length > 0;
 
-  const customFieldOptions = useMemo(
-    () => getCustomOptionsForField(fieldKey),
-    [getCustomOptionsForField, fieldKey]
-  );
+  const effectiveScopedFieldKey = useMemo(() => {
+    if (!parentLink) return fieldKey;
+    return parentLink.parentValue.trim()
+      ? buildScopedDropdownFieldKey(fieldKey, parentLink.parentValue)
+      : fieldKey;
+  }, [fieldKey, parentLink]);
+
+  const parentOptions = useMemo(() => {
+    if (!parentLink) return [];
+    return getOptions(parentLink.parentFieldKey, parentLink.parentDefaultOptions);
+  }, [parentLink, getOptions]);
+
+  const customFieldOptions = useMemo(() => {
+    if (!parentLink) {
+      return getCustomOptionsForField(fieldKey);
+    }
+    const targetParent =
+      selectedParentForAdd && selectedParentForAdd !== ADD_NEW_PARENT_SENTINEL
+        ? selectedParentForAdd
+        : parentLink.parentValue;
+    if (targetParent.trim()) {
+      const scopedKey = buildScopedDropdownFieldKey(fieldKey, targetParent);
+      return dropdownOptions.filter(
+        (o) => o.fieldKey === scopedKey || o.fieldKey === fieldKey
+      );
+    }
+    const prefix = `${fieldKey}::`;
+    return dropdownOptions.filter(
+      (o) => o.fieldKey === fieldKey || o.fieldKey.startsWith(prefix)
+    );
+  }, [
+    parentLink,
+    fieldKey,
+    selectedParentForAdd,
+    dropdownOptions,
+    getCustomOptionsForField,
+  ]);
 
   const isYearField =
     fieldKey === 'dugwell_hydrological_year' ||
@@ -194,9 +253,40 @@ export function ManagedDropdown({
   const normalizedValue = isYearField ? formatYearFY(value) : value;
 
   const mergedOptions = useMemo(() => {
-    const base = isFieldWorkerVillageRestricted
-      ? [...(profile?.assignedVillages || [])]
-      : getOptions(fieldKey, defaultOptions);
+    let base: string[];
+    if (isFieldWorkerVillageRestricted) {
+      base = [...(profile?.assignedVillages || [])];
+    } else if (parentLink && !parentLink.parentValue.trim()) {
+      const prefix = `${fieldKey}::`;
+      const allCustomForField = dropdownOptions
+        .filter((o) => o.fieldKey === fieldKey || o.fieldKey.startsWith(prefix))
+        .map((o) => o.value);
+      const seen = new Set<string>();
+      base = [];
+      for (const item of [...defaultOptions, ...allCustomForField]) {
+        const clean = item.trim();
+        if (!clean) continue;
+        const low = clean.toLowerCase();
+        if (seen.has(low)) continue;
+        seen.add(low);
+        base.push(clean);
+      }
+    } else if (parentLink) {
+      const scopedBase = getOptions(effectiveScopedFieldKey, defaultOptions);
+      const legacyCustom = getCustomOptionsForField(fieldKey).map((o) => o.value);
+      const seen = new Set<string>();
+      base = [];
+      for (const item of [...scopedBase, ...legacyCustom]) {
+        const clean = item.trim();
+        if (!clean) continue;
+        const low = clean.toLowerCase();
+        if (seen.has(low)) continue;
+        seen.add(low);
+        base.push(clean);
+      }
+    } else {
+      base = getOptions(fieldKey, defaultOptions);
+    }
     const list = isYearField ? normalizeYearDropdownOptions(base) : base;
     if (
       normalizedValue &&
@@ -208,16 +298,90 @@ export function ManagedDropdown({
   }, [
     isFieldWorkerVillageRestricted,
     profile?.assignedVillages,
-    getOptions,
+    parentLink,
     fieldKey,
+    effectiveScopedFieldKey,
+    dropdownOptions,
+    getOptions,
+    getCustomOptionsForField,
     defaultOptions,
     isYearField,
     normalizedValue,
   ]);
 
+  const resolvedParentForAdd = useMemo(() => {
+    if (!parentLink) return '';
+    if (selectedParentForAdd === ADD_NEW_PARENT_SENTINEL) {
+      return newParentText.trim().replace(/\s+/g, ' ');
+    }
+    return selectedParentForAdd.trim();
+  }, [parentLink, selectedParentForAdd, newParentText]);
+
+  const handleSaveNewParentOnly = async () => {
+    if (!parentLink || savingParent) return;
+    const cleanParent = newParentText.trim().replace(/\s+/g, ' ');
+    if (!cleanParent) {
+      setAddError(`Please enter a ${parentLink.parentLabel} name first.`);
+      return;
+    }
+    setSavingParent(true);
+    setAddError(null);
+    try {
+      const ok = await addDropdownOption(parentLink.parentFieldKey, cleanParent);
+      if (ok) {
+        const existingMatch = parentOptions.find(
+          (p) => p.toLowerCase() === cleanParent.toLowerCase()
+        );
+        const finalParent = existingMatch || cleanParent;
+        setSelectedParentForAdd(finalParent);
+        setNewParentText('');
+        parentLink.onParentChange(finalParent);
+      }
+    } finally {
+      setSavingParent(false);
+    }
+  };
+
   const handleSaveNewOption = async () => {
-    const clean = newOptionText.trim();
-    if (!clean || saving) return;
+    const clean = newOptionText.trim().replace(/\s+/g, ' ');
+    if (saving) return;
+    if (parentLink) {
+      const targetParent = resolvedParentForAdd;
+      if (!targetParent) {
+        setAddError(
+          `Please select or add a ${parentLink.parentLabel} first.`
+        );
+        return;
+      }
+      if (!clean) return;
+      setAddError(null);
+      setSaving(true);
+      try {
+        let finalParent = targetParent;
+        const existingMatch = parentOptions.find(
+          (p) => p.toLowerCase() === targetParent.toLowerCase()
+        );
+        if (existingMatch) {
+          finalParent = existingMatch;
+        } else {
+          await addDropdownOption(parentLink.parentFieldKey, targetParent);
+        }
+        const targetFieldKey = buildScopedDropdownFieldKey(fieldKey, finalParent);
+        const ok = await addDropdownOption(targetFieldKey, clean);
+        if (ok) {
+          parentLink.onParentChange(finalParent);
+          onChange(clean);
+          setNewOptionText('');
+          setNewParentText('');
+          setAdding(false);
+        }
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    if (!clean) return;
     setSaving(true);
     try {
       const ok = await addDropdownOption(fieldKey, clean);
@@ -238,6 +402,14 @@ export function ManagedDropdown({
     }
   };
 
+  const resolveParentLabelFromKey = (optFieldKey: string): string | null => {
+    const prefix = `${fieldKey}::`;
+    if (!optFieldKey.startsWith(prefix)) return null;
+    const rawParent = optFieldKey.slice(prefix.length).trim().toLowerCase();
+    const match = parentOptions.find((p) => p.toLowerCase() === rawParent);
+    return match || optFieldKey.slice(prefix.length);
+  };
+
   return (
     <div className={className}>
       <div className="flex items-center justify-between gap-2 mb-1">
@@ -252,7 +424,17 @@ export function ManagedDropdown({
         {canManageDropdowns && !disabled && (
           <button
             type="button"
-            onClick={() => setAdding((prev) => !prev)}
+            onClick={() => {
+              setAdding((prev) => {
+                const next = !prev;
+                if (next && parentLink) {
+                  setSelectedParentForAdd(parentLink.parentValue || '');
+                  setNewParentText('');
+                  setAddError(null);
+                }
+                return next;
+              });
+            }}
             className="text-[10px] font-semibold text-blue-600 hover:text-blue-800 inline-flex items-center gap-0.5 shrink-0"
             title={`Add or remove dropdown values for ${label} (Admin / PM / State Incharge)`}
           >
@@ -278,25 +460,122 @@ export function ManagedDropdown({
       </select>
 
       {adding && canManageDropdowns && (
-        <div className="mt-1.5 space-y-1.5 p-2 bg-blue-50/80 border border-blue-200 rounded-lg">
+        <div className="mt-1.5 space-y-2 p-2.5 bg-blue-50/80 border border-blue-200 rounded-lg">
+          {parentLink && (
+            <div className="space-y-1.5 pb-2 border-b border-blue-200/80">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-blue-950">
+                  Step 1: Select or Add {parentLink.parentLabel} First *
+                </span>
+                {selectedParentForAdd !== ADD_NEW_PARENT_SENTINEL && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedParentForAdd(ADD_NEW_PARENT_SENTINEL);
+                      setAddError(null);
+                    }}
+                    className="text-[10px] font-semibold text-indigo-700 hover:text-indigo-900 underline underline-offset-2 shrink-0"
+                  >
+                    + New {parentLink.parentLabel}
+                  </button>
+                )}
+              </div>
+
+              <select
+                value={selectedParentForAdd}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedParentForAdd(val);
+                  setAddError(null);
+                  if (val && val !== ADD_NEW_PARENT_SENTINEL) {
+                    parentLink.onParentChange(val);
+                  }
+                }}
+                className="w-full px-2 py-1.5 text-xs bg-white border border-blue-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-800"
+              >
+                <option value="">
+                  -- Select {parentLink.parentLabel} first --
+                </option>
+                {parentOptions.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+                <option value={ADD_NEW_PARENT_SENTINEL}>
+                  + Add New {parentLink.parentLabel}...
+                </option>
+              </select>
+
+              {selectedParentForAdd === ADD_NEW_PARENT_SENTINEL && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newParentText}
+                    onChange={(e) => {
+                      setNewParentText(e.target.value);
+                      if (addError) setAddError(null);
+                    }}
+                    placeholder={`Enter new ${parentLink.parentLabel} name...`}
+                    className="flex-1 min-w-0 px-2 py-1 text-xs bg-white border border-indigo-300 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    disabled={savingParent || !newParentText.trim()}
+                    onClick={() => void handleSaveNewParentOnly()}
+                    className="px-2 py-1 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Check className="w-3 h-3" />
+                    <span>{savingParent ? 'Saving...' : `Add ${parentLink.parentLabel}`}</span>
+                  </button>
+                </div>
+              )}
+
+              {!resolvedParentForAdd && (
+                <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                  Please select or add a {parentLink.parentLabel} above before adding a new {label}.
+                </p>
+              )}
+            </div>
+          )}
+
+          {parentLink && (
+            <div className="text-[11px] font-bold text-blue-950">
+              Step 2: New {label}
+              {resolvedParentForAdd ? ` (Theme: ${resolvedParentForAdd})` : ''}
+            </div>
+          )}
+
           <div className="flex items-center gap-1.5">
             <input
               type="text"
               value={newOptionText}
-              onChange={(e) => setNewOptionText(e.target.value)}
+              disabled={Boolean(parentLink && !resolvedParentForAdd)}
+              onChange={(e) => {
+                setNewOptionText(e.target.value);
+                if (addError) setAddError(null);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   void handleSaveNewOption();
                 }
               }}
-              placeholder={`New ${label} value...`}
-              className="flex-1 min-w-0 px-2 py-1 text-xs bg-white border border-blue-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
-              autoFocus
+              placeholder={
+                parentLink && !resolvedParentForAdd
+                  ? `Select/Add ${parentLink.parentLabel} first...`
+                  : `New ${label} value...`
+              }
+              className="flex-1 min-w-0 px-2 py-1 text-xs bg-white border border-blue-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400"
+              autoFocus={!parentLink}
             />
             <button
               type="button"
-              disabled={saving || !newOptionText.trim()}
+              disabled={
+                saving ||
+                !newOptionText.trim() ||
+                Boolean(parentLink && !resolvedParentForAdd)
+              }
               onClick={() => void handleSaveNewOption()}
               className="px-2 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
             >
@@ -308,6 +587,8 @@ export function ManagedDropdown({
               onClick={() => {
                 setAdding(false);
                 setNewOptionText('');
+                setNewParentText('');
+                setAddError(null);
               }}
               className="p-1 text-slate-500 hover:text-slate-800 rounded"
               title="Cancel"
@@ -316,24 +597,42 @@ export function ManagedDropdown({
             </button>
           </div>
 
+          {addError && (
+            <p className="text-[11px] font-semibold text-rose-600">{addError}</p>
+          )}
+
           {customFieldOptions.length > 0 && (
             <div className="pt-1 border-t border-blue-200/70 max-h-28 overflow-y-auto space-y-1">
-              {customFieldOptions.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-2 px-2 py-1 bg-white/90 rounded border border-blue-100 text-[11px]"
-                >
-                  <span className="truncate text-slate-700 font-medium">{item.value}</span>
-                  <button
-                    type="button"
-                    onClick={() => void handleRemoveCustomOption(item.id, item.value)}
-                    className="p-0.5 text-slate-400 hover:text-rose-600 rounded shrink-0"
-                    title={`Remove "${item.value}"`}
+              {customFieldOptions.map((item) => {
+                const parentTag = parentLink
+                  ? resolveParentLabelFromKey(item.fieldKey)
+                  : null;
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 px-2 py-1 bg-white/90 rounded border border-blue-100 text-[11px]"
                   >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-              ))}
+                    <div className="min-w-0 flex items-center gap-1.5">
+                      <span className="truncate text-slate-700 font-medium">
+                        {item.value}
+                      </span>
+                      {parentTag && (
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] shrink-0">
+                          {parentTag}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleRemoveCustomOption(item.id, item.value)}
+                      className="p-0.5 text-slate-400 hover:text-rose-600 rounded shrink-0"
+                      title={`Remove "${item.value}"`}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -1257,6 +1556,9 @@ export function DatePeriodPicker({
 interface DropdownManagerFieldDef {
   fieldKey: string;
   label: string;
+  parentFieldKey?: string;
+  parentLabel?: string;
+  parentDefaultOptions?: string[];
 }
 
 interface DropdownManagerButtonProps {
@@ -1274,7 +1576,9 @@ export function DropdownManagerButton({
 }: DropdownManagerButtonProps) {
   const {
     canManageDropdowns,
+    dropdownOptions,
     locationDirectory,
+    getOptions,
     getCustomOptionsForField,
     addDropdownOption,
     removeDropdownOption,
@@ -1282,6 +1586,9 @@ export function DropdownManagerButton({
 
   const [open, setOpen] = useState(false);
   const [selectedFieldKey, setSelectedFieldKey] = useState(fields[0]?.fieldKey || '');
+  const [selectedParentVal, setSelectedParentVal] = useState('');
+  const [newParentVal, setNewParentVal] = useState('');
+  const [savingParent, setSavingParent] = useState(false);
   const [newVal, setNewVal] = useState('');
   const [dupError, setDupError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -1289,12 +1596,43 @@ export function DropdownManagerButton({
   if (!canManageDropdowns || fields.length === 0) return null;
 
   const activeFieldKey = selectedFieldKey || fields[0].fieldKey;
-  const activeFieldLabel =
-    fields.find((f) => f.fieldKey === activeFieldKey)?.label || activeFieldKey;
-  const customItems = getCustomOptionsForField(activeFieldKey);
+  const activeFieldDef = fields.find((f) => f.fieldKey === activeFieldKey) || fields[0];
+  const activeFieldLabel = activeFieldDef?.label || activeFieldKey;
+
+  const hasParentLink = Boolean(activeFieldDef?.parentFieldKey);
+  const parentFieldKey = activeFieldDef?.parentFieldKey || '';
+  const parentLabel = activeFieldDef?.parentLabel || 'Theme';
+  const parentOptions = hasParentLink
+    ? getOptions(parentFieldKey, activeFieldDef?.parentDefaultOptions || [])
+    : [];
+
+  const resolvedParentVal = hasParentLink
+    ? selectedParentVal === ADD_NEW_PARENT_SENTINEL
+      ? newParentVal.trim().replace(/\s+/g, ' ')
+      : selectedParentVal.trim()
+    : '';
+
+  const effectiveSaveFieldKey =
+    hasParentLink && resolvedParentVal
+      ? buildScopedDropdownFieldKey(activeFieldKey, resolvedParentVal)
+      : activeFieldKey;
+
+  const customItems = hasParentLink
+    ? dropdownOptions.filter(
+        (o) =>
+          o.fieldKey === activeFieldKey ||
+          o.fieldKey.startsWith(`${activeFieldKey}::`)
+      )
+    : getCustomOptionsForField(activeFieldKey);
+
+  const scopedDuplicateItems = hasParentLink
+    ? dropdownOptions.filter((o) => o.fieldKey === effectiveSaveFieldKey)
+    : customItems;
 
   const existingNormalizedSet = new Set<string>(
-    customItems.map((item) => item.value.trim().replace(/\s+/g, ' ').toLowerCase())
+    scopedDuplicateItems.map((item) =>
+      item.value.trim().replace(/\s+/g, ' ').toLowerCase()
+    )
   );
   const dirKeyMap: Record<
     string,
@@ -1319,10 +1657,38 @@ export function DropdownManagerButton({
     }
   }
 
+  const handleSaveNewParentModal = async () => {
+    if (!hasParentLink || savingParent) return;
+    const cleanParent = newParentVal.trim().replace(/\s+/g, ' ');
+    if (!cleanParent) {
+      setDupError(`Please enter a ${parentLabel} name first.`);
+      return;
+    }
+    setSavingParent(true);
+    setDupError(null);
+    try {
+      await addDropdownOption(parentFieldKey, cleanParent);
+      const existingMatch = parentOptions.find(
+        (p) => p.toLowerCase() === cleanParent.toLowerCase()
+      );
+      setSelectedParentVal(existingMatch || cleanParent);
+      setNewParentVal('');
+    } finally {
+      setSavingParent(false);
+    }
+  };
+
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    if (hasParentLink && !resolvedParentVal) {
+      setDupError(
+        `Please select or add a ${parentLabel} first.`
+      );
+      return;
+    }
     const cleaned = newVal.trim().replace(/\s+/g, ' ');
-    if (!cleaned || saving) return;
+    if (!cleaned) return;
     if (existingNormalizedSet.has(cleaned.toLowerCase())) {
       setDupError(`Duplicate ${activeFieldLabel}: "${cleaned}" already exists.`);
       return;
@@ -1330,11 +1696,33 @@ export function DropdownManagerButton({
     setDupError(null);
     setSaving(true);
     try {
-      await addDropdownOption(activeFieldKey, cleaned);
+      let finalSaveKey = activeFieldKey;
+      if (hasParentLink && resolvedParentVal) {
+        let finalParent = resolvedParentVal;
+        const existingMatch = parentOptions.find(
+          (p) => p.toLowerCase() === resolvedParentVal.toLowerCase()
+        );
+        if (existingMatch) {
+          finalParent = existingMatch;
+        } else {
+          await addDropdownOption(parentFieldKey, resolvedParentVal);
+        }
+        finalSaveKey = buildScopedDropdownFieldKey(activeFieldKey, finalParent);
+      }
+      await addDropdownOption(finalSaveKey, cleaned);
       setNewVal('');
+      setNewParentVal('');
     } finally {
       setSaving(false);
     }
+  };
+
+  const resolveItemParentBadge = (itemFieldKey: string): string | null => {
+    const prefix = `${activeFieldKey}::`;
+    if (!itemFieldKey.startsWith(prefix)) return null;
+    const rawParent = itemFieldKey.slice(prefix.length).trim().toLowerCase();
+    const match = parentOptions.find((p) => p.toLowerCase() === rawParent);
+    return match || itemFieldKey.slice(prefix.length);
   };
 
   return (
@@ -1343,6 +1731,8 @@ export function DropdownManagerButton({
         type="button"
         onClick={() => {
           setDupError(null);
+          setSelectedParentVal('');
+          setNewParentVal('');
           setOpen(true);
         }}
         className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition shrink-0"
@@ -1380,6 +1770,8 @@ export function DropdownManagerButton({
                   value={activeFieldKey}
                   onChange={(e) => {
                     setSelectedFieldKey(e.target.value);
+                    setSelectedParentVal('');
+                    setNewParentVal('');
                     setDupError(null);
                   }}
                   className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -1392,17 +1784,98 @@ export function DropdownManagerButton({
                 </select>
               </div>
 
+              {hasParentLink && (
+                <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-indigo-950">
+                      Step 1: Select or Add {parentLabel} First *
+                    </label>
+                    {selectedParentVal !== ADD_NEW_PARENT_SENTINEL && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedParentVal(ADD_NEW_PARENT_SENTINEL);
+                          setDupError(null);
+                        }}
+                        className="text-[11px] font-semibold text-indigo-700 hover:text-indigo-950 underline underline-offset-2"
+                      >
+                        + Add New {parentLabel}
+                      </button>
+                    )}
+                  </div>
+
+                  <select
+                    value={selectedParentVal}
+                    onChange={(e) => {
+                      setSelectedParentVal(e.target.value);
+                      setDupError(null);
+                    }}
+                    className="w-full px-3 py-2 border border-indigo-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="">-- Select {parentLabel} first --</option>
+                    {parentOptions.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                    <option value={ADD_NEW_PARENT_SENTINEL}>
+                      + Add New {parentLabel}...
+                    </option>
+                  </select>
+
+                  {selectedParentVal === ADD_NEW_PARENT_SENTINEL && (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newParentVal}
+                        onChange={(e) => {
+                          setNewParentVal(e.target.value);
+                          if (dupError) setDupError(null);
+                        }}
+                        placeholder={`Enter new ${parentLabel} name...`}
+                        className="flex-1 px-3 py-1.5 border border-indigo-300 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingParent || !newParentVal.trim()}
+                        onClick={() => void handleSaveNewParentModal()}
+                        className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shrink-0"
+                      >
+                        {savingParent ? 'Saving...' : `Add ${parentLabel}`}
+                      </button>
+                    </div>
+                  )}
+
+                  {!resolvedParentVal && (
+                    <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                      Please select or add a {parentLabel} above before adding a new {activeFieldLabel}.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <form onSubmit={handleAdd} className="space-y-1.5">
+                {hasParentLink && (
+                  <label className="block text-xs font-bold text-slate-700">
+                    Step 2: New {activeFieldLabel}
+                    {resolvedParentVal ? ` (Theme: ${resolvedParentVal})` : ''}
+                  </label>
+                )}
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={newVal}
+                    disabled={hasParentLink && !resolvedParentVal}
                     onChange={(e) => {
                       setNewVal(e.target.value);
                       if (dupError) setDupError(null);
                     }}
-                    placeholder="Enter new dropdown value..."
-                    className={`flex-1 px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 ${
+                    placeholder={
+                      hasParentLink && !resolvedParentVal
+                        ? `Select or add ${parentLabel} first...`
+                        : 'Enter new dropdown value...'
+                    }
+                    className={`flex-1 px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 disabled:bg-slate-100 disabled:text-slate-400 ${
                       dupError
                         ? 'border-rose-400 focus:ring-rose-500'
                         : 'border-slate-200 focus:ring-blue-500'
@@ -1410,7 +1883,11 @@ export function DropdownManagerButton({
                   />
                   <button
                     type="submit"
-                    disabled={saving || !newVal.trim()}
+                    disabled={
+                      saving ||
+                      !newVal.trim() ||
+                      (hasParentLink && !resolvedParentVal)
+                    }
                     className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -1432,27 +1909,37 @@ export function DropdownManagerButton({
                   </p>
                 ) : (
                   <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-lg">
-                    {customItems.map((item) => (
-                      <div
-                        key={item.id}
-                        className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <div>
-                          <span className="font-semibold text-slate-800">{item.value}</span>
-                          <span className="text-[10px] text-slate-400 ml-2">
-                            by {item.createdByEmail}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => void removeDropdownOption(item.id)}
-                          className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded"
-                          title="Delete custom option"
+                    {customItems.map((item) => {
+                      const parentBadge = hasParentLink
+                        ? resolveItemParentBadge(item.fieldKey)
+                        : null;
+                      return (
+                        <div
+                          key={item.id}
+                          className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
+                          <div className="min-w-0 flex items-center gap-2 flex-wrap">
+                            <span className="font-semibold text-slate-800">{item.value}</span>
+                            {parentBadge && (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-semibold">
+                                {parentBadge}
+                              </span>
+                            )}
+                            <span className="text-[10px] text-slate-400">
+                              by {item.createdByEmail}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void removeDropdownOption(item.id)}
+                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded shrink-0"
+                            title="Delete custom option"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

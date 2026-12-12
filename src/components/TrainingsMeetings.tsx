@@ -12,12 +12,14 @@ import {
 } from '../types';
 import { generateId } from '../utils';
 import {
-  generateUniqueSixDigitMeetingId,
+  generateUniqueMeetingId,
   getDisplayMeetingId,
   getMeetingParticipants,
   getMeetingParticipantSummary,
+  isValidMeetingId,
 } from '../lib/trainingMeetingUtils';
 import { sameGeo } from '../lib/geoHierarchy';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
   DatePeriodPicker,
   DropdownManagerButton,
@@ -75,15 +77,18 @@ interface TrainingsMeetingsProps {
 const MEETINGS_PER_PAGE = 15;
 
 const DEFAULT_TRAINING_THEMES = [
-  'General Capacity Building',
+  'Capacity Building',
   'Organic & Natural Farming',
   'Climate Resilient Agriculture',
   'Water Budgeting & Conservation',
   'Nutrition & Health Awareness',
   'Governance & Institution Building',
+  'General Meetings & Trainings',
 ];
 
 const DEFAULT_TRAINING_ACTIVITIES = [
+  'VDC – Village Development Committee Meeting',
+  'FFS - Farmer Field School',
   'Village Level Training',
   'Vermicomposting Training',
   'NPM / Bio-input Preparation Workshop',
@@ -92,9 +97,49 @@ const DEFAULT_TRAINING_ACTIVITIES = [
   'Farmer Group Review Meeting',
 ];
 
+const THEME_TRAINING_ACTIVITIES: Record<string, string[]> = {
+  'Capacity Building': [
+    'VDC – Village Development Committee Meeting',
+    'Village Level Training',
+  ],
+  'Organic & Natural Farming': [
+    'Vermicomposting Training',
+    'NPM / Bio-input Preparation Workshop',
+  ],
+  'Climate Resilient Agriculture': [
+    'FFS - Farmer Field School',
+    'Farmer Group Review Meeting',
+  ],
+  'Water Budgeting & Conservation': [
+    'Water Budgeting Meeting',
+  ],
+  'Nutrition & Health Awareness': [],
+  'Governance & Institution Building': [],
+  'General Meetings & Trainings': [
+    'Exposure Visit Orientation',
+  ],
+};
+
+const ACTIVITY_TO_THEME: Record<string, string> = {
+  'VDC – Village Development Committee Meeting': 'Capacity Building',
+  'Village Level Training': 'Capacity Building',
+  'Vermicomposting Training': 'Organic & Natural Farming',
+  'NPM / Bio-input Preparation Workshop': 'Organic & Natural Farming',
+  'FFS - Farmer Field School': 'Climate Resilient Agriculture',
+  'Farmer Group Review Meeting': 'Climate Resilient Agriculture',
+  'Water Budgeting Meeting': 'Water Budgeting & Conservation',
+  'Exposure Visit Orientation': 'General Meetings & Trainings',
+};
+
 const DROPDOWN_MANAGER_FIELDS = [
   { fieldKey: 'training_theme', label: 'Theme' },
-  { fieldKey: 'training_activity', label: 'Activity Name' },
+  {
+    fieldKey: 'training_activity',
+    label: 'Activity / Meeting Name',
+    parentFieldKey: 'training_theme',
+    parentLabel: 'Theme',
+    parentDefaultOptions: DEFAULT_TRAINING_THEMES,
+  },
 ];
 
 export default function TrainingsMeetings({
@@ -111,6 +156,7 @@ export default function TrainingsMeetings({
   onClearExternalEdit,
 }: TrainingsMeetingsProps) {
   const resolveGeoSelection = useGeoSelectionResolver();
+  const { dropdownOptions, getOptions } = usePortalConfig();
 
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -121,7 +167,7 @@ export default function TrainingsMeetings({
 
   // Meeting-level Form Fields
   const [meetingId, setMeetingId] = useState<string>(() =>
-    generateUniqueSixDigitMeetingId(trainings.map((t) => getDisplayMeetingId(t)))
+    generateUniqueMeetingId(trainings.map((t) => getDisplayMeetingId(t)))
   );
   const [cluster, setCluster] = useState('');
   const [gramPanchayat, setGramPanchayat] = useState('');
@@ -162,9 +208,43 @@ export default function TrainingsMeetings({
     [trainings]
   );
 
+  const { customActivitiesByTheme, customActivityToTheme } = useMemo(() => {
+    const allThemes = getOptions('training_theme', DEFAULT_TRAINING_THEMES);
+    const byTheme = new Map<string, string[]>();
+    const toTheme = new Map<string, string>();
+    const prefix = 'training_activity::';
+    for (const opt of dropdownOptions) {
+      if (!opt.fieldKey.startsWith(prefix)) continue;
+      const rawThemeKey = opt.fieldKey.slice(prefix.length).trim().toLowerCase();
+      if (!rawThemeKey) continue;
+      const displayTheme =
+        allThemes.find((t) => t.trim().toLowerCase() === rawThemeKey) ||
+        opt.fieldKey.slice(prefix.length).trim();
+      const existing = byTheme.get(rawThemeKey) || [];
+      if (!existing.some((v) => v.toLowerCase() === opt.value.trim().toLowerCase())) {
+        existing.push(opt.value);
+        byTheme.set(rawThemeKey, existing);
+      }
+      const actLow = opt.value.trim().toLowerCase();
+      if (actLow && !toTheme.has(actLow)) {
+        toTheme.set(actLow, displayTheme);
+      }
+    }
+    return { customActivitiesByTheme: byTheme, customActivityToTheme: toTheme };
+  }, [dropdownOptions, getOptions]);
+
+  const defaultActivityOptionsForTheme = useMemo(() => {
+    const cleanTheme = theme.trim().toLowerCase();
+    if (!cleanTheme) return DEFAULT_TRAINING_ACTIVITIES;
+    const matchedEntry = Object.entries(THEME_TRAINING_ACTIVITIES).find(
+      ([k]) => k.toLowerCase() === cleanTheme
+    );
+    return matchedEntry ? matchedEntry[1] : [];
+  }, [theme]);
+
   useEffect(() => {
     if (!isEditing && !meetingId) {
-      setMeetingId(generateUniqueSixDigitMeetingId(existingMeetingIds));
+      setMeetingId(generateUniqueMeetingId(existingMeetingIds));
     }
   }, [isEditing, meetingId, existingMeetingIds]);
 
@@ -434,7 +514,7 @@ export default function TrainingsMeetings({
     setEditId(null);
     setFormError(null);
     setProjectGeo(EMPTY_PROJECT_GEO);
-    setMeetingId(generateUniqueSixDigitMeetingId(existingMeetingIds));
+    setMeetingId(generateUniqueMeetingId(existingMeetingIds));
     setCluster('');
     setGramPanchayat('');
     setVillage('');
@@ -474,9 +554,9 @@ export default function TrainingsMeetings({
       return;
     }
 
-    const cleanMeetingId = /^\d{6}$/.test(meetingId.trim())
-      ? meetingId.trim()
-      : generateUniqueSixDigitMeetingId(existingMeetingIds);
+    const cleanMeetingId = isValidMeetingId(meetingId)
+      ? meetingId.trim().toUpperCase()
+      : generateUniqueMeetingId(existingMeetingIds);
 
     const derivedPeriod = deriveYearMonthFromDate(dateOfTrainingMeeting);
     const resolvedYear =
@@ -722,7 +802,7 @@ export default function TrainingsMeetings({
       const list = getMeetingParticipants(m);
       if (list.length === 0) {
         exportRows.push({
-          'Meeting Unique ID (6-Digit)': mId,
+          'Meeting Unique ID (Alphanumeric)': mId,
           Date: m.dateOfTrainingMeeting,
           Year: fy,
           Month: m.month || '',
@@ -745,7 +825,7 @@ export default function TrainingsMeetings({
       } else {
         list.forEach((p, idx) => {
           exportRows.push({
-            'Meeting Unique ID (6-Digit)': mId,
+            'Meeting Unique ID (Alphanumeric)': mId,
             Date: m.dateOfTrainingMeeting,
             Year: fy,
             Month: m.month || '',
@@ -792,10 +872,10 @@ export default function TrainingsMeetings({
               </div>
               <div>
                 <h2 className="text-xl font-bold text-slate-900">
-                  {isEditing ? 'Edit Meeting Form' : 'Training & Meeting Entry Form'}
+                  {isEditing ? 'Edit Meeting Form' : 'Trainings & Meetings Entry Form'}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Form 2: Record one meeting with multiple linked beneficiaries and a 6-digit Meeting ID.
+                  Form 2: Record one meeting with multiple linked beneficiaries and an alphanumeric Meeting ID.
                 </p>
               </div>
             </div>
@@ -817,15 +897,15 @@ export default function TrainingsMeetings({
             </div>
           )}
 
-          {/* 6-Digit Unique Meeting ID Bar */}
+          {/* Alphanumeric Unique Meeting ID Bar */}
           <div className="mb-5 p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-[11px] font-semibold text-indigo-900 flex items-center gap-1.5">
                 <Hash className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Meeting 6-Digit Unique ID</span>
+                <span>Meeting Unique ID (6-Char Alphanumeric)</span>
               </div>
               <p className="text-[11px] text-indigo-700/80 mt-0.5">
-                Auto-assigned unique 6-digit reference ID for this training/meeting form.
+                Auto-assigned unique alphanumeric reference ID for this training/meeting form.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -833,19 +913,19 @@ export default function TrainingsMeetings({
                 type="text"
                 value={meetingId}
                 readOnly
-                className="w-28 px-3 py-1.5 rounded-lg border border-indigo-300 bg-white text-center font-mono tabular-nums text-base font-bold tracking-widest text-indigo-900 focus:outline-none"
-                aria-label="6-Digit Unique Meeting ID"
+                className="w-28 px-3 py-1.5 rounded-lg border border-indigo-300 bg-white text-center font-mono tabular-nums text-base font-bold tracking-widest uppercase text-indigo-900 focus:outline-none"
+                aria-label="Alphanumeric Unique Meeting ID"
               />
               {!isEditing && (
                 <button
                   type="button"
                   onClick={() =>
                     setMeetingId(
-                      generateUniqueSixDigitMeetingId([...existingMeetingIds, meetingId])
+                      generateUniqueMeetingId([...existingMeetingIds, meetingId])
                     )
                   }
                   className="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white hover:bg-indigo-100 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
-                  title="Generate a new 6-digit Meeting ID"
+                  title="Generate a new alphanumeric Meeting ID"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>New ID</span>
@@ -879,7 +959,25 @@ export default function TrainingsMeetings({
                 fieldKey="training_theme"
                 label="Theme"
                 value={theme}
-                onChange={setTheme}
+                onChange={(nextTheme) => {
+                  setTheme(nextTheme);
+                  const cleanNextTheme = nextTheme.trim().toLowerCase();
+                  if (!cleanNextTheme) return;
+                  const matchedEntry = Object.entries(THEME_TRAINING_ACTIVITIES).find(
+                    ([k]) => k.toLowerCase() === cleanNextTheme
+                  );
+                  const builtInAllowed = matchedEntry ? matchedEntry[1] : [];
+                  const customAllowed = customActivitiesByTheme.get(cleanNextTheme) || [];
+                  const allowedActivities = [...builtInAllowed, ...customAllowed];
+                  const isCurrentAllowed = allowedActivities.some(
+                    (act) => act.toLowerCase() === activityName.trim().toLowerCase()
+                  );
+                  if (!isCurrentAllowed) {
+                    setActivityName(
+                      allowedActivities.length === 1 ? allowedActivities[0] : ''
+                    );
+                  }
+                }}
                 defaultOptions={DEFAULT_TRAINING_THEMES}
                 accentRingClass="focus:ring-indigo-500"
               />
@@ -888,11 +986,27 @@ export default function TrainingsMeetings({
                 fieldKey="training_activity"
                 label="Activity / Meeting Name"
                 value={activityName}
-                onChange={setActivityName}
-                defaultOptions={DEFAULT_TRAINING_ACTIVITIES}
+                onChange={(nextActivity) => {
+                  setActivityName(nextActivity);
+                  const cleanActLower = nextActivity.trim().toLowerCase();
+                  const linkedTheme =
+                    ACTIVITY_TO_THEME[nextActivity.trim()] ||
+                    customActivityToTheme.get(cleanActLower);
+                  if (linkedTheme) {
+                    setTheme(linkedTheme);
+                  }
+                }}
+                defaultOptions={defaultActivityOptionsForTheme}
                 required
                 placeholder="Select Training / Meeting"
                 accentRingClass="focus:ring-indigo-500"
+                parentLink={{
+                  parentFieldKey: 'training_theme',
+                  parentLabel: 'Theme',
+                  parentValue: theme,
+                  parentDefaultOptions: DEFAULT_TRAINING_THEMES,
+                  onParentChange: setTheme,
+                }}
               />
             </div>
 
@@ -1434,7 +1548,7 @@ export default function TrainingsMeetings({
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <input
                 type="text"
-                placeholder="Search by 6-digit Meeting ID, Beneficiary Unique ID, participant name, village, theme, activity or agenda..."
+                placeholder="Search by Alphanumeric Meeting ID, Beneficiary Unique ID, participant name, village, theme, activity or agenda..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-9 pr-9 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
@@ -1962,7 +2076,7 @@ export default function TrainingsMeetings({
             <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <div className="text-xs font-mono tabular-nums font-bold text-indigo-700">
-                  Meeting 6-Digit ID #{getDisplayMeetingId(viewingRecord)} ·{' '}
+                  Meeting ID #{getDisplayMeetingId(viewingRecord)} ·{' '}
                   {formatYearFY(viewingRecord.year, viewingRecord.dateOfTrainingMeeting) || '—'} ·{' '}
                   {viewingRecord.dateOfTrainingMeeting}
                 </div>
