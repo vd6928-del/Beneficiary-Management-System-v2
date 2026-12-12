@@ -367,23 +367,6 @@ const numberToPlainString = (val: number): string => {
   return /[eE]/.test(raw) ? expandExponentialString(raw) : raw;
 };
 
-// Detect numeric values that spreadsheets (Excel / Calc / Sheets) would alter:
-// - 10+ digits (prevents 1.23456E+15 scientific notation and 15-digit rounding)
-// - Leading zeros (e.g. "0123", "0045", "00.5", "000")
-// - Trailing zeros after a decimal point (e.g. "12.50", "1.00", "0.50")
-// - Explicit leading "+" sign (e.g. "+919876543210")
-const shouldProtectNumericForCsv = (trimmed: string): boolean => {
-  if (!/^[+-]?\d+(?:\.\d+)?$/.test(trimmed)) return false;
-  const unsigned = trimmed.replace(/^[+-]/, '');
-  const digitsOnly = unsigned.replace('.', '');
-  return (
-    digitsOnly.length >= 10 ||
-    /^0\d/.test(unsigned) ||
-    /\.\d*0$/.test(unsigned) ||
-    trimmed.startsWith('+')
-  );
-};
-
 const escapeCsvCell = (val: unknown): string => {
   if (val === undefined || val === null) return '""';
   let strVal: string;
@@ -395,13 +378,6 @@ const escapeCsvCell = (val: unknown): string => {
     strVal = JSON.stringify(val);
   } else {
     strVal = String(val);
-  }
-
-  const trimmed = strVal.trim();
-  if (shouldProtectNumericForCsv(trimmed)) {
-    // Excel / Calc / Sheets evaluate ="..." as exact literal text without E+ notation or zero stripping
-    const formulaText = `="${trimmed}"`;
-    return `"${formulaText.replace(/"/g, '""')}"`;
   }
 
   return `"${strVal.replace(/"/g, '""')}"`;

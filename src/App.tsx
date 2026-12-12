@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Beneficiary,
   Form1CRAActivity,
@@ -126,7 +126,6 @@ import {
   MapPinned,
   FolderKanban,
   FilePlus2,
-  ChevronDown,
   ChevronRight,
   ClipboardList,
   Plus,
@@ -299,11 +298,22 @@ export default function App() {
   const [ownAdminMobileNo, setOwnAdminMobileNo] = useState('');
   const [ownAdminStateName, setOwnAdminStateName] = useState('');
 
-  // Sidebar Navigation Dropdown States
-  const [beneficiaryMasterDropdownOpen, setBeneficiaryMasterDropdownOpen] = useState<boolean>(false);
-  const [coreSystemsDropdownOpen, setCoreSystemsDropdownOpen] = useState<boolean>(false);
-  const [predefinedDropdownOpen, setPredefinedDropdownOpen] = useState<boolean>(false);
-  const [tempFormsDropdownOpen, setTempFormsDropdownOpen] = useState<boolean>(false);
+  // Sidebar Navigation Right-Side Flyout State
+  type SidebarFlyoutKey = 'baseline' | 'core' | 'predefined' | 'temporary';
+  const [activeSidebarFlyout, setActiveSidebarFlyout] = useState<SidebarFlyoutKey | null>(null);
+  const [sidebarFlyoutPos, setSidebarFlyoutPos] = useState<{ top: number; left: number }>({
+    top: 80,
+    left: 262,
+  });
+  const sidebarAsideRef = useRef<HTMLElement | null>(null);
+  const sidebarNavRef = useRef<HTMLElement | null>(null);
+  const sidebarFlyoutRef = useRef<HTMLDivElement | null>(null);
+  const sidebarCategoryTriggerRefs = useRef<Record<SidebarFlyoutKey, HTMLButtonElement | null>>({
+    baseline: null,
+    core: null,
+    predefined: null,
+    temporary: null,
+  });
   const [sidebarTempForms, setSidebarTempForms] = useState<CustomForm[]>([]);
   const [selectedTempFormId, setSelectedTempFormId] = useState<string | null>(null);
   const [tempFormInitialMode, setTempFormInitialMode] = useState<
@@ -948,26 +958,8 @@ export default function App() {
         );
         return;
       }
-      if (tabId === 'directory' || tabId === 'landRecords') {
-        setBeneficiaryMasterDropdownOpen(true);
-      }
-      const predefinedIds: ActiveTab[] = [
-        'cra',
-        'trainings',
-        'nutrition',
-        'convergence',
-        'sprinkler',
-        'cropDemo',
-        'waterBudget',
-        'netPlan',
-        'rainfall',
-        'dugwell',
-        'cropCutting',
-      ];
-      if (predefinedIds.includes(tabId as ActiveTab)) {
-        setPredefinedDropdownOpen(true);
-      }
       setActiveTab(tabId as ActiveTab);
+      setActiveSidebarFlyout(null);
     },
     [profile, showNotice]
   );
@@ -1695,6 +1687,69 @@ export default function App() {
     }
   };
 
+  const updateSidebarFlyoutPosition = useCallback(() => {
+    if (!activeSidebarFlyout) return;
+    const triggerEl = sidebarCategoryTriggerRefs.current[activeSidebarFlyout];
+    const asideEl = sidebarAsideRef.current;
+    if (!triggerEl || !asideEl) return;
+
+    const triggerRect = triggerEl.getBoundingClientRect();
+    const asideRect = asideEl.getBoundingClientRect();
+    const flyoutWidth = sidebarFlyoutRef.current?.offsetWidth || 288;
+    const flyoutHeight = sidebarFlyoutRef.current?.offsetHeight || 280;
+
+    const left = Math.min(
+      asideRect.right + 6,
+      Math.max(8, window.innerWidth - flyoutWidth - 12)
+    );
+    const maxTop = Math.max(12, window.innerHeight - flyoutHeight - 12);
+    const top = Math.max(12, Math.min(triggerRect.top, maxTop));
+    setSidebarFlyoutPos({ top: Math.round(top), left: Math.round(left) });
+  }, [activeSidebarFlyout]);
+
+  useLayoutEffect(() => {
+    updateSidebarFlyoutPosition();
+  }, [updateSidebarFlyoutPosition, activeScopedTempForms.length]);
+
+  useEffect(() => {
+    if (!activeSidebarFlyout) return;
+    const handleResize = () => updateSidebarFlyoutPosition();
+    const handleMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (sidebarFlyoutRef.current?.contains(target)) return;
+      const triggers = Object.values(
+        sidebarCategoryTriggerRefs.current
+      ) as Array<HTMLButtonElement | null>;
+      const clickedTrigger = triggers.some((el) => el?.contains(target));
+      if (clickedTrigger) return;
+      setActiveSidebarFlyout(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveSidebarFlyout(null);
+    };
+    window.addEventListener('resize', handleResize);
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeSidebarFlyout, updateSidebarFlyoutPosition]);
+
+  const selectTabFromFlyout = (tabId: ActiveTab) => {
+    setActiveTab(tabId);
+    setActiveSidebarFlyout(null);
+  };
+
+  const selectTempFormFromFlyout = (
+    mode: 'list' | 'archived' | 'design' | 'fill' | 'import',
+    formId: string | null = null
+  ) => {
+    openTempFormsSection(mode, formId);
+    setActiveSidebarFlyout(null);
+  };
+
   // Authentication Gates
   if (authLoading) {
     return (
@@ -1887,7 +1942,7 @@ export default function App() {
     2 +
     (canOpenLocationDirectory ? 1 : 0) +
     (permissions.canManageProjects ? 1 : 0) +
-    (permissions.canViewUsers ? 1 : 0);
+    (permissions.canViewUsers ? 2 : 0);
 
   const villageScopeLabel =
     profile.role === 'field_worker' && profile.assignedVillages.length > 0
@@ -1915,7 +1970,6 @@ export default function App() {
         onSelectTab={(tabId) => handleOpenFormTab(tabId)}
         onOpenTempForm={(formId) => openTempFormsSection('fill', formId)}
         onDesignNewTempForm={() => {
-          setTempFormsDropdownOpen(true);
           openTempFormsSection('design', null);
         }}
       />
@@ -1923,7 +1977,10 @@ export default function App() {
       {/* Workspace Body: Sidebar + Main Content */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
       {/* Sidebar Navigation */}
-      <aside className="w-64 bg-[#99B1FF] text-slate-900 flex flex-col shrink-0 h-full border-r border-[#7894F2]">
+      <aside
+        ref={sidebarAsideRef}
+        className="w-64 bg-[#99B1FF] text-slate-900 flex flex-col shrink-0 h-full border-r border-[#7894F2]"
+      >
         <div className="p-5 border-b border-[#7894F2]">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-blue-600 border border-blue-700 flex items-center justify-center text-white font-bold shadow-xs">
@@ -2063,440 +2120,220 @@ export default function App() {
         </div>
 
         {/* Navigation list */}
-        <nav className="flex-1 py-4 overflow-y-auto space-y-3">
-          {/* TOP STANDALONE MODULE: User Directory (Above Core Systems) */}
-          {permissions.canViewUsers && (
+        <nav
+          ref={sidebarNavRef}
+          onScroll={updateSidebarFlyoutPosition}
+          className="flex-1 py-4 overflow-y-auto space-y-3"
+        >
+          {/* CATEGORY 1: Baseline & Household Data (Forms open on right side) */}
+          {(canOpenDirectory || canOpenLandRecords) && (
             <div className="px-3">
               <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
                 <button
+                  ref={(el) => {
+                    sidebarCategoryTriggerRefs.current.baseline = el;
+                  }}
                   type="button"
-                  onClick={() => setActiveTab('userDirectory')}
+                  onClick={() =>
+                    setActiveSidebarFlyout((prev) => (prev === 'baseline' ? null : 'baseline'))
+                  }
+                  aria-expanded={activeSidebarFlyout === 'baseline'}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
-                    activeTab === 'userDirectory'
+                    activeSidebarFlyout === 'baseline'
                       ? 'bg-blue-600 text-white'
-                      : 'text-slate-900 hover:bg-white/80'
+                      : activeTab === 'directory' || activeTab === 'landRecords'
+                        ? 'bg-blue-600/15 text-slate-950'
+                        : 'text-slate-900 hover:bg-white/80'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <Users
                       className={`w-4 h-4 shrink-0 ${
-                        activeTab === 'userDirectory' ? 'text-white' : 'text-blue-800'
+                        activeSidebarFlyout === 'baseline' ? 'text-white' : 'text-blue-800'
                       }`}
                     />
-                    <span className="text-xs font-bold truncate">User Directory</span>
-                  </span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* DROPDOWN: Baseline & Household Data (Above Core Systems) */}
-          {(canOpenDirectory || canOpenLandRecords) && (
-            <div className="px-3">
-              <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setBeneficiaryMasterDropdownOpen((prev) => !prev)}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
-                    activeTab === 'directory' || activeTab === 'landRecords'
-                      ? 'bg-blue-600/15 text-slate-950'
-                      : 'text-slate-900 hover:bg-white/80'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Users className="w-4 h-4 text-blue-800 shrink-0" />
                     <span className="text-xs font-bold truncate">Baseline &amp; Household Data</span>
                   </span>
                   <span className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-900/10 text-slate-800 font-semibold">
-                      {(canOpenDirectory ? 1 : 0) + (canOpenLandRecords ? 1 : 0)}
-                    </span>
-                    {beneficiaryMasterDropdownOpen ? (
-                      <ChevronDown className="w-3.5 h-3.5 text-slate-600" />
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-                    )}
-                  </span>
-                </button>
-
-                {beneficiaryMasterDropdownOpen && (
-                  <div className="border-t border-[#7894F2] py-1.5 space-y-0.5 bg-[#DCE4FF]">
-                    {canOpenDirectory && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('directory')}
-                        className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
-                          activeTab === 'directory'
-                            ? 'bg-blue-600 text-white'
-                            : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
-                        }`}
-                      >
-                        <Users className="w-3.5 h-3.5 shrink-0" />
-                        <span className="text-[11px] font-medium truncate">
-                          Beneficiary Register
-                        </span>
-                      </button>
-                    )}
-                    {canOpenLandRecords && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('landRecords')}
-                        className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
-                          activeTab === 'landRecords'
-                            ? 'bg-blue-600 text-white'
-                            : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
-                        }`}
-                      >
-                        <Layers className="w-3.5 h-3.5 shrink-0" />
-                        <span className="text-[11px] font-medium truncate">
-                          Land Records Detail
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* DROPDOWN 0: Core Systems */}
-          <div className="px-3">
-            <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setCoreSystemsDropdownOpen((prev) => !prev)}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
-                  ([
-                    'dashboard',
-                    'locationDirectory',
-                    'allRecords',
-                    'projects',
-                    'security',
-                  ] as ActiveTab[]).includes(activeTab)
-                    ? 'bg-blue-600/15 text-slate-950'
-                    : 'text-slate-900 hover:bg-white/80'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <LayoutDashboard className="w-4 h-4 text-blue-800 shrink-0" />
-                  <span className="text-xs font-bold truncate">Core Systems</span>
-                </span>
-                <span className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-900/10 text-slate-800 font-semibold">
-                    {coreSystemCount}
-                  </span>
-                  {coreSystemsDropdownOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-600" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-                  )}
-                </span>
-              </button>
-
-              {coreSystemsDropdownOpen && (
-                <div className="border-t border-[#7894F2] py-1.5 space-y-0.5 bg-[#DCE4FF]">
-                  {tabs.slice(0, 1).map((tab) => {
-                    const Icon = tab.icon;
-                    const isActive = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        onClick={() => setActiveTab(tab.id)}
-                        className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
-                          isActive
-                            ? 'bg-blue-600 text-white'
-                            : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5 shrink-0" />
-                        <span className="text-[11px] font-medium truncate">{tab.label}</span>
-                      </button>
-                    );
-                  })}
-
-                  {canOpenLocationDirectory && (
-                    <button
-                      onClick={() => setActiveTab('locationDirectory')}
-                      className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
-                        activeTab === 'locationDirectory'
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
-                      }`}
-                    >
-                      <MapPinned className="w-3.5 h-3.5 shrink-0" />
-                      <span className="text-[11px] font-medium truncate">Location Directory</span>
-                    </button>
-                  )}
-
-                  <button
-                    onClick={() => setActiveTab('allRecords')}
-                    className={`w-full flex items-center justify-between gap-2 px-4 py-2 text-left transition-colors ${
-                      activeTab === 'allRecords'
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <Table2 className="w-3.5 h-3.5 shrink-0" />
-                      <span className="text-[11px] font-medium truncate">All Form Records</span>
-                    </span>
                     <span
-                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${
-                        activeTab === 'allRecords'
+                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                        activeSidebarFlyout === 'baseline'
                           ? 'bg-blue-700 text-white'
                           : 'bg-blue-900/10 text-slate-800'
                       }`}
                     >
-                      {analytics.totals.totalFormEntries}
+                      {(canOpenDirectory ? 1 : 0) + (canOpenLandRecords ? 1 : 0)}
                     </span>
-                  </button>
-
-                  {permissions.canManageProjects && (
-                    <button
-                      onClick={() => setActiveTab('projects')}
-                      className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
-                        activeTab === 'projects'
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
+                    <ChevronRight
+                      className={`w-3.5 h-3.5 transition-transform ${
+                        activeSidebarFlyout === 'baseline'
+                          ? 'text-white translate-x-0.5'
+                          : 'text-slate-600'
                       }`}
-                    >
-                      <FolderKanban className="w-3.5 h-3.5 shrink-0" />
-                      <span className="text-[11px] font-medium truncate">
-                        Organizations &amp; Projects
-                      </span>
-                    </button>
-                  )}
-
-                  {permissions.canViewUsers && (
-                    <button
-                      onClick={() => setActiveTab('security')}
-                      className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
-                        activeTab === 'security'
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
-                      }`}
-                    >
-                      <Shield className="w-3.5 h-3.5 shrink-0" />
-                      <span className="text-[11px] font-medium truncate">
-                        {profile.role === 'project_manager'
-                          ? 'Team & Field Workers'
-                          : profile.role === 'team_member'
-                            ? 'Team Directory & Audit Logs'
-                            : profile.role === 'state_incharge'
-                              ? 'Team & Role Access'
-                              : 'Security & Team Access'}
-                      </span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* DROPDOWN 1: Pre-defined Data Entry Forms */}
-          {visiblePredefinedTabs.length > 0 && (
-            <div className="px-3">
-              <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setPredefinedDropdownOpen((prev) => !prev)}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
-                    visiblePredefinedTabs.some(({ tab }) => tab.id === activeTab)
-                      ? 'bg-blue-600/15 text-slate-950'
-                      : 'text-slate-900 hover:bg-white/80'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <ClipboardList className="w-4 h-4 text-blue-800 shrink-0" />
-                    <span className="text-xs font-bold truncate">Pre-defined Forms</span>
-                  </span>
-                  <span className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-900/10 text-slate-800 font-semibold">
-                      {visiblePredefinedTabs.length}
-                    </span>
-                    {predefinedDropdownOpen ? (
-                      <ChevronDown className="w-3.5 h-3.5 text-slate-600" />
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-                    )}
+                    />
                   </span>
                 </button>
-
-                {predefinedDropdownOpen && (
-                  <div className="border-t border-[#7894F2] py-1.5 space-y-0.5 bg-[#DCE4FF]">
-                    {visiblePredefinedTabs.map(({ tab, formNumber }) => {
-                      const Icon = tab.icon;
-                      const isActive = activeTab === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          onClick={() => setActiveTab(tab.id)}
-                          className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
-                            isActive
-                              ? 'bg-blue-600 text-white'
-                              : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
-                          }`}
-                        >
-                          <Icon className="w-3.5 h-3.5 shrink-0" />
-                          <span className="text-[11px] font-medium truncate">
-                            Form {formNumber}: {tab.label}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             </div>
           )}
 
-          {/* DROPDOWN 2: Temporary Data Collection Forms */}
-          {canOpenTempForms && (
+          {/* CATEGORY 2: Core Systems (Forms open on right side) */}
           <div className="px-3">
             <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
               <button
+                ref={(el) => {
+                  sidebarCategoryTriggerRefs.current.core = el;
+                }}
                 type="button"
-                onClick={() => setTempFormsDropdownOpen((prev) => !prev)}
+                onClick={() => setActiveSidebarFlyout((prev) => (prev === 'core' ? null : 'core'))}
+                aria-expanded={activeSidebarFlyout === 'core'}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
-                  activeTab === 'tempForms'
-                    ? 'bg-blue-600/15 text-slate-950'
-                    : 'text-slate-900 hover:bg-white/80'
+                  activeSidebarFlyout === 'core'
+                    ? 'bg-blue-600 text-white'
+                    : ([
+                        'dashboard',
+                        'locationDirectory',
+                        'allRecords',
+                        'projects',
+                        'userDirectory',
+                        'security',
+                      ] as ActiveTab[]).includes(activeTab)
+                      ? 'bg-blue-600/15 text-slate-950'
+                      : 'text-slate-900 hover:bg-white/80'
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <FilePlus2 className="w-4 h-4 text-blue-800 shrink-0" />
-                  <span className="text-xs font-bold truncate">Temporary Forms</span>
+                  <LayoutDashboard
+                    className={`w-4 h-4 shrink-0 ${
+                      activeSidebarFlyout === 'core' ? 'text-white' : 'text-blue-800'
+                    }`}
+                  />
+                  <span className="text-xs font-bold truncate">Core Systems</span>
                 </span>
                 <span className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-900/10 text-slate-800 font-semibold">
-                    {activeScopedTempForms.length}
-                  </span>
-                  {tempFormsDropdownOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-600" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-                  )}
-                </span>
-              </button>
-
-              {tempFormsDropdownOpen && (
-                <div className="border-t border-[#7894F2] py-1.5 space-y-0.5 bg-[#DCE4FF]">
-                  <button
-                    onClick={() => openTempFormsSection('list', null)}
-                    className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
-                      activeTab === 'tempForms' && tempFormInitialMode === 'list'
-                        ? 'bg-indigo-600 text-white'
-                        : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
+                  <span
+                    className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                      activeSidebarFlyout === 'core'
+                        ? 'bg-blue-700 text-white'
+                        : 'bg-blue-900/10 text-slate-800'
                     }`}
                   >
-                    <FileText className="w-3.5 h-3.5 shrink-0" />
-                    <span className="text-[11px] font-semibold">All Temporary Forms</span>
-                  </button>
-
-                  {(profile.role === 'admin' ||
-                    profile.role === 'project_manager' ||
-                    profile.role === 'state_incharge') && (
-                    <button
-                      onClick={() => openTempFormsSection('archived', null)}
-                      className={`w-full flex items-center justify-between gap-2 px-4 py-2 text-left transition-colors ${
-                        activeTab === 'tempForms' && tempFormInitialMode === 'archived'
-                          ? 'bg-amber-600 text-white'
-                          : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <Archive className="w-3.5 h-3.5 shrink-0" />
-                        <span className="text-[11px] font-semibold truncate">Archived Forms</span>
-                      </span>
-                      <span
-                        className={`text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0 ${
-                          activeTab === 'tempForms' && tempFormInitialMode === 'archived'
-                            ? 'bg-amber-700 text-white'
-                            : 'bg-blue-900/10 text-slate-800'
-                        }`}
-                      >
-                        {archivedScopedTempFormsCount}
-                      </span>
-                    </button>
-                  )}
-
-                  {permissions.canDesignTempForms && (
-                    <button
-                      onClick={() => openTempFormsSection('design', null)}
-                      className={`w-full flex items-center gap-2.5 px-4 py-2 text-left transition-colors ${
-                        activeTab === 'tempForms' && tempFormInitialMode === 'design'
-                          ? 'bg-indigo-600 text-white'
-                          : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
-                      }`}
-                    >
-                      <Plus className="w-3.5 h-3.5 shrink-0" />
-                      <span className="text-[11px] font-semibold">Design New Temp Form</span>
-                    </button>
-                  )}
-
-                  {isAppOwner && (
-                    <button
-                      onClick={() => openTempFormsSection('import', null)}
-                      className={`w-full flex items-center justify-between gap-2 px-4 py-2 text-left transition-colors ${
-                        activeTab === 'tempForms' && tempFormInitialMode === 'import'
-                          ? 'bg-emerald-600 text-white'
-                          : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
-                      }`}
-                      title="Owner Only: Upload .xlsx or .csv file to design a form"
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
-                        <span className="text-[11px] font-semibold truncate">
-                          Upload Excel / CSV
-                        </span>
-                      </span>
-                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-900/10 text-slate-800 border border-[#7894F2] shrink-0">
-                        Owner
-                      </span>
-                    </button>
-                  )}
-
-                  {activeScopedTempForms.length === 0 ? (
-                    <div className="px-4 py-2 text-[10px] text-slate-600 italic">
-                      {selectedHeaderProjectId
-                        ? 'No active temporary forms for this project'
-                        : 'No active temporary forms yet'}
-                    </div>
-                  ) : (
-                    <div className="pt-1 mt-1 border-t border-[#7894F2] max-h-48 overflow-y-auto space-y-0.5">
-                      {activeScopedTempForms.map((tf) => {
-                        const isSelected =
-                          activeTab === 'tempForms' &&
-                          tempFormInitialMode === 'fill' &&
-                          selectedTempFormId === tf.id;
-                        return (
-                          <button
-                            key={tf.id}
-                            onClick={() => openTempFormsSection('fill', tf.id)}
-                            className={`w-full flex items-center justify-between gap-2 px-4 py-2 text-left transition-colors ${
-                              isSelected
-                                ? 'bg-indigo-600 text-white'
-                                : 'text-slate-800 hover:bg-[#99B1FF]/70 hover:text-slate-950'
-                            }`}
-                            title={tf.title}
-                          >
-                            <span className="text-[11px] font-medium truncate">
-                              {tf.title}
-                            </span>
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                tf.isActive ? 'bg-emerald-500' : 'bg-slate-400'
-                              }`}
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
+                    {coreSystemCount}
+                  </span>
+                  <ChevronRight
+                    className={`w-3.5 h-3.5 transition-transform ${
+                      activeSidebarFlyout === 'core'
+                        ? 'text-white translate-x-0.5'
+                        : 'text-slate-600'
+                    }`}
+                  />
+                </span>
+              </button>
             </div>
           </div>
+
+          {/* CATEGORY 3: Pre-defined Forms (Forms open on right side) */}
+          {visiblePredefinedTabs.length > 0 && (
+            <div className="px-3">
+              <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
+                <button
+                  ref={(el) => {
+                    sidebarCategoryTriggerRefs.current.predefined = el;
+                  }}
+                  type="button"
+                  onClick={() =>
+                    setActiveSidebarFlyout((prev) => (prev === 'predefined' ? null : 'predefined'))
+                  }
+                  aria-expanded={activeSidebarFlyout === 'predefined'}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                    activeSidebarFlyout === 'predefined'
+                      ? 'bg-blue-600 text-white'
+                      : visiblePredefinedTabs.some(({ tab }) => tab.id === activeTab)
+                        ? 'bg-blue-600/15 text-slate-950'
+                        : 'text-slate-900 hover:bg-white/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <ClipboardList
+                      className={`w-4 h-4 shrink-0 ${
+                        activeSidebarFlyout === 'predefined' ? 'text-white' : 'text-blue-800'
+                      }`}
+                    />
+                    <span className="text-xs font-bold truncate">Pre-defined Forms</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                        activeSidebarFlyout === 'predefined'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-blue-900/10 text-slate-800'
+                      }`}
+                    >
+                      {visiblePredefinedTabs.length}
+                    </span>
+                    <ChevronRight
+                      className={`w-3.5 h-3.5 transition-transform ${
+                        activeSidebarFlyout === 'predefined'
+                          ? 'text-white translate-x-0.5'
+                          : 'text-slate-600'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* CATEGORY 4: Temporary Forms (Forms open on right side) */}
+          {canOpenTempForms && (
+            <div className="px-3">
+              <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
+                <button
+                  ref={(el) => {
+                    sidebarCategoryTriggerRefs.current.temporary = el;
+                  }}
+                  type="button"
+                  onClick={() =>
+                    setActiveSidebarFlyout((prev) => (prev === 'temporary' ? null : 'temporary'))
+                  }
+                  aria-expanded={activeSidebarFlyout === 'temporary'}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                    activeSidebarFlyout === 'temporary'
+                      ? 'bg-blue-600 text-white'
+                      : activeTab === 'tempForms'
+                        ? 'bg-blue-600/15 text-slate-950'
+                        : 'text-slate-900 hover:bg-white/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <FilePlus2
+                      className={`w-4 h-4 shrink-0 ${
+                        activeSidebarFlyout === 'temporary' ? 'text-white' : 'text-blue-800'
+                      }`}
+                    />
+                    <span className="text-xs font-bold truncate">Temporary Forms</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                        activeSidebarFlyout === 'temporary'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-blue-900/10 text-slate-800'
+                      }`}
+                    >
+                      {activeScopedTempForms.length}
+                    </span>
+                    <ChevronRight
+                      className={`w-3.5 h-3.5 transition-transform ${
+                        activeSidebarFlyout === 'temporary'
+                          ? 'text-white translate-x-0.5'
+                          : 'text-slate-600'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+            </div>
           )}
         </nav>
 
@@ -2511,6 +2348,344 @@ export default function App() {
           </button>
         </div>
       </aside>
+
+      {/* Right-Side Flyout Panel for Clicked Left Sidebar Category */}
+      {activeSidebarFlyout && (
+        <div
+          ref={sidebarFlyoutRef}
+          style={{ top: `${sidebarFlyoutPos.top}px`, left: `${sidebarFlyoutPos.left}px` }}
+          className="fixed z-50 w-72 max-w-[calc(100vw-16px)] bg-white text-slate-900 rounded-xl border border-[#7894F2] shadow-2xl overflow-hidden flex flex-col max-h-[calc(100vh-24px)]"
+        >
+          <div className="px-4 py-2.5 bg-[#C6D9FC] border-b border-[#7894F2]/70 flex items-center justify-between gap-2 shrink-0">
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-slate-900 truncate">
+                {activeSidebarFlyout === 'baseline' && 'Baseline & Household Data'}
+                {activeSidebarFlyout === 'core' && 'Core Systems'}
+                {activeSidebarFlyout === 'predefined' && 'Pre-defined Forms'}
+                {activeSidebarFlyout === 'temporary' && 'Temporary Forms'}
+              </div>
+              <div className="text-[11px] text-slate-700">
+                {activeSidebarFlyout === 'baseline' &&
+                  `${(canOpenDirectory ? 1 : 0) + (canOpenLandRecords ? 1 : 0)} forms available`}
+                {activeSidebarFlyout === 'core' && `${coreSystemCount} modules available`}
+                {activeSidebarFlyout === 'predefined' &&
+                  `${visiblePredefinedTabs.length} forms available`}
+                {activeSidebarFlyout === 'temporary' &&
+                  `${activeScopedTempForms.length} active ${
+                    activeScopedTempForms.length === 1 ? 'form' : 'forms'
+                  }`}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveSidebarFlyout(null)}
+              className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white/60 transition"
+              aria-label="Close category menu"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="overflow-y-auto p-2 space-y-1 bg-white flex-1">
+            {activeSidebarFlyout === 'baseline' && (
+              <>
+                {canOpenDirectory && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('directory')}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'directory'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-xs font-medium truncate">Beneficiary Register</span>
+                  </button>
+                )}
+                {canOpenLandRecords && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('landRecords')}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'landRecords'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-xs font-medium truncate">Land Records Detail</span>
+                  </button>
+                )}
+              </>
+            )}
+
+            {activeSidebarFlyout === 'core' && (
+              <>
+                {tabs.slice(0, 1).map((tab) => {
+                  const Icon = tab.icon;
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => selectTabFromFlyout(tab.id)}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
+                        isActive
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-slate-800 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">{tab.label}</span>
+                    </button>
+                  );
+                })}
+
+                {canOpenLocationDirectory && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('locationDirectory')}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'locationDirectory'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <MapPinned className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-xs font-medium truncate">Location Directory</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => selectTabFromFlyout('allRecords')}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                    activeTab === 'allRecords'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-800 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Table2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-xs font-medium truncate">All Form Records</span>
+                  </span>
+                  <span
+                    className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                      activeTab === 'allRecords'
+                        ? 'bg-blue-700 text-white'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {analytics.totals.totalFormEntries}
+                  </span>
+                </button>
+
+                {permissions.canManageProjects && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('projects')}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'projects'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <FolderKanban className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-xs font-medium truncate">
+                      Organizations &amp; Projects
+                    </span>
+                  </button>
+                )}
+
+                {permissions.canViewUsers && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => selectTabFromFlyout('userDirectory')}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
+                        activeTab === 'userDirectory'
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-slate-800 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Users className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">User Directory</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => selectTabFromFlyout('security')}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
+                        activeTab === 'security'
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-slate-800 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Shield className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">
+                        {profile.role === 'project_manager'
+                          ? 'Team & Field Workers'
+                          : profile.role === 'team_member'
+                            ? 'Team Directory & Audit Logs'
+                            : profile.role === 'state_incharge'
+                              ? 'Team & Role Access'
+                              : 'Security & Team Access'}
+                      </span>
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+
+            {activeSidebarFlyout === 'predefined' &&
+              visiblePredefinedTabs.map(({ tab, formNumber }) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => selectTabFromFlyout(tab.id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
+                      isActive
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-xs font-medium truncate">
+                      Form {formNumber}: {tab.label}
+                    </span>
+                  </button>
+                );
+              })}
+
+            {activeSidebarFlyout === 'temporary' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => selectTempFormFromFlyout('list', null)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
+                    activeTab === 'tempForms' && tempFormInitialMode === 'list'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-slate-800 hover:bg-slate-100'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-xs font-semibold">All Temporary Forms</span>
+                </button>
+
+                {(profile.role === 'admin' ||
+                  profile.role === 'project_manager' ||
+                  profile.role === 'state_incharge') && (
+                  <button
+                    type="button"
+                    onClick={() => selectTempFormFromFlyout('archived', null)}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'tempForms' && tempFormInitialMode === 'archived'
+                        ? 'bg-amber-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Archive className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-semibold truncate">Archived Forms</span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'tempForms' && tempFormInitialMode === 'archived'
+                          ? 'bg-amber-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {archivedScopedTempFormsCount}
+                    </span>
+                  </button>
+                )}
+
+                {permissions.canDesignTempForms && (
+                  <button
+                    type="button"
+                    onClick={() => selectTempFormFromFlyout('design', null)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'tempForms' && tempFormInitialMode === 'design'
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-xs font-semibold">Design New Temp Form</span>
+                  </button>
+                )}
+
+                {isAppOwner && (
+                  <button
+                    type="button"
+                    onClick={() => selectTempFormFromFlyout('import', null)}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'tempForms' && tempFormInitialMode === 'import'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                    title="Owner Only: Upload .xlsx or .csv file to design a form"
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-semibold truncate">
+                        Upload Excel / CSV
+                      </span>
+                    </span>
+                    <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
+                      Owner
+                    </span>
+                  </button>
+                )}
+
+                {activeScopedTempForms.length === 0 ? (
+                  <div className="px-3 py-2.5 text-xs text-slate-500 italic border-t border-slate-100 mt-1">
+                    {selectedHeaderProjectId
+                      ? 'No active temporary forms for this project'
+                      : 'No active temporary forms yet'}
+                  </div>
+                ) : (
+                  <div className="pt-1.5 mt-1.5 border-t border-slate-200 space-y-1">
+                    {activeScopedTempForms.map((tf) => {
+                      const isSelected =
+                        activeTab === 'tempForms' &&
+                        tempFormInitialMode === 'fill' &&
+                        selectedTempFormId === tf.id;
+                      return (
+                        <button
+                          key={tf.id}
+                          type="button"
+                          onClick={() => selectTempFormFromFlyout('fill', tf.id)}
+                          className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                            isSelected
+                              ? 'bg-indigo-600 text-white shadow-xs'
+                              : 'text-slate-800 hover:bg-slate-100'
+                          }`}
+                          title={tf.title}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <FileText className="w-3.5 h-3.5 shrink-0" />
+                            <span className="text-xs font-medium truncate">{tf.title}</span>
+                          </span>
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              tf.isActive ? 'bg-emerald-500' : 'bg-slate-400'
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col h-full overflow-hidden">
@@ -3147,7 +3322,6 @@ export default function App() {
                 externalEditRecord={pendingEdit?.tab === 'dugwell' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
                 onOpenLocationDirectory={() => {
-                  setCoreSystemsDropdownOpen(true);
                   setActiveTab('locationDirectory');
                 }}
               />
@@ -3175,7 +3349,6 @@ export default function App() {
                 externalEditRecord={pendingEdit?.tab === 'cropCutting' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
                 onOpenLocationDirectory={() => {
-                  setCoreSystemsDropdownOpen(true);
                   setActiveTab('locationDirectory');
                 }}
               />
