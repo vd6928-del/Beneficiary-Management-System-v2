@@ -1582,27 +1582,29 @@ export default function TrainingsMeetings({
         <div
           className={`${
             hideEntryForm ? 'lg:col-span-12' : 'lg:col-span-7'
-          } bg-white rounded-2xl border border-slate-200 shadow-sm p-6 overflow-hidden space-y-5`}
+          } bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden`}
         >
           {/* Section Header + View Mode Switcher + Filter Toggle + Export */}
-          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-            <div>
-              <div className="flex items-center gap-2.5">
-                <Users className="w-5 h-5 text-indigo-600 shrink-0" />
+          <div className="bg-[#CDCEFD] px-6 py-4 border-b border-indigo-200/80 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white/85 flex items-center justify-center text-indigo-700 shadow-sm shrink-0">
+                <Users className="w-5 h-5" />
+              </div>
+              <div>
                 <h2 className="text-xl font-bold text-slate-900">
                   Trainings &amp; Meetings Register
                 </h2>
+                <p className="text-xs text-slate-700 mt-0.5 font-mono tabular-nums">
+                  {filteredMeetings.length} meeting(s) · {totalFilteredAttendees} total beneficiary
+                  attendance · Max {MEETINGS_PER_PAGE} meetings per page
+                </p>
               </div>
-              <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
-                {filteredMeetings.length} meeting(s) · {totalFilteredAttendees} total beneficiary
-                attendance · Max {MEETINGS_PER_PAGE} meetings per page
-              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               {/* Form View vs Tabular View Segmented Toggle */}
               <div
-                className="flex items-center gap-1 p-1 bg-[#5A84D4]/10 rounded-lg border border-[#5A84D4]/35"
+                className="flex items-center gap-1 p-1 bg-white/70 rounded-lg border border-[#5A84D4]/40"
                 role="tablist"
                 aria-label="Meetings view mode"
               >
@@ -1639,7 +1641,7 @@ export default function TrainingsMeetings({
                 className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap ${
                   showFilterPanel || activeFilterCount > 0
                     ? 'bg-[#5A84D4] border-[#4973C4] text-white shadow-sm hover:bg-[#4973C4]'
-                    : 'bg-[#5A84D4]/20 border-[#5A84D4]/50 text-[#2B509A] hover:bg-[#5A84D4]/30'
+                    : 'bg-white/80 border-[#5A84D4]/50 text-[#2B509A] hover:bg-white'
                 }`}
               >
                 <Filter className="w-3.5 h-3.5" />
@@ -1660,6 +1662,7 @@ export default function TrainingsMeetings({
             </div>
           </div>
 
+          <div className="p-6 space-y-5">
           {/* Search & Filtering View Panel */}
           <div className="space-y-3">
             <div className="relative">
@@ -1876,10 +1879,10 @@ export default function TrainingsMeetings({
                     className="rounded-xl border border-slate-200 bg-white overflow-hidden"
                   >
                     {/* Meeting Form Header */}
-                    <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                    <div className="px-4 py-3 bg-[#C6D9FC] border-b border-blue-300/70 flex flex-wrap items-center justify-between gap-3">
                       <div className="min-w-0 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                          <span className="font-mono tabular-nums font-bold text-indigo-800">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
+                          <span className="font-mono tabular-nums font-bold text-indigo-900">
                             Meeting ID #{mId}
                           </span>
                           <span aria-hidden="true">·</span>
@@ -1887,14 +1890,14 @@ export default function TrainingsMeetings({
                             {meeting.dateOfTrainingMeeting || '—'}
                           </span>
                           <span aria-hidden="true">·</span>
-                          <span className="font-semibold text-slate-700">{fy || '—'}</span>
+                          <span className="font-semibold text-slate-800">{fy || '—'}</span>
                           <span aria-hidden="true">·</span>
                           <span>{meeting.beneficiaryType}</span>
                         </div>
                         <h3 className="text-sm font-bold text-slate-900">
                           {meeting.activityName}
                           {meeting.theme ? (
-                            <span className="font-normal text-slate-500"> · {meeting.theme}</span>
+                            <span className="font-normal text-slate-700"> · {meeting.theme}</span>
                           ) : null}
                         </h3>
                       </div>
@@ -2197,6 +2200,7 @@ export default function TrainingsMeetings({
               </div>
             </div>
           )}
+          </div>
         </div>
       )}
 
@@ -2204,9 +2208,9 @@ export default function TrainingsMeetings({
       {viewingRecord && (
         <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1px] flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+            <div className="px-6 py-4 bg-[#C6D9FC] border-b border-blue-300/70 flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
-                <div className="text-xs font-mono tabular-nums font-bold text-indigo-700">
+                <div className="text-xs font-mono tabular-nums font-bold text-indigo-900">
                   Meeting ID #{getDisplayMeetingId(viewingRecord)} ·{' '}
                   {formatYearFY(viewingRecord.year, viewingRecord.dateOfTrainingMeeting) || '—'} ·{' '}
                   {viewingRecord.dateOfTrainingMeeting}
@@ -2232,7 +2236,7 @@ export default function TrainingsMeetings({
                 <button
                   type="button"
                   onClick={() => setViewingRecord(null)}
-                  className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 rounded-lg transition"
+                  className="p-2 text-slate-600 hover:text-slate-900 hover:bg-white/60 rounded-lg transition"
                   title="Close"
                 >
                   <X className="w-4 h-4" />
