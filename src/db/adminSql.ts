@@ -20,6 +20,7 @@ import {
   cropDemoRecords,
   dropdownOptions,
   dugwellLogs,
+  financeBeneficiaryAccounts,
   financeBudgets,
   financeExpenses,
   financeGrants,
@@ -592,6 +593,7 @@ export async function backfillLegacyTenantOwnershipSql(actor: BackendActor): Pro
     financeBudgets,
     financeExpenses,
     financeMasters,
+    financeBeneficiaryAccounts,
   ] as const;
 
   let updatedCount = 0;
@@ -621,7 +623,8 @@ export async function backfillLegacyTenantOwnershipSql(actor: BackendActor): Pro
         (tbl === financeGrants ||
           tbl === financeBudgets ||
           tbl === financeExpenses ||
-          tbl === financeMasters) &&
+          tbl === financeMasters ||
+          tbl === financeBeneficiaryAccounts) &&
         (code === '42P01' || code === '42703')
       ) {
         const healed = await ensureFinanceSchemaOnDemand();

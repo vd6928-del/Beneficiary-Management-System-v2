@@ -23,6 +23,7 @@ import {
   ProjectGeoSelection,
   useGeoSelectionResolver,
 } from './FormFieldControls';
+import ArithmeticCaptchaDeleteModal from './ArithmeticCaptchaDeleteModal';
 import {
   AlertTriangle,
   Building2,
@@ -168,24 +169,6 @@ function parseAmount(raw: string | number): number {
   return Number.isFinite(parsed) ? Math.max(0, Number(parsed.toFixed(2))) : 0;
 }
 
-function generateDeleteMathCaptcha(): { expression: string; answer: number } {
-  const ops = ['+', '-', '×'] as const;
-  const op = ops[Math.floor(Math.random() * ops.length)];
-  if (op === '+') {
-    const a = Math.floor(Math.random() * 14) + 5;
-    const b = Math.floor(Math.random() * 14) + 3;
-    return { expression: `${a} + ${b}`, answer: a + b };
-  }
-  if (op === '-') {
-    const a = Math.floor(Math.random() * 15) + 12;
-    const b = Math.floor(Math.random() * 10) + 2;
-    return { expression: `${a} - ${b}`, answer: a - b };
-  }
-  const a = Math.floor(Math.random() * 7) + 3;
-  const b = Math.floor(Math.random() * 6) + 2;
-  return { expression: `${a} × ${b}`, answer: a * b };
-}
-
 function nextAutoCode(prefix: string, fy: string, existingCount: number): string {
   const cleanFy = (fy || getCurrentFinancialYear()).replace(/[^0-9-]/g, '');
   const seq = String(existingCount + 1).padStart(3, '0');
@@ -239,11 +222,8 @@ export default function FinanceManagementModule({
     id: string;
     label: string;
     sublabel: string;
+    warningMessage?: string;
   } | null>(null);
-  const [deleteCaptcha, setDeleteCaptcha] = useState(() => generateDeleteMathCaptcha());
-  const [deleteAnswer, setDeleteAnswer] = useState('');
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   // =========================================================================
   // FORM STATES: GRANTS & FUND RECEIPTS
@@ -870,42 +850,30 @@ export default function FinanceManagementModule({
   // =========================================================================
   // DELETE CAPTCHA HANDLERS
   // =========================================================================
-  const openDeleteModal = (id: string, label: string, sublabel: string) => {
-    setDeleteTarget({ id, label, sublabel });
-    setDeleteCaptcha(generateDeleteMathCaptcha());
-    setDeleteAnswer('');
-    setDeleteError(null);
+  const openDeleteModal = (
+    id: string,
+    label: string,
+    sublabel: string,
+    warningMessage?: string
+  ) => {
+    setDeleteTarget({ id, label, sublabel, warningMessage });
   };
 
-  const confirmDelete = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const confirmDelete = async () => {
     if (!deleteTarget) return;
-    if (Number(deleteAnswer.trim()) !== deleteCaptcha.answer) {
-      setDeleteError('Incorrect answer. Please solve the arithmetic challenge to confirm deletion.');
-      setDeleteCaptcha(generateDeleteMathCaptcha());
-      setDeleteAnswer('');
-      return;
+    if (mode === 'grants') {
+      await onDeleteGrant(deleteTarget.id);
+    } else if (mode === 'budgets') {
+      await onDeleteBudget(deleteTarget.id);
+    } else {
+      await onDeleteExpense(deleteTarget.id);
     }
-    setDeleting(true);
-    try {
-      if (mode === 'grants') {
-        await onDeleteGrant(deleteTarget.id);
-      } else if (mode === 'budgets') {
-        await onDeleteBudget(deleteTarget.id);
-      } else {
-        await onDeleteExpense(deleteTarget.id);
-      }
-      if (editingId === deleteTarget.id) {
-        if (mode === 'grants') resetGrantForm();
-        else if (mode === 'budgets') resetBudgetForm();
-        else resetExpenseForm();
-      }
-      setDeleteTarget(null);
-    } catch (err: any) {
-      setDeleteError(err?.message || 'Unable to delete record right now.');
-    } finally {
-      setDeleting(false);
+    if (editingId === deleteTarget.id) {
+      if (mode === 'grants') resetGrantForm();
+      else if (mode === 'budgets') resetBudgetForm();
+      else resetExpenseForm();
     }
+    setDeleteTarget(null);
   };
 
   // =========================================================================
@@ -2671,13 +2639,31 @@ export default function FinanceManagementModule({
                               {canDelete && (
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  onClick={() => {
+                                    const linkedBudgetCount = budgets.filter(
+                                      (b) => b.linkedGrantId === g.id
+                                    ).length;
+                                    const linkedExpenseCount = expenses.filter(
+                                      (e) => e.linkedGrantId === g.id
+                                    ).length;
+                                    const parts: string[] = [];
+                                    if (linkedBudgetCount > 0) {
+                                      parts.push(`${linkedBudgetCount} budget line(s)`);
+                                    }
+                                    if (linkedExpenseCount > 0) {
+                                      parts.push(`${linkedExpenseCount} expense voucher(s)`);
+                                    }
+                                    const warning =
+                                      parts.length > 0
+                                        ? `Note: ${parts.join(' and ')} currently reference this grant.`
+                                        : undefined;
                                     openDeleteModal(
                                       g.id,
                                       `${g.grantCode} — ${g.grantTitle}`,
-                                      `Donor: ${g.donorName} | Sanctioned: ${formatINR(g.sanctionedAmount)}`
-                                    )
-                                  }
+                                      `Donor: ${g.donorName} | Sanctioned: ${formatINR(g.sanctionedAmount)}`,
+                                      warning
+                                    );
+                                  }}
                                   className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
                                   title="Delete Grant"
                                 >
@@ -2814,13 +2800,21 @@ export default function FinanceManagementModule({
                               {canDelete && (
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  onClick={() => {
+                                    const linkedExpenseCount = expenses.filter(
+                                      (e) => e.linkedBudgetId === b.id
+                                    ).length;
+                                    const warning =
+                                      linkedExpenseCount > 0
+                                        ? `Note: ${linkedExpenseCount} expense voucher(s) are currently linked to this budget line.`
+                                        : undefined;
                                     openDeleteModal(
                                       b.id,
                                       `${b.budgetCode} — ${b.budgetHead}`,
-                                      `FY ${b.financialYear} | Budget: ${formatINR(effective)}`
-                                    )
-                                  }
+                                      `FY ${b.financialYear} | Budget: ${formatINR(effective)}`,
+                                      warning
+                                    );
+                                  }}
                                   className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
                                   title="Delete Budget Line"
                                 >
@@ -3029,71 +3023,22 @@ export default function FinanceManagementModule({
       {/* =================================================================== */}
       {/* ARITHMETIC CAPTCHA DELETE MODAL                                     */}
       {/* =================================================================== */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
-            <div className="px-5 py-3.5 bg-rose-50 border-b border-rose-200 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-rose-800 font-bold text-sm">
-                <AlertTriangle className="w-4 h-4 text-rose-600" />
-                <span>Confirm Permanent Deletion</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="p-1 text-rose-700 hover:bg-rose-100 rounded"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={confirmDelete} className="p-5 space-y-4">
-              <div className="text-xs text-slate-700 space-y-1">
-                <p>You are about to permanently delete:</p>
-                <p className="font-bold text-slate-900">{deleteTarget.label}</p>
-                <p className="text-slate-500">{deleteTarget.sublabel}</p>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
-                <label className="block text-xs font-semibold text-slate-700">
-                  Solve to confirm:{' '}
-                  <span className="font-mono font-bold text-rose-700 text-sm">
-                    {deleteCaptcha.expression} = ?
-                  </span>
-                </label>
-                <input
-                  type="number"
-                  value={deleteAnswer}
-                  onChange={(e) => {
-                    setDeleteAnswer(e.target.value);
-                    setDeleteError(null);
-                  }}
-                  required
-                  autoFocus
-                  placeholder="Enter numeric answer"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-rose-500"
-                />
-                {deleteError && (
-                  <p className="text-[11px] font-semibold text-rose-600">{deleteError}</p>
-                )}
-              </div>
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(null)}
-                  className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={deleting}
-                  className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white rounded-lg text-xs font-bold"
-                >
-                  {deleting ? 'Deleting...' : 'Delete Permanently'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ArithmeticCaptchaDeleteModal
+        isOpen={Boolean(deleteTarget)}
+        title={
+          mode === 'grants'
+            ? 'Confirm Grant Receipt Deletion'
+            : mode === 'budgets'
+              ? 'Confirm Budget Master Deletion'
+              : 'Confirm Expense Voucher Deletion'
+        }
+        itemLabel={deleteTarget?.label || ''}
+        itemSublabel={deleteTarget?.sublabel}
+        warningMessage={deleteTarget?.warningMessage}
+        confirmButtonLabel="Delete Permanently"
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

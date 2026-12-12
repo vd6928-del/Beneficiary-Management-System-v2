@@ -481,6 +481,50 @@ CREATE TABLE IF NOT EXISTS "finance_masters" (
 CREATE INDEX IF NOT EXISTS "idx_finance_masters_owner_uid" ON "finance_masters" ("owner_uid");
 CREATE INDEX IF NOT EXISTS "idx_finance_masters_project_id" ON "finance_masters" ("project_id");
 CREATE INDEX IF NOT EXISTS "idx_finance_masters_item_type" ON "finance_masters" ("item_type");
+
+CREATE TABLE IF NOT EXISTS "finance_beneficiary_accounts" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text,
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "gram_panchayat" text DEFAULT '' NOT NULL,
+  "beneficiary_id" text DEFAULT '' NOT NULL,
+  "beneficiary_unique_id" text DEFAULT '' NOT NULL,
+  "beneficiary_name" text DEFAULT '' NOT NULL,
+  "father_husband_name" text DEFAULT '' NOT NULL,
+  "aadhaar_no" text DEFAULT '' NOT NULL,
+  "mobile_no" text DEFAULT '' NOT NULL,
+  "pan_number" text DEFAULT '' NOT NULL,
+  "pan_verification_status" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "bank_name" text DEFAULT '' NOT NULL,
+  "branch_name" text DEFAULT '' NOT NULL,
+  "ifsc_code" text DEFAULT '' NOT NULL,
+  "account_number" text DEFAULT '' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL
+);
+ALTER TABLE "finance_beneficiary_accounts" ADD COLUMN IF NOT EXISTS "gram_panchayat" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_beneficiary_accounts" ADD COLUMN IF NOT EXISTS "father_husband_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_beneficiary_accounts" ADD COLUMN IF NOT EXISTS "aadhaar_no" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_beneficiary_accounts" ADD COLUMN IF NOT EXISTS "mobile_no" text DEFAULT '' NOT NULL;
+CREATE INDEX IF NOT EXISTS "idx_finance_ben_acc_owner_uid" ON "finance_beneficiary_accounts" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_finance_ben_acc_project_id" ON "finance_beneficiary_accounts" ("project_id");
+CREATE INDEX IF NOT EXISTS "idx_finance_ben_acc_pan" ON "finance_beneficiary_accounts" ("pan_number");
 `;
 
 let financeSchemaEnsureInFlight: Promise<boolean> | null = null;
@@ -511,7 +555,7 @@ export async function ensureFinanceSchemaOnDemand(): Promise<boolean> {
           await adminClient.query(FINANCE_ON_DEMAND_DDL);
           if (appUser) {
             await adminClient.query(
-              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "finance_grants", "finance_budgets", "finance_expenses", "finance_masters" TO "${appUser}";`
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "finance_grants", "finance_budgets", "finance_expenses", "finance_masters", "finance_beneficiary_accounts" TO "${appUser}";`
             );
           }
           return true;

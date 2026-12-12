@@ -53,7 +53,8 @@ export type ModuleKey =
   | 'financeGrants'
   | 'financeBudgets'
   | 'financeExpenses'
-  | 'financeMasters';
+  | 'financeMasters'
+  | 'financeBeneficiaryAccounts';
 
 export type AccountMode = 'own_admin' | 'assigned_role';
 
@@ -244,7 +245,10 @@ export type CustomFieldType =
   | 'date'
   | 'select'
   | 'textarea'
-  | 'checkbox';
+  | 'checkbox'
+  | 'latlong'
+  | 'photo'
+  | 'document';
 
 export interface CustomFormField {
   id: string;
@@ -1062,5 +1066,30 @@ export interface FinanceMasterRecord extends RecordAuditGeoMetadata {
   parentSubHeadName: string;
   unitOfMeasure: string;
   status: FinanceMasterStatus;
+  remarks: string;
+}
+
+export type PanVerificationStatus =
+  | 'Pending'
+  | 'Verified / Active'
+  | 'Invalid / Inactive'
+  | 'Name Mismatch';
+
+export interface FinanceBeneficiaryAccountRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  gramPanchayat?: string;
+  beneficiaryId: string;
+  beneficiaryUniqueId: string;
+  beneficiaryName: string;
+  fatherHusbandName: string;
+  aadhaarNo: string;
+  mobileNo: string;
+  panNumber: string;
+  panVerificationStatus: PanVerificationStatus[];
+  bankName: string;
+  branchName: string;
+  ifscCode: string;
+  accountNumber: string;
   remarks: string;
 }

@@ -18,6 +18,7 @@ import {
   ProjectGeoSelection,
   useGeoSelectionResolver,
 } from './FormFieldControls';
+import ArithmeticCaptchaDeleteModal from './ArithmeticCaptchaDeleteModal';
 import {
   AlertTriangle,
   ArrowRight,
@@ -49,6 +50,24 @@ interface FinanceHeadActivityMasterProps {
 }
 
 type MasterSectionTab = 'budget_head' | 'sub_head' | 'activity' | 'hierarchy';
+
+type MasterDeletePrompt =
+  | {
+      kind: 'saved';
+      record: FinanceMasterRecord;
+      linkedChildrenCount: number;
+    }
+  | {
+      kind: 'draft_row';
+      tempKey: string;
+      label: string;
+      sublabel: string;
+    }
+  | {
+      kind: 'clear_table';
+      filledCount: number;
+      sectionLabel: string;
+    };
 
 interface DraftMasterRow {
   tempKey: string;
@@ -103,22 +122,8 @@ function createEmptyDraftRow(
   };
 }
 
-function generateDeleteMathCaptcha(): { expression: string; answer: number } {
-  const ops = ['+', '-', '×'] as const;
-  const op = ops[Math.floor(Math.random() * ops.length)];
-  if (op === '+') {
-    const a = Math.floor(Math.random() * 14) + 5;
-    const b = Math.floor(Math.random() * 14) + 3;
-    return { expression: `${a} + ${b}`, answer: a + b };
-  }
-  if (op === '-') {
-    const a = Math.floor(Math.random() * 15) + 12;
-    const b = Math.floor(Math.random() * 10) + 2;
-    return { expression: `${a} - ${b}`, answer: a - b };
-  }
-  const a = Math.floor(Math.random() * 7) + 3;
-  const b = Math.floor(Math.random() * 6) + 2;
-  return { expression: `${a} × ${b}`, answer: a * b };
+function isDraftRowFilled(row: DraftMasterRow): boolean {
+  return Boolean(row.name.trim() || row.code.trim() || row.remarks.trim());
 }
 
 function nextAutoMasterCode(
@@ -177,14 +182,7 @@ export default function FinanceHeadActivityMaster({
   const [filterStatus, setFilterStatus] = useState('ALL');
 
   // Delete CAPTCHA modal state
-  const [deleteTarget, setDeleteTarget] = useState<{
-    record: FinanceMasterRecord;
-    linkedChildrenCount: number;
-  } | null>(null);
-  const [deleteCaptcha, setDeleteCaptcha] = useState(() => generateDeleteMathCaptcha());
-  const [deleteAnswer, setDeleteAnswer] = useState('');
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [deletePrompt, setDeletePrompt] = useState<MasterDeletePrompt | null>(null);
 
   useEffect(() => {
     if (!editingRecord) {
@@ -339,7 +337,24 @@ export default function FinanceHeadActivityMaster({
     );
   };
 
+  const currentSectionLabel =
+    activeSection === 'budget_head'
+      ? 'Budget Head'
+      : activeSection === 'sub_head'
+        ? 'Sub-Head'
+        : 'Activity';
+
   const handleRemoveDraftRow = (tempKey: string) => {
+    const targetRow = currentDraftRows.find((r) => r.tempKey === tempKey);
+    if (targetRow && isDraftRowFilled(targetRow)) {
+      setDeletePrompt({
+        kind: 'draft_row',
+        tempKey,
+        label: targetRow.name.trim() || targetRow.code.trim() || `Unsaved ${currentSectionLabel} Row`,
+        sublabel: `Unsaved ${currentSectionLabel} draft row in tabular entry`,
+      });
+      return;
+    }
     setCurrentDraftRows((prev) => {
       const filtered = prev.filter((r) => r.tempKey !== tempKey);
       return filtered.length > 0 ? filtered : [createEmptyDraftRow()];
@@ -347,6 +362,15 @@ export default function FinanceHeadActivityMaster({
   };
 
   const handleResetDraftTable = () => {
+    const filledCount = currentDraftRows.filter(isDraftRowFilled).length;
+    if (filledCount > 0) {
+      setDeletePrompt({
+        kind: 'clear_table',
+        filledCount,
+        sectionLabel: currentSectionLabel,
+      });
+      return;
+    }
     setFormError(null);
     setSuccessNote(null);
     setCurrentDraftRows([createEmptyDraftRow()]);
@@ -551,30 +575,24 @@ export default function FinanceHeadActivityMaster({
     } else if (record.itemType === 'sub_head') {
       linkedChildrenCount = activities.filter((a) => a.parentSubHeadId === record.id).length;
     }
-    setDeleteTarget({ record, linkedChildrenCount });
-    setDeleteCaptcha(generateDeleteMathCaptcha());
-    setDeleteAnswer('');
-    setDeleteError(null);
+    setDeletePrompt({ kind: 'saved', record, linkedChildrenCount });
   };
 
-  const confirmDelete = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!deleteTarget) return;
-    if (Number(deleteAnswer.trim()) !== deleteCaptcha.answer) {
-      setDeleteError('Incorrect answer. Please solve the math challenge to confirm deletion.');
-      setDeleteCaptcha(generateDeleteMathCaptcha());
-      setDeleteAnswer('');
-      return;
+  const confirmDelete = async () => {
+    if (!deletePrompt) return;
+    if (deletePrompt.kind === 'saved') {
+      await onDelete(deletePrompt.record.id);
+    } else if (deletePrompt.kind === 'draft_row') {
+      setCurrentDraftRows((prev) => {
+        const filtered = prev.filter((r) => r.tempKey !== deletePrompt.tempKey);
+        return filtered.length > 0 ? filtered : [createEmptyDraftRow()];
+      });
+    } else if (deletePrompt.kind === 'clear_table') {
+      setFormError(null);
+      setSuccessNote(null);
+      setCurrentDraftRows([createEmptyDraftRow()]);
     }
-    setDeleting(true);
-    try {
-      await onDelete(deleteTarget.record.id);
-      setDeleteTarget(null);
-    } catch (err: any) {
-      setDeleteError(err?.message || 'Unable to delete record right now.');
-    } finally {
-      setDeleting(false);
-    }
+    setDeletePrompt(null);
   };
 
   // =========================================================================
@@ -2041,77 +2059,56 @@ export default function FinanceHeadActivityMaster({
       {/* =================================================================== */}
       {/* ARITHMETIC CAPTCHA DELETE MODAL                                     */}
       {/* =================================================================== */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
-            <div className="px-5 py-3.5 bg-rose-50 border-b border-rose-200 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-rose-800 font-bold text-sm">
-                <AlertTriangle className="w-4 h-4 text-rose-600" />
-                <span>Confirm Permanent Deletion</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="p-1 text-rose-700 hover:bg-rose-100 rounded"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={confirmDelete} className="p-5 space-y-4">
-              <div className="text-xs text-slate-700 space-y-1">
-                <p>You are about to permanently delete:</p>
-                <p className="font-bold text-slate-900">
-                  {deleteTarget.record.code} — {deleteTarget.record.name}
-                </p>
-                {deleteTarget.linkedChildrenCount > 0 && (
-                  <p className="mt-2 p-2 rounded bg-amber-50 border border-amber-200 text-amber-800 font-medium">
-                    Note: {deleteTarget.linkedChildrenCount} linked child item(s) currently reference this record.
-                  </p>
-                )}
-              </div>
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
-                <label className="block text-xs font-semibold text-slate-700">
-                  Solve to confirm:{' '}
-                  <span className="font-mono font-bold text-rose-700 text-sm">
-                    {deleteCaptcha.expression} = ?
-                  </span>
-                </label>
-                <input
-                  type="number"
-                  value={deleteAnswer}
-                  onChange={(e) => {
-                    setDeleteAnswer(e.target.value);
-                    setDeleteError(null);
-                  }}
-                  required
-                  autoFocus
-                  placeholder="Enter numeric answer"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-rose-500"
-                />
-                {deleteError && (
-                  <p className="text-[11px] font-semibold text-rose-600">{deleteError}</p>
-                )}
-              </div>
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(null)}
-                  className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={deleting}
-                  className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white rounded-lg text-xs font-bold"
-                >
-                  {deleting ? 'Deleting...' : 'Delete Permanently'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ArithmeticCaptchaDeleteModal
+        isOpen={Boolean(deletePrompt)}
+        title={
+          deletePrompt?.kind === 'saved'
+            ? deletePrompt.record.itemType === 'budget_head'
+              ? 'Confirm Budget Head Deletion'
+              : deletePrompt.record.itemType === 'sub_head'
+                ? 'Confirm Sub-Head Deletion'
+                : 'Confirm Activity Deletion'
+            : deletePrompt?.kind === 'draft_row'
+              ? 'Confirm Draft Row Removal'
+              : 'Confirm Clear Table'
+        }
+        itemLabel={
+          deletePrompt?.kind === 'saved'
+            ? `${deletePrompt.record.code} — ${deletePrompt.record.name}`
+            : deletePrompt?.kind === 'draft_row'
+              ? deletePrompt.label
+              : deletePrompt?.kind === 'clear_table'
+                ? `Clear ${deletePrompt.filledCount} filled ${deletePrompt.sectionLabel} row(s)`
+                : ''
+        }
+        itemSublabel={
+          deletePrompt?.kind === 'saved'
+            ? deletePrompt.record.itemType === 'budget_head'
+              ? `Budget Head${deletePrompt.record.categoryType ? ` | ${deletePrompt.record.categoryType}` : ''}`
+              : deletePrompt.record.itemType === 'sub_head'
+                ? `Sub-Head under ${resolveHeadLabel(deletePrompt.record)}`
+                : `Activity under ${resolveHeadLabel(deletePrompt.record)} → ${resolveSubHeadLabel(deletePrompt.record)}`
+            : deletePrompt?.kind === 'draft_row'
+              ? deletePrompt.sublabel
+              : deletePrompt?.kind === 'clear_table'
+                ? 'All unsaved entries in the current tabular form will be removed.'
+                : undefined
+        }
+        warningMessage={
+          deletePrompt?.kind === 'saved' && deletePrompt.linkedChildrenCount > 0
+            ? `Note: ${deletePrompt.linkedChildrenCount} linked child item(s) currently reference this record.`
+            : undefined
+        }
+        confirmButtonLabel={
+          deletePrompt?.kind === 'saved'
+            ? 'Delete Permanently'
+            : deletePrompt?.kind === 'draft_row'
+              ? 'Remove Row'
+              : 'Clear Table'
+        }
+        onConfirm={confirmDelete}
+        onCancel={() => setDeletePrompt(null)}
+      />
     </div>
   );
 }

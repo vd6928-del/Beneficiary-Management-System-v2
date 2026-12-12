@@ -25,6 +25,9 @@ const VALID_FIELD_TYPES = new Set([
   'select',
   'textarea',
   'checkbox',
+  'latlong',
+  'photo',
+  'document',
 ]);
 
 export function sanitizeFormFields(input: unknown): CustomFormField[] {

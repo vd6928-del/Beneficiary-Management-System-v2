@@ -1087,6 +1087,38 @@ export const financeMasters = pgTable(
   ]
 );
 
+// Finance Management: Beneficiary Account (PAN & Bank Details)
+export const financeBeneficiaryAccounts = pgTable(
+  'finance_beneficiary_accounts',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    beneficiaryId: text('beneficiary_id').notNull().default(''),
+    beneficiaryUniqueId: text('beneficiary_unique_id').notNull().default(''),
+    beneficiaryName: text('beneficiary_name').notNull().default(''),
+    fatherHusbandName: text('father_husband_name').notNull().default(''),
+    aadhaarNo: text('aadhaar_no').notNull().default(''),
+    mobileNo: text('mobile_no').notNull().default(''),
+    panNumber: text('pan_number').notNull().default(''),
+    panVerificationStatus: jsonb('pan_verification_status')
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    bankName: text('bank_name').notNull().default(''),
+    branchName: text('branch_name').notNull().default(''),
+    ifscCode: text('ifsc_code').notNull().default(''),
+    accountNumber: text('account_number').notNull().default(''),
+    remarks: text('remarks').notNull().default(''),
+  },
+  (table) => [
+    index('idx_finance_ben_acc_owner_uid').on(table.ownerUid),
+    index('idx_finance_ben_acc_project_id').on(table.projectId),
+    index('idx_finance_ben_acc_pan').on(table.panNumber),
+  ]
+);
+
 export type SqlUserRow = typeof users.$inferSelect;
 export type SqlRoleInvitationRow = typeof roleInvitations.$inferSelect;
 export type SqlOrganizationRow = typeof organizations.$inferSelect;

@@ -37,6 +37,9 @@ const SELECT_HEADER_RE =
   /\b(gender|sex|season|category|caste|status|type|block|tehsil|cluster|scheme|department|crop|theme|activity)\b/i;
 const VILLAGE_HEADER_RE = /^(village|village\s*name|gram|gaon|vill\.?)$/i;
 const SERIAL_ONLY_HEADER_RE = /^(s\.?\s*no\.?|sr\.?\s*no\.?|sl\.?\s*no\.?|serial(\s*no\.?)?|#)$/i;
+const LATLONG_HEADER_RE =
+  /\b(lat\s*[/,&_-]?\s*lo?ng|latitude\s*[/,&_-]?\s*longitude|gps(\s*co-?ord(inate)?s?)?|geo\s*location|co-?ordinates)\b/i;
+const LATLONG_VALUE_RE = /^-?\d{1,2}\.\d+\s*,\s*-?\d{1,3}\.\d+$/;
 
 const BOOL_TRUE_SET = new Set(['yes', 'true', 'y', 'haan', 'ha', 'हाँ', 'हां']);
 const BOOL_FALSE_SET = new Set(['no', 'false', 'n', 'nahi', 'nahin', 'नहीं']);
@@ -160,6 +163,19 @@ function inferFieldMeta(
   const nonEmpty = sampleValues.filter(
     (v) => v !== null && v !== undefined && String(v).trim() !== ''
   );
+
+  // 0. Lat / Long (GPS Coordinates) check
+  if (LATLONG_HEADER_RE.test(headerLabel)) {
+    return { type: 'latlong', placeholder: 'e.g., 22.598712, 80.371245' };
+  }
+  if (nonEmpty.length > 0) {
+    const latLongMatches = nonEmpty.filter((v) =>
+      LATLONG_VALUE_RE.test(String(unwrapSpreadsheetCell(v)).trim())
+    ).length;
+    if (latLongMatches / nonEmpty.length >= 0.8) {
+      return { type: 'latlong', placeholder: 'e.g., 22.598712, 80.371245' };
+    }
+  }
 
   // 1. Date check
   if (DATE_HEADER_RE.test(headerLabel)) {

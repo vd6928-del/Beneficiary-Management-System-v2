@@ -22,12 +22,19 @@ import {
   isValidSixDigitMeetingId,
 } from '../lib/trainingMeetingUtils.ts';
 import {
+  IFSC_REGEX,
+  PAN_REGEX,
+  PAN_VERIFICATION_STATUS_OPTIONS,
+  validateAccountNumberForBank,
+} from '../data/indianBanks.ts';
+import {
   beneficiaries,
   convergences,
   craActivities,
   cropCuttingLogs,
   cropDemoRecords,
   dugwellLogs,
+  financeBeneficiaryAccounts,
   financeBudgets,
   financeExpenses,
   financeGrants,
@@ -80,6 +87,7 @@ export const FORM_MODULE_TABLES = {
   financeBudgets: financeBudgets,
   financeExpenses: financeExpenses,
   financeMasters: financeMasters,
+  financeBeneficiaryAccounts: financeBeneficiaryAccounts,
 } as const;
 
 export const ALL_MODULE_KEYS: ModuleKey[] = [
@@ -100,6 +108,7 @@ export const ALL_MODULE_KEYS: ModuleKey[] = [
   'financeBudgets',
   'financeExpenses',
   'financeMasters',
+  'financeBeneficiaryAccounts',
 ];
 
 function isFinanceModule(module: ModuleKey): boolean {
@@ -107,7 +116,8 @@ function isFinanceModule(module: ModuleKey): boolean {
     module === 'financeGrants' ||
     module === 'financeBudgets' ||
     module === 'financeExpenses' ||
-    module === 'financeMasters'
+    module === 'financeMasters' ||
+    module === 'financeBeneficiaryAccounts'
   );
 }
 
@@ -1001,6 +1011,91 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         remarks: asString(body.remarks, '', 2000),
       };
     }
+
+    case 'financeBeneficiaryAccounts': {
+      const allowedStatuses = new Set<string>(PAN_VERIFICATION_STATUS_OPTIONS);
+      const rawStatuses = Array.isArray(body.panVerificationStatus)
+        ? body.panVerificationStatus
+        : typeof body.panVerificationStatus === 'string' && body.panVerificationStatus.trim()
+          ? body.panVerificationStatus.split(',')
+          : [];
+      const panVerificationStatus = Array.from(
+        new Set(
+          rawStatuses
+            .map((s) => (typeof s === 'string' ? s.trim() : ''))
+            .filter((s) => allowedStatuses.has(s))
+        )
+      );
+      if (panVerificationStatus.length === 0) {
+        panVerificationStatus.push('Pending');
+      }
+
+      const panNumber = asString(body.panNumber, '', 10).toUpperCase();
+      if (panNumber && !PAN_REGEX.test(panNumber)) {
+        throw new HttpStatusError(
+          400,
+          'PAN Number must be 10 characters in valid format (e.g., ABCDE1234F).'
+        );
+      }
+
+      const bankName = asString(body.bankName, '', 160);
+      if (!bankName) {
+        throw new HttpStatusError(400, 'Name of the Bank is required.');
+      }
+
+      const branchName = asString(body.branchName, '', 160);
+      if (!branchName) {
+        throw new HttpStatusError(400, 'Branch Name is required.');
+      }
+
+      const ifscCode = asString(body.ifscCode, '', 11).toUpperCase();
+      if (!ifscCode || !IFSC_REGEX.test(ifscCode)) {
+        throw new HttpStatusError(
+          400,
+          'IFS Code must be 11 characters in valid RBI format (e.g., SBIN0001234).'
+        );
+      }
+
+      const rawAcc = asString(body.accountNumber, '', 32);
+      const accCheck = validateAccountNumberForBank(rawAcc, bankName);
+      if (!accCheck.valid) {
+        throw new HttpStatusError(400, accCheck.error || 'Invalid bank account number.');
+      }
+
+      const rawAadhaar = asString(body.aadhaarNo, '', 30).replace(/[\s-]/g, '');
+      if (rawAadhaar && !/^\d{12}$/.test(rawAadhaar)) {
+        throw new HttpStatusError(400, 'Aadhaar Number must be exactly 12 digits.');
+      }
+
+      const rawMobile = asString(body.mobileNo, '', 30).replace(/[\s-]/g, '');
+      const normalizedMobile =
+        rawMobile.startsWith('+91') && rawMobile.length === 13
+          ? rawMobile.slice(3)
+          : rawMobile.startsWith('91') && rawMobile.length === 12
+            ? rawMobile.slice(2)
+            : rawMobile;
+      if (normalizedMobile && !/^\d{10}$/.test(normalizedMobile)) {
+        throw new HttpStatusError(400, 'Mobile Number must be exactly 10 digits.');
+      }
+
+      return {
+        village: asString(body.village, '', 120),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        beneficiaryId: asString(body.beneficiaryId, '', 128),
+        beneficiaryUniqueId: asString(body.beneficiaryUniqueId, '', 120),
+        beneficiaryName: asString(body.beneficiaryName, '', 200),
+        fatherHusbandName: asString(body.fatherHusbandName, '', 200),
+        aadhaarNo: rawAadhaar,
+        mobileNo: normalizedMobile,
+        panNumber,
+        panVerificationStatus,
+        bankName,
+        branchName,
+        ifscCode,
+        accountNumber: accCheck.digits,
+        remarks: asString(body.remarks, '', 2000),
+      };
+    }
   }
 }
 
@@ -1130,6 +1225,7 @@ export async function listAllModulesForActorSql(
     financeBudgets: [],
     financeExpenses: [],
     financeMasters: [],
+    financeBeneficiaryAccounts: [],
   };
   const errors: Partial<Record<ModuleKey, string>> = {};
 

@@ -22,6 +22,7 @@ import {
   FinanceBudgetRecord,
   FinanceExpenseRecord,
   FinanceMasterRecord,
+  FinanceBeneficiaryAccountRecord,
   type CustomForm,
   type ModuleKey,
   type ProjectLocation,
@@ -106,6 +107,7 @@ import CropCuttingForm from './components/CropCuttingForm';
 import LandRecordsForm from './components/LandRecordsForm';
 import FinanceManagementModule from './components/FinanceManagementModule';
 import FinanceHeadActivityMaster from './components/FinanceHeadActivityMaster';
+import FinanceBeneficiaryAccountForm from './components/FinanceBeneficiaryAccountForm';
 import LoginScreen from './components/LoginScreen';
 import SecurityAccessPanel from './components/SecurityAccessPanel';
 import ProjectManagement from './components/ProjectManagement';
@@ -160,6 +162,7 @@ import {
   PieChart,
   Receipt,
   FolderTree,
+  CreditCard,
 } from 'lucide-react';
 
 type ActiveTab =
@@ -185,6 +188,7 @@ type ActiveTab =
   | 'financeMasters'
   | 'financeBudgets'
   | 'financeExpenses'
+  | 'financeBeneficiaryAccounts'
   | 'security'
   | 'userDirectory';
 
@@ -303,6 +307,9 @@ export default function App() {
   const [financeBudgets, setFinanceBudgets] = useState<FinanceBudgetRecord[]>([]);
   const [financeExpenses, setFinanceExpenses] = useState<FinanceExpenseRecord[]>([]);
   const [financeMasters, setFinanceMasters] = useState<FinanceMasterRecord[]>([]);
+  const [financeBeneficiaryAccounts, setFinanceBeneficiaryAccounts] = useState<
+    FinanceBeneficiaryAccountRecord[]
+  >([]);
 
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -513,6 +520,9 @@ export default function App() {
     setFinanceBudgets(Array.isArray(data?.financeBudgets) ? data.financeBudgets : []);
     setFinanceExpenses(Array.isArray(data?.financeExpenses) ? data.financeExpenses : []);
     setFinanceMasters(Array.isArray(data?.financeMasters) ? data.financeMasters : []);
+    setFinanceBeneficiaryAccounts(
+      Array.isArray(data?.financeBeneficiaryAccounts) ? data.financeBeneficiaryAccounts : []
+    );
   }, []);
 
   const loadBeneficiariesFromBackend = useCallback(async () => {
@@ -706,6 +716,9 @@ export default function App() {
           break;
         case 'financeMasters':
           setFinanceMasters(records);
+          break;
+        case 'financeBeneficiaryAccounts':
+          setFinanceBeneficiaryAccounts(records);
           break;
       }
     };
@@ -924,6 +937,10 @@ export default function App() {
     () => financeMasters.filter(recordMatchesWorkspace),
     [financeMasters, recordMatchesWorkspace]
   );
+  const orgScopedFinanceBeneficiaryAccounts = useMemo(
+    () => financeBeneficiaryAccounts.filter(recordMatchesWorkspace),
+    [financeBeneficiaryAccounts, recordMatchesWorkspace]
+  );
 
   // Shared Domain Analytics & Cascading Filter Options (Organization -> State -> District -> Project -> Village)
   const domainData = useMemo(
@@ -1006,6 +1023,7 @@ export default function App() {
         'financeMasters',
         'financeBudgets',
         'financeExpenses',
+        'financeBeneficiaryAccounts',
       ];
       if (formGatedTabs.includes(tabId as ActiveTab) && !canAccessForm(profile, tabId)) {
         showNotice(
@@ -1167,6 +1185,7 @@ export default function App() {
       'financeMasters',
       'financeBudgets',
       'financeExpenses',
+      'financeBeneficiaryAccounts',
     ];
     if (profile && formGatedTabs.includes(activeTab) && !canAccessForm(profile, activeTab)) {
       setActiveTab('dashboard');
@@ -1627,6 +1646,7 @@ export default function App() {
         financeBudgets,
         financeExpenses,
         financeMasters,
+        financeBeneficiaryAccounts,
       });
       const remaining = detectUnsyncedLocalStorageEntries();
       setLocalScan(remaining.totalRecords > 0 ? remaining : null);
@@ -1685,6 +1705,7 @@ export default function App() {
           financeBudgets: orgScopedFinanceBudgets,
           financeExpenses: orgScopedFinanceExpenses,
           financeMasters: orgScopedFinanceMasters,
+          financeBeneficiaryAccounts: orgScopedFinanceBeneficiaryAccounts,
         },
         profile
       );
@@ -1952,6 +1973,7 @@ export default function App() {
     'financeMasters',
     'financeBudgets',
     'financeExpenses',
+    'financeBeneficiaryAccounts',
     'tempForms',
   ];
   const isCurrentFormViewOnly =
@@ -1966,11 +1988,16 @@ export default function App() {
   const canOpenFinanceMasters = canAccessForm(profile, 'financeMasters');
   const canOpenFinanceBudgets = canAccessForm(profile, 'financeBudgets');
   const canOpenFinanceExpenses = canAccessForm(profile, 'financeExpenses');
+  const canOpenFinanceBeneficiaryAccounts = canAccessForm(
+    profile,
+    'financeBeneficiaryAccounts'
+  );
   const financeModuleCount =
     (canOpenFinanceGrants ? 1 : 0) +
     (canOpenFinanceMasters ? 1 : 0) +
     (canOpenFinanceBudgets ? 1 : 0) +
-    (canOpenFinanceExpenses ? 1 : 0);
+    (canOpenFinanceExpenses ? 1 : 0) +
+    (canOpenFinanceBeneficiaryAccounts ? 1 : 0);
   const visiblePredefinedTabs = tabs
     .slice(2)
     .map((tab) => ({ tab, formNumber: tab.formNumber ?? 0 }))
@@ -2436,7 +2463,8 @@ export default function App() {
                       : activeTab === 'financeGrants' ||
                           activeTab === 'financeMasters' ||
                           activeTab === 'financeBudgets' ||
-                          activeTab === 'financeExpenses'
+                          activeTab === 'financeExpenses' ||
+                          activeTab === 'financeBeneficiaryAccounts'
                         ? 'bg-blue-600/15 text-slate-950'
                         : 'text-slate-900 hover:bg-white/80'
                   }`}
@@ -2809,6 +2837,32 @@ export default function App() {
                     </span>
                   </button>
                 )}
+
+                {canOpenFinanceBeneficiaryAccounts && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('financeBeneficiaryAccounts')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'financeBeneficiaryAccounts'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">Beneficiary Account</span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'financeBeneficiaryAccounts'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {orgScopedFinanceBeneficiaryAccounts.length}
+                    </span>
+                  </button>
+                )}
               </>
             )}
 
@@ -2970,7 +3024,9 @@ export default function App() {
                                       ? 'FIN-BDG'
                                       : activeTab === 'financeExpenses'
                                         ? 'FIN-EXP'
-                                        : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
+                                        : activeTab === 'financeBeneficiaryAccounts'
+                                          ? 'FIN-ACC'
+                                          : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
             </span>
             <h2 className="text-base font-bold text-slate-900 truncate">
               {activeTab === 'dashboard' && 'System Dashboard & All Forms Summary'}
@@ -3009,6 +3065,8 @@ export default function App() {
                 'Finance Management — Budget Head, Sub-Head & Activity Master'}
               {activeTab === 'financeBudgets' && 'Finance Management — Budget Master'}
               {activeTab === 'financeExpenses' && 'Finance Management — Expense Entry'}
+              {activeTab === 'financeBeneficiaryAccounts' &&
+                'Finance Management — Beneficiary Account'}
             </h2>
             {activeOrganization && (
               <span
@@ -3240,6 +3298,7 @@ export default function App() {
                 financeMasters: 'financeMasters',
                 financeBudgets: 'financeBudgets',
                 financeExpenses: 'financeExpenses',
+                financeBeneficiaryAccounts: 'financeBeneficiaryAccounts',
               };
               const activeModule = tabToModule[activeTab];
               const scopedError =
@@ -3637,6 +3696,40 @@ export default function App() {
                 }}
                 onDelete={(id) =>
                   handleDeleteRecord('financeMasters', id, setFinanceMasters)
+                }
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+              />
+            )}
+
+            {activeTab === 'financeBeneficiaryAccounts' && (
+              <FinanceBeneficiaryAccountForm
+                records={orgScopedFinanceBeneficiaryAccounts}
+                beneficiaries={orgScopedBeneficiaries}
+                onAdd={async (acc) => {
+                  await handleCreateRecord(
+                    'financeBeneficiaryAccounts',
+                    acc,
+                    setFinanceBeneficiaryAccounts,
+                    { throwOnError: true }
+                  );
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord(
+                    'financeBeneficiaryAccounts',
+                    updated,
+                    setFinanceBeneficiaryAccounts,
+                    { throwOnError: true }
+                  );
+                }}
+                onDelete={(id) =>
+                  handleDeleteRecord(
+                    'financeBeneficiaryAccounts',
+                    id,
+                    setFinanceBeneficiaryAccounts
+                  )
                 }
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 hideSummaryTable={hideFormSummaryTable}

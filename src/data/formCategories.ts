@@ -72,6 +72,7 @@ export const DEFAULT_FORM_CATEGORY_MAP: Record<string, FormCategoryId> = {
   financeBudgets: 'finance_grants_management',
   financeExpenses: 'finance_grants_management',
   financeMasters: 'finance_grants_management',
+  financeBeneficiaryAccounts: 'finance_grants_management',
 };
 
 const STORAGE_KEY = 'cra_portal_form_category_assignments_v1';

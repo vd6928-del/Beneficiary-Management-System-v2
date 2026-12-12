@@ -69,6 +69,8 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
   financeExpenses: 'financeExpenses',
   finance_masters: 'financeMasters',
   financeMasters: 'financeMasters',
+  finance_beneficiary_accounts: 'financeBeneficiaryAccounts',
+  financeBeneficiaryAccounts: 'financeBeneficiaryAccounts',
 };
 
 export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
@@ -89,6 +91,7 @@ export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   financeBudgets: 'Finance: Budget Master',
   financeExpenses: 'Finance: Expense Entry',
   financeMasters: 'Finance: Budget Head, Sub-Head & Activity Master',
+  financeBeneficiaryAccounts: 'Finance: Beneficiary Account',
 };
 
 export interface LocalStorageSyncCandidate {
@@ -267,6 +270,8 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
       return `${String(row.voucherNo || '').trim().toLowerCase()}|${String(row.expenseDate || '').trim()}|${String(row.vendorPayeeName || '').trim().toLowerCase()}`;
     case 'financeMasters':
       return `${String(row.itemType || '').trim().toLowerCase()}|${String(row.code || '').trim().toLowerCase()}|${String(row.name || '').trim().toLowerCase()}`;
+    case 'financeBeneficiaryAccounts':
+      return `${String(row.panNumber || '').trim().toUpperCase()}|${String(row.accountNumber || '').trim()}|${String(row.ifscCode || '').trim().toUpperCase()}`;
   }
 }
 
@@ -371,6 +376,7 @@ export async function buildFullFirestoreBackup(
     financeBudgets?: unknown[];
     financeExpenses?: unknown[];
     financeMasters?: unknown[];
+    financeBeneficiaryAccounts?: unknown[];
   },
   actor: UserProfile
 ): Promise<Record<string, unknown>> {
@@ -447,6 +453,7 @@ export async function buildFullFirestoreBackup(
     finance_budgets: domainData.financeBudgets || [],
     finance_expenses: domainData.financeExpenses || [],
     finance_masters: domainData.financeMasters || [],
+    finance_beneficiary_accounts: domainData.financeBeneficiaryAccounts || [],
     projects: projectsBundle.projects,
     projects_locations: projectsBundle.locations,
     projects_team: projectsBundle.teamMembers,

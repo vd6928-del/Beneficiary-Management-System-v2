@@ -25,6 +25,10 @@ import {
   getDisplayMeetingId,
   getMeetingParticipantSummary,
 } from '../lib/trainingMeetingUtils';
+import {
+  formatAttachmentDisplayName,
+  parseTempFormAttachment,
+} from '../utils/tempFormAttachments';
 import RecordDetailModal from './RecordDetailModal';
 import {
   ArrowDown,
@@ -815,8 +819,10 @@ export default function AllFormsTableView({
             };
             selectedCustomForm.fields.forEach((f) => {
               const val = sub.responses?.[f.id];
-              out[f.id] =
-                typeof val === 'boolean'
+              const parsedAtt = parseTempFormAttachment(val);
+              out[f.id] = parsedAtt
+                ? formatAttachmentDisplayName(val)
+                : typeof val === 'boolean'
                   ? val
                     ? 'Yes'
                     : 'No'

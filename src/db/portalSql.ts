@@ -45,6 +45,9 @@ const VALID_CUSTOM_FIELD_TYPES = new Set([
   'select',
   'textarea',
   'checkbox',
+  'latlong',
+  'photo',
+  'document',
 ]);
 
 function cleanStr(val: unknown, maxLen = 200, fallback = ''): string {

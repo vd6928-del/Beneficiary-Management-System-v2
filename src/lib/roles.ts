@@ -52,6 +52,7 @@ export const ASSIGNABLE_FORMS: readonly AssignableFormOption[] = [
   { key: 'financeMasters', label: 'Finance: Budget Head, Sub-Head & Activity Master', shortLabel: 'Head & Activity Master', categoryId: 'finance_grants_management' },
   { key: 'financeBudgets', label: 'Finance: Budget Master', shortLabel: 'Budget Master', categoryId: 'finance_grants_management' },
   { key: 'financeExpenses', label: 'Finance: Expense Entry', shortLabel: 'Expense Entry', categoryId: 'finance_grants_management' },
+  { key: 'financeBeneficiaryAccounts', label: 'Finance: Beneficiary Account', shortLabel: 'Beneficiary Account', categoryId: 'finance_grants_management' },
   { key: 'tempForms', label: 'Temporary Data Collection Forms', shortLabel: 'Temporary Forms', categoryId: null },
 ] as const;
 
@@ -73,6 +74,7 @@ export const MODULE_TO_FORM_KEY: Record<string, string> = {
   financeMasters: 'financeMasters',
   financeBudgets: 'financeBudgets',
   financeExpenses: 'financeExpenses',
+  financeBeneficiaryAccounts: 'financeBeneficiaryAccounts',
 };
 
 export interface TeamWorkAssignmentRow {
