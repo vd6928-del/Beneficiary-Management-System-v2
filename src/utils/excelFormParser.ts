@@ -72,12 +72,20 @@ function toIsoDate(val: unknown): string | null {
   return null;
 }
 
+function unwrapSpreadsheetCell(val: unknown): unknown {
+  if (typeof val !== 'string') return val;
+  const trimmed = val.trim();
+  const formulaMatch = trimmed.match(/^="([^"]*)"$/);
+  return formulaMatch ? formulaMatch[1] : val;
+}
+
 function isNumericValue(val: unknown): boolean {
-  if (typeof val === 'number') return Number.isFinite(val);
-  if (typeof val !== 'string') return false;
-  const cleaned = val.replace(/,/g, '').trim();
+  const unwrapped = unwrapSpreadsheetCell(val);
+  if (typeof unwrapped === 'number') return Number.isFinite(unwrapped);
+  if (typeof unwrapped !== 'string') return false;
+  const cleaned = unwrapped.replace(/,/g, '').trim();
   if (!cleaned) return false;
-  return /^-?\d+(\.\d+)?$/.test(cleaned);
+  return /^[+-]?\d+(\.\d+)?$/.test(cleaned);
 }
 
 function cleanFormTitle(fileName: string, sheetName: string, multipleSheets: boolean): string {
@@ -343,7 +351,7 @@ export function parseSheetToFormDraft(
     let hasValue = Boolean(village);
 
     for (const binding of colBindings) {
-      const cell = rawRow[binding.colIndex];
+      const cell = unwrapSpreadsheetCell(rawRow[binding.colIndex]);
       if (cell === null || cell === undefined || String(cell).trim() === '') {
         responses[binding.fieldId] = binding.type === 'checkbox' ? false : '';
         continue;
@@ -359,7 +367,18 @@ export function parseSheetToFormDraft(
       } else if (binding.type === 'number') {
         const cleaned = String(cell).replace(/,/g, '').trim();
         const num = Number(cleaned);
-        responses[binding.fieldId] = Number.isFinite(num) ? num : '';
+        if (!Number.isFinite(num)) {
+          responses[binding.fieldId] = '';
+        } else {
+          const unsigned = cleaned.replace(/^[+-]/, '');
+          const digitsOnly = unsigned.replace('.', '');
+          const needsExactText =
+            cleaned.startsWith('+') ||
+            /^0\d/.test(unsigned) ||
+            /\.\d*0$/.test(unsigned) ||
+            digitsOnly.length >= 15;
+          responses[binding.fieldId] = needsExactText ? cleaned : num;
+        }
       } else {
         responses[binding.fieldId] = String(cell).trim();
       }

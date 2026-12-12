@@ -340,25 +340,96 @@ export const SEED_SPRINKLER: Form5SprinklerActivity[] = [
   }
 ];
 
+// Expand JS scientific-notation number string (e.g. "1.23456e+21") into plain digits
+const expandExponentialString = (numStr: string): string => {
+  const match = numStr.match(/^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/);
+  if (!match) return numStr;
+  const [, sign, intPart, fracPart = '', expStr] = match;
+  const exp = parseInt(expStr, 10);
+  if (!Number.isFinite(exp)) return numStr;
+
+  const digits = intPart + fracPart;
+  const newDecimalPos = intPart.length + exp;
+
+  if (newDecimalPos <= 0) {
+    return `${sign}0.${'0'.repeat(-newDecimalPos)}${digits}`;
+  }
+  if (newDecimalPos >= digits.length) {
+    return `${sign}${digits}${'0'.repeat(newDecimalPos - digits.length)}`;
+  }
+  return `${sign}${digits.slice(0, newDecimalPos)}.${digits.slice(newDecimalPos)}`;
+};
+
+const numberToPlainString = (val: number): string => {
+  if (!Number.isFinite(val)) return '';
+  if (Object.is(val, -0)) return '0';
+  const raw = String(val);
+  return /[eE]/.test(raw) ? expandExponentialString(raw) : raw;
+};
+
+// Detect numeric values that spreadsheets (Excel / Calc / Sheets) would alter:
+// - 10+ digits (prevents 1.23456E+15 scientific notation and 15-digit rounding)
+// - Leading zeros (e.g. "0123", "0045", "00.5", "000")
+// - Trailing zeros after a decimal point (e.g. "12.50", "1.00", "0.50")
+// - Explicit leading "+" sign (e.g. "+919876543210")
+const shouldProtectNumericForCsv = (trimmed: string): boolean => {
+  if (!/^[+-]?\d+(?:\.\d+)?$/.test(trimmed)) return false;
+  const unsigned = trimmed.replace(/^[+-]/, '');
+  const digitsOnly = unsigned.replace('.', '');
+  return (
+    digitsOnly.length >= 10 ||
+    /^0\d/.test(unsigned) ||
+    /\.\d*0$/.test(unsigned) ||
+    trimmed.startsWith('+')
+  );
+};
+
+const escapeCsvCell = (val: unknown): string => {
+  if (val === undefined || val === null) return '""';
+  let strVal: string;
+  if (typeof val === 'number') {
+    strVal = numberToPlainString(val);
+  } else if (val instanceof Date) {
+    strVal = Number.isNaN(val.getTime()) ? '' : val.toISOString();
+  } else if (typeof val === 'object') {
+    strVal = JSON.stringify(val);
+  } else {
+    strVal = String(val);
+  }
+
+  const trimmed = strVal.trim();
+  if (shouldProtectNumericForCsv(trimmed)) {
+    // Excel / Calc / Sheets evaluate ="..." as exact literal text without E+ notation or zero stripping
+    const formulaText = `="${trimmed}"`;
+    return `"${formulaText.replace(/"/g, '""')}"`;
+  }
+
+  return `"${strVal.replace(/"/g, '""')}"`;
+};
+
 // Export to CSV helper
 export const convertToCSV = (data: any[]): string => {
-  if (data.length === 0) return '';
-  const headers = Object.keys(data[0]);
-  const rows = data.map(row => 
-    headers.map(header => {
-      const val = row[header];
-      if (val === undefined || val === null) return '""';
-      const strVal = typeof val === 'object' ? JSON.stringify(val) : String(val);
-      // Escape double quotes
-      return `"${strVal.replace(/"/g, '""')}"`;
-    }).join(',')
+  if (!Array.isArray(data) || data.length === 0) return '';
+  const headerSet = new Set<string>();
+  data.forEach((row) => {
+    if (row && typeof row === 'object') {
+      Object.keys(row).forEach((k) => headerSet.add(k));
+    }
+  });
+  const headers = Array.from(headerSet);
+  const headerLine = headers
+    .map((h) => `"${String(h).replace(/"/g, '""')}"`)
+    .join(',');
+  const rows = data.map((row) =>
+    headers.map((header) => escapeCsvCell(row?.[header])).join(',')
   );
-  return [headers.join(','), ...rows].join('\n');
+  return [headerLine, ...rows].join('\n');
 };
 
 export const downloadCSV = (data: any[], filename: string) => {
   const csvContent = convertToCSV(data);
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  // Prepend UTF-8 BOM so Excel preserves Unicode / Hindi headers and text cleanly
+  const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.setAttribute('href', url);
@@ -367,4 +438,6 @@ export const downloadCSV = (data: any[], filename: string) => {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
+

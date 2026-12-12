@@ -1154,12 +1154,20 @@ export default function TempFormBuilder({
           return;
         }
         if (!isEmpty) {
-          const num = Number(rawVal);
+          const rawStr = String(rawVal).trim();
+          const num = Number(rawStr);
           if (!Number.isFinite(num)) {
             setNotice({ type: 'error', text: `"${field.label}" must be a valid number.` });
             return;
           }
-          sanitizedResponses[field.id] = num;
+          const unsigned = rawStr.replace(/^[+-]/, '');
+          const digitsOnly = unsigned.replace('.', '');
+          const needsExactText =
+            rawStr.startsWith('+') ||
+            /^0\d/.test(unsigned) ||
+            /\.\d*0$/.test(unsigned) ||
+            digitsOnly.length >= 15;
+          sanitizedResponses[field.id] = needsExactText ? rawStr : num;
         } else {
           sanitizedResponses[field.id] = '';
         }
