@@ -361,6 +361,8 @@ export interface TrainingParticipant {
   nameOfParticipant: string;
   fatherHusbandName: string;
   gender: 'Male' | 'Female' | 'Other';
+  category?: string;
+  hamletTola?: string;
   aadhaarNo?: string;
   mobileNo?: string;
   village?: string;

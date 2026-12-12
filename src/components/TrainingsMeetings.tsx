@@ -297,6 +297,8 @@ export default function TrainingsMeetings({
         b.uniqueId.toLowerCase().includes(q) ||
         b.name.toLowerCase().includes(q) ||
         (b.fatherHusbandName && b.fatherHusbandName.toLowerCase().includes(q)) ||
+        (b.category && b.category.toLowerCase().includes(q)) ||
+        (b.hamletTola && b.hamletTola.toLowerCase().includes(q)) ||
         b.village.toLowerCase().includes(q) ||
         (b.aadhaarNo && b.aadhaarNo.toLowerCase().includes(q)) ||
         (b.mobileNo && b.mobileNo.includes(q))
@@ -362,6 +364,8 @@ export default function TrainingsMeetings({
       nameOfParticipant: selectedLinkedBeneficiary.name,
       fatherHusbandName: selectedLinkedBeneficiary.fatherHusbandName || '',
       gender: selectedLinkedBeneficiary.gender,
+      category: selectedLinkedBeneficiary.category || '',
+      hamletTola: selectedLinkedBeneficiary.hamletTola || '',
       aadhaarNo: selectedLinkedBeneficiary.aadhaarNo || '',
       mobileNo: selectedLinkedBeneficiary.mobileNo || '',
       village: selectedLinkedBeneficiary.village,
@@ -394,6 +398,8 @@ export default function TrainingsMeetings({
         nameOfParticipant: b.name,
         fatherHusbandName: b.fatherHusbandName || '',
         gender: b.gender,
+        category: b.category || '',
+        hamletTola: b.hamletTola || '',
         aadhaarNo: b.aadhaarNo || '',
         mobileNo: b.mobileNo || '',
         village: b.village,
@@ -431,6 +437,8 @@ export default function TrainingsMeetings({
               nameOfParticipant: matched.name,
               fatherHusbandName: matched.fatherHusbandName || '',
               gender: matched.gender,
+              category: matched.category || '',
+              hamletTola: matched.hamletTola || '',
               aadhaarNo: matched.aadhaarNo || row.aadhaarNo || '',
               mobileNo: matched.mobileNo || row.mobileNo || '',
               village: matched.village,
@@ -490,6 +498,8 @@ export default function TrainingsMeetings({
         const master = beneficiaryLookup.get(p.uniqueId.trim().toLowerCase());
         return {
           ...p,
+          category: p.category || master?.category || '',
+          hamletTola: p.hamletTola || master?.hamletTola || '',
           aadhaarNo: p.aadhaarNo || master?.aadhaarNo || '',
           mobileNo: p.mobileNo || master?.mobileNo || '',
         };
@@ -563,7 +573,7 @@ export default function TrainingsMeetings({
       derivedPeriod.fyYear || formatYearFY(year, dateOfTrainingMeeting);
     const resolvedMonth = derivedPeriod.month || month || undefined;
 
-    // Ensure every participant's Name, Father/Husband Name, Gender, Aadhaar & Mobile stay linked to Master if present
+    // Ensure every participant's Name, Father/Husband Name, Gender, Category, Hamlet / Tola, Aadhaar & Mobile stay linked to Master if present
     const linkedParticipants: TrainingParticipant[] = participants.map((p) => {
       const master = beneficiaryLookup.get(p.uniqueId.trim().toLowerCase());
       return {
@@ -571,6 +581,8 @@ export default function TrainingsMeetings({
         nameOfParticipant: master?.name || p.nameOfParticipant.trim(),
         fatherHusbandName: master?.fatherHusbandName || p.fatherHusbandName.trim(),
         gender: master?.gender || p.gender,
+        category: (master?.category || p.category || '').trim() || undefined,
+        hamletTola: (master?.hamletTola || p.hamletTola || '').trim() || undefined,
         aadhaarNo: (p.aadhaarNo || master?.aadhaarNo || '').trim() || undefined,
         mobileNo: (p.mobileNo || master?.mobileNo || '').trim() || undefined,
         village: p.village || master?.village || village,
@@ -817,6 +829,8 @@ export default function TrainingsMeetings({
           'Beneficiary Name': '',
           'Father / Husband Name': '',
           Gender: '',
+          Category: '',
+          'Hamlet / Tola': '',
           'Aadhaar No': '',
           'Mobile No': '',
           'User Group Type': m.beneficiaryType,
@@ -824,6 +838,7 @@ export default function TrainingsMeetings({
         });
       } else {
         list.forEach((p, idx) => {
+          const master = beneficiaryLookup.get(p.uniqueId.trim().toLowerCase());
           exportRows.push({
             'Meeting Unique ID (Alphanumeric)': mId,
             Date: m.dateOfTrainingMeeting,
@@ -841,6 +856,8 @@ export default function TrainingsMeetings({
             'Beneficiary Name': p.nameOfParticipant,
             'Father / Husband Name': p.fatherHusbandName,
             Gender: p.gender,
+            Category: p.category || master?.category || '',
+            'Hamlet / Tola': p.hamletTola || master?.hamletTola || '',
             'Aadhaar No': p.aadhaarNo || '',
             'Mobile No': p.mobileNo || '',
             'User Group Type': p.beneficiaryType || m.beneficiaryType,
@@ -863,18 +880,18 @@ export default function TrainingsMeetings({
         <div
           className={`${
             hideSummaryTable ? 'lg:col-span-12' : 'lg:col-span-5'
-          } bg-white rounded-2xl border border-slate-200 shadow-sm p-6`}
+          } bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden`}
         >
-          <div className="flex items-start justify-between gap-3 mb-5 pb-4 border-b border-slate-200">
+          <div className="bg-[#B8CDFA] px-6 py-4 border-b border-blue-300/70 flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center text-indigo-700 shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-white/85 flex items-center justify-center text-indigo-700 shadow-sm shrink-0">
                 <Users className="w-5 h-5" />
               </div>
               <div>
                 <h2 className="text-xl font-bold text-slate-900">
                   {isEditing ? 'Edit Meeting Form' : 'Trainings & Meetings Entry Form'}
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-700 mt-0.5">
                   Form 2: Record one meeting with multiple linked beneficiaries and an alphanumeric Meeting ID.
                 </p>
               </div>
@@ -884,6 +901,8 @@ export default function TrainingsMeetings({
               fields={DROPDOWN_MANAGER_FIELDS}
             />
           </div>
+
+          <div className="p-6">
 
           {formError && (
             <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between gap-2">
@@ -1037,7 +1056,7 @@ export default function TrainingsMeetings({
                     </span>
                   </h3>
                   <p className="text-[11px] text-emerald-800/80 mt-0.5">
-                    Select Beneficiary Unique ID to auto-link Name, Father/Husband Name, Gender, Aadhaar No. &amp; Mobile No.
+                    Select Beneficiary Unique ID to auto-link Name, Father/Husband Name, Gender, Category, Hamlet / Tola, Aadhaar No. &amp; Mobile No.
                   </p>
                 </div>
 
@@ -1106,7 +1125,9 @@ export default function TrainingsMeetings({
                         const isAdded = alreadyAddedKeys.has(b.uniqueId.trim().toLowerCase());
                         return (
                           <option key={b.id} value={b.uniqueId} disabled={isAdded}>
-                            #{b.uniqueId} — {b.name} (Rel: {b.fatherHusbandName || 'N/A'} · {b.gender} · {b.village})
+                            #{b.uniqueId} — {b.name} (Rel: {b.fatherHusbandName || 'N/A'} · {b.gender}
+                            {b.category ? ` · ${b.category}` : ''}
+                            {b.hamletTola ? ` · ${b.hamletTola}` : ''} · {b.village})
                             {isAdded ? ' [Added]' : ''}
                           </option>
                         );
@@ -1165,7 +1186,31 @@ export default function TrainingsMeetings({
                     />
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                      Category (Linked)
+                    </label>
+                    <input
+                      type="text"
+                      value={selectedLinkedBeneficiary?.category || ''}
+                      readOnly
+                      placeholder="Auto-filled from Unique ID"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 cursor-not-allowed"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                      Hamlet / Tola (Linked)
+                    </label>
+                    <input
+                      type="text"
+                      value={selectedLinkedBeneficiary?.hamletTola || ''}
+                      readOnly
+                      placeholder="Auto-filled from Unique ID"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 cursor-not-allowed"
+                    />
+                  </div>
                   <div>
                     <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
                       Aadhaar Number (Linked)
@@ -1267,7 +1312,9 @@ export default function TrainingsMeetings({
                                 </span>
                                 <span className="font-semibold">{b.name}</span>
                                 <span className="text-slate-500 ml-2">
-                                  · {b.fatherHusbandName || 'N/A'} · {b.village}
+                                  · {b.fatherHusbandName || 'N/A'}
+                                  {b.category ? ` · ${b.category}` : ''}
+                                  {b.hamletTola ? ` · ${b.hamletTola}` : ''} · {b.village}
                                 </span>
                               </div>
                             </div>
@@ -1308,6 +1355,8 @@ export default function TrainingsMeetings({
                           <th className="px-2.5 py-2 font-semibold">Beneficiary Name</th>
                           <th className="px-2.5 py-2 font-semibold">Father / Husband Name</th>
                           <th className="px-2.5 py-2 font-semibold">Gender</th>
+                          <th className="px-2.5 py-2 font-semibold">Category</th>
+                          <th className="px-2.5 py-2 font-semibold">Hamlet / Tola</th>
                           <th className="px-2.5 py-2 font-semibold">Aadhaar No.</th>
                           <th className="px-2.5 py-2 font-semibold">Mobile No.</th>
                           <th className="px-2.5 py-2 font-semibold">Type</th>
@@ -1315,7 +1364,13 @@ export default function TrainingsMeetings({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {participants.map((row, idx) => (
+                        {participants.map((row, idx) => {
+                          const master = beneficiaryLookup.get(
+                            row.uniqueId.trim().toLowerCase()
+                          );
+                          const displayCategory = row.category || master?.category || '—';
+                          const displayHamlet = row.hamletTola || master?.hamletTola || '—';
+                          return (
                           <tr key={`${row.uniqueId}-${idx}`} className="hover:bg-slate-50/70">
                             <td className="px-2.5 py-2 font-mono tabular-nums text-slate-400">
                               {idx + 1}
@@ -1346,6 +1401,12 @@ export default function TrainingsMeetings({
                             </td>
                             <td className="px-2.5 py-2 text-slate-700 whitespace-nowrap">
                               {row.gender}
+                            </td>
+                            <td className="px-2.5 py-2 text-slate-700 whitespace-nowrap">
+                              {displayCategory}
+                            </td>
+                            <td className="px-2.5 py-2 text-slate-600 whitespace-nowrap">
+                              {displayHamlet}
                             </td>
                             <td className="px-2.5 py-2 min-w-[125px]">
                               <input
@@ -1398,7 +1459,8 @@ export default function TrainingsMeetings({
                               </button>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1456,6 +1518,7 @@ export default function TrainingsMeetings({
               </button>
             </div>
           </form>
+          </div>
         </div>
       )}
 
@@ -1866,13 +1929,19 @@ export default function TrainingsMeetings({
                                 <th className="px-3 py-1.5 font-semibold">Beneficiary Name</th>
                                 <th className="px-3 py-1.5 font-semibold">Father / Husband Name</th>
                                 <th className="px-3 py-1.5 font-semibold">Gender</th>
+                                <th className="px-3 py-1.5 font-semibold">Category</th>
+                                <th className="px-3 py-1.5 font-semibold">Hamlet / Tola</th>
                                 <th className="px-3 py-1.5 font-semibold">Aadhaar No.</th>
                                 <th className="px-3 py-1.5 font-semibold">Mobile</th>
                                 <th className="px-3 py-1.5 font-semibold">Type</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
-                              {list.map((p, idx) => (
+                              {list.map((p, idx) => {
+                                const master = beneficiaryLookup.get(
+                                  p.uniqueId.trim().toLowerCase()
+                                );
+                                return (
                                 <tr key={`${p.uniqueId}-${idx}`} className="hover:bg-slate-50/60">
                                   <td className="px-3 py-1.5 font-mono tabular-nums text-slate-400">
                                     {idx + 1}
@@ -1889,6 +1958,12 @@ export default function TrainingsMeetings({
                                   <td className="px-3 py-1.5 text-slate-700 whitespace-nowrap">
                                     {p.gender}
                                   </td>
+                                  <td className="px-3 py-1.5 text-slate-700 whitespace-nowrap">
+                                    {p.category || master?.category || '—'}
+                                  </td>
+                                  <td className="px-3 py-1.5 text-slate-600 whitespace-nowrap">
+                                    {p.hamletTola || master?.hamletTola || '—'}
+                                  </td>
                                   <td className="px-3 py-1.5 font-mono text-slate-600 whitespace-nowrap">
                                     {p.aadhaarNo || '—'}
                                   </td>
@@ -1899,7 +1974,8 @@ export default function TrainingsMeetings({
                                     {p.beneficiaryType || meeting.beneficiaryType}
                                   </td>
                                 </tr>
-                              ))}
+                                );
+                              })}
                             </tbody>
                           </table>
                         </div>
@@ -2207,6 +2283,8 @@ export default function TrainingsMeetings({
                         <th className="px-3 py-2 font-semibold">Beneficiary Name</th>
                         <th className="px-3 py-2 font-semibold">Father / Husband Name</th>
                         <th className="px-3 py-2 font-semibold">Gender</th>
+                        <th className="px-3 py-2 font-semibold">Category</th>
+                        <th className="px-3 py-2 font-semibold">Hamlet / Tola</th>
                         <th className="px-3 py-2 font-semibold">Aadhaar No.</th>
                         <th className="px-3 py-2 font-semibold">Mobile</th>
                         <th className="px-3 py-2 font-semibold">Village</th>
@@ -2214,7 +2292,11 @@ export default function TrainingsMeetings({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {getMeetingParticipants(viewingRecord).map((p, idx) => (
+                      {getMeetingParticipants(viewingRecord).map((p, idx) => {
+                        const master = beneficiaryLookup.get(
+                          p.uniqueId.trim().toLowerCase()
+                        );
+                        return (
                         <tr key={`${p.uniqueId}-${idx}`} className="hover:bg-slate-50/70">
                           <td className="px-3 py-2 font-mono tabular-nums text-slate-400">
                             {idx + 1}
@@ -2229,6 +2311,12 @@ export default function TrainingsMeetings({
                             {p.fatherHusbandName || '—'}
                           </td>
                           <td className="px-3 py-2 text-slate-700 whitespace-nowrap">{p.gender}</td>
+                          <td className="px-3 py-2 text-slate-700 whitespace-nowrap">
+                            {p.category || master?.category || '—'}
+                          </td>
+                          <td className="px-3 py-2 text-slate-600 whitespace-nowrap">
+                            {p.hamletTola || master?.hamletTola || '—'}
+                          </td>
                           <td className="px-3 py-2 font-mono text-slate-600 whitespace-nowrap">
                             {p.aadhaarNo || '—'}
                           </td>
@@ -2242,7 +2330,8 @@ export default function TrainingsMeetings({
                             {p.beneficiaryType || viewingRecord.beneficiaryType}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

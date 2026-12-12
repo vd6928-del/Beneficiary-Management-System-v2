@@ -120,6 +120,8 @@ export function getMeetingParticipants(
       nameOfParticipant: nameOfParticipant || uniqueId,
       fatherHusbandName: String(item.fatherHusbandName || '').trim(),
       gender: normalizeGender(item.gender),
+      category: String(item.category || '').trim() || undefined,
+      hamletTola: String(item.hamletTola || '').trim() || undefined,
       aadhaarNo: String(item.aadhaarNo || '').trim() || undefined,
       mobileNo: String(item.mobileNo || '').trim() || undefined,
       village: String(item.village || record.village || '').trim() || undefined,

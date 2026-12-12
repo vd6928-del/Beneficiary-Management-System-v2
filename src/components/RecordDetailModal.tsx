@@ -253,6 +253,8 @@ export default function RecordDetailModal({
                       <th className="px-3 py-1.5 font-semibold">Beneficiary Name</th>
                       <th className="px-3 py-1.5 font-semibold">Father / Husband Name</th>
                       <th className="px-3 py-1.5 font-semibold">Gender</th>
+                      <th className="px-3 py-1.5 font-semibold">Category</th>
+                      <th className="px-3 py-1.5 font-semibold">Hamlet / Tola</th>
                       <th className="px-3 py-1.5 font-semibold">Aadhaar No.</th>
                       <th className="px-3 py-1.5 font-semibold">Mobile</th>
                       <th className="px-3 py-1.5 font-semibold">Type</th>
@@ -275,6 +277,12 @@ export default function RecordDetailModal({
                         </td>
                         <td className="px-3 py-1.5 text-slate-700 whitespace-nowrap">
                           {p.gender || '—'}
+                        </td>
+                        <td className="px-3 py-1.5 text-slate-700 whitespace-nowrap">
+                          {p.category || '—'}
+                        </td>
+                        <td className="px-3 py-1.5 text-slate-600 whitespace-nowrap">
+                          {p.hamletTola || '—'}
                         </td>
                         <td className="px-3 py-1.5 font-mono text-slate-600 whitespace-nowrap">
                           {p.aadhaarNo || '—'}
