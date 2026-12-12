@@ -6,10 +6,11 @@
 export const GENDER_OPTIONS = ['Male', 'Female', 'Other'] as const;
 
 export const BENEFICIARY_CATEGORY_OPTIONS = [
-  'सामान्य वर्ग (General / Unreserved - UR)',
-  'अन्य पिछड़ा वर्ग (OBC - Other Backward Class)',
-  'अनुसूचित जाति (SC - Scheduled Castes)',
-  'अनुसूचित जनजाति (ST - Scheduled Tribes)',
+  'General / Unreserved - UR',
+  'OBC - Other Backward Class',
+  'SC - Scheduled Castes',
+  'ST - Scheduled Tribes',
+  'Other',
 ] as const;
 
 export function normalizeLinkedGender(raw?: string | null): string {
@@ -47,6 +48,9 @@ export function normalizeLinkedCategory(raw?: string | null): string {
   }
   if (lower === 'st' || lower.includes('scheduled tribe') || lower.includes('अनुसूचित जनजाति')) {
     return BENEFICIARY_CATEGORY_OPTIONS[3];
+  }
+  if (lower === 'other' || lower === 'others' || lower.includes('अन्य')) {
+    return BENEFICIARY_CATEGORY_OPTIONS[4];
   }
   return clean;
 }

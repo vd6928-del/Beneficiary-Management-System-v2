@@ -16,6 +16,10 @@ import {
   validateBeneficiaryCombinationUniqueId,
 } from '../lib/beneficiaryId';
 import {
+  BENEFICIARY_CATEGORY_OPTIONS,
+  normalizeLinkedCategory,
+} from '../lib/landRecordsRules';
+import {
   DropdownManagerButton,
   EMPTY_PROJECT_GEO,
   ProjectGeoLinkSelector,
@@ -69,12 +73,7 @@ interface BeneficiaryMasterProps {
   onClearExternalEdit?: () => void;
 }
 
-const BENEFICIARY_CATEGORIES = [
-  'सामान्य वर्ग (General / Unreserved - UR)',
-  'अन्य पिछड़ा वर्ग (OBC - Other Backward Class)',
-  'अनुसूचित जाति (SC - Scheduled Castes)',
-  'अनुसूचित जनजाति (ST - Scheduled Tribes)',
-] as const;
+const BENEFICIARY_CATEGORIES = BENEFICIARY_CATEGORY_OPTIONS;
 
 const MAX_PAGE_SIZE = 200;
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 150, 200] as const;
@@ -421,7 +420,7 @@ export default function BeneficiaryMaster({
     setMobileNo(b.mobileNo || '');
     setHamletTola(b.hamletTola || '');
     setHeadOfHH(b.headOfHH || '');
-    setCategory(b.category || '');
+    setCategory(normalizeLinkedCategory(b.category || ''));
     onShowEntryForm?.();
 
     formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -519,7 +518,7 @@ export default function BeneficiaryMaster({
       mobileNo: cleanMobile || undefined,
       hamletTola: hamletTola.trim() || undefined,
       headOfHH: headOfHH || undefined,
-      category: category.trim() || undefined,
+      category: normalizeLinkedCategory(category) || undefined,
       createdAt:
         isEditing && editId
           ? beneficiaries.find((b) => b.id === editId)?.createdAt ||
@@ -839,10 +838,7 @@ export default function BeneficiaryMaster({
       villageFilter
     );
 
-    const categoryOpts = uniqSorted(
-      [...BENEFICIARY_CATEGORIES, ...beneficiaries.map((b) => b.category)],
-      categoryFilter
-    );
+    const categoryOpts = [...BENEFICIARY_CATEGORIES];
 
     const quickBeneficiaryOpts = byGp
       .filter((b) => villageFilter === 'All' || sameText(b.village || b.villageName, villageFilter))
@@ -995,7 +991,10 @@ export default function BeneficiaryMaster({
       if (genderFilter !== 'All' && b.gender !== genderFilter) {
         return false;
       }
-      if (categoryFilter !== 'All' && !sameText(b.category, categoryFilter)) {
+      if (
+        categoryFilter !== 'All' &&
+        !sameText(normalizeLinkedCategory(b.category), categoryFilter)
+      ) {
         return false;
       }
       if (headOfHHFilter !== 'All' && (b.headOfHH || '') !== headOfHHFilter) {
