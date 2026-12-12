@@ -31,6 +31,7 @@ import type {
 } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
+import { useToast } from '../contexts/ToastContext';
 import { canAccessVillage, canModifyRecord } from '../lib/roles';
 import {
   applyGeoSelectionChange,
@@ -233,10 +234,11 @@ export default function DugwellMonitoringForm({
   const [verifiedBy, setVerifiedBy] = useState('');
 
   // Edit / UI State
+  const { showToast } = useToast();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formNotice, setFormNotice] = useState<{
-    type: 'success' | 'error';
+    type: 'error';
     message: string;
   } | null>(null);
   const [viewingRecord, setViewingRecord] = useState<Form12DugwellRecord | null>(null);
@@ -923,19 +925,24 @@ export default function DugwellMonitoringForm({
     try {
       if (editingId) {
         await onUpdate(recordPayload);
-        setFormNotice({
-          type: 'success',
-          message: `Updated Form 12 Dugwell Groundwater Sheet for ${cleanVillage} (${hydrologicalYear}).`,
-        });
+        showToast(
+          'success',
+          `Updated Form 12 Dugwell Groundwater Sheet for ${cleanVillage} (${hydrologicalYear}).`
+        );
         setEditingId(null);
       } else {
         await onAdd(recordPayload);
-        setFormNotice({
-          type: 'success',
-          message: `Saved Form 12 Dugwell Groundwater Sheet for ${cleanVillage} (${hydrologicalYear}).`,
-        });
+        showToast(
+          'success',
+          `Saved Form 12 Dugwell Groundwater Sheet for ${cleanVillage} (${hydrologicalYear}).`
+        );
         resetForm();
       }
+    } catch (err: any) {
+      setFormNotice({
+        type: 'error',
+        message: err?.message || 'Failed to save Dugwell Monitoring sheet.',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -1058,19 +1065,9 @@ export default function DugwellMonitoringForm({
     <div className="space-y-6">
       {/* Inline Feedback Notice */}
       {formNotice && (
-        <div
-          className={`p-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-3 ${
-            formNotice.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}
-        >
+        <div className="p-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-3 bg-rose-50 border-rose-200 text-rose-800">
           <div className="flex items-center gap-2">
-            {formNotice.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-            )}
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
             <span>{formNotice.message}</span>
           </div>
           <button

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
+import { useToast } from '../contexts/ToastContext';
 import type { LocationDirectoryEntry } from '../types';
 import {
   createLocationDirectoryEntriesBatch,
@@ -271,8 +272,20 @@ export default function LocationDirectory({
   const [deleteCaptchaInput, setDeleteCaptchaInput] = useState('');
   const [deleteCaptchaError, setDeleteCaptchaError] = useState<string | null>(null);
   const [viewingRecord, setViewingRecord] = useState<LocationDirectoryEntry | null>(null);
-  const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(
+  const { showToast } = useToast();
+  const [notice, setInlineNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null
+  );
+  const setNotice = useCallback(
+    (next: { type: 'success' | 'error'; message: string } | null) => {
+      if (next && next.type === 'success') {
+        setInlineNotice(null);
+        showToast('success', next.message);
+        return;
+      }
+      setInlineNotice(next);
+    },
+    [showToast]
   );
 
   useEffect(() => {

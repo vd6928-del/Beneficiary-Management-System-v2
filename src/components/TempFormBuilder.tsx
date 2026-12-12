@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
+import { useToast } from '../contexts/ToastContext';
 import { canEditForm } from '../lib/roles';
 import { downloadCSV } from '../utils';
 import {
@@ -131,7 +132,19 @@ export default function TempFormBuilder({
   const [projectLocations, setProjectLocations] = useState<ProjectLocation[]>([]);
   const [projectTeamMembers, setProjectTeamMembers] = useState<ProjectTeamMember[]>([]);
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const { showToast } = useToast();
+  const [notice, setInlineNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const setNotice = useCallback(
+    (next: { type: 'success' | 'error'; text: string } | null) => {
+      if (next && next.type === 'success') {
+        setInlineNotice(null);
+        showToast('success', next.text);
+        return;
+      }
+      setInlineNotice(next);
+    },
+    [showToast]
+  );
 
   // Active mode: list | design | fill | responses
   const [mode, setMode] = useState<'list' | 'design' | 'fill' | 'responses'>('list');

@@ -11,6 +11,7 @@ import {
 } from '../types';
 import { generateId } from '../utils';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
+import { useToast } from '../contexts/ToastContext';
 import RecordDetailModal from './RecordDetailModal';
 import {
   DropdownManagerButton,
@@ -30,7 +31,6 @@ import {
   Calculator,
   Calendar,
   CalendarDays,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   CloudRain,
@@ -299,7 +299,7 @@ export default function RainfallLogForm({
   const [annualNormalOverride, setAnnualNormalOverride] = useState<string>('');
   const [yearlyShowOnlyWithData, setYearlyShowOnlyWithData] = useState<boolean>(false);
   const [collapsedYearMonths, setCollapsedYearMonths] = useState<Record<number, boolean>>({});
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const { showToast } = useToast();
 
   // Summary table controls
   const [tableSearch, setTableSearch] = useState<string>('');
@@ -494,12 +494,6 @@ export default function RainfallLogForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalEditRecord]);
 
-  // Auto-dismiss transient local confirmation banner
-  useEffect(() => {
-    if (!statusMessage) return;
-    const t = window.setTimeout(() => setStatusMessage(null), 4000);
-    return () => window.clearTimeout(t);
-  }, [statusMessage]);
 
   // Live computed monthly statistics
   const monthStats = useMemo(
@@ -760,7 +754,7 @@ export default function RainfallLogForm({
   const handleSaveSingleDay = (e: React.FormEvent) => {
     e.preventDefault();
     if (!village.trim()) {
-      setStatusMessage('Please select a Village before saving rainfall data.');
+      showToast('error', 'Please select a Village before saving rainfall data.');
       return;
     }
 
@@ -782,18 +776,8 @@ export default function RainfallLogForm({
     const payload = buildPayloadFromEntries(mergedEntries, selectedDateInputValue);
     if (matchedMonthlyRecord || editingRecordId) {
       onUpdate({ ...payload, id: matchedMonthlyRecord?.id || editingRecordId || payload.id });
-      setStatusMessage(
-        `Saved rainfall entry for ${formatMonthDateShort(year, monthNumber, Number(selectedDayKey))} (${village}).`
-      );
     } else {
       onAdd(payload);
-      setStatusMessage(
-        `Created ${monthName} ${year} log for ${village} with data for ${formatMonthDateShort(
-          year,
-          monthNumber,
-          Number(selectedDayKey)
-        )}.`
-      );
     }
   };
 
@@ -801,7 +785,7 @@ export default function RainfallLogForm({
   const handleSaveFullMonth = (e: React.FormEvent) => {
     e.preventDefault();
     if (!village.trim()) {
-      setStatusMessage('Please select a Village before saving rainfall data.');
+      showToast('error', 'Please select a Village before saving rainfall data.');
       return;
     }
 
@@ -811,10 +795,8 @@ export default function RainfallLogForm({
     );
     if (matchedMonthlyRecord || editingRecordId) {
       onUpdate({ ...payload, id: matchedMonthlyRecord?.id || editingRecordId || payload.id });
-      setStatusMessage(`Updated full month rainfall sheet for ${village} — ${monthName} ${year}.`);
     } else {
       onAdd(payload);
-      setStatusMessage(`Saved full month rainfall sheet for ${village} — ${monthName} ${year}.`);
     }
   };
 
@@ -1222,22 +1204,6 @@ export default function RainfallLogForm({
             </div>
           </div>
 
-          {/* Local Save Confirmation Banner */}
-          {statusMessage && (
-            <div className="px-6 py-2.5 bg-emerald-50 border-b border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>{statusMessage}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setStatusMessage(null)}
-                className="text-emerald-700 hover:text-emerald-950"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
 
           {/* Annual Rainfall Calculator & Summary Panel (Toggleable from top bar or always shown when clicked) */}
           {showAnnualCalculator && (

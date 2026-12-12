@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
+import { useToast } from '../contexts/ToastContext';
 import {
   ROLE_HIERARCHY,
   buildWorkAssignmentFromProfile,
@@ -262,7 +263,19 @@ export default function ProjectManagement({
   );
 
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const { showToast } = useToast();
+  const [notice, setInlineNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const setNotice = useCallback(
+    (next: { type: 'success' | 'error'; text: string } | null) => {
+      if (next && next.type === 'success') {
+        setInlineNotice(null);
+        showToast('success', next.text);
+        return;
+      }
+      setInlineNotice(next);
+    },
+    [showToast]
+  );
 
   // Create / Edit Organization Form State
   const [showOrgForm, setShowOrgForm] = useState(false);

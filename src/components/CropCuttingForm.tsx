@@ -7,7 +7,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Calculator,
-  CheckCircle2,
   Download,
   Edit2,
   Eye,
@@ -31,6 +30,7 @@ import type {
 } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
+import { useToast } from '../contexts/ToastContext';
 import { canAccessVillage, canModifyRecord } from '../lib/roles';
 import {
   applyGeoSelectionChange,
@@ -284,10 +284,11 @@ export default function CropCuttingForm({
   );
 
   // Editing / UI feedback / Saved table state
+  const { showToast } = useToast();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [formNotice, setFormNotice] = useState<{
-    type: 'success' | 'error';
+    type: 'error';
     message: string;
   } | null>(null);
   const [viewingRecord, setViewingRecord] = useState<Form13CropCuttingRecord | null>(null);
@@ -884,17 +885,17 @@ export default function CropCuttingForm({
     try {
       if (editingId) {
         await onUpdate(recordPayload);
-        setFormNotice({
-          type: 'success',
-          message: `Updated Form 13 Crop Cutting Sheet for ${cleanVillage} (${recordPayload.crop}, ${recordPayload.season} ${recordPayload.year}).`,
-        });
+        showToast(
+          'success',
+          `Updated Form 13 Crop Cutting Sheet for ${cleanVillage} (${recordPayload.crop}, ${recordPayload.season} ${recordPayload.year}).`
+        );
         setEditingId(null);
       } else {
         await onAdd(recordPayload);
-        setFormNotice({
-          type: 'success',
-          message: `Saved Form 13 Crop Cutting Sheet for ${cleanVillage} (${recordPayload.crop}, ${recordPayload.season} ${recordPayload.year}).`,
-        });
+        showToast(
+          'success',
+          `Saved Form 13 Crop Cutting Sheet for ${cleanVillage} (${recordPayload.crop}, ${recordPayload.season} ${recordPayload.year}).`
+        );
         resetForm(true);
       }
     } catch (err: any) {
@@ -1101,19 +1102,9 @@ export default function CropCuttingForm({
 
             {formNotice && (
               <div className="px-6 pt-4">
-                <div
-                  className={`p-3 rounded-lg border text-xs font-semibold flex items-center justify-between gap-3 ${
-                    formNotice.type === 'success'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                      : 'bg-rose-50 border-rose-200 text-rose-800'
-                  }`}
-                >
+                <div className="p-3 rounded-lg border text-xs font-semibold flex items-center justify-between gap-3 bg-rose-50 border-rose-200 text-rose-800">
                   <div className="flex items-center gap-2">
-                    {formNotice.type === 'success' ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    ) : (
-                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                    )}
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                     <span>{formNotice.message}</span>
                   </div>
                   <button

@@ -35,6 +35,7 @@ import {
 } from './utils';
 import { useAuth } from './contexts/AuthContext';
 import { usePortalConfig } from './contexts/PortalConfigContext';
+import { useToast } from './contexts/ToastContext';
 import {
   createModuleRecord,
   deleteModuleRecord,
@@ -120,7 +121,6 @@ import {
   Shield,
   LogOut,
   AlertCircle,
-  CheckCircle2,
   X,
   MapPin,
   MapPinned,
@@ -293,7 +293,7 @@ export default function App() {
   const [backingUp, setBackingUp] = useState<boolean>(false);
   const [localScan, setLocalScan] = useState<LocalStorageScanResult | null>(null);
   const [syncingLocal, setSyncingLocal] = useState<boolean>(false);
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const { showToast } = useToast();
   const [ownAdminModalOpen, setOwnAdminModalOpen] = useState(false);
   const [ownAdminFullName, setOwnAdminFullName] = useState('');
   const [ownAdminMobileNo, setOwnAdminMobileNo] = useState('');
@@ -456,18 +456,12 @@ export default function App() {
     });
   }, []);
 
-  const showNotice = useCallback((type: 'success' | 'error', message: string) => {
-    setToast({ type, message });
-  }, []);
-
-  useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(
-      () => setToast(null),
-      toast.type === 'error' ? 9000 : 4500
-    );
-    return () => clearTimeout(timer);
-  }, [toast]);
+  const showNotice = useCallback(
+    (type: 'success' | 'error', message: string) => {
+      showToast(type, message);
+    },
+    [showToast]
+  );
 
   const applyServerPayload = useCallback((data: any, includeBeneficiaries = false) => {
     if (includeBeneficiaries) {
@@ -1319,7 +1313,9 @@ export default function App() {
       });
       showNotice(
         'success',
-        isBeneficiaryApi ? 'Beneficiary record saved.' : 'Record saved to Cloud Database.'
+        isBeneficiaryApi
+          ? 'Beneficiary record saved successfully.'
+          : 'Record saved successfully.'
       );
       return true;
     } catch (err: unknown) {
@@ -1403,7 +1399,9 @@ export default function App() {
       });
       showNotice(
         'success',
-        isBeneficiaryApi ? 'Beneficiary record updated.' : 'Record updated in Cloud Database.'
+        isBeneficiaryApi
+          ? 'Beneficiary record updated successfully.'
+          : 'Record updated successfully.'
       );
       return true;
     } catch (err: unknown) {
@@ -1466,7 +1464,9 @@ export default function App() {
       });
       showNotice(
         'success',
-        isBeneficiaryApi ? 'Beneficiary record deleted.' : 'Record deleted from Cloud Database.'
+        isBeneficiaryApi
+          ? 'Beneficiary record deleted successfully.'
+          : 'Record deleted successfully.'
       );
     } catch (err: unknown) {
       const userMsg =
@@ -1745,18 +1745,17 @@ export default function App() {
     try {
       await switchAccountMode(targetMode);
       setActiveTab('dashboard');
-      setToast({
-        type: 'success',
-        message:
-          targetMode === 'own_admin'
-            ? 'Switched to your Own Account (Admin · Full Access).'
-            : `Switched to your Assigned Role (${assignedRoleMeta?.label || 'Assigned'}).`,
-      });
+      showToast(
+        'success',
+        targetMode === 'own_admin'
+          ? 'Switched to your Own Account (Admin · Full Access).'
+          : `Switched to your Assigned Role (${assignedRoleMeta?.label || 'Assigned'}).`
+      );
     } catch (err) {
-      setToast({
-        type: 'error',
-        message: formatApiUserMessage(err, 'Unable to switch workspace mode right now.'),
-      });
+      showToast(
+        'error',
+        formatApiUserMessage(err, 'Unable to switch workspace mode right now.')
+      );
     }
   };
 
@@ -1766,15 +1765,12 @@ export default function App() {
     const cleanMobile = ownAdminMobileNo.trim();
     const cleanState = ownAdminStateName.trim();
     if (!cleanName || !cleanState) {
-      setToast({ type: 'error', message: 'Please enter your Full Name and State.' });
+      showToast('error', 'Please enter your Full Name and State.');
       return;
     }
     const digits = cleanMobile.replace(/\D/g, '');
     if (digits.length < 10 || digits.length > 15) {
-      setToast({
-        type: 'error',
-        message: 'Please enter a valid Mobile No. (10 to 15 digits).',
-      });
+      showToast('error', 'Please enter a valid Mobile No. (10 to 15 digits).');
       return;
     }
     try {
@@ -1785,16 +1781,15 @@ export default function App() {
       });
       setOwnAdminModalOpen(false);
       setActiveTab('dashboard');
-      setToast({
-        type: 'success',
-        message:
-          'Your Own Admin Account (Full Access) is ready! You can switch back to your assigned role anytime.',
-      });
+      showToast(
+        'success',
+        'Your Own Admin Account (Full Access) is ready! You can switch back to your assigned role anytime.'
+      );
     } catch (err) {
-      setToast({
-        type: 'error',
-        message: formatApiUserMessage(err, 'Could not create your Own Admin Account.'),
-      });
+      showToast(
+        'error',
+        formatApiUserMessage(err, 'Could not create your Own Admin Account.')
+      );
     }
   };
 
@@ -2720,34 +2715,6 @@ export default function App() {
           </div>
         </header>
 
-        {/* Inline Toast Banner */}
-        {toast && (
-          <div className="px-8 pt-4 bg-slate-50">
-            <div
-              className={`max-w-6xl mx-auto p-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-3 ${
-                toast.type === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-rose-50 border-rose-200 text-rose-800'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                {toast.type === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                )}
-                <span>{toast.message}</span>
-              </div>
-              <button
-                onClick={() => setToast(null)}
-                className="text-slate-500 hover:text-slate-800"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
         {/* Workspace Split: Main Content + Right Farms & Calculations Sidebar */}
         <div className="flex-1 flex min-h-0 overflow-hidden">
           <div className="flex-1 overflow-y-auto p-6 lg:p-8 bg-slate-50 min-w-0">
@@ -3163,10 +3130,14 @@ export default function App() {
               <DugwellMonitoringForm
                 dugwellLogs={orgScopedDugwellLogs}
                 onAdd={async (d) => {
-                  await handleCreateRecord('dugwellLogs', d, setDugwellLogs);
+                  await handleCreateRecord('dugwellLogs', d, setDugwellLogs, {
+                    throwOnError: true,
+                  });
                 }}
                 onUpdate={async (updated) => {
-                  await handleUpdateRecord('dugwellLogs', updated, setDugwellLogs);
+                  await handleUpdateRecord('dugwellLogs', updated, setDugwellLogs, {
+                    throwOnError: true,
+                  });
                 }}
                 onDelete={(id) => handleDeleteRecord('dugwellLogs', id, setDugwellLogs)}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
@@ -3187,10 +3158,14 @@ export default function App() {
                 cropCuttingLogs={orgScopedCropCuttingLogs}
                 beneficiaries={orgScopedBeneficiaries}
                 onAdd={async (c) => {
-                  await handleCreateRecord('cropCuttingLogs', c, setCropCuttingLogs);
+                  await handleCreateRecord('cropCuttingLogs', c, setCropCuttingLogs, {
+                    throwOnError: true,
+                  });
                 }}
                 onUpdate={async (updated) => {
-                  await handleUpdateRecord('cropCuttingLogs', updated, setCropCuttingLogs);
+                  await handleUpdateRecord('cropCuttingLogs', updated, setCropCuttingLogs, {
+                    throwOnError: true,
+                  });
                 }}
                 onDelete={(id) => handleDeleteRecord('cropCuttingLogs', id, setCropCuttingLogs)}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}

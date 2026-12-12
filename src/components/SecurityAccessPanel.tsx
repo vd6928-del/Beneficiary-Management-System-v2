@@ -53,6 +53,7 @@ import {
 } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
+import { useToast } from '../contexts/ToastContext';
 import {
   deleteRoleInvitationById,
   inviteOrUpdateUserRole,
@@ -193,10 +194,22 @@ export default function SecurityAccessPanel({
   const [invitations, setInvitations] = useState<RoleInvitation[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [statusMessage, setStatusMessage] = useState<{
+  const { showToast } = useToast();
+  const [statusMessage, setInlineStatusMessage] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const setStatusMessage = useCallback(
+    (next: { type: 'success' | 'error'; text: string } | null) => {
+      if (next && next.type === 'success') {
+        setInlineStatusMessage(null);
+        showToast('success', next.text);
+        return;
+      }
+      setInlineStatusMessage(next);
+    },
+    [showToast]
+  );
 
   // Sub-tab inside Security Panel
   const [subTab, setSubTab] = useState<'team' | 'work_assignment' | 'matrix' | 'audit'>(
