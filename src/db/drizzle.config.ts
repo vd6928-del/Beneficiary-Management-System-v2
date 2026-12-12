@@ -64,6 +64,7 @@ export default defineConfig({
     'finance_expenses',
     'finance_masters',
     'finance_beneficiary_accounts',
+    'finance_vendor_accounts',
   ],
   dbCredentials: {
     host: sqlHost,

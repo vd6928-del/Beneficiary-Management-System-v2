@@ -525,6 +525,66 @@ ALTER TABLE "finance_beneficiary_accounts" ADD COLUMN IF NOT EXISTS "mobile_no" 
 CREATE INDEX IF NOT EXISTS "idx_finance_ben_acc_owner_uid" ON "finance_beneficiary_accounts" ("owner_uid");
 CREATE INDEX IF NOT EXISTS "idx_finance_ben_acc_project_id" ON "finance_beneficiary_accounts" ("project_id");
 CREATE INDEX IF NOT EXISTS "idx_finance_ben_acc_pan" ON "finance_beneficiary_accounts" ("pan_number");
+
+CREATE TABLE IF NOT EXISTS "finance_vendor_accounts" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text,
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "unique_id" text DEFAULT '' NOT NULL,
+  "vendor_type" text DEFAULT 'Supplier' NOT NULL,
+  "constitution_type" text DEFAULT 'Proprietorship' NOT NULL,
+  "contact_person_name" text DEFAULT '' NOT NULL,
+  "legal_name" text DEFAULT '' NOT NULL,
+  "trade_name" text DEFAULT '' NOT NULL,
+  "vendor_state" text DEFAULT '' NOT NULL,
+  "vendor_district" text DEFAULT '' NOT NULL,
+  "city" text DEFAULT '' NOT NULL,
+  "pin_code" text DEFAULT '' NOT NULL,
+  "full_address" text DEFAULT '' NOT NULL,
+  "tds_applicable" text DEFAULT 'No' NOT NULL,
+  "lower_nil_tds_cert_no" text DEFAULT '' NOT NULL,
+  "tds_section_rate" text DEFAULT '' NOT NULL,
+  "gst_registration_status" text DEFAULT 'Unregistered' NOT NULL,
+  "gstin_uin" text DEFAULT '' NOT NULL,
+  "mobile_no" text DEFAULT '' NOT NULL,
+  "alternate_mobile_no" text DEFAULT '' NOT NULL,
+  "email_id" text DEFAULT '' NOT NULL,
+  "aadhaar_no" text DEFAULT '' NOT NULL,
+  "pan_number" text DEFAULT '' NOT NULL,
+  "msme_udyam_no" text DEFAULT '' NOT NULL,
+  "msme_enterprise_type" text DEFAULT 'Not Applicable' NOT NULL,
+  "msme_major_activity" text DEFAULT 'Not Applicable' NOT NULL,
+  "account_type" text DEFAULT 'Current' NOT NULL,
+  "account_holder_name" text DEFAULT '' NOT NULL,
+  "bank_name" text DEFAULT '' NOT NULL,
+  "branch_name" text DEFAULT '' NOT NULL,
+  "bank_account_number" text DEFAULT '' NOT NULL,
+  "ifsc_code" text DEFAULT '' NOT NULL,
+  "status" text DEFAULT 'Active' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL,
+  "bank_proof_attachment" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_finance_vnd_acc_owner_uid" ON "finance_vendor_accounts" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_finance_vnd_acc_project_id" ON "finance_vendor_accounts" ("project_id");
+CREATE INDEX IF NOT EXISTS "idx_finance_vnd_acc_unique_id" ON "finance_vendor_accounts" ("unique_id");
+CREATE INDEX IF NOT EXISTS "idx_finance_vnd_acc_pan" ON "finance_vendor_accounts" ("pan_number");
 `;
 
 let financeSchemaEnsureInFlight: Promise<boolean> | null = null;
@@ -555,7 +615,7 @@ export async function ensureFinanceSchemaOnDemand(): Promise<boolean> {
           await adminClient.query(FINANCE_ON_DEMAND_DDL);
           if (appUser) {
             await adminClient.query(
-              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "finance_grants", "finance_budgets", "finance_expenses", "finance_masters", "finance_beneficiary_accounts" TO "${appUser}";`
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "finance_grants", "finance_budgets", "finance_expenses", "finance_masters", "finance_beneficiary_accounts", "finance_vendor_accounts" TO "${appUser}";`
             );
           }
           return true;

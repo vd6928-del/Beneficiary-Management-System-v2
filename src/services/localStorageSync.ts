@@ -71,6 +71,8 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
   financeMasters: 'financeMasters',
   finance_beneficiary_accounts: 'financeBeneficiaryAccounts',
   financeBeneficiaryAccounts: 'financeBeneficiaryAccounts',
+  finance_vendor_accounts: 'financeVendorAccounts',
+  financeVendorAccounts: 'financeVendorAccounts',
 };
 
 export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
@@ -92,6 +94,7 @@ export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   financeExpenses: 'Finance: Expense Entry',
   financeMasters: 'Finance: Budget Head, Sub-Head & Activity Master',
   financeBeneficiaryAccounts: 'Finance: Beneficiary Account',
+  financeVendorAccounts: 'Finance: Vendor Accounts',
 };
 
 export interface LocalStorageSyncCandidate {
@@ -272,6 +275,8 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
       return `${String(row.itemType || '').trim().toLowerCase()}|${String(row.code || '').trim().toLowerCase()}|${String(row.name || '').trim().toLowerCase()}`;
     case 'financeBeneficiaryAccounts':
       return `${String(row.panNumber || '').trim().toUpperCase()}|${String(row.accountNumber || '').trim()}|${String(row.ifscCode || '').trim().toUpperCase()}`;
+    case 'financeVendorAccounts':
+      return `${String(row.uniqueId || '').trim().toUpperCase()}|${String(row.bankAccountNumber || '').trim()}|${String(row.ifscCode || '').trim().toUpperCase()}`;
   }
 }
 
@@ -377,6 +382,7 @@ export async function buildFullFirestoreBackup(
     financeExpenses?: unknown[];
     financeMasters?: unknown[];
     financeBeneficiaryAccounts?: unknown[];
+    financeVendorAccounts?: unknown[];
   },
   actor: UserProfile
 ): Promise<Record<string, unknown>> {
@@ -454,6 +460,7 @@ export async function buildFullFirestoreBackup(
     finance_expenses: domainData.financeExpenses || [],
     finance_masters: domainData.financeMasters || [],
     finance_beneficiary_accounts: domainData.financeBeneficiaryAccounts || [],
+    finance_vendor_accounts: domainData.financeVendorAccounts || [],
     projects: projectsBundle.projects,
     projects_locations: projectsBundle.locations,
     projects_team: projectsBundle.teamMembers,

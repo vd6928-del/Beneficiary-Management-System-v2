@@ -28,6 +28,19 @@ import {
   validateAccountNumberForBank,
 } from '../data/indianBanks.ts';
 import {
+  buildVendorUniqueId,
+  EMAIL_REGEX,
+  GST_REGISTRATION_STATUS_OPTIONS,
+  MSME_ENTERPRISE_TYPE_OPTIONS,
+  MSME_MAJOR_ACTIVITY_OPTIONS,
+  PIN_CODE_REGEX,
+  validateGstinForStatus,
+  VENDOR_ACCOUNT_TYPE_OPTIONS,
+  VENDOR_CONSTITUTION_OPTIONS,
+  VENDOR_STATUS_OPTIONS,
+  VENDOR_TYPE_OPTIONS,
+} from '../data/vendorOptions.ts';
+import {
   beneficiaries,
   convergences,
   craActivities,
@@ -39,6 +52,7 @@ import {
   financeExpenses,
   financeGrants,
   financeMasters,
+  financeVendorAccounts,
   healthNutrition,
   landRecords,
   netPlans,
@@ -88,6 +102,7 @@ export const FORM_MODULE_TABLES = {
   financeExpenses: financeExpenses,
   financeMasters: financeMasters,
   financeBeneficiaryAccounts: financeBeneficiaryAccounts,
+  financeVendorAccounts: financeVendorAccounts,
 } as const;
 
 export const ALL_MODULE_KEYS: ModuleKey[] = [
@@ -109,6 +124,7 @@ export const ALL_MODULE_KEYS: ModuleKey[] = [
   'financeExpenses',
   'financeMasters',
   'financeBeneficiaryAccounts',
+  'financeVendorAccounts',
 ];
 
 function isFinanceModule(module: ModuleKey): boolean {
@@ -117,7 +133,8 @@ function isFinanceModule(module: ModuleKey): boolean {
     module === 'financeBudgets' ||
     module === 'financeExpenses' ||
     module === 'financeMasters' ||
-    module === 'financeBeneficiaryAccounts'
+    module === 'financeBeneficiaryAccounts' ||
+    module === 'financeVendorAccounts'
   );
 }
 
@@ -1096,6 +1113,234 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         remarks: asString(body.remarks, '', 2000),
       };
     }
+    case 'financeVendorAccounts': {
+      const legalName = asString(body.legalName, '', 220);
+      if (!legalName) {
+        throw new HttpStatusError(400, 'Legal Name is required.');
+      }
+      const tradeName = asString(body.tradeName, '', 220);
+      const vendorState = asString(body.vendorState, '', 120);
+      if (!vendorState) {
+        throw new HttpStatusError(400, 'State is required.');
+      }
+
+      const rawUniqueId = asString(body.uniqueId, '', 80)
+        .toUpperCase()
+        .replace(/[^A-Z0-9-]/g, '');
+      const uniqueId =
+        rawUniqueId || buildVendorUniqueId(tradeName || legalName, vendorState);
+
+      const allowedVendorTypes = new Set<string>(VENDOR_TYPE_OPTIONS);
+      const rawVendorType = asString(body.vendorType, 'Supplier', 120);
+      const vendorType = allowedVendorTypes.has(rawVendorType) ? rawVendorType : 'Other';
+
+      const allowedConstitutions = new Set<string>(VENDOR_CONSTITUTION_OPTIONS);
+      const rawConstitution = asString(body.constitutionType, 'Proprietorship', 80);
+      const constitutionType = allowedConstitutions.has(rawConstitution)
+        ? rawConstitution
+        : 'Individual';
+
+      const rawPin = asString(body.pinCode, '', 20).replace(/\s+/g, '');
+      if (rawPin && !PIN_CODE_REGEX.test(rawPin)) {
+        throw new HttpStatusError(400, 'PIN Code must be exactly 6 digits.');
+      }
+
+      const tdsApplicable = asString(body.tdsApplicable, 'No', 10) === 'Yes' ? 'Yes' : 'No';
+      const lowerNilTdsCertNo =
+        tdsApplicable === 'Yes' ? asString(body.lowerNilTdsCertNo, '', 120) : '';
+      const tdsSectionRate =
+        tdsApplicable === 'Yes' ? asString(body.tdsSectionRate, '', 160) : '';
+
+      const allowedGstStatuses = new Set<string>(GST_REGISTRATION_STATUS_OPTIONS);
+      const rawGstStatus = asString(body.gstRegistrationStatus, 'Unregistered', 60);
+      const gstRegistrationStatus = allowedGstStatuses.has(rawGstStatus)
+        ? rawGstStatus
+        : 'Unregistered';
+
+      const gstCheck = validateGstinForStatus(
+        asString(body.gstinUin, '', 20),
+        gstRegistrationStatus
+      );
+      if (!gstCheck.valid) {
+        throw new HttpStatusError(400, gstCheck.error || 'Invalid GSTIN / UIN.');
+      }
+
+      const normalizeTenDigitPhone = (rawVal: unknown, fieldLabel: string): string => {
+        const cleaned = asString(rawVal, '', 30).replace(/[\s-]/g, '');
+        if (!cleaned) return '';
+        const normalized =
+          cleaned.startsWith('+91') && cleaned.length === 13
+            ? cleaned.slice(3)
+            : cleaned.startsWith('91') && cleaned.length === 12
+              ? cleaned.slice(2)
+              : cleaned;
+        if (!/^\d{10}$/.test(normalized)) {
+          throw new HttpStatusError(400, `${fieldLabel} must be exactly 10 digits.`);
+        }
+        return normalized;
+      };
+
+      const mobileNo = normalizeTenDigitPhone(body.mobileNo, 'Mobile / Contact No.');
+      const alternateMobileNo = normalizeTenDigitPhone(
+        body.alternateMobileNo,
+        'Alternate Mobile No.'
+      );
+
+      const emailId = asString(body.emailId, '', 160);
+      if (emailId && !EMAIL_REGEX.test(emailId)) {
+        throw new HttpStatusError(400, 'Please enter a valid Email ID.');
+      }
+
+      const aadhaarNo = asString(body.aadhaarNo, '', 30).replace(/[\s-]/g, '');
+      if (aadhaarNo && !/^\d{12}$/.test(aadhaarNo)) {
+        throw new HttpStatusError(400, 'Aadhaar Number must be exactly 12 digits.');
+      }
+
+      const panNumber = asString(body.panNumber, '', 10).toUpperCase();
+      if (panNumber && !PAN_REGEX.test(panNumber)) {
+        throw new HttpStatusError(
+          400,
+          'PAN Number must be 10 characters in valid format (e.g., ABCDE1234F).'
+        );
+      }
+
+      const allowedMsmeTypes = new Set<string>(MSME_ENTERPRISE_TYPE_OPTIONS);
+      const rawMsmeType = asString(body.msmeEnterpriseType, 'Not Applicable', 60);
+      const msmeEnterpriseType = allowedMsmeTypes.has(rawMsmeType)
+        ? rawMsmeType
+        : 'Not Applicable';
+
+      const allowedMsmeActivities = new Set<string>(MSME_MAJOR_ACTIVITY_OPTIONS);
+      const rawMsmeActivity = asString(body.msmeMajorActivity, 'Not Applicable', 60);
+      const msmeMajorActivity = allowedMsmeActivities.has(rawMsmeActivity)
+        ? rawMsmeActivity
+        : 'Not Applicable';
+
+      const allowedAccountTypes = new Set<string>(VENDOR_ACCOUNT_TYPE_OPTIONS);
+      const rawAccountType = asString(body.accountType, 'Current', 40);
+      const accountType = allowedAccountTypes.has(rawAccountType) ? rawAccountType : 'Current';
+
+      const bankName = asString(body.bankName, '', 160);
+      if (!bankName) {
+        throw new HttpStatusError(400, 'Bank Name is required.');
+      }
+
+      const branchName = asString(body.branchName, '', 160);
+      if (!branchName) {
+        throw new HttpStatusError(400, 'Branch Name is required.');
+      }
+
+      const ifscCode = asString(body.ifscCode, '', 11).toUpperCase();
+      if (!ifscCode || !IFSC_REGEX.test(ifscCode)) {
+        throw new HttpStatusError(
+          400,
+          'IFSC Code must be 11 characters in valid RBI format (e.g., SBIN0001234).'
+        );
+      }
+
+      const rawBankAcc = asString(body.bankAccountNumber, '', 32);
+      const accCheck = validateAccountNumberForBank(rawBankAcc, bankName);
+      if (!accCheck.valid) {
+        throw new HttpStatusError(400, accCheck.error || 'Invalid Bank Account Number.');
+      }
+
+      const allowedStatuses = new Set<string>(VENDOR_STATUS_OPTIONS);
+      const rawStatus = asString(body.status, 'Active', 40);
+      const status = allowedStatuses.has(rawStatus) ? rawStatus : 'Active';
+
+      // Strictly validate optional Cancelled Cheque / Passbook attachment (PDF / JPG / PNG only)
+      let bankProofAttachment = '';
+      if (typeof body.bankProofAttachment === 'string' && body.bankProofAttachment.trim()) {
+        const rawProof = body.bankProofAttachment.trim();
+        if (rawProof.length > 8_000_000) {
+          throw new HttpStatusError(
+            400,
+            'Bank Proof attachment exceeds maximum allowed size (5 MB).'
+          );
+        }
+        try {
+          const parsed = JSON.parse(rawProof) as {
+            __attachment?: boolean;
+            kind?: string;
+            name?: string;
+            mimeType?: string;
+            size?: number;
+            dataUrl?: string;
+          };
+          const allowedProofMimes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
+          const dataUrl = typeof parsed?.dataUrl === 'string' ? parsed.dataUrl : '';
+          const mimeMatch = dataUrl.match(/^data:(application\/pdf|image\/jpeg|image\/png);base64,/i);
+          if (!parsed || parsed.__attachment !== true || !mimeMatch) {
+            throw new HttpStatusError(
+              400,
+              'Bank Proof must be a valid PDF, JPG, or PNG file.'
+            );
+          }
+          const verifiedMime = mimeMatch[1].toLowerCase();
+          if (!allowedProofMimes.has(verifiedMime)) {
+            throw new HttpStatusError(
+              400,
+              'Bank Proof must be a valid PDF, JPG, or PNG file.'
+            );
+          }
+          const cleanName = String(parsed.name || 'bank_proof')
+            .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+            .trim()
+            .slice(0, 140) || 'bank_proof';
+          bankProofAttachment = JSON.stringify({
+            __attachment: true,
+            kind: verifiedMime === 'application/pdf' ? 'document' : 'photo',
+            name: cleanName,
+            mimeType: verifiedMime,
+            size:
+              typeof parsed.size === 'number' && Number.isFinite(parsed.size)
+                ? Math.max(0, Math.round(parsed.size))
+                : 0,
+            dataUrl,
+          });
+        } catch (err) {
+          if (err instanceof HttpStatusError) throw err;
+          throw new HttpStatusError(400, 'Invalid Bank Proof attachment format.');
+        }
+      }
+
+      return {
+        village: asString(body.village, '', 120),
+        uniqueId,
+        vendorType,
+        constitutionType,
+        contactPersonName: asString(body.contactPersonName, '', 180),
+        legalName,
+        tradeName,
+        vendorState,
+        vendorDistrict: asString(body.vendorDistrict, '', 120),
+        city: asString(body.city, '', 120),
+        pinCode: rawPin,
+        fullAddress: asString(body.fullAddress, '', 1000),
+        tdsApplicable,
+        lowerNilTdsCertNo,
+        tdsSectionRate,
+        gstRegistrationStatus,
+        gstinUin: gstCheck.cleaned,
+        mobileNo,
+        alternateMobileNo,
+        emailId,
+        aadhaarNo,
+        panNumber,
+        msmeUdyamNo: asString(body.msmeUdyamNo, '', 60).toUpperCase(),
+        msmeEnterpriseType,
+        msmeMajorActivity,
+        accountType,
+        accountHolderName: asString(body.accountHolderName, legalName, 220),
+        bankName,
+        branchName,
+        bankAccountNumber: accCheck.digits,
+        ifscCode,
+        status,
+        remarks: asString(body.remarks, '', 2000),
+        bankProofAttachment,
+      };
+    }
   }
 }
 
@@ -1226,6 +1471,7 @@ export async function listAllModulesForActorSql(
     financeExpenses: [],
     financeMasters: [],
     financeBeneficiaryAccounts: [],
+    financeVendorAccounts: [],
   };
   const errors: Partial<Record<ModuleKey, string>> = {};
 

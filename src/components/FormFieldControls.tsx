@@ -672,6 +672,9 @@ export const EMPTY_PROJECT_GEO: ProjectGeoSelection = {
 interface ProjectGeoLinkSelectorProps {
   value: ProjectGeoSelection;
   onChange: (next: ProjectGeoSelection) => void;
+  showTehsil?: boolean;
+  showBlock?: boolean;
+  showCluster?: boolean;
   showVillage?: boolean;
   showGramPanchayat?: boolean;
   compact?: boolean;
@@ -827,6 +830,9 @@ export function useGeoSelectionResolver() {
 export function ProjectGeoLinkSelector({
   value,
   onChange,
+  showTehsil = true,
+  showBlock = true,
+  showCluster = true,
   showVillage = true,
   showGramPanchayat = true,
   compact = false,
@@ -1157,7 +1163,17 @@ export function ProjectGeoLinkSelector({
         </div>
         <div className="flex items-center gap-2">
           <span className="text-[10px] text-slate-500 hidden sm:inline">
-            Organization &rarr; Project &rarr; State &rarr; District &rarr; Tehsil &rarr; Block &rarr; Cluster &rarr; GP &rarr; Village
+            {[
+              'Organization',
+              'Project',
+              'State',
+              'District',
+              ...(showTehsil ? ['Tehsil'] : []),
+              ...(showBlock ? ['Block'] : []),
+              ...(showCluster ? ['Cluster'] : []),
+              ...(showGramPanchayat ? ['GP'] : []),
+              ...(showVillage ? ['Village'] : []),
+            ].join(' \u2192 ')}
           </span>
           {hasAnyResettableGeo && (
             <button
@@ -1182,7 +1198,13 @@ export function ProjectGeoLinkSelector({
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <div
+        className={`grid grid-cols-1 sm:grid-cols-2 ${
+          !showTehsil && !showBlock && !showCluster && !showGramPanchayat && !showVillage
+            ? 'lg:grid-cols-4'
+            : 'lg:grid-cols-3'
+        } gap-3`}
+      >
         <div>
           <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
             <Building2 className="w-3 h-3 text-slate-500" />
@@ -1279,59 +1301,65 @@ export function ProjectGeoLinkSelector({
           </select>
         </div>
 
-        <div>
-          <label className="block text-xs font-semibold text-gray-700 mb-1">
-            Tehsil
-          </label>
-          <select
-            value={currentGeoState.tehsilName}
-            onChange={(e) => handleFieldChange('tehsilName', e.target.value)}
-            className={selectClass}
-          >
-            <option value="">-- Select Tehsil --</option>
-            {cascaded.tehsils.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
-        </div>
+        {showTehsil && (
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">
+              Tehsil
+            </label>
+            <select
+              value={currentGeoState.tehsilName}
+              onChange={(e) => handleFieldChange('tehsilName', e.target.value)}
+              className={selectClass}
+            >
+              <option value="">-- Select Tehsil --</option>
+              {cascaded.tehsils.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
-        <div>
-          <label className="block text-xs font-semibold text-gray-700 mb-1">
-            Block {requiredFields.blockName && <span className="text-red-500">*</span>}
-          </label>
-          <select
-            value={currentGeoState.blockName}
-            onChange={(e) => handleFieldChange('blockName', e.target.value)}
-            className={selectClass}
-          >
-            <option value="">-- Select Block --</option>
-            {cascaded.blocks.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
-        </div>
+        {showBlock && (
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">
+              Block {requiredFields.blockName && <span className="text-red-500">*</span>}
+            </label>
+            <select
+              value={currentGeoState.blockName}
+              onChange={(e) => handleFieldChange('blockName', e.target.value)}
+              className={selectClass}
+            >
+              <option value="">-- Select Block --</option>
+              {cascaded.blocks.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
-        <div>
-          <label className="block text-xs font-semibold text-gray-700 mb-1">
-            Cluster
-          </label>
-          <select
-            value={currentGeoState.clusterName}
-            onChange={(e) => handleFieldChange('clusterName', e.target.value)}
-            className={selectClass}
-          >
-            <option value="">-- Select Cluster --</option>
-            {cascaded.clusters.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
-        </div>
+        {showCluster && (
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">
+              Cluster
+            </label>
+            <select
+              value={currentGeoState.clusterName}
+              onChange={(e) => handleFieldChange('clusterName', e.target.value)}
+              className={selectClass}
+            >
+              <option value="">-- Select Cluster --</option>
+              {cascaded.clusters.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {showGramPanchayat && (
           <div>

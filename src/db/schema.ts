@@ -1119,6 +1119,55 @@ export const financeBeneficiaryAccounts = pgTable(
   ]
 );
 
+// Finance Management: Vendor Accounts (All numbers & identifiers strictly stored as TEXT)
+export const financeVendorAccounts = pgTable(
+  'finance_vendor_accounts',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    uniqueId: text('unique_id').notNull().default(''),
+    vendorType: text('vendor_type').notNull().default('Supplier'),
+    constitutionType: text('constitution_type').notNull().default('Proprietorship'),
+    contactPersonName: text('contact_person_name').notNull().default(''),
+    legalName: text('legal_name').notNull().default(''),
+    tradeName: text('trade_name').notNull().default(''),
+    vendorState: text('vendor_state').notNull().default(''),
+    vendorDistrict: text('vendor_district').notNull().default(''),
+    city: text('city').notNull().default(''),
+    pinCode: text('pin_code').notNull().default(''),
+    fullAddress: text('full_address').notNull().default(''),
+    tdsApplicable: text('tds_applicable').notNull().default('No'),
+    lowerNilTdsCertNo: text('lower_nil_tds_cert_no').notNull().default(''),
+    tdsSectionRate: text('tds_section_rate').notNull().default(''),
+    gstRegistrationStatus: text('gst_registration_status').notNull().default('Unregistered'),
+    gstinUin: text('gstin_uin').notNull().default(''),
+    mobileNo: text('mobile_no').notNull().default(''),
+    alternateMobileNo: text('alternate_mobile_no').notNull().default(''),
+    emailId: text('email_id').notNull().default(''),
+    aadhaarNo: text('aadhaar_no').notNull().default(''),
+    panNumber: text('pan_number').notNull().default(''),
+    msmeUdyamNo: text('msme_udyam_no').notNull().default(''),
+    msmeEnterpriseType: text('msme_enterprise_type').notNull().default('Not Applicable'),
+    msmeMajorActivity: text('msme_major_activity').notNull().default('Not Applicable'),
+    accountType: text('account_type').notNull().default('Current'),
+    accountHolderName: text('account_holder_name').notNull().default(''),
+    bankName: text('bank_name').notNull().default(''),
+    branchName: text('branch_name').notNull().default(''),
+    bankAccountNumber: text('bank_account_number').notNull().default(''),
+    ifscCode: text('ifsc_code').notNull().default(''),
+    status: text('status').notNull().default('Active'),
+    remarks: text('remarks').notNull().default(''),
+    bankProofAttachment: text('bank_proof_attachment').notNull().default(''),
+  },
+  (table) => [
+    index('idx_finance_vnd_acc_owner_uid').on(table.ownerUid),
+    index('idx_finance_vnd_acc_project_id').on(table.projectId),
+    index('idx_finance_vnd_acc_unique_id').on(table.uniqueId),
+    index('idx_finance_vnd_acc_pan').on(table.panNumber),
+  ]
+);
+
 export type SqlUserRow = typeof users.$inferSelect;
 export type SqlRoleInvitationRow = typeof roleInvitations.$inferSelect;
 export type SqlOrganizationRow = typeof organizations.$inferSelect;

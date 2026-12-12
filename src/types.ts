@@ -54,7 +54,8 @@ export type ModuleKey =
   | 'financeBudgets'
   | 'financeExpenses'
   | 'financeMasters'
-  | 'financeBeneficiaryAccounts';
+  | 'financeBeneficiaryAccounts'
+  | 'financeVendorAccounts';
 
 export type AccountMode = 'own_admin' | 'assigned_role';
 
@@ -1092,4 +1093,42 @@ export interface FinanceBeneficiaryAccountRecord extends RecordAuditGeoMetadata 
   ifscCode: string;
   accountNumber: string;
   remarks: string;
+}
+
+export interface FinanceVendorAccountRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  uniqueId: string;
+  vendorType: string;
+  constitutionType: string;
+  contactPersonName: string;
+  legalName: string;
+  tradeName: string;
+  vendorState: string;
+  vendorDistrict: string;
+  city: string;
+  pinCode: string;
+  fullAddress: string;
+  tdsApplicable: 'Yes' | 'No';
+  lowerNilTdsCertNo: string;
+  tdsSectionRate: string;
+  gstRegistrationStatus: string;
+  gstinUin: string;
+  mobileNo: string;
+  alternateMobileNo: string;
+  emailId: string;
+  aadhaarNo: string;
+  panNumber: string;
+  msmeUdyamNo: string;
+  msmeEnterpriseType: string;
+  msmeMajorActivity: string;
+  accountType: string;
+  accountHolderName: string;
+  bankName: string;
+  branchName: string;
+  bankAccountNumber: string;
+  ifscCode: string;
+  status: 'Active' | 'Inactive' | 'Blacklisted';
+  remarks: string;
+  bankProofAttachment: string;
 }
