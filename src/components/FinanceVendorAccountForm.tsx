@@ -9,6 +9,10 @@ import { generateId } from '../utils';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
+  ALL_DISTRICTS_SCOPE_VALUE,
+  ALL_PROJECTS_SCOPE_ID,
+  ALL_PROJECTS_SCOPE_LABEL,
+  ALL_STATES_SCOPE_VALUE,
   EMPTY_PROJECT_GEO,
   ProjectGeoLinkSelector,
   ProjectGeoSelection,
@@ -219,7 +223,28 @@ export default function FinanceVendorAccountForm({
 
   useEffect(() => {
     if (!editingId) {
-      setGeo((prev) => resolveGeoSelection(prev));
+      setGeo((prev) => {
+        const resolved = resolveGeoSelection({
+          ...prev,
+          projectId: prev.projectId === ALL_PROJECTS_SCOPE_ID ? '' : prev.projectId,
+          projectName: prev.projectId === ALL_PROJECTS_SCOPE_ID ? '' : prev.projectName,
+        });
+        return {
+          ...resolved,
+          projectId:
+            prev.projectId === ALL_PROJECTS_SCOPE_ID ? ALL_PROJECTS_SCOPE_ID : resolved.projectId,
+          projectName:
+            prev.projectId === ALL_PROJECTS_SCOPE_ID
+              ? ALL_PROJECTS_SCOPE_LABEL
+              : resolved.projectName,
+          stateName:
+            prev.stateName === ALL_STATES_SCOPE_VALUE ? ALL_STATES_SCOPE_VALUE : resolved.stateName,
+          districtName:
+            prev.districtName === ALL_DISTRICTS_SCOPE_VALUE
+              ? ALL_DISTRICTS_SCOPE_VALUE
+              : resolved.districtName,
+        };
+      });
     }
   }, [activeOrganization?.id, activeProject?.id, editingId, resolveGeoSelection]);
 
@@ -456,16 +481,33 @@ export default function FinanceVendorAccountForm({
     setRemarks(rec.remarks || '');
     setBankProofAttachment(parseTempFormAttachment(rec.bankProofAttachment));
 
-    setGeo(
-      resolveGeoSelection({
-        organizationId: rec.organizationId || '',
-        organizationName: rec.organizationName || '',
-        projectId: rec.projectId || '',
-        projectName: rec.projectName || '',
-        stateName: rec.stateName || '',
-        districtName: rec.districtName || '',
-      })
-    );
+    const resolvedEditGeo = resolveGeoSelection({
+      organizationId: rec.organizationId || '',
+      organizationName: rec.organizationName || '',
+      projectId: rec.projectId === ALL_PROJECTS_SCOPE_ID ? '' : rec.projectId || '',
+      projectName: rec.projectId === ALL_PROJECTS_SCOPE_ID ? '' : rec.projectName || '',
+      stateName: rec.stateName === ALL_STATES_SCOPE_VALUE ? '' : rec.stateName || '',
+      districtName: rec.districtName === ALL_DISTRICTS_SCOPE_VALUE ? '' : rec.districtName || '',
+    });
+    setGeo({
+      ...resolvedEditGeo,
+      projectId:
+        rec.projectId === ALL_PROJECTS_SCOPE_ID
+          ? ALL_PROJECTS_SCOPE_ID
+          : resolvedEditGeo.projectId,
+      projectName:
+        rec.projectId === ALL_PROJECTS_SCOPE_ID
+          ? ALL_PROJECTS_SCOPE_LABEL
+          : resolvedEditGeo.projectName,
+      stateName:
+        rec.stateName === ALL_STATES_SCOPE_VALUE
+          ? ALL_STATES_SCOPE_VALUE
+          : resolvedEditGeo.stateName,
+      districtName:
+        rec.districtName === ALL_DISTRICTS_SCOPE_VALUE
+          ? ALL_DISTRICTS_SCOPE_VALUE
+          : resolvedEditGeo.districtName,
+    });
 
     if (hideEntryForm && onShowEntryForm) onShowEntryForm();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -549,14 +591,16 @@ export default function FinanceVendorAccountForm({
 
     const existing = editingId ? records.find((r) => r.id === editingId) : null;
 
+    const isAllProjectsSelected = geo.projectId === ALL_PROJECTS_SCOPE_ID;
+
     // Note: confirmBankAccountNumber is intentionally OMITTED from API payload (UI-only field)
     const payload: FinanceVendorAccountRecord = {
       id: editingId || generateId(),
       createdAt: existing?.createdAt || new Date().toISOString(),
       organizationId: geo.organizationId || undefined,
       organizationName: geo.organizationName || undefined,
-      projectId: geo.projectId || undefined,
-      projectName: geo.projectName || undefined,
+      projectId: isAllProjectsSelected ? ALL_PROJECTS_SCOPE_ID : geo.projectId || undefined,
+      projectName: isAllProjectsSelected ? ALL_PROJECTS_SCOPE_LABEL : geo.projectName || undefined,
       stateName: geo.stateName || vendorState || undefined,
       districtName: geo.districtName || effectiveDistrict || undefined,
       village: '',
@@ -739,8 +783,11 @@ export default function FinanceVendorAccountForm({
         'IFSC Code': r.ifscCode || '',
         Status: r.status || '',
         'Bank Proof File': proof ? proof.name : '',
-        Organization: r.organizationName || '',
-        Project: r.projectName || '',
+        'Scope Organization': r.organizationName || '',
+        'Scope Project':
+          r.projectId === ALL_PROJECTS_SCOPE_ID ? ALL_PROJECTS_SCOPE_LABEL : r.projectName || '',
+        'Scope State': r.stateName || '',
+        'Scope District': r.districtName || '',
         'Remarks / Notes': r.remarks || '',
       };
     });
@@ -848,6 +895,7 @@ export default function FinanceVendorAccountForm({
               showCluster={false}
               showGramPanchayat={false}
               showVillage={false}
+              allowScopeAllOptions
               compact
             />
 
@@ -1945,6 +1993,27 @@ export default function FinanceVendorAccountForm({
                                 .join(', ')}
                             </span>
                           </div>
+                          {(r.projectId === ALL_PROJECTS_SCOPE_ID ||
+                            r.stateName === ALL_STATES_SCOPE_VALUE ||
+                            r.districtName === ALL_DISTRICTS_SCOPE_VALUE) && (
+                            <div className="flex flex-wrap items-center gap-1 mt-1">
+                              {r.projectId === ALL_PROJECTS_SCOPE_ID && (
+                                <span className="inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                  All Projects
+                                </span>
+                              )}
+                              {r.stateName === ALL_STATES_SCOPE_VALUE && (
+                                <span className="inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                                  All States
+                                </span>
+                              )}
+                              {r.districtName === ALL_DISTRICTS_SCOPE_VALUE && (
+                                <span className="inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                                  All Districts
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
 
                         <td className="py-2.5 px-3 align-top min-w-[175px]">
@@ -2119,6 +2188,15 @@ export default function FinanceVendorAccountForm({
                     ['State', viewingRecord.vendorState || '—'],
                     ['District', viewingRecord.vendorDistrict || '—'],
                     ['City & PIN', [viewingRecord.city, viewingRecord.pinCode].filter(Boolean).join(' - ') || '—'],
+                    ['Organization', viewingRecord.organizationName || '—'],
+                    [
+                      'Applicability: Project',
+                      viewingRecord.projectId === ALL_PROJECTS_SCOPE_ID
+                        ? ALL_PROJECTS_SCOPE_LABEL
+                        : viewingRecord.projectName || '—',
+                    ],
+                    ['Applicability: State', viewingRecord.stateName || '—'],
+                    ['Applicability: District', viewingRecord.districtName || '—'],
                   ].map(([k, v]) => (
                     <div key={k} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
                       <div className="text-[10px] font-bold uppercase text-slate-500">{k}</div>

@@ -1044,6 +1044,10 @@ export const financeExpenses = pgTable(
     linkedGrantId: text('linked_grant_id').notNull().default(''),
     linkedGrantTitle: text('linked_grant_title').notNull().default(''),
     activityTheme: text('activity_theme').notNull().default(''),
+    payeeType: text('payee_type').notNull().default('other'),
+    payeeAccountId: text('payee_account_id').notNull().default(''),
+    payeeUniqueId: text('payee_unique_id').notNull().default(''),
+    payeeDetails: jsonb('payee_details').$type<Record<string, unknown>>().notNull().default({}),
     vendorPayeeName: text('vendor_payee_name').notNull().default(''),
     paymentMode: text('payment_mode').notNull().default('NEFT / RTGS'),
     referenceNo: text('reference_no').notNull().default(''),
@@ -1058,6 +1062,7 @@ export const financeExpenses = pgTable(
   (table) => [
     index('idx_finance_expenses_owner_uid').on(table.ownerUid),
     index('idx_finance_expenses_project_id').on(table.projectId),
+    index('idx_finance_expenses_payee_type').on(table.payeeType),
   ]
 );
 

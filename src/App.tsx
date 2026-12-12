@@ -841,12 +841,13 @@ export default function App() {
         return false;
       }
       const recProjId = typeof r?.projectId === 'string' ? r.projectId.trim() : '';
+      const isAllProjectsRecord = recProjId === 'ALL_PROJECTS';
       const recProjName = String(r?.projectName || r?.nameOfProject || '')
         .trim()
         .toLowerCase();
 
-      // If user has explicit assignedProjectIds, only surface records belonging to those projects
-      if (userAssignedProjectIds && userAssignedProjectIds.length > 0) {
+      // If user has explicit assignedProjectIds, only surface records belonging to those projects (or All Projects within org)
+      if (!isAllProjectsRecord && userAssignedProjectIds && userAssignedProjectIds.length > 0) {
         if (recProjId) {
           if (!userAssignedProjectIds.includes(recProjId)) return false;
         } else if (recProjName) {
@@ -859,8 +860,11 @@ export default function App() {
         }
       }
 
-      // If a specific project is selected in header/workspace, strictly isolate to that project
+      // If a specific project is selected in header/workspace, isolate to that project (plus All Projects vendors in same org)
       if (selectedHeaderProjectId) {
+        if (isAllProjectsRecord) {
+          return true;
+        }
         if (recProjId) {
           return recProjId === selectedHeaderProjectId;
         }
@@ -3841,6 +3845,8 @@ export default function App() {
                 budgets={orgScopedFinanceBudgets}
                 expenses={orgScopedFinanceExpenses}
                 masters={orgScopedFinanceMasters}
+                beneficiaryAccounts={orgScopedFinanceBeneficiaryAccounts}
+                vendorAccounts={orgScopedFinanceVendorAccounts}
                 onAddGrant={async (g) => {
                   await handleCreateRecord('financeGrants', g, setFinanceGrants, {
                     throwOnError: true,

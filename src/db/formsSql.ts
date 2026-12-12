@@ -278,6 +278,16 @@ function villageAllowedForActor(actor: BackendActor, village: string): boolean {
   return canAccessVillage(actor.role, actor.assignedVillages, village);
 }
 
+const ALL_PROJECTS_SCOPE_ID = 'ALL_PROJECTS';
+
+function canManageAllProjectsScope(actor: BackendActor): boolean {
+  return actor.role === 'admin' || actor.assignedProjectIds.length === 0;
+}
+
+function isVendorAllProjectsRow(module: FormModuleKey, projectId: string | null | undefined): boolean {
+  return module === 'financeVendorAccounts' && String(projectId ?? '').trim() === ALL_PROJECTS_SCOPE_ID;
+}
+
 function canReadFormRow(
   actor: BackendActor,
   module: FormModuleKey,
@@ -287,7 +297,9 @@ function canReadFormRow(
   if (formKey && !canAccessForm(actor, formKey)) return false;
   if (!matchesOwnerScope(actor, row.ownerUid, row.createdByUid)) return false;
   if (!orgAllowedForActor(actor, row.organizationId)) return false;
-  if (!projectAllowedForActor(actor, row.projectId)) return false;
+  if (!isVendorAllProjectsRow(module, row.projectId) && !projectAllowedForActor(actor, row.projectId)) {
+    return false;
+  }
   if (
     !isFinanceModule(module) &&
     !isManagerOrAbove(actor) &&
@@ -983,6 +995,144 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         rawStatus === 'Approved' || rawStatus === 'Paid' || rawStatus === 'Rejected'
           ? rawStatus
           : 'Pending';
+
+      const rawPayeeType = asString(body.payeeType, 'other', 30).toLowerCase();
+      const payeeType =
+        rawPayeeType === 'beneficiary' || rawPayeeType === 'vendor' ? rawPayeeType : 'other';
+      const payeeAccountId =
+        payeeType === 'other' ? '' : asString(body.payeeAccountId, '', 4000);
+      const payeeUniqueId =
+        payeeType === 'other' ? '' : asString(body.payeeUniqueId, '', 4000);
+
+      // Strictly whitelist payee metadata fields and NEVER allow attachment/data-URL fields
+      const rawDetails =
+        payeeType !== 'other' &&
+        body.payeeDetails &&
+        typeof body.payeeDetails === 'object' &&
+        !Array.isArray(body.payeeDetails)
+          ? (body.payeeDetails as Record<string, unknown>)
+          : null;
+
+      const payeeDetails: Record<string, unknown> = {};
+      if (rawDetails) {
+        const stringFieldLimits: Array<[string, number]> = [
+          ['uniqueId', 120],
+          ['name', 240],
+          ['mobileNo', 30],
+          ['alternateMobileNo', 30],
+          ['emailId', 160],
+          ['aadhaarNo', 30],
+          ['panNumber', 30],
+          ['accountType', 40],
+          ['accountHolderName', 240],
+          ['bankName', 200],
+          ['branchName', 200],
+          ['accountNumber', 60],
+          ['ifscCode', 30],
+          ['beneficiaryId', 128],
+          ['fatherHusbandName', 200],
+          ['gramPanchayat', 160],
+          ['village', 160],
+          ['tehsilName', 160],
+          ['blockName', 160],
+          ['clusterName', 160],
+          ['entryDate', 40],
+          ['vendorType', 160],
+          ['constitutionType', 120],
+          ['contactPersonName', 200],
+          ['legalName', 240],
+          ['tradeName', 240],
+          ['vendorState', 120],
+          ['vendorDistrict', 120],
+          ['city', 120],
+          ['pinCode', 20],
+          ['fullAddress', 600],
+          ['gstRegistrationStatus', 80],
+          ['gstinUin', 40],
+          ['tdsApplicable', 20],
+          ['tdsSectionRate', 160],
+          ['lowerNilTdsCertNo', 120],
+          ['msmeUdyamNo', 80],
+          ['msmeEnterpriseType', 80],
+          ['msmeMajorActivity', 80],
+          ['status', 40],
+          ['organizationName', 200],
+          ['projectName', 200],
+          ['stateName', 120],
+          ['districtName', 120],
+          ['remarks', 1000],
+        ];
+        for (const [field, maxLen] of stringFieldLimits) {
+          const val = asString(rawDetails[field], '', maxLen);
+          if (val) payeeDetails[field] = val;
+        }
+        if (Array.isArray(rawDetails.panVerificationStatus)) {
+          const statuses = sanitizeStringArray(rawDetails.panVerificationStatus, 10, 60);
+          if (statuses.length > 0) {
+            payeeDetails.panVerificationStatus = statuses;
+          }
+        }
+
+        // Strictly whitelist multi-beneficiary array (excluding any attachment fields)
+        if (payeeType === 'beneficiary' && Array.isArray(rawDetails.beneficiaries)) {
+          const beneficiaryFieldLimits: Array<[string, number]> = [
+            ['accountId', 128],
+            ['beneficiaryId', 128],
+            ['uniqueId', 120],
+            ['name', 240],
+            ['fatherHusbandName', 200],
+            ['aadhaarNo', 30],
+            ['mobileNo', 30],
+            ['panNumber', 30],
+            ['bankName', 200],
+            ['branchName', 200],
+            ['accountNumber', 60],
+            ['ifscCode', 30],
+            ['organizationName', 200],
+            ['projectName', 200],
+            ['stateName', 120],
+            ['districtName', 120],
+            ['tehsilName', 160],
+            ['blockName', 160],
+            ['clusterName', 160],
+            ['gramPanchayat', 160],
+            ['village', 160],
+            ['entryDate', 40],
+            ['remarks', 1000],
+          ];
+          const seenBenKeys = new Set<string>();
+          const cleanedBeneficiaries: Record<string, unknown>[] = [];
+          for (const item of rawDetails.beneficiaries) {
+            if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+            const row = item as Record<string, unknown>;
+            const cleanItem: Record<string, unknown> = {};
+            for (const [field, maxLen] of beneficiaryFieldLimits) {
+              const val = asString(row[field], '', maxLen);
+              if (val) cleanItem[field] = val;
+            }
+            if (Array.isArray(row.panVerificationStatus)) {
+              const statuses = sanitizeStringArray(row.panVerificationStatus, 10, 60);
+              if (statuses.length > 0) {
+                cleanItem.panVerificationStatus = statuses;
+              }
+            }
+            const dedupeKey = String(
+              cleanItem.accountId || cleanItem.uniqueId || cleanItem.name || ''
+            )
+              .trim()
+              .toLowerCase();
+            if (!dedupeKey || seenBenKeys.has(dedupeKey)) continue;
+            seenBenKeys.add(dedupeKey);
+            cleanedBeneficiaries.push(cleanItem);
+            if (cleanedBeneficiaries.length >= 250) break;
+          }
+          if (cleanedBeneficiaries.length > 0) {
+            payeeDetails.beneficiaries = cleanedBeneficiaries;
+            payeeDetails.selectedCount = cleanedBeneficiaries.length;
+          }
+        }
+      }
+
       return {
         village: asString(body.village, '', 120),
         financialYear: asString(body.financialYear, '', 40),
@@ -994,7 +1144,11 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         linkedGrantId: asString(body.linkedGrantId, '', 128),
         linkedGrantTitle: asString(body.linkedGrantTitle, '', 240),
         activityTheme: asString(body.activityTheme, '', 160),
-        vendorPayeeName: asString(body.vendorPayeeName, '', 200),
+        payeeType,
+        payeeAccountId,
+        payeeUniqueId,
+        payeeDetails,
+        vendorPayeeName: asString(body.vendorPayeeName, '', 600),
         paymentMode: asString(body.paymentMode, 'NEFT / RTGS', 80) || 'NEFT / RTGS',
         referenceNo: asString(body.referenceNo, '', 120),
         grossAmount,
@@ -1556,7 +1710,15 @@ export async function createModuleRecordSql(
   }
 
   const targetProjectId = asOptionalString(body.projectId, 128);
-  if (!projectAllowedForActor(actor, targetProjectId)) {
+  const isAllProjectsVendor = isVendorAllProjectsRow(module, targetProjectId);
+  if (isAllProjectsVendor) {
+    if (!canManageAllProjectsScope(actor)) {
+      throw new HttpStatusError(
+        403,
+        'Access denied. Only users with organization-wide project access can assign a vendor account to All Projects.'
+      );
+    }
+  } else if (!projectAllowedForActor(actor, targetProjectId)) {
     throw new HttpStatusError(
       403,
       'Access denied. Please select one of your assigned projects before submitting this form.'
@@ -1572,11 +1734,17 @@ export async function createModuleRecordSql(
     );
   }
 
-  let resolvedBody = body;
+  let resolvedBody = isAllProjectsVendor
+    ? {
+        ...body,
+        projectId: ALL_PROJECTS_SCOPE_ID,
+        projectName: 'All Projects',
+      }
+    : body;
   if (module === 'landRecords') {
-    resolvedBody = await enrichLandRecordPayloadWithBeneficiary(actor, body);
+    resolvedBody = await enrichLandRecordPayloadWithBeneficiary(actor, resolvedBody);
   } else if (module === 'trainings') {
-    resolvedBody = await enrichTrainingMeetingPayload(actor, body);
+    resolvedBody = await enrichTrainingMeetingPayload(actor, resolvedBody);
   }
 
   const table = FORM_MODULE_TABLES[module] as any;
@@ -1783,7 +1951,15 @@ export async function updateModuleRecordSql(
     throw new HttpStatusError(403, 'Access denied. This record belongs to another organization.');
   }
   const existingProjectId = existing.projectId ? String(existing.projectId) : null;
-  if (!projectAllowedForActor(actor, existingProjectId)) {
+  const existingIsAllProjectsVendor = isVendorAllProjectsRow(module, existingProjectId);
+  if (existingIsAllProjectsVendor) {
+    if (!canManageAllProjectsScope(actor)) {
+      throw new HttpStatusError(
+        403,
+        'Access denied. Only users with organization-wide project access can modify an All Projects vendor account.'
+      );
+    }
+  } else if (!projectAllowedForActor(actor, existingProjectId)) {
     throw new HttpStatusError(403, 'Access denied. This record belongs to another project.');
   }
 
@@ -1851,19 +2027,35 @@ export async function updateModuleRecordSql(
     );
   }
   const targetProjectId = asOptionalString(safeBody.projectId, 128);
-  if (!projectAllowedForActor(actor, targetProjectId)) {
+  const targetIsAllProjectsVendor = isVendorAllProjectsRow(module, targetProjectId);
+  if (targetIsAllProjectsVendor) {
+    if (!canManageAllProjectsScope(actor)) {
+      throw new HttpStatusError(
+        403,
+        'Access denied. Only users with organization-wide project access can assign a vendor account to All Projects.'
+      );
+    }
+  } else if (!projectAllowedForActor(actor, targetProjectId)) {
     throw new HttpStatusError(
       403,
       'Access denied. You cannot move this record to an unassigned project.'
     );
   }
 
+  const normalizedSafeBody = targetIsAllProjectsVendor
+    ? {
+        ...safeBody,
+        projectId: ALL_PROJECTS_SCOPE_ID,
+        projectName: 'All Projects',
+      }
+    : safeBody;
+
   const resolvedBody =
     module === 'landRecords'
-      ? await enrichLandRecordPayloadWithBeneficiary(actor, safeBody)
+      ? await enrichLandRecordPayloadWithBeneficiary(actor, normalizedSafeBody)
       : module === 'trainings'
-        ? await enrichTrainingMeetingPayload(actor, safeBody, existing)
-        : safeBody;
+        ? await enrichTrainingMeetingPayload(actor, normalizedSafeBody, existing)
+        : normalizedSafeBody;
 
   const updateSet = {
     ...buildFormMutableColumns(module, resolvedBody),
@@ -1924,7 +2116,15 @@ export async function deleteModuleRecordSql(
     throw new HttpStatusError(403, 'Access denied. This record belongs to another organization.');
   }
   const existingProjectId = existing.projectId ? String(existing.projectId) : null;
-  if (!projectAllowedForActor(actor, existingProjectId)) {
+  const deleteIsAllProjectsVendor = isVendorAllProjectsRow(module, existingProjectId);
+  if (deleteIsAllProjectsVendor) {
+    if (!canManageAllProjectsScope(actor)) {
+      throw new HttpStatusError(
+        403,
+        'Access denied. Only users with organization-wide project access can delete an All Projects vendor account.'
+      );
+    }
+  } else if (!projectAllowedForActor(actor, existingProjectId)) {
     throw new HttpStatusError(403, 'Access denied. This record belongs to another project.');
   }
   if (!isFinanceModule(module) && !villageAllowedForActor(actor, String(existing.village || ''))) {

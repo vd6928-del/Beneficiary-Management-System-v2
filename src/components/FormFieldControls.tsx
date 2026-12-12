@@ -669,6 +669,11 @@ export const EMPTY_PROJECT_GEO: ProjectGeoSelection = {
   villageName: '',
 };
 
+export const ALL_PROJECTS_SCOPE_ID = 'ALL_PROJECTS';
+export const ALL_PROJECTS_SCOPE_LABEL = 'All Projects';
+export const ALL_STATES_SCOPE_VALUE = 'All States';
+export const ALL_DISTRICTS_SCOPE_VALUE = 'All Districts';
+
 interface ProjectGeoLinkSelectorProps {
   value: ProjectGeoSelection;
   onChange: (next: ProjectGeoSelection) => void;
@@ -677,6 +682,7 @@ interface ProjectGeoLinkSelectorProps {
   showCluster?: boolean;
   showVillage?: boolean;
   showGramPanchayat?: boolean;
+  allowScopeAllOptions?: boolean;
   compact?: boolean;
   lockedOrganizationId?: string | null;
   lockedProjectId?: string | null;
@@ -835,6 +841,7 @@ export function ProjectGeoLinkSelector({
   showCluster = true,
   showVillage = true,
   showGramPanchayat = true,
+  allowScopeAllOptions = false,
   compact = false,
   lockedOrganizationId = null,
   lockedProjectId = null,
@@ -856,6 +863,7 @@ export function ProjectGeoLinkSelector({
     allClusters,
     allGramPanchayats,
     allVillages,
+    userAssignedProjectIds,
     activeOrganizationId,
     activeOrganization,
     isOrganizationLocked,
@@ -929,11 +937,30 @@ export function ProjectGeoLinkSelector({
     [organizations, effectiveProjects, effectiveProjectLocations, locationDirectory, allowedVillages]
   );
 
+  const canApplyAllProjects = Boolean(
+    allowScopeAllOptions &&
+      !isProjectLocked &&
+      !lockedProjectId &&
+      (!userAssignedProjectIds || userAssignedProjectIds.length === 0)
+  );
+  const isAllProjects = Boolean(
+    allowScopeAllOptions && value.projectId === ALL_PROJECTS_SCOPE_ID
+  );
+  const isAllStates = Boolean(
+    allowScopeAllOptions && value.stateName === ALL_STATES_SCOPE_VALUE
+  );
+  const isAllDistricts = Boolean(
+    allowScopeAllOptions && value.districtName === ALL_DISTRICTS_SCOPE_VALUE
+  );
+
   const effectiveOrgId =
     isOrgScopedWorkspace && lockedTargetOrg ? lockedTargetOrg.id : value.organizationId;
 
-  const effectiveProjectId =
-    isProjectScopedWorkspace && lockedTargetProj ? lockedTargetProj.id : value.projectId;
+  const effectiveProjectId = isAllProjects
+    ? ALL_PROJECTS_SCOPE_ID
+    : isProjectScopedWorkspace && lockedTargetProj
+      ? lockedTargetProj.id
+      : value.projectId;
 
   const currentGeoState = useMemo<GeoHierarchyState>(
     () => ({
@@ -941,8 +968,9 @@ export function ProjectGeoLinkSelector({
       organizationName:
         (isOrgScopedWorkspace && lockedTargetOrg?.name) || value.organizationName || '',
       projectId: effectiveProjectId,
-      projectName:
-        (isProjectScopedWorkspace && lockedTargetProj?.name) || value.projectName || '',
+      projectName: isAllProjects
+        ? ALL_PROJECTS_SCOPE_LABEL
+        : (isProjectScopedWorkspace && lockedTargetProj?.name) || value.projectName || '',
       stateName: value.stateName || '',
       districtName: value.districtName || '',
       tehsilName: value.tehsilName || '',
@@ -954,6 +982,7 @@ export function ProjectGeoLinkSelector({
     [
       effectiveOrgId,
       effectiveProjectId,
+      isAllProjects,
       isOrgScopedWorkspace,
       isProjectScopedWorkspace,
       lockedTargetOrg,
@@ -993,13 +1022,14 @@ export function ProjectGeoLinkSelector({
   ]);
 
   // Auto-sync form's Organization & Project selection with the active isolated workspace
-  // without wiping already-selected location/village fields
+  // without wiping already-selected location/village fields (or explicit All Projects scope)
   useEffect(() => {
     const needsOrgSync =
       isOrgScopedWorkspace &&
       Boolean(lockedTargetOrg) &&
       value.organizationId !== lockedTargetOrg!.id;
     const needsProjectSync =
+      !isAllProjects &&
       isProjectScopedWorkspace &&
       Boolean(lockedTargetProj) &&
       value.projectId !== lockedTargetProj!.id;
@@ -1010,8 +1040,8 @@ export function ProjectGeoLinkSelector({
       ...currentGeoState,
       organizationId: value.organizationId,
       organizationName: value.organizationName,
-      projectId: value.projectId,
-      projectName: value.projectName,
+      projectId: isAllProjects ? '' : value.projectId,
+      projectName: isAllProjects ? '' : value.projectName,
     };
 
     if (needsOrgSync && lockedTargetOrg) {
@@ -1050,8 +1080,12 @@ export function ProjectGeoLinkSelector({
     onChange({
       ...value,
       ...synced,
-      stateName: synced.stateName || value.stateName || '',
-      districtName: synced.districtName || value.districtName || '',
+      projectId: isAllProjects ? ALL_PROJECTS_SCOPE_ID : synced.projectId,
+      projectName: isAllProjects ? ALL_PROJECTS_SCOPE_LABEL : synced.projectName,
+      stateName: isAllStates ? ALL_STATES_SCOPE_VALUE : synced.stateName || value.stateName || '',
+      districtName: isAllDistricts
+        ? ALL_DISTRICTS_SCOPE_VALUE
+        : synced.districtName || value.districtName || '',
       tehsilName: synced.tehsilName || value.tehsilName || '',
       blockName: synced.blockName || value.blockName || '',
       clusterName: synced.clusterName || value.clusterName || '',
@@ -1059,6 +1093,9 @@ export function ProjectGeoLinkSelector({
       villageName: synced.villageName || value.villageName || '',
     });
   }, [
+    isAllProjects,
+    isAllStates,
+    isAllDistricts,
     isOrgScopedWorkspace,
     isProjectScopedWorkspace,
     lockedTargetOrg,
@@ -1075,13 +1112,24 @@ export function ProjectGeoLinkSelector({
     onChange,
   ]);
 
+  const cascadeLookupState = useMemo<GeoHierarchyState>(
+    () => ({
+      ...currentGeoState,
+      projectId: isAllProjects ? '' : currentGeoState.projectId,
+      projectName: isAllProjects ? '' : currentGeoState.projectName,
+      stateName: isAllStates ? '' : currentGeoState.stateName,
+      districtName: isAllDistricts ? '' : currentGeoState.districtName,
+    }),
+    [currentGeoState, isAllProjects, isAllStates, isAllDistricts]
+  );
+
   const cascaded = useMemo(
     () =>
       getCascadedGeoOptions({
         nodes: linkedNodes,
         projects: effectiveProjects,
         locationDirectory,
-        selection: currentGeoState,
+        selection: cascadeLookupState,
         allowedVillages,
         fallbackDropdowns,
         lockedFields,
@@ -1090,38 +1138,133 @@ export function ProjectGeoLinkSelector({
       linkedNodes,
       effectiveProjects,
       locationDirectory,
-      currentGeoState,
+      cascadeLookupState,
       allowedVillages,
       fallbackDropdowns,
       lockedFields,
     ]
   );
 
+  const toggleAllProjects = (checked: boolean) => {
+    if (!canApplyAllProjects) return;
+    if (checked) {
+      onChange({
+        ...value,
+        projectId: ALL_PROJECTS_SCOPE_ID,
+        projectName: ALL_PROJECTS_SCOPE_LABEL,
+      });
+    } else {
+      onChange({
+        ...value,
+        projectId: isProjectScopedWorkspace && lockedTargetProj ? lockedTargetProj.id : '',
+        projectName: isProjectScopedWorkspace && lockedTargetProj ? lockedTargetProj.name : '',
+      });
+    }
+  };
+
+  const toggleAllStates = (checked: boolean) => {
+    if (!allowScopeAllOptions) return;
+    if (checked) {
+      onChange({
+        ...value,
+        stateName: ALL_STATES_SCOPE_VALUE,
+        districtName: ALL_DISTRICTS_SCOPE_VALUE,
+      });
+    } else {
+      onChange({
+        ...value,
+        stateName: '',
+        districtName: value.districtName === ALL_DISTRICTS_SCOPE_VALUE ? '' : value.districtName,
+      });
+    }
+  };
+
+  const toggleAllDistricts = (checked: boolean) => {
+    if (!allowScopeAllOptions) return;
+    if (checked) {
+      onChange({
+        ...value,
+        districtName: ALL_DISTRICTS_SCOPE_VALUE,
+      });
+    } else {
+      onChange({
+        ...value,
+        districtName: '',
+      });
+    }
+  };
+
   const handleFieldChange = (field: GeoHierarchyField, nextValue: string) => {
+    if (allowScopeAllOptions) {
+      if (field === 'projectId' && nextValue === ALL_PROJECTS_SCOPE_ID) {
+        toggleAllProjects(true);
+        return;
+      }
+      if (field === 'stateName' && nextValue === ALL_STATES_SCOPE_VALUE) {
+        toggleAllStates(true);
+        return;
+      }
+      if (field === 'districtName' && nextValue === ALL_DISTRICTS_SCOPE_VALUE) {
+        toggleAllDistricts(true);
+        return;
+      }
+    }
+
     if (field === 'organizationId' && orgLockActive) return;
-    if (field === 'projectId' && projLockActive) return;
+    if (field === 'projectId' && projLockActive && !canApplyAllProjects) return;
 
     const updated = applyGeoSelectionChange({
       nodes: linkedNodes,
       organizations,
       projects: effectiveProjects,
       locationDirectory,
-      current: currentGeoState,
+      current: cascadeLookupState,
       field,
       nextValue,
       allowedVillages,
       fallbackDropdowns,
-      lockedFields,
+      lockedFields:
+        field === 'projectId' && canApplyAllProjects
+          ? { organizationId: orgLockActive, projectId: false }
+          : lockedFields,
     });
     onChange({
       ...value,
       ...updated,
+      projectId:
+        field === 'projectId'
+          ? updated.projectId
+          : isAllProjects
+            ? ALL_PROJECTS_SCOPE_ID
+            : updated.projectId,
+      projectName:
+        field === 'projectId'
+          ? updated.projectName
+          : isAllProjects
+            ? ALL_PROJECTS_SCOPE_LABEL
+            : updated.projectName,
+      stateName:
+        field === 'stateName'
+          ? updated.stateName
+          : isAllStates
+            ? ALL_STATES_SCOPE_VALUE
+            : updated.stateName,
+      districtName:
+        field === 'districtName'
+          ? updated.districtName
+          : field === 'stateName'
+            ? isAllDistricts
+              ? ALL_DISTRICTS_SCOPE_VALUE
+              : updated.districtName
+            : isAllDistricts
+              ? ALL_DISTRICTS_SCOPE_VALUE
+              : updated.districtName,
     });
   };
 
   const hasAnyResettableGeo = Boolean(
     (!orgLockActive && currentGeoState.organizationId) ||
-      (!projLockActive && currentGeoState.projectId) ||
+      ((!projLockActive || isAllProjects) && currentGeoState.projectId) ||
       currentGeoState.stateName ||
       currentGeoState.districtName ||
       currentGeoState.tehsilName ||
@@ -1198,6 +1341,59 @@ export function ProjectGeoLinkSelector({
         </div>
       )}
 
+      {allowScopeAllOptions && (
+        <div className="flex flex-wrap items-center gap-2.5 p-2.5 rounded-lg bg-white border border-blue-200/80">
+          <span className="text-[11px] font-bold text-slate-700 mr-1">Quick Applicability:</span>
+          {canApplyAllProjects && (
+            <label
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-semibold cursor-pointer transition-colors ${
+                isAllProjects
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={isAllProjects}
+                onChange={(e) => toggleAllProjects(e.target.checked)}
+                className="w-3.5 h-3.5 rounded accent-blue-600"
+              />
+              <span>Apply to All Projects</span>
+            </label>
+          )}
+          <label
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-semibold cursor-pointer transition-colors ${
+              isAllStates
+                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300'
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={isAllStates}
+              onChange={(e) => toggleAllStates(e.target.checked)}
+              className="w-3.5 h-3.5 rounded accent-blue-600"
+            />
+            <span>Apply to All States</span>
+          </label>
+          <label
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-semibold cursor-pointer transition-colors ${
+              isAllDistricts
+                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300'
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={isAllDistricts}
+              onChange={(e) => toggleAllDistricts(e.target.checked)}
+              className="w-3.5 h-3.5 rounded accent-blue-600"
+            />
+            <span>Apply to All Districts</span>
+          </label>
+        </div>
+      )}
+
       <div
         className={`grid grid-cols-1 sm:grid-cols-2 ${
           !showTehsil && !showBlock && !showCluster && !showGramPanchayat && !showVillage
@@ -1221,40 +1417,44 @@ export function ProjectGeoLinkSelector({
             onChange={(e) => handleFieldChange('organizationId', e.target.value)}
             className={selectClass}
           >
-            {!orgLockActive && (
-              <option value="">-- Select Organization --</option>
+            {!orgLockActive && <option value="">-- Select Organization --</option>}
+            {(orgLockActive && lockedTargetOrg ? [lockedTargetOrg] : orderedOrganizations).map(
+              (org) => (
+                <option key={org.id} value={org.id}>
+                  {org.name} {org.code ? `(${org.code})` : ''}
+                </option>
+              )
             )}
-            {(orgLockActive && lockedTargetOrg
-              ? [lockedTargetOrg]
-              : orderedOrganizations
-            ).map((org) => (
-              <option key={org.id} value={org.id}>
-                {org.name} {org.code ? `(${org.code})` : ''}
-              </option>
-            ))}
           </select>
         </div>
 
         <div>
           <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1">
             <span>Project Name</span>
-            {projLockActive && (
-              <span className="ml-1 text-[10px] font-medium text-indigo-600 inline-flex items-center gap-0.5">
-                <Lock className="w-2.5 h-2.5" />
-                (Locked)
-              </span>
+            {isAllProjects ? (
+              <span className="ml-1 text-[10px] font-semibold text-blue-700">(All Projects)</span>
+            ) : (
+              projLockActive && (
+                <span className="ml-1 text-[10px] font-medium text-indigo-600 inline-flex items-center gap-0.5">
+                  <Lock className="w-2.5 h-2.5" />
+                  (Locked)
+                </span>
+              )
             )}
           </label>
           <select
             value={effectiveProjectId}
-            disabled={projLockActive}
+            disabled={projLockActive && !canApplyAllProjects}
             onChange={(e) => handleFieldChange('projectId', e.target.value)}
             className={selectClass}
           >
-            {!projLockActive && (
+            {(!projLockActive || canApplyAllProjects) && (
               <option value="">-- Select Project --</option>
             )}
-            {(projLockActive && lockedTargetProj
+            {canApplyAllProjects && (
+              <option value={ALL_PROJECTS_SCOPE_ID}>Apply to All Projects</option>
+            )}
+            {(projLockActive && !canApplyAllProjects && lockedTargetProj
               ? [lockedTargetProj]
               : cascaded.projects
             ).map((proj) => (
@@ -1275,6 +1475,9 @@ export function ProjectGeoLinkSelector({
             className={selectClass}
           >
             <option value="">-- Select State --</option>
+            {allowScopeAllOptions && (
+              <option value={ALL_STATES_SCOPE_VALUE}>Apply to All States</option>
+            )}
             {cascaded.states.map((opt) => (
               <option key={opt} value={opt}>
                 {opt}
@@ -1293,6 +1496,9 @@ export function ProjectGeoLinkSelector({
             className={selectClass}
           >
             <option value="">-- Select District --</option>
+            {allowScopeAllOptions && (
+              <option value={ALL_DISTRICTS_SCOPE_VALUE}>Apply to All Districts</option>
+            )}
             {cascaded.districts.map((opt) => (
               <option key={opt} value={opt}>
                 {opt}

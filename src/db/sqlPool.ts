@@ -431,6 +431,10 @@ CREATE TABLE IF NOT EXISTS "finance_expenses" (
   "linked_grant_id" text DEFAULT '' NOT NULL,
   "linked_grant_title" text DEFAULT '' NOT NULL,
   "activity_theme" text DEFAULT '' NOT NULL,
+  "payee_type" text DEFAULT 'other' NOT NULL,
+  "payee_account_id" text DEFAULT '' NOT NULL,
+  "payee_unique_id" text DEFAULT '' NOT NULL,
+  "payee_details" jsonb DEFAULT '{}'::jsonb NOT NULL,
   "vendor_payee_name" text DEFAULT '' NOT NULL,
   "payment_mode" text DEFAULT 'NEFT / RTGS' NOT NULL,
   "reference_no" text DEFAULT '' NOT NULL,
@@ -442,8 +446,13 @@ CREATE TABLE IF NOT EXISTS "finance_expenses" (
   "description" text DEFAULT '' NOT NULL,
   "remarks" text DEFAULT '' NOT NULL
 );
+ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "payee_type" text DEFAULT 'other' NOT NULL;
+ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "payee_account_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "payee_unique_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "payee_details" jsonb DEFAULT '{}'::jsonb NOT NULL;
 CREATE INDEX IF NOT EXISTS "idx_finance_expenses_owner_uid" ON "finance_expenses" ("owner_uid");
 CREATE INDEX IF NOT EXISTS "idx_finance_expenses_project_id" ON "finance_expenses" ("project_id");
+CREATE INDEX IF NOT EXISTS "idx_finance_expenses_payee_type" ON "finance_expenses" ("payee_type");
 
 CREATE TABLE IF NOT EXISTS "finance_masters" (
   "id" text PRIMARY KEY NOT NULL,

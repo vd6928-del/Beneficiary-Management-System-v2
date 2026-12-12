@@ -5,13 +5,18 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  FinanceBeneficiaryAccountRecord,
   FinanceBudgetRecord,
   FinanceBudgetStatus,
   FinanceExpenseApprovalStatus,
+  FinanceExpenseBeneficiaryItem,
+  FinanceExpensePayeeDetails,
+  FinanceExpensePayeeType,
   FinanceExpenseRecord,
   FinanceGrantRecord,
   FinanceGrantStatus,
   FinanceMasterRecord,
+  FinanceVendorAccountRecord,
 } from '../types';
 import { generateId } from '../utils';
 import { useAuth } from '../contexts/AuthContext';
@@ -29,6 +34,7 @@ import {
   Building2,
   Calculator,
   CheckCircle2,
+  CreditCard,
   Download,
   Edit2,
   Eye,
@@ -41,7 +47,9 @@ import {
   RotateCcw,
   Save,
   Search,
+  Store,
   Trash2,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -54,6 +62,8 @@ interface FinanceManagementModuleProps {
   budgets: FinanceBudgetRecord[];
   expenses: FinanceExpenseRecord[];
   masters?: FinanceMasterRecord[];
+  beneficiaryAccounts?: FinanceBeneficiaryAccountRecord[];
+  vendorAccounts?: FinanceVendorAccountRecord[];
   onAddGrant: (record: FinanceGrantRecord) => void | Promise<void>;
   onUpdateGrant: (record: FinanceGrantRecord) => void | Promise<void>;
   onDeleteGrant: (id: string) => void | Promise<void>;
@@ -175,12 +185,215 @@ function nextAutoCode(prefix: string, fy: string, existingCount: number): string
   return `${prefix}-${cleanFy}-${seq}`;
 }
 
+function extractBeneficiaryItem(
+  acc: FinanceBeneficiaryAccountRecord
+): FinanceExpenseBeneficiaryItem {
+  const item: FinanceExpenseBeneficiaryItem = {
+    accountId: acc.id,
+  };
+  if (acc.beneficiaryId) item.beneficiaryId = acc.beneficiaryId;
+  if (acc.beneficiaryUniqueId) item.uniqueId = acc.beneficiaryUniqueId;
+  if (acc.beneficiaryName) item.name = acc.beneficiaryName;
+  if (acc.fatherHusbandName) item.fatherHusbandName = acc.fatherHusbandName;
+  if (acc.aadhaarNo) item.aadhaarNo = acc.aadhaarNo;
+  if (acc.mobileNo) item.mobileNo = acc.mobileNo;
+  if (acc.panNumber) item.panNumber = acc.panNumber;
+  if (Array.isArray(acc.panVerificationStatus) && acc.panVerificationStatus.length > 0) {
+    item.panVerificationStatus = [...acc.panVerificationStatus];
+  }
+  if (acc.bankName) item.bankName = acc.bankName;
+  if (acc.branchName) item.branchName = acc.branchName;
+  if (acc.accountNumber) item.accountNumber = acc.accountNumber;
+  if (acc.ifscCode) item.ifscCode = acc.ifscCode;
+  if (acc.organizationName) item.organizationName = acc.organizationName;
+  if (acc.projectName) item.projectName = acc.projectName;
+  if (acc.stateName) item.stateName = acc.stateName;
+  if (acc.districtName) item.districtName = acc.districtName;
+  if (acc.tehsilName) item.tehsilName = acc.tehsilName;
+  if (acc.blockName) item.blockName = acc.blockName;
+  if (acc.clusterName) item.clusterName = acc.clusterName;
+  if (acc.gramPanchayat) item.gramPanchayat = acc.gramPanchayat;
+  const villageVal = acc.villageName || acc.village || '';
+  if (villageVal) item.village = villageVal;
+  if (acc.entryDate) item.entryDate = acc.entryDate;
+  if (acc.remarks) item.remarks = acc.remarks;
+  return item;
+}
+
+function buildMultiBeneficiaryPayeePayload(items: FinanceExpenseBeneficiaryItem[]): {
+  payeeAccountId: string;
+  payeeUniqueId: string;
+  payeeDetails: FinanceExpensePayeeDetails;
+  vendorPayeeName: string;
+} {
+  if (items.length === 0) {
+    return {
+      payeeAccountId: '',
+      payeeUniqueId: '',
+      payeeDetails: {},
+      vendorPayeeName: '',
+    };
+  }
+  const first = items[0];
+  const accountIds = items.map((i) => i.accountId).filter(Boolean);
+  const uniqueIds = items.map((i) => i.uniqueId).filter((u): u is string => Boolean(u));
+  const names = items.map((i) => i.name || i.uniqueId || 'Beneficiary').filter(Boolean);
+
+  let vendorPayeeName = '';
+  if (names.length === 1) {
+    vendorPayeeName = names[0];
+  } else if (names.length === 2) {
+    vendorPayeeName = `${names[0]}, ${names[1]}`;
+  } else {
+    vendorPayeeName = `${names[0]}, ${names[1]} + ${names.length - 2} more (${names.length} Beneficiaries)`;
+  }
+
+  const payeeDetails: FinanceExpensePayeeDetails = {
+    ...(first.beneficiaryId ? { beneficiaryId: first.beneficiaryId } : {}),
+    ...(first.uniqueId ? { uniqueId: first.uniqueId } : {}),
+    ...(first.name ? { name: first.name } : {}),
+    ...(first.fatherHusbandName ? { fatherHusbandName: first.fatherHusbandName } : {}),
+    ...(first.aadhaarNo ? { aadhaarNo: first.aadhaarNo } : {}),
+    ...(first.mobileNo ? { mobileNo: first.mobileNo } : {}),
+    ...(first.panNumber ? { panNumber: first.panNumber } : {}),
+    ...(first.panVerificationStatus && first.panVerificationStatus.length > 0
+      ? { panVerificationStatus: [...first.panVerificationStatus] }
+      : {}),
+    ...(first.bankName ? { bankName: first.bankName } : {}),
+    ...(first.branchName ? { branchName: first.branchName } : {}),
+    ...(first.accountNumber ? { accountNumber: first.accountNumber } : {}),
+    ...(first.ifscCode ? { ifscCode: first.ifscCode } : {}),
+    ...(first.organizationName ? { organizationName: first.organizationName } : {}),
+    ...(first.projectName ? { projectName: first.projectName } : {}),
+    ...(first.stateName ? { stateName: first.stateName } : {}),
+    ...(first.districtName ? { districtName: first.districtName } : {}),
+    ...(first.tehsilName ? { tehsilName: first.tehsilName } : {}),
+    ...(first.blockName ? { blockName: first.blockName } : {}),
+    ...(first.clusterName ? { clusterName: first.clusterName } : {}),
+    ...(first.gramPanchayat ? { gramPanchayat: first.gramPanchayat } : {}),
+    ...(first.village ? { village: first.village } : {}),
+    ...(first.entryDate ? { entryDate: first.entryDate } : {}),
+    ...(first.remarks ? { remarks: first.remarks } : {}),
+    selectedCount: items.length,
+    beneficiaries: items,
+  };
+
+  return {
+    payeeAccountId: accountIds.join(','),
+    payeeUniqueId: uniqueIds.join(', '),
+    payeeDetails,
+    vendorPayeeName,
+  };
+}
+
+function getExpenseBeneficiariesList(rec: {
+  payeeType?: string;
+  payeeAccountId?: string;
+  payeeUniqueId?: string;
+  payeeDetails?: FinanceExpensePayeeDetails;
+  vendorPayeeName?: string;
+}): FinanceExpenseBeneficiaryItem[] {
+  if (rec.payeeType !== 'beneficiary') return [];
+  const pd = rec.payeeDetails;
+  if (pd && Array.isArray(pd.beneficiaries) && pd.beneficiaries.length > 0) {
+    return pd.beneficiaries;
+  }
+  if (pd && (pd.name || pd.uniqueId || pd.accountNumber || pd.panNumber)) {
+    return [
+      {
+        accountId: rec.payeeAccountId || '',
+        beneficiaryId: pd.beneficiaryId,
+        uniqueId: pd.uniqueId || rec.payeeUniqueId,
+        name: pd.name || rec.vendorPayeeName,
+        fatherHusbandName: pd.fatherHusbandName,
+        aadhaarNo: pd.aadhaarNo,
+        mobileNo: pd.mobileNo,
+        panNumber: pd.panNumber,
+        panVerificationStatus: pd.panVerificationStatus,
+        bankName: pd.bankName,
+        branchName: pd.branchName,
+        accountNumber: pd.accountNumber,
+        ifscCode: pd.ifscCode,
+        organizationName: pd.organizationName,
+        projectName: pd.projectName,
+        stateName: pd.stateName,
+        districtName: pd.districtName,
+        tehsilName: pd.tehsilName,
+        blockName: pd.blockName,
+        clusterName: pd.clusterName,
+        gramPanchayat: pd.gramPanchayat,
+        village: pd.village,
+        entryDate: pd.entryDate,
+        remarks: pd.remarks,
+      },
+    ];
+  }
+  return [];
+}
+
+/**
+ * Extracts all Vendor Account details EXCEPT `bankProofAttachment` (attachments are strictly excluded).
+ */
+function extractVendorPayeeDetails(
+  vendor: FinanceVendorAccountRecord
+): FinanceExpensePayeeDetails {
+  const details: FinanceExpensePayeeDetails = {};
+  if (vendor.uniqueId) details.uniqueId = vendor.uniqueId;
+  if (vendor.legalName) {
+    details.name = vendor.legalName;
+    details.legalName = vendor.legalName;
+  }
+  if (vendor.tradeName) details.tradeName = vendor.tradeName;
+  if (vendor.contactPersonName) details.contactPersonName = vendor.contactPersonName;
+  if (vendor.vendorType) details.vendorType = vendor.vendorType;
+  if (vendor.constitutionType) details.constitutionType = vendor.constitutionType;
+  if (vendor.status) details.status = vendor.status;
+  if (vendor.vendorState) details.vendorState = vendor.vendorState;
+  if (vendor.vendorDistrict) details.vendorDistrict = vendor.vendorDistrict;
+  if (vendor.city) details.city = vendor.city;
+  if (vendor.pinCode) details.pinCode = vendor.pinCode;
+  if (vendor.fullAddress) details.fullAddress = vendor.fullAddress;
+  if (vendor.mobileNo) details.mobileNo = vendor.mobileNo;
+  if (vendor.alternateMobileNo) details.alternateMobileNo = vendor.alternateMobileNo;
+  if (vendor.emailId) details.emailId = vendor.emailId;
+  if (vendor.aadhaarNo) details.aadhaarNo = vendor.aadhaarNo;
+  if (vendor.panNumber) details.panNumber = vendor.panNumber;
+  if (vendor.gstRegistrationStatus) details.gstRegistrationStatus = vendor.gstRegistrationStatus;
+  if (vendor.gstinUin) details.gstinUin = vendor.gstinUin;
+  if (vendor.tdsApplicable) details.tdsApplicable = vendor.tdsApplicable;
+  if (vendor.tdsSectionRate) details.tdsSectionRate = vendor.tdsSectionRate;
+  if (vendor.lowerNilTdsCertNo) details.lowerNilTdsCertNo = vendor.lowerNilTdsCertNo;
+  if (vendor.msmeUdyamNo) details.msmeUdyamNo = vendor.msmeUdyamNo;
+  if (vendor.msmeEnterpriseType) details.msmeEnterpriseType = vendor.msmeEnterpriseType;
+  if (vendor.msmeMajorActivity) details.msmeMajorActivity = vendor.msmeMajorActivity;
+  if (vendor.accountType) details.accountType = vendor.accountType;
+  if (vendor.accountHolderName) details.accountHolderName = vendor.accountHolderName;
+  if (vendor.bankName) details.bankName = vendor.bankName;
+  if (vendor.branchName) details.branchName = vendor.branchName;
+  if (vendor.bankAccountNumber) details.accountNumber = vendor.bankAccountNumber;
+  if (vendor.ifscCode) details.ifscCode = vendor.ifscCode;
+  if (vendor.organizationName) details.organizationName = vendor.organizationName;
+  if (vendor.projectName) details.projectName = vendor.projectName;
+  if (vendor.stateName) details.stateName = vendor.stateName;
+  if (vendor.districtName) details.districtName = vendor.districtName;
+  if (vendor.remarks) details.remarks = vendor.remarks;
+  return details;
+}
+
+function formatPayeeTypeLabel(type?: FinanceExpensePayeeType | string): string {
+  if (type === 'beneficiary') return 'Beneficiary Payment';
+  if (type === 'vendor') return 'Vendor Payment';
+  return 'Other / Direct Payee';
+}
+
 export default function FinanceManagementModule({
   mode,
   grants,
   budgets,
   expenses,
   masters = [],
+  beneficiaryAccounts = [],
+  vendorAccounts = [],
   onAddGrant,
   onUpdateGrant,
   onDeleteGrant,
@@ -196,7 +409,13 @@ export default function FinanceManagementModule({
   onShowEntryForm,
 }: FinanceManagementModuleProps) {
   const { permissions } = useAuth();
-  const { activeOrganization, activeProject } = usePortalConfig();
+  const {
+    activeOrganization,
+    activeProject,
+    organizations,
+    projects,
+    locationDirectory,
+  } = usePortalConfig();
   const resolveGeoSelection = useGeoSelectionResolver();
 
   const canDelete = Boolean(permissions?.canDeleteRecords);
@@ -213,6 +432,20 @@ export default function FinanceManagementModule({
   const [fyFilter, setFyFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [secondaryFilter, setSecondaryFilter] = useState('ALL');
+  const [payeeTypeFilter, setPayeeTypeFilter] = useState<'ALL' | FinanceExpensePayeeType>('ALL');
+  const [payeePickerSearch, setPayeePickerSearch] = useState('');
+  const [benHierarchyFilter, setBenHierarchyFilter] = useState({
+    organizationKey: '',
+    projectKey: '',
+    stateName: '',
+    districtName: '',
+    tehsilName: '',
+    blockName: '',
+    clusterName: '',
+    gramPanchayat: '',
+    village: '',
+    showSelectedOnly: false,
+  });
 
   // Detail modal
   const [viewingRecord, setViewingRecord] = useState<Record<string, any> | null>(null);
@@ -279,6 +512,11 @@ export default function FinanceManagementModule({
     linkedGrantId: '',
     linkedGrantTitle: '',
     activityTheme: '',
+    payeeType: 'beneficiary' as FinanceExpensePayeeType,
+    payeeAccountId: '',
+    selectedBeneficiaryAccountIds: [] as string[],
+    payeeUniqueId: '',
+    payeeDetails: {} as FinanceExpensePayeeDetails,
     vendorPayeeName: '',
     paymentMode: 'NEFT / RTGS',
     referenceNo: '',
@@ -298,6 +536,20 @@ export default function FinanceManagementModule({
     setFyFilter('ALL');
     setStatusFilter('ALL');
     setSecondaryFilter('ALL');
+    setPayeeTypeFilter('ALL');
+    setPayeePickerSearch('');
+    setBenHierarchyFilter({
+      organizationKey: '',
+      projectKey: '',
+      stateName: '',
+      districtName: '',
+      tehsilName: '',
+      blockName: '',
+      clusterName: '',
+      gramPanchayat: '',
+      village: '',
+      showSelectedOnly: false,
+    });
     setViewingRecord(null);
     setGeo(resolveGeoSelection(EMPTY_PROJECT_GEO));
   }, [mode, resolveGeoSelection]);
@@ -490,6 +742,19 @@ export default function FinanceManagementModule({
   const resetExpenseForm = () => {
     setEditingId(null);
     setFormError(null);
+    setPayeePickerSearch('');
+    setBenHierarchyFilter({
+      organizationKey: '',
+      projectKey: '',
+      stateName: '',
+      districtName: '',
+      tehsilName: '',
+      blockName: '',
+      clusterName: '',
+      gramPanchayat: '',
+      village: '',
+      showSelectedOnly: false,
+    });
     setGeo(resolveGeoSelection(EMPTY_PROJECT_GEO));
     setExpenseForm({
       financialYear: defaultFy,
@@ -501,6 +766,11 @@ export default function FinanceManagementModule({
       linkedGrantId: '',
       linkedGrantTitle: '',
       activityTheme: '',
+      payeeType: 'beneficiary',
+      payeeAccountId: '',
+      selectedBeneficiaryAccountIds: [],
+      payeeUniqueId: '',
+      payeeDetails: {},
       vendorPayeeName: '',
       paymentMode: 'NEFT / RTGS',
       referenceNo: '',
@@ -665,6 +935,22 @@ export default function FinanceManagementModule({
       setFormError('Please link a Budget Line or select a Budget Head.');
       return;
     }
+    if (
+      expenseForm.payeeType === 'beneficiary' &&
+      expenseForm.selectedBeneficiaryAccountIds.length === 0 &&
+      !(expenseForm.payeeDetails.beneficiaries && expenseForm.payeeDetails.beneficiaries.length > 0)
+    ) {
+      setFormError(
+        'Please select at least one Beneficiary Account for Beneficiary Payment (or switch Payment Type to Other / Direct Payee).'
+      );
+      return;
+    }
+    if (expenseForm.payeeType === 'vendor' && !expenseForm.payeeAccountId) {
+      setFormError(
+        'Please select a Vendor Account for Vendor Payment (or switch Payment Type to Other / Direct Payee).'
+      );
+      return;
+    }
     if (!vendorPayeeName) {
       setFormError('Please enter Vendor / Payee Name.');
       return;
@@ -688,6 +974,46 @@ export default function FinanceManagementModule({
       ? `${linkedGrant.grantCode} — ${linkedGrant.grantTitle}`
       : expenseForm.linkedGrantTitle;
 
+    // Refresh latest account snapshots (excluding attachments) if still present in register
+    let resolvedPayeeAccountId = '';
+    let resolvedPayeeUniqueId = '';
+    let resolvedPayeeDetails: FinanceExpensePayeeDetails = {};
+    let resolvedPayeeName = vendorPayeeName;
+
+    if (expenseForm.payeeType === 'beneficiary') {
+      const prevMap = new Map<string, FinanceExpenseBeneficiaryItem>();
+      for (const prevItem of expenseForm.payeeDetails.beneficiaries || []) {
+        if (prevItem.accountId) prevMap.set(prevItem.accountId, prevItem);
+      }
+      const selectedItems: FinanceExpenseBeneficiaryItem[] = [];
+      for (const accId of expenseForm.selectedBeneficiaryAccountIds) {
+        const liveAcc = beneficiaryAccounts.find((a) => a.id === accId);
+        if (liveAcc) {
+          selectedItems.push(extractBeneficiaryItem(liveAcc));
+        } else if (prevMap.has(accId)) {
+          selectedItems.push(prevMap.get(accId)!);
+        }
+      }
+      if (selectedItems.length === 0 && expenseForm.payeeDetails.beneficiaries?.length) {
+        selectedItems.push(...expenseForm.payeeDetails.beneficiaries);
+      }
+      const built = buildMultiBeneficiaryPayeePayload(selectedItems);
+      resolvedPayeeAccountId = built.payeeAccountId;
+      resolvedPayeeUniqueId = built.payeeUniqueId;
+      resolvedPayeeDetails = built.payeeDetails;
+      if (built.vendorPayeeName) {
+        resolvedPayeeName = built.vendorPayeeName;
+      }
+    } else if (expenseForm.payeeType === 'vendor' && expenseForm.payeeAccountId) {
+      const liveVendor = vendorAccounts.find((v) => v.id === expenseForm.payeeAccountId);
+      resolvedPayeeAccountId = expenseForm.payeeAccountId;
+      resolvedPayeeDetails = liveVendor
+        ? extractVendorPayeeDetails(liveVendor)
+        : expenseForm.payeeDetails || {};
+      resolvedPayeeUniqueId =
+        liveVendor?.uniqueId || expenseForm.payeeUniqueId || resolvedPayeeDetails.uniqueId || '';
+    }
+
     const existingExpense = editingId ? expenses.find((x) => x.id === editingId) : null;
     const record: FinanceExpenseRecord = {
       id: editingId || generateId(),
@@ -702,7 +1028,11 @@ export default function FinanceManagementModule({
       linkedGrantId: expenseForm.linkedGrantId,
       linkedGrantTitle: resolvedGrantTitle,
       activityTheme: expenseForm.activityTheme.trim(),
-      vendorPayeeName,
+      payeeType: expenseForm.payeeType,
+      payeeAccountId: expenseForm.payeeType === 'other' ? '' : resolvedPayeeAccountId,
+      payeeUniqueId: expenseForm.payeeType === 'other' ? '' : resolvedPayeeUniqueId,
+      payeeDetails: expenseForm.payeeType === 'other' ? {} : resolvedPayeeDetails,
+      vendorPayeeName: resolvedPayeeName,
       paymentMode: expenseForm.paymentMode || 'NEFT / RTGS',
       referenceNo: expenseForm.referenceNo.trim(),
       grossAmount,
@@ -823,6 +1153,35 @@ export default function FinanceManagementModule({
         villageName: rec.villageName || rec.village || '',
       })
     );
+    setPayeePickerSearch('');
+    const editPayeeType: FinanceExpensePayeeType =
+      rec.payeeType === 'beneficiary' || rec.payeeType === 'vendor' ? rec.payeeType : 'other';
+    const restoredBeneficiaries =
+      editPayeeType === 'beneficiary' ? getExpenseBeneficiariesList(rec) : [];
+    const restoredBenIds =
+      editPayeeType === 'beneficiary'
+        ? Array.from(
+            new Set([
+              ...restoredBeneficiaries.map((b) => b.accountId).filter(Boolean),
+              ...(rec.payeeAccountId || '')
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean),
+            ])
+          )
+        : [];
+    const restoredPayeeDetails: FinanceExpensePayeeDetails =
+      editPayeeType === 'beneficiary' && restoredBeneficiaries.length > 0
+        ? {
+            ...((rec.payeeDetails && typeof rec.payeeDetails === 'object'
+              ? rec.payeeDetails
+              : {}) as FinanceExpensePayeeDetails),
+            selectedCount: restoredBeneficiaries.length,
+            beneficiaries: restoredBeneficiaries,
+          }
+        : ((rec.payeeDetails && typeof rec.payeeDetails === 'object'
+            ? rec.payeeDetails
+            : {}) as FinanceExpensePayeeDetails);
     setExpenseForm({
       financialYear: rec.financialYear || defaultFy,
       expenseDate: rec.expenseDate || '',
@@ -833,6 +1192,11 @@ export default function FinanceManagementModule({
       linkedGrantId: rec.linkedGrantId || '',
       linkedGrantTitle: rec.linkedGrantTitle || '',
       activityTheme: rec.activityTheme || '',
+      payeeType: editPayeeType,
+      payeeAccountId: rec.payeeAccountId || '',
+      selectedBeneficiaryAccountIds: restoredBenIds,
+      payeeUniqueId: rec.payeeUniqueId || '',
+      payeeDetails: restoredPayeeDetails,
       vendorPayeeName: rec.vendorPayeeName || '',
       paymentMode: rec.paymentMode || 'NEFT / RTGS',
       referenceNo: rec.referenceNo || '',
@@ -937,12 +1301,44 @@ export default function FinanceManagementModule({
       if (fyFilter !== 'ALL' && e.financialYear !== fyFilter) return false;
       if (statusFilter !== 'ALL' && e.approvalStatus !== statusFilter) return false;
       if (secondaryFilter !== 'ALL' && e.budgetHead !== secondaryFilter) return false;
+      const effectivePayeeType: FinanceExpensePayeeType =
+        e.payeeType === 'beneficiary' || e.payeeType === 'vendor' ? e.payeeType : 'other';
+      if (payeeTypeFilter !== 'ALL' && effectivePayeeType !== payeeTypeFilter) return false;
       if (!q) return true;
+      const pd = e.payeeDetails || {};
+      const benList = getExpenseBeneficiariesList(e);
+      const benSearchTokens = benList.flatMap((b) => [
+        b.uniqueId,
+        b.name,
+        b.fatherHusbandName,
+        b.mobileNo,
+        b.aadhaarNo,
+        b.panNumber,
+        b.bankName,
+        b.branchName,
+        b.accountNumber,
+        b.ifscCode,
+        b.village,
+        b.gramPanchayat,
+        b.districtName,
+      ]);
       return [
         e.voucherNo,
         e.budgetHead,
         e.subHead,
         e.vendorPayeeName,
+        e.payeeUniqueId,
+        formatPayeeTypeLabel(effectivePayeeType),
+        pd.panNumber,
+        pd.gstinUin,
+        pd.bankName,
+        pd.accountNumber,
+        pd.ifscCode,
+        pd.mobileNo,
+        pd.aadhaarNo,
+        pd.village,
+        pd.tradeName,
+        ...benSearchTokens,
         e.billInvoiceNo,
         e.referenceNo,
         e.description,
@@ -954,7 +1350,448 @@ export default function FinanceManagementModule({
         .toLowerCase()
         .includes(q);
     });
-  }, [expenses, fyFilter, statusFilter, secondaryFilter, searchQuery]);
+  }, [expenses, fyFilter, statusFilter, secondaryFilter, payeeTypeFilter, searchQuery]);
+
+  // Cascading Registered Organization, Project & Geographic Hierarchy options for Beneficiary Payment picker
+  const normFilterVal = (val?: string | null) => String(val || '').trim().toLowerCase();
+
+  const benOrgOptions = useMemo(() => {
+    const map = new Map<string, { value: string; label: string; id?: string; name: string }>();
+    for (const org of organizations) {
+      if (!org.name) continue;
+      const key = normFilterVal(org.name);
+      map.set(key, { value: org.name, label: org.code ? `${org.name} (${org.code})` : org.name, id: org.id, name: org.name });
+    }
+    for (const acc of beneficiaryAccounts) {
+      const name = String(acc.organizationName || '').trim();
+      if (!name) continue;
+      const key = normFilterVal(name);
+      if (!map.has(key)) {
+        map.set(key, { value: name, label: name, id: acc.organizationId, name });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [organizations, beneficiaryAccounts]);
+
+  const benAccountsByOrg = useMemo(() => {
+    const targetOrg = normFilterVal(benHierarchyFilter.organizationKey);
+    if (!targetOrg) return beneficiaryAccounts;
+    const matchedOrgObj = organizations.find((o) => normFilterVal(o.name) === targetOrg);
+    return beneficiaryAccounts.filter((acc) => {
+      if (matchedOrgObj && acc.organizationId && acc.organizationId === matchedOrgObj.id) return true;
+      return normFilterVal(acc.organizationName) === targetOrg;
+    });
+  }, [beneficiaryAccounts, benHierarchyFilter.organizationKey, organizations]);
+
+  const benProjectOptions = useMemo(() => {
+    const targetOrg = normFilterVal(benHierarchyFilter.organizationKey);
+    const matchedOrgObj = targetOrg
+      ? organizations.find((o) => normFilterVal(o.name) === targetOrg)
+      : null;
+    const map = new Map<string, { value: string; label: string; id?: string; name: string }>();
+    for (const proj of projects) {
+      if (!proj.name) continue;
+      if (targetOrg) {
+        const orgMatch =
+          (matchedOrgObj && proj.organizationId === matchedOrgObj.id) ||
+          normFilterVal(proj.organizationName) === targetOrg;
+        if (!orgMatch) continue;
+      }
+      const key = normFilterVal(proj.name);
+      map.set(key, {
+        value: proj.name,
+        label: proj.code ? `${proj.name} (${proj.code})` : proj.name,
+        id: proj.id,
+        name: proj.name,
+      });
+    }
+    for (const acc of benAccountsByOrg) {
+      const name = String(acc.projectName || '').trim();
+      if (!name) continue;
+      const key = normFilterVal(name);
+      if (!map.has(key)) {
+        map.set(key, { value: name, label: name, id: acc.projectId, name });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [projects, organizations, benAccountsByOrg, benHierarchyFilter.organizationKey]);
+
+  const benAccountsByProject = useMemo(() => {
+    const targetProj = normFilterVal(benHierarchyFilter.projectKey);
+    if (!targetProj) return benAccountsByOrg;
+    const matchedProjObj = projects.find((p) => normFilterVal(p.name) === targetProj);
+    return benAccountsByOrg.filter((acc) => {
+      if (matchedProjObj && acc.projectId && acc.projectId === matchedProjObj.id) return true;
+      return normFilterVal(acc.projectName) === targetProj;
+    });
+  }, [benAccountsByOrg, benHierarchyFilter.projectKey, projects]);
+
+  const benGeoOptions = useMemo(() => {
+    const fState = normFilterVal(benHierarchyFilter.stateName);
+    const fDist = normFilterVal(benHierarchyFilter.districtName);
+    const fTehsil = normFilterVal(benHierarchyFilter.tehsilName);
+    const fBlock = normFilterVal(benHierarchyFilter.blockName);
+    const fCluster = normFilterVal(benHierarchyFilter.clusterName);
+    const fGp = normFilterVal(benHierarchyFilter.gramPanchayat);
+
+    const mergeSorted = (vals: Array<string | undefined | null>) => {
+      const map = new Map<string, string>();
+      for (const v of vals) {
+        const clean = String(v || '').trim();
+        if (!clean) continue;
+        const k = clean.toLowerCase();
+        if (!map.has(k)) map.set(k, clean);
+      }
+      return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+    };
+
+    const accStates = benAccountsByProject.map((a) => a.stateName);
+    const dirStates = locationDirectory.map((d) => d.stateName);
+    const states = mergeSorted([...accStates, ...dirStates]);
+
+    const accByState = fState
+      ? benAccountsByProject.filter((a) => normFilterVal(a.stateName) === fState)
+      : benAccountsByProject;
+    const dirByState = fState
+      ? locationDirectory.filter((d) => normFilterVal(d.stateName) === fState)
+      : locationDirectory;
+    const districts = mergeSorted([
+      ...accByState.map((a) => a.districtName),
+      ...dirByState.map((d) => d.districtName),
+    ]);
+
+    const accByDist = fDist
+      ? accByState.filter((a) => normFilterVal(a.districtName) === fDist)
+      : accByState;
+    const dirByDist = fDist
+      ? dirByState.filter((d) => normFilterVal(d.districtName) === fDist)
+      : dirByState;
+    const tehsils = mergeSorted([
+      ...accByDist.map((a) => a.tehsilName),
+      ...dirByDist.map((d) => d.tehsilName),
+    ]);
+
+    const accByTehsil = fTehsil
+      ? accByDist.filter((a) => normFilterVal(a.tehsilName) === fTehsil)
+      : accByDist;
+    const dirByTehsil = fTehsil
+      ? dirByDist.filter((d) => normFilterVal(d.tehsilName) === fTehsil)
+      : dirByDist;
+    const blocks = mergeSorted([
+      ...accByTehsil.map((a) => a.blockName),
+      ...dirByTehsil.map((d) => d.blockName),
+    ]);
+
+    const accByBlock = fBlock
+      ? accByTehsil.filter((a) => normFilterVal(a.blockName) === fBlock)
+      : accByTehsil;
+    const dirByBlock = fBlock
+      ? dirByTehsil.filter((d) => normFilterVal(d.blockName) === fBlock)
+      : dirByTehsil;
+    const clusters = mergeSorted([
+      ...accByBlock.map((a) => a.clusterName),
+      ...dirByBlock.map((d) => d.clusterName),
+    ]);
+
+    const accByCluster = fCluster
+      ? accByBlock.filter((a) => normFilterVal(a.clusterName) === fCluster)
+      : accByBlock;
+    const dirByCluster = fCluster
+      ? dirByBlock.filter((d) => normFilterVal(d.clusterName) === fCluster)
+      : dirByBlock;
+    const gramPanchayats = mergeSorted([
+      ...accByCluster.map((a) => a.gramPanchayat),
+      ...dirByCluster.map((d) => d.gramPanchayat),
+    ]);
+
+    const accByGp = fGp
+      ? accByCluster.filter((a) => normFilterVal(a.gramPanchayat) === fGp)
+      : accByCluster;
+    const dirByGp = fGp
+      ? dirByCluster.filter((d) => normFilterVal(d.gramPanchayat) === fGp)
+      : dirByCluster;
+    const villages = mergeSorted([
+      ...accByGp.map((a) => a.villageName || a.village),
+      ...dirByGp.map((d) => d.villageName),
+    ]);
+
+    return { states, districts, tehsils, blocks, clusters, gramPanchayats, villages };
+  }, [
+    benAccountsByProject,
+    locationDirectory,
+    benHierarchyFilter.stateName,
+    benHierarchyFilter.districtName,
+    benHierarchyFilter.tehsilName,
+    benHierarchyFilter.blockName,
+    benHierarchyFilter.clusterName,
+    benHierarchyFilter.gramPanchayat,
+  ]);
+
+  const hasActiveBenHierarchyFilter = Boolean(
+    benHierarchyFilter.organizationKey ||
+      benHierarchyFilter.projectKey ||
+      benHierarchyFilter.stateName ||
+      benHierarchyFilter.districtName ||
+      benHierarchyFilter.tehsilName ||
+      benHierarchyFilter.blockName ||
+      benHierarchyFilter.clusterName ||
+      benHierarchyFilter.gramPanchayat ||
+      benHierarchyFilter.village ||
+      benHierarchyFilter.showSelectedOnly ||
+      payeePickerSearch.trim()
+  );
+
+  const filteredBeneficiaryAccountOptions = useMemo(() => {
+    const q = payeePickerSearch.trim().toLowerCase();
+    const fState = normFilterVal(benHierarchyFilter.stateName);
+    const fDist = normFilterVal(benHierarchyFilter.districtName);
+    const fTehsil = normFilterVal(benHierarchyFilter.tehsilName);
+    const fBlock = normFilterVal(benHierarchyFilter.blockName);
+    const fCluster = normFilterVal(benHierarchyFilter.clusterName);
+    const fGp = normFilterVal(benHierarchyFilter.gramPanchayat);
+    const fVillage = normFilterVal(benHierarchyFilter.village);
+    const selectedSet = new Set(expenseForm.selectedBeneficiaryAccountIds);
+
+    return benAccountsByProject.filter((acc) => {
+      if (benHierarchyFilter.showSelectedOnly && !selectedSet.has(acc.id)) return false;
+      if (fState && normFilterVal(acc.stateName) !== fState) return false;
+      if (fDist && normFilterVal(acc.districtName) !== fDist) return false;
+      if (fTehsil && normFilterVal(acc.tehsilName) !== fTehsil) return false;
+      if (fBlock && normFilterVal(acc.blockName) !== fBlock) return false;
+      if (fCluster && normFilterVal(acc.clusterName) !== fCluster) return false;
+      if (fGp && normFilterVal(acc.gramPanchayat) !== fGp) return false;
+      if (fVillage && normFilterVal(acc.villageName || acc.village) !== fVillage) return false;
+      if (!q) return true;
+      return [
+        acc.beneficiaryUniqueId,
+        acc.beneficiaryName,
+        acc.fatherHusbandName,
+        acc.organizationName,
+        acc.projectName,
+        acc.stateName,
+        acc.districtName,
+        acc.tehsilName,
+        acc.blockName,
+        acc.clusterName,
+        acc.gramPanchayat,
+        acc.villageName || acc.village,
+        acc.mobileNo,
+        acc.aadhaarNo,
+        acc.panNumber,
+        Array.isArray(acc.panVerificationStatus) ? acc.panVerificationStatus.join(' ') : '',
+        acc.bankName,
+        acc.branchName,
+        acc.accountNumber,
+        acc.ifscCode,
+        acc.remarks,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [
+    benAccountsByProject,
+    benHierarchyFilter.stateName,
+    benHierarchyFilter.districtName,
+    benHierarchyFilter.tehsilName,
+    benHierarchyFilter.blockName,
+    benHierarchyFilter.clusterName,
+    benHierarchyFilter.gramPanchayat,
+    benHierarchyFilter.village,
+    benHierarchyFilter.showSelectedOnly,
+    expenseForm.selectedBeneficiaryAccountIds,
+    payeePickerSearch,
+  ]);
+
+  const allFilteredBeneficiariesSelected = useMemo(() => {
+    if (filteredBeneficiaryAccountOptions.length === 0) return false;
+    const selectedSet = new Set(expenseForm.selectedBeneficiaryAccountIds);
+    return filteredBeneficiaryAccountOptions.every((acc) => selectedSet.has(acc.id));
+  }, [filteredBeneficiaryAccountOptions, expenseForm.selectedBeneficiaryAccountIds]);
+
+  const handleToggleAllFilteredBeneficiaries = () => {
+    const filteredIds = filteredBeneficiaryAccountOptions.map((a) => a.id);
+    if (filteredIds.length === 0) return;
+    if (allFilteredBeneficiariesSelected) {
+      const filteredSet = new Set(filteredIds);
+      const remaining = expenseForm.selectedBeneficiaryAccountIds.filter(
+        (id) => !filteredSet.has(id)
+      );
+      applyBeneficiarySelectionIds(remaining, expenseForm.payeeDetails.beneficiaries || []);
+    } else {
+      const merged = Array.from(
+        new Set([...expenseForm.selectedBeneficiaryAccountIds, ...filteredIds])
+      );
+      applyBeneficiarySelectionIds(merged, expenseForm.payeeDetails.beneficiaries || []);
+    }
+  };
+
+  const handleResetBenHierarchyFilter = () => {
+    setPayeePickerSearch('');
+    setBenHierarchyFilter({
+      organizationKey: '',
+      projectKey: '',
+      stateName: '',
+      districtName: '',
+      tehsilName: '',
+      blockName: '',
+      clusterName: '',
+      gramPanchayat: '',
+      village: '',
+      showSelectedOnly: false,
+    });
+  };
+
+  const filteredVendorAccountOptions = useMemo(() => {
+    const q = payeePickerSearch.trim().toLowerCase();
+    if (!q) return vendorAccounts;
+    return vendorAccounts.filter((v) =>
+      [
+        v.uniqueId,
+        v.legalName,
+        v.tradeName,
+        v.contactPersonName,
+        v.vendorType,
+        v.mobileNo,
+        v.panNumber,
+        v.gstinUin,
+        v.bankName,
+        v.bankAccountNumber,
+        v.ifscCode,
+        v.vendorState,
+        v.vendorDistrict,
+        v.city,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [vendorAccounts, payeePickerSearch]);
+
+  const handleSelectPayeeType = (nextType: FinanceExpensePayeeType) => {
+    setPayeePickerSearch('');
+    setBenHierarchyFilter({
+      organizationKey: '',
+      projectKey: '',
+      stateName: '',
+      districtName: '',
+      tehsilName: '',
+      blockName: '',
+      clusterName: '',
+      gramPanchayat: '',
+      village: '',
+      showSelectedOnly: false,
+    });
+    setFormError(null);
+    setExpenseForm((p) => ({
+      ...p,
+      payeeType: nextType,
+      payeeAccountId: '',
+      selectedBeneficiaryAccountIds: [],
+      payeeUniqueId: '',
+      payeeDetails: {},
+      vendorPayeeName: nextType === 'other' ? p.vendorPayeeName : '',
+    }));
+  };
+
+  const applyBeneficiarySelectionIds = (
+    nextIds: string[],
+    prevSnapshots: FinanceExpenseBeneficiaryItem[] = []
+  ) => {
+    const uniqueIds = Array.from(new Set(nextIds.filter(Boolean)));
+    const prevMap = new Map<string, FinanceExpenseBeneficiaryItem>();
+    for (const s of prevSnapshots) {
+      if (s.accountId) prevMap.set(s.accountId, s);
+    }
+    const items: FinanceExpenseBeneficiaryItem[] = [];
+    for (const id of uniqueIds) {
+      const liveAcc = beneficiaryAccounts.find((a) => a.id === id);
+      if (liveAcc) {
+        items.push(extractBeneficiaryItem(liveAcc));
+      } else if (prevMap.has(id)) {
+        items.push(prevMap.get(id)!);
+      }
+    }
+    const built = buildMultiBeneficiaryPayeePayload(items);
+    setExpenseForm((p) => ({
+      ...p,
+      payeeType: 'beneficiary',
+      selectedBeneficiaryAccountIds: items.map((i) => i.accountId).filter(Boolean),
+      payeeAccountId: built.payeeAccountId,
+      payeeUniqueId: built.payeeUniqueId,
+      payeeDetails: built.payeeDetails,
+      vendorPayeeName: built.vendorPayeeName,
+    }));
+  };
+
+  const handleToggleBeneficiaryAccount = (accountId: string) => {
+    const exists = expenseForm.selectedBeneficiaryAccountIds.includes(accountId);
+    const nextIds = exists
+      ? expenseForm.selectedBeneficiaryAccountIds.filter((id) => id !== accountId)
+      : [...expenseForm.selectedBeneficiaryAccountIds, accountId];
+    applyBeneficiarySelectionIds(nextIds, expenseForm.payeeDetails.beneficiaries || []);
+  };
+
+  const handleSelectAllFilteredBeneficiaries = () => {
+    const filteredIds = filteredBeneficiaryAccountOptions.map((a) => a.id);
+    const merged = Array.from(
+      new Set([...expenseForm.selectedBeneficiaryAccountIds, ...filteredIds])
+    );
+    applyBeneficiarySelectionIds(merged, expenseForm.payeeDetails.beneficiaries || []);
+  };
+
+  const handleClearSelectedBeneficiaries = () => {
+    applyBeneficiarySelectionIds([]);
+  };
+
+  const selectedBeneficiaryItems = useMemo<FinanceExpenseBeneficiaryItem[]>(() => {
+    if (expenseForm.payeeType !== 'beneficiary') return [];
+    if (
+      Array.isArray(expenseForm.payeeDetails.beneficiaries) &&
+      expenseForm.payeeDetails.beneficiaries.length > 0
+    ) {
+      return expenseForm.payeeDetails.beneficiaries;
+    }
+    return expenseForm.selectedBeneficiaryAccountIds
+      .map((id) => beneficiaryAccounts.find((a) => a.id === id))
+      .filter((a): a is FinanceBeneficiaryAccountRecord => Boolean(a))
+      .map(extractBeneficiaryItem);
+  }, [
+    expenseForm.payeeType,
+    expenseForm.payeeDetails.beneficiaries,
+    expenseForm.selectedBeneficiaryAccountIds,
+    beneficiaryAccounts,
+  ]);
+
+  const handleSelectVendorAccount = (vendorId: string) => {
+    const vendor = vendorAccounts.find((v) => v.id === vendorId);
+    if (!vendor) {
+      setExpenseForm((p) => ({
+        ...p,
+        payeeAccountId: '',
+        selectedBeneficiaryAccountIds: [],
+        payeeUniqueId: '',
+        payeeDetails: {},
+        vendorPayeeName: '',
+      }));
+      return;
+    }
+    const details = extractVendorPayeeDetails(vendor);
+    setExpenseForm((p) => ({
+      ...p,
+      payeeType: 'vendor',
+      payeeAccountId: vendor.id,
+      selectedBeneficiaryAccountIds: [],
+      payeeUniqueId: vendor.uniqueId || '',
+      payeeDetails: details,
+      vendorPayeeName:
+        vendor.tradeName && vendor.tradeName !== vendor.legalName
+          ? `${vendor.legalName} (${vendor.tradeName})`
+          : vendor.legalName || '',
+    }));
+  };
 
   // Grant KPIs
   const grantKpis = useMemo(() => {
@@ -1111,29 +1948,94 @@ export default function FinanceManagementModule({
   };
 
   const handleExportExpensesCSV = () => {
-    const rows = filteredExpenses.map((e, idx) => ({
-      'S.No': idx + 1,
-      'Voucher No': e.voucherNo,
-      'Expense Date': e.expenseDate,
-      'Financial Year': e.financialYear,
-      'Budget Head': e.budgetHead,
-      'Sub-Head': e.subHead,
-      'Linked Grant': e.linkedGrantTitle,
-      'Activity / Theme': e.activityTheme,
-      'Vendor / Payee Name': e.vendorPayeeName,
-      'Bill / Invoice No': e.billInvoiceNo,
-      'Payment Mode': e.paymentMode,
-      'UTR / Cheque / Reference No': e.referenceNo,
-      'Gross Amount (INR)': e.grossAmount,
-      'TDS Deduction (INR)': e.tdsDeduction,
-      'Net Paid / Payable (INR)': e.netAmount,
-      'Approval Status': e.approvalStatus,
-      Description: e.description,
-      Organization: e.organizationName || '',
-      Project: e.projectName || '',
-      Village: e.village || '',
-      Remarks: e.remarks,
-    }));
+    const joinBen = (
+      list: FinanceExpenseBeneficiaryItem[],
+      pick: (b: FinanceExpenseBeneficiaryItem) => string | undefined
+    ) =>
+      list
+        .map((b) => (pick(b) || '').trim())
+        .filter(Boolean)
+        .join(' | ');
+
+    const rows = filteredExpenses.map((e, idx) => {
+      const pd = e.payeeDetails || {};
+      const benList = getExpenseBeneficiariesList(e);
+      const isMultiBen = e.payeeType === 'beneficiary' && benList.length > 0;
+      return {
+        'S.No': idx + 1,
+        'Voucher No': e.voucherNo,
+        'Expense Date': e.expenseDate,
+        'Financial Year': e.financialYear,
+        'Payment Type': formatPayeeTypeLabel(e.payeeType),
+        'Selected Beneficiary Count': isMultiBen ? benList.length : e.payeeType === 'vendor' ? 1 : '',
+        'Payee Unique ID': isMultiBen
+          ? joinBen(benList, (b) => b.uniqueId)
+          : e.payeeUniqueId || pd.uniqueId || '',
+        'Vendor / Payee Name': isMultiBen
+          ? joinBen(benList, (b) => b.name)
+          : e.vendorPayeeName,
+        'Father / Husband Name': isMultiBen
+          ? joinBen(benList, (b) => b.fatherHusbandName)
+          : pd.fatherHusbandName || '',
+        'Vendor Type': pd.vendorType || '',
+        'Constitution Type': pd.constitutionType || '',
+        'Contact Person': pd.contactPersonName || '',
+        'Mobile No.': isMultiBen ? joinBen(benList, (b) => b.mobileNo) : pd.mobileNo || '',
+        'Email ID': pd.emailId || '',
+        'Aadhaar Number': isMultiBen ? joinBen(benList, (b) => b.aadhaarNo) : pd.aadhaarNo || '',
+        'PAN Number': isMultiBen ? joinBen(benList, (b) => b.panNumber) : pd.panNumber || '',
+        'PAN Verification Status': isMultiBen
+          ? joinBen(benList, (b) =>
+              Array.isArray(b.panVerificationStatus) ? b.panVerificationStatus.join(', ') : ''
+            )
+          : Array.isArray(pd.panVerificationStatus)
+            ? pd.panVerificationStatus.join(', ')
+            : '',
+        'GST Status': pd.gstRegistrationStatus || '',
+        'GSTIN / UIN': pd.gstinUin || '',
+        'TDS Applicable': pd.tdsApplicable || '',
+        'TDS Section / Rate': pd.tdsSectionRate || '',
+        'MSME / Udyam No.': pd.msmeUdyamNo || '',
+        'Account Type': pd.accountType || '',
+        'Account Holder Name': pd.accountHolderName || '',
+        'Bank Name': isMultiBen ? joinBen(benList, (b) => b.bankName) : pd.bankName || '',
+        'Branch Name': isMultiBen ? joinBen(benList, (b) => b.branchName) : pd.branchName || '',
+        'Account Number': isMultiBen
+          ? joinBen(benList, (b) => b.accountNumber)
+          : pd.accountNumber || '',
+        'IFSC Code': isMultiBen ? joinBen(benList, (b) => b.ifscCode) : pd.ifscCode || '',
+        'Beneficiary State': isMultiBen ? joinBen(benList, (b) => b.stateName) : pd.stateName || '',
+        'Beneficiary District': isMultiBen
+          ? joinBen(benList, (b) => b.districtName)
+          : pd.districtName || '',
+        'Beneficiary Tehsil': isMultiBen ? joinBen(benList, (b) => b.tehsilName) : pd.tehsilName || '',
+        'Beneficiary Block': isMultiBen ? joinBen(benList, (b) => b.blockName) : pd.blockName || '',
+        'Beneficiary Cluster': isMultiBen
+          ? joinBen(benList, (b) => b.clusterName)
+          : pd.clusterName || '',
+        'Beneficiary Gram Panchayat': isMultiBen
+          ? joinBen(benList, (b) => b.gramPanchayat)
+          : pd.gramPanchayat || '',
+        'Beneficiary Village': isMultiBen ? joinBen(benList, (b) => b.village) : pd.village || '',
+        'Account Remarks': isMultiBen ? joinBen(benList, (b) => b.remarks) : pd.remarks || '',
+        'Budget Head': e.budgetHead,
+        'Sub-Head': e.subHead,
+        'Linked Grant': e.linkedGrantTitle,
+        'Activity / Theme': e.activityTheme,
+        'Bill / Invoice No': e.billInvoiceNo,
+        'Payment Mode': e.paymentMode,
+        'UTR / Cheque / Reference No': e.referenceNo,
+        'Gross Amount (INR)': e.grossAmount,
+        'TDS Deduction (INR)': e.tdsDeduction,
+        'Net Paid / Payable (INR)': e.netAmount,
+        'Approval Status': e.approvalStatus,
+        Description: e.description,
+        Organization: e.organizationName || '',
+        Project: e.projectName || '',
+        Village: e.village || pd.village || '',
+        Remarks: e.remarks,
+      };
+    });
     onExportCSV(rows, 'Finance_Expense_Register.csv');
   };
 
@@ -1389,25 +2291,27 @@ export default function FinanceManagementModule({
               </div>
             )}
 
-            {/* Organization, Project & Optional Location Scope */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-2.5">
-                Organization, Project &amp; Location Scope (Location fields optional for Project-level Finance)
+            {/* Organization, Project & Optional Location Scope (Grants & Budgets only) */}
+            {mode !== 'expenses' && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-2.5">
+                  Organization, Project &amp; Location Scope (Location fields optional for Project-level Finance)
+                </div>
+                <ProjectGeoLinkSelector
+                  value={geo}
+                  onChange={setGeo}
+                  compact={true}
+                  showVillage={true}
+                  showGramPanchayat={false}
+                  requiredFields={{
+                    stateName: false,
+                    districtName: false,
+                    blockName: false,
+                    villageName: false,
+                  }}
+                />
               </div>
-              <ProjectGeoLinkSelector
-                value={geo}
-                onChange={setGeo}
-                compact={true}
-                showVillage={true}
-                showGramPanchayat={false}
-                requiredFields={{
-                  stateName: false,
-                  districtName: false,
-                  blockName: false,
-                  villageName: false,
-                }}
-              />
-            </div>
+            )}
 
             {/* =============================================================== */}
             {/* FORM 1: GRANTS & FUND RECEIPTS                                  */}
@@ -2181,6 +3085,993 @@ export default function FinanceManagementModule({
                   </div>
                 )}
 
+                {/* =============================================================== */}
+                {/* INTEGRATED PAYEE SELECTION: BENEFICIARY / VENDOR / DIRECT       */}
+                {/* =============================================================== */}
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h5 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <CreditCard className="w-4 h-4 text-indigo-700" />
+                        <span>Payment Category &amp; Payee Account Selection</span>
+                      </h5>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        Choose <strong>Beneficiary Payment</strong> or <strong>Vendor Payment</strong> to auto-fetch complete verified profile, PAN/GST/TDS &amp; bank details (attachments excluded).
+                      </p>
+                    </div>
+                    <div className="inline-flex flex-wrap items-center gap-1.5 bg-white p-1 rounded-lg border border-slate-200 shadow-2xs">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPayeeType('beneficiary')}
+                        className={`px-3 py-1.5 rounded-md text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                          expenseForm.payeeType === 'beneficiary'
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Users className="w-3.5 h-3.5" />
+                        <span>Beneficiary Payment</span>
+                        <span
+                          className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
+                            expenseForm.payeeType === 'beneficiary'
+                              ? 'bg-emerald-700 text-white'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {beneficiaryAccounts.length}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPayeeType('vendor')}
+                        className={`px-3 py-1.5 rounded-md text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                          expenseForm.payeeType === 'vendor'
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Store className="w-3.5 h-3.5" />
+                        <span>Vendor Payment</span>
+                        <span
+                          className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
+                            expenseForm.payeeType === 'vendor'
+                              ? 'bg-indigo-700 text-white'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {vendorAccounts.length}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPayeeType('other')}
+                        className={`px-3 py-1.5 rounded-md text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                          expenseForm.payeeType === 'other'
+                            ? 'bg-slate-800 text-white shadow-xs'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span>Other / Direct</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* BENEFICIARY ACCOUNT MULTI-SELECT TABULAR PICKER WITH HIERARCHY FILTERS */}
+                  {expenseForm.payeeType === 'beneficiary' && (
+                    <div className="space-y-3">
+                      {/* REGISTERED ORGANIZATION, PROJECT & GEOGRAPHIC HIERARCHY FILTER BAR */}
+                      <div className="rounded-xl border border-emerald-200/90 bg-white p-3 space-y-2.5 shadow-2xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-900">
+                            <Filter className="w-3.5 h-3.5 text-emerald-700" />
+                            <span>
+                              Filter Beneficiary Account Register — Registered Organization, Project &amp; Geographic Hierarchy
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {hasActiveBenHierarchyFilter && (
+                              <button
+                                type="button"
+                                onClick={handleResetBenHierarchyFilter}
+                                className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-[10px] font-semibold inline-flex items-center gap-1 transition"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>Reset Filters</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              Registered Organization
+                            </label>
+                            <select
+                              value={benHierarchyFilter.organizationKey}
+                              onChange={(e) =>
+                                setBenHierarchyFilter((p) => ({
+                                  ...p,
+                                  organizationKey: e.target.value,
+                                  projectKey: '',
+                                  stateName: '',
+                                  districtName: '',
+                                  tehsilName: '',
+                                  blockName: '',
+                                  clusterName: '',
+                                  gramPanchayat: '',
+                                  village: '',
+                                }))
+                              }
+                              className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                              <option value="">All Organizations</option>
+                              {benOrgOptions.map((o) => (
+                                <option key={o.value} value={o.value}>
+                                  {o.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              Project
+                            </label>
+                            <select
+                              value={benHierarchyFilter.projectKey}
+                              onChange={(e) =>
+                                setBenHierarchyFilter((p) => ({
+                                  ...p,
+                                  projectKey: e.target.value,
+                                  stateName: '',
+                                  districtName: '',
+                                  tehsilName: '',
+                                  blockName: '',
+                                  clusterName: '',
+                                  gramPanchayat: '',
+                                  village: '',
+                                }))
+                              }
+                              className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                              <option value="">All Projects</option>
+                              {benProjectOptions.map((pr) => (
+                                <option key={pr.value} value={pr.value}>
+                                  {pr.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              State
+                            </label>
+                            <select
+                              value={benHierarchyFilter.stateName}
+                              onChange={(e) =>
+                                setBenHierarchyFilter((p) => ({
+                                  ...p,
+                                  stateName: e.target.value,
+                                  districtName: '',
+                                  tehsilName: '',
+                                  blockName: '',
+                                  clusterName: '',
+                                  gramPanchayat: '',
+                                  village: '',
+                                }))
+                              }
+                              className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                              <option value="">All States</option>
+                              {benGeoOptions.states.map((st) => (
+                                <option key={st} value={st}>
+                                  {st}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              District
+                            </label>
+                            <select
+                              value={benHierarchyFilter.districtName}
+                              onChange={(e) =>
+                                setBenHierarchyFilter((p) => ({
+                                  ...p,
+                                  districtName: e.target.value,
+                                  tehsilName: '',
+                                  blockName: '',
+                                  clusterName: '',
+                                  gramPanchayat: '',
+                                  village: '',
+                                }))
+                              }
+                              className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                              <option value="">All Districts</option>
+                              {benGeoOptions.districts.map((d) => (
+                                <option key={d} value={d}>
+                                  {d}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              Tehsil
+                            </label>
+                            <select
+                              value={benHierarchyFilter.tehsilName}
+                              onChange={(e) =>
+                                setBenHierarchyFilter((p) => ({
+                                  ...p,
+                                  tehsilName: e.target.value,
+                                  blockName: '',
+                                  clusterName: '',
+                                  gramPanchayat: '',
+                                  village: '',
+                                }))
+                              }
+                              className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                              <option value="">All Tehsils</option>
+                              {benGeoOptions.tehsils.map((t) => (
+                                <option key={t} value={t}>
+                                  {t}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              Block
+                            </label>
+                            <select
+                              value={benHierarchyFilter.blockName}
+                              onChange={(e) =>
+                                setBenHierarchyFilter((p) => ({
+                                  ...p,
+                                  blockName: e.target.value,
+                                  clusterName: '',
+                                  gramPanchayat: '',
+                                  village: '',
+                                }))
+                              }
+                              className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                              <option value="">All Blocks</option>
+                              {benGeoOptions.blocks.map((b) => (
+                                <option key={b} value={b}>
+                                  {b}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              Cluster
+                            </label>
+                            <select
+                              value={benHierarchyFilter.clusterName}
+                              onChange={(e) =>
+                                setBenHierarchyFilter((p) => ({
+                                  ...p,
+                                  clusterName: e.target.value,
+                                  gramPanchayat: '',
+                                  village: '',
+                                }))
+                              }
+                              className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                              <option value="">All Clusters</option>
+                              {benGeoOptions.clusters.map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              Gram Panchayat
+                            </label>
+                            <select
+                              value={benHierarchyFilter.gramPanchayat}
+                              onChange={(e) =>
+                                setBenHierarchyFilter((p) => ({
+                                  ...p,
+                                  gramPanchayat: e.target.value,
+                                  village: '',
+                                }))
+                              }
+                              className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                              <option value="">All Gram Panchayats</option>
+                              {benGeoOptions.gramPanchayats.map((gp) => (
+                                <option key={gp} value={gp}>
+                                  {gp}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              Village
+                            </label>
+                            <select
+                              value={benHierarchyFilter.village}
+                              onChange={(e) =>
+                                setBenHierarchyFilter((p) => ({
+                                  ...p,
+                                  village: e.target.value,
+                                }))
+                              }
+                              className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                              <option value="">All Villages</option>
+                              {benGeoOptions.villages.map((v) => (
+                                <option key={v} value={v}>
+                                  {v}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              Quick Search
+                            </label>
+                            <div className="relative">
+                              <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                              <input
+                                type="text"
+                                value={payeePickerSearch}
+                                onChange={(e) => setPayeePickerSearch(e.target.value)}
+                                placeholder="Name, ID, PAN, A/c, Bank..."
+                                className="w-full pl-6 pr-2 py-1.5 border border-emerald-300 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* TOOLBAR: COUNTS & BULK SELECTION ACTIONS */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                            <span className="text-slate-600 font-medium">
+                              Showing{' '}
+                              <strong className="text-slate-900 tabular-nums">
+                                {filteredBeneficiaryAccountOptions.length}
+                              </strong>{' '}
+                              of{' '}
+                              <strong className="text-slate-900 tabular-nums">
+                                {beneficiaryAccounts.length}
+                              </strong>{' '}
+                              Beneficiary Accounts
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-emerald-100 border border-emerald-200 text-emerald-900 font-bold tabular-nums">
+                              {selectedBeneficiaryItems.length} Selected
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBenHierarchyFilter((p) => ({
+                                  ...p,
+                                  showSelectedOnly: !p.showSelectedOnly,
+                                }))
+                              }
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition ${
+                                benHierarchyFilter.showSelectedOnly
+                                  ? 'bg-emerald-600 text-white border-emerald-700'
+                                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              {benHierarchyFilter.showSelectedOnly
+                                ? `Showing Selected (${selectedBeneficiaryItems.length})`
+                                : `Show Selected Only (${selectedBeneficiaryItems.length})`}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleToggleAllFilteredBeneficiaries}
+                              disabled={filteredBeneficiaryAccountOptions.length === 0}
+                              className="px-2.5 py-1 rounded-md bg-white hover:bg-emerald-50 disabled:opacity-50 border border-emerald-300 text-emerald-800 text-[11px] font-semibold transition"
+                            >
+                              {allFilteredBeneficiariesSelected
+                                ? `Deselect Filtered (${filteredBeneficiaryAccountOptions.length})`
+                                : `Select All Filtered (${filteredBeneficiaryAccountOptions.length})`}
+                            </button>
+                            {selectedBeneficiaryItems.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={handleClearSelectedBeneficiaries}
+                                className="px-2.5 py-1 rounded-md bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold transition"
+                              >
+                                Clear All
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* FILTERED TABULAR BENEFICIARY ACCOUNT REGISTER SELECTION FORM */}
+                      <div className="rounded-xl border border-emerald-300 bg-white overflow-hidden shadow-2xs">
+                        {beneficiaryAccounts.length === 0 ? (
+                          <div className="p-5 text-center text-xs text-slate-500">
+                            No Beneficiary Accounts found. Please add entries in{' '}
+                            <strong>Finance Management &gt; Beneficiary Account</strong> first.
+                          </div>
+                        ) : filteredBeneficiaryAccountOptions.length === 0 ? (
+                          <div className="p-5 text-center text-xs text-slate-500 space-y-2">
+                            <div>
+                              No Beneficiary Accounts match the active Organization / Project / Geographic Hierarchy filters.
+                            </div>
+                            {hasActiveBenHierarchyFilter && (
+                              <button
+                                type="button"
+                                onClick={handleResetBenHierarchyFilter}
+                                className="px-3 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-semibold"
+                              >
+                                Reset All Filters
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="max-h-72 overflow-auto">
+                            <table className="w-full text-left border-collapse text-[11px] whitespace-nowrap">
+                              <thead className="sticky top-0 z-20 bg-emerald-50 text-slate-800 border-b border-emerald-200 shadow-2xs">
+                                <tr>
+                                  <th className="py-2 px-2.5 sticky left-0 z-30 bg-emerald-50 border-r border-emerald-200/70">
+                                    <input
+                                      type="checkbox"
+                                      checked={allFilteredBeneficiariesSelected}
+                                      onChange={handleToggleAllFilteredBeneficiaries}
+                                      aria-label="Select all filtered beneficiaries"
+                                      className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                                    />
+                                  </th>
+                                  <th className="py-2 px-2.5 font-bold">#</th>
+                                  <th className="py-2 px-2.5 font-bold">Unique ID</th>
+                                  <th className="py-2 px-2.5 font-bold">Beneficiary Name</th>
+                                  <th className="py-2 px-2.5 font-bold">Father / Husband</th>
+                                  <th className="py-2 px-2.5 font-bold">Mobile No.</th>
+                                  <th className="py-2 px-2.5 font-bold">Aadhaar No.</th>
+                                  <th className="py-2 px-2.5 font-bold">PAN Number</th>
+                                  <th className="py-2 px-2.5 font-bold">PAN Verification Status</th>
+                                  <th className="py-2 px-2.5 font-bold">Bank Name</th>
+                                  <th className="py-2 px-2.5 font-bold">Branch Name</th>
+                                  <th className="py-2 px-2.5 font-bold">Account Number</th>
+                                  <th className="py-2 px-2.5 font-bold">IFSC Code</th>
+                                  <th className="py-2 px-2.5 font-bold">Registered Organization</th>
+                                  <th className="py-2 px-2.5 font-bold">Project</th>
+                                  <th className="py-2 px-2.5 font-bold">State</th>
+                                  <th className="py-2 px-2.5 font-bold">District</th>
+                                  <th className="py-2 px-2.5 font-bold">Tehsil</th>
+                                  <th className="py-2 px-2.5 font-bold">Block</th>
+                                  <th className="py-2 px-2.5 font-bold">Cluster</th>
+                                  <th className="py-2 px-2.5 font-bold">Gram Panchayat</th>
+                                  <th className="py-2 px-2.5 font-bold">Village</th>
+                                  <th className="py-2 px-2.5 font-bold">Entry Date</th>
+                                  <th className="py-2 px-2.5 font-bold">Remarks</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {filteredBeneficiaryAccountOptions.map((acc, idx) => {
+                                  const isSelected =
+                                    expenseForm.selectedBeneficiaryAccountIds.includes(acc.id);
+                                  const statuses = Array.isArray(acc.panVerificationStatus)
+                                    ? acc.panVerificationStatus
+                                    : [];
+                                  const hasPanAlert = statuses.some(
+                                    (s) => s === 'Invalid / Inactive' || s === 'Name Mismatch'
+                                  );
+                                  const isPanVerified =
+                                    !hasPanAlert && statuses.includes('Verified / Active');
+                                  return (
+                                    <tr
+                                      key={acc.id}
+                                      onClick={() => handleToggleBeneficiaryAccount(acc.id)}
+                                      className={`cursor-pointer transition ${
+                                        isSelected
+                                          ? 'bg-emerald-50/90 hover:bg-emerald-100/70'
+                                          : 'hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      <td
+                                        className={`py-2 px-2.5 sticky left-0 z-10 border-r border-slate-100 ${
+                                          isSelected ? 'bg-emerald-50' : 'bg-white'
+                                        }`}
+                                        onClick={(ev) => ev.stopPropagation()}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={isSelected}
+                                          onChange={() => handleToggleBeneficiaryAccount(acc.id)}
+                                          aria-label={`Select ${acc.beneficiaryName}`}
+                                          className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                                        />
+                                      </td>
+                                      <td className="py-2 px-2.5 font-mono text-slate-500">
+                                        {idx + 1}
+                                      </td>
+                                      <td className="py-2 px-2.5 font-mono font-bold text-blue-700">
+                                        {acc.beneficiaryUniqueId || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 font-bold text-slate-900">
+                                        {acc.beneficiaryName || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 text-slate-700">
+                                        {acc.fatherHusbandName || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 font-mono text-slate-700">
+                                        {acc.mobileNo || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 font-mono text-slate-700">
+                                        {acc.aadhaarNo || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 font-mono font-semibold text-slate-900">
+                                        {acc.panNumber || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5">
+                                        {statuses.length > 0 ? (
+                                          <span
+                                            className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                                              hasPanAlert
+                                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                                : isPanVerified
+                                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                  : 'bg-amber-50 text-amber-800 border-amber-200'
+                                            }`}
+                                          >
+                                            {statuses.join(', ')}
+                                          </span>
+                                        ) : (
+                                          '—'
+                                        )}
+                                      </td>
+                                      <td className="py-2 px-2.5 font-medium text-slate-900">
+                                        {acc.bankName || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 text-slate-700">
+                                        {acc.branchName || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 font-mono font-semibold text-slate-900">
+                                        {acc.accountNumber || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 font-mono text-indigo-700">
+                                        {acc.ifscCode || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 text-slate-700">
+                                        {acc.organizationName || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 text-slate-700">
+                                        {acc.projectName || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 text-slate-700">
+                                        {acc.stateName || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 text-slate-700">
+                                        {acc.districtName || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 text-slate-700">
+                                        {acc.tehsilName || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 text-slate-700">
+                                        {acc.blockName || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 text-slate-700">
+                                        {acc.clusterName || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 text-slate-700">
+                                        {acc.gramPanchayat || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 text-slate-700">
+                                        {acc.villageName || acc.village || '—'}
+                                      </td>
+                                      <td className="py-2 px-2.5 text-slate-700">
+                                        {acc.entryDate || '—'}
+                                      </td>
+                                      <td
+                                        className="py-2 px-2.5 text-slate-700 max-w-[200px] truncate"
+                                        title={acc.remarks || ''}
+                                      >
+                                        {acc.remarks || '—'}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* SELECTED BENEFICIARY CHIPS */}
+                      {selectedBeneficiaryItems.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {selectedBeneficiaryItems.map((item, idx) => (
+                            <span
+                              key={item.accountId || item.uniqueId || idx}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-950 text-[11px] font-semibold"
+                            >
+                              <span>
+                                {item.name || 'Beneficiary'}
+                                {item.uniqueId ? (
+                                  <span className="font-mono text-[10px] text-emerald-800 ml-1">
+                                    [{item.uniqueId}]
+                                  </span>
+                                ) : null}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleBeneficiaryAccount(item.accountId)}
+                                className="p-0.5 rounded-full hover:bg-emerald-200 text-emerald-900"
+                                title="Remove beneficiary"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* FETCHED BENEFICIARY ACCOUNT REGISTER FULL DETAILS */}
+                      {selectedBeneficiaryItems.length > 0 && (
+                        <div className="rounded-xl border border-emerald-200 bg-white p-3.5 space-y-3 shadow-2xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-emerald-100">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase tracking-wider">
+                                Fetched Beneficiary Account Register Details (
+                                {selectedBeneficiaryItems.length}{' '}
+                                {selectedBeneficiaryItems.length === 1
+                                  ? 'Beneficiary'
+                                  : 'Beneficiaries'}
+                                )
+                              </span>
+                              {selectedBeneficiaryItems.length === 1 &&
+                                selectedBeneficiaryItems[0].uniqueId && (
+                                  <span className="font-mono text-[11px] font-bold text-blue-800 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+                                    {selectedBeneficiaryItems[0].uniqueId}
+                                  </span>
+                                )}
+                            </div>
+                            {selectedBeneficiaryItems.some(
+                              (item) =>
+                                Array.isArray(item.panVerificationStatus) &&
+                                item.panVerificationStatus.some(
+                                  (s) => s === 'Invalid / Inactive' || s === 'Name Mismatch'
+                                )
+                            ) && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-700">
+                                <AlertTriangle className="w-3 h-3" />
+                                <span>PAN Status Alert on selected beneficiary — verify before paying</span>
+                              </span>
+                            )}
+                          </div>
+
+                          {selectedBeneficiaryItems.length === 1 ? (
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 text-[11px]">
+                              {[
+                                ['Beneficiary Name', selectedBeneficiaryItems[0].name],
+                                ['Father / Husband Name', selectedBeneficiaryItems[0].fatherHusbandName],
+                                ['Unique ID', selectedBeneficiaryItems[0].uniqueId],
+                                ['Mobile No.', selectedBeneficiaryItems[0].mobileNo],
+                                ['Aadhaar Number', selectedBeneficiaryItems[0].aadhaarNo],
+                                ['PAN Number', selectedBeneficiaryItems[0].panNumber],
+                                [
+                                  'PAN Verification Status',
+                                  Array.isArray(selectedBeneficiaryItems[0].panVerificationStatus)
+                                    ? selectedBeneficiaryItems[0].panVerificationStatus.join(', ')
+                                    : '',
+                                ],
+                                ['Bank Name', selectedBeneficiaryItems[0].bankName],
+                                ['Branch Name', selectedBeneficiaryItems[0].branchName],
+                                ['Account Number', selectedBeneficiaryItems[0].accountNumber],
+                                ['IFSC Code', selectedBeneficiaryItems[0].ifscCode],
+                                ['Organization', selectedBeneficiaryItems[0].organizationName],
+                                ['Project', selectedBeneficiaryItems[0].projectName],
+                                ['State', selectedBeneficiaryItems[0].stateName],
+                                ['District', selectedBeneficiaryItems[0].districtName],
+                                ['Tehsil', selectedBeneficiaryItems[0].tehsilName],
+                                ['Block', selectedBeneficiaryItems[0].blockName],
+                                ['Cluster', selectedBeneficiaryItems[0].clusterName],
+                                ['Gram Panchayat', selectedBeneficiaryItems[0].gramPanchayat],
+                                ['Village', selectedBeneficiaryItems[0].village],
+                                ['Entry Date', selectedBeneficiaryItems[0].entryDate],
+                                ['Account Remarks', selectedBeneficiaryItems[0].remarks],
+                              ]
+                                .filter(([, val]) => Boolean(val))
+                                .map(([label, val]) => (
+                                  <div
+                                    key={label as string}
+                                    className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-100"
+                                  >
+                                    <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                                      {label}
+                                    </div>
+                                    <div className="font-semibold text-slate-900 break-words">
+                                      {val}
+                                    </div>
+                                  </div>
+                                ))}
+                            </div>
+                          ) : (
+                            <div className="overflow-x-auto rounded-lg border border-slate-200">
+                              <table className="w-full text-left border-collapse text-[11px] whitespace-nowrap">
+                                <thead>
+                                  <tr className="bg-emerald-50/80 text-slate-700 border-b border-emerald-200">
+                                    <th className="py-2 px-2.5 font-bold">#</th>
+                                    <th className="py-2 px-2.5 font-bold">Unique ID</th>
+                                    <th className="py-2 px-2.5 font-bold">Beneficiary Name</th>
+                                    <th className="py-2 px-2.5 font-bold">Father / Husband</th>
+                                    <th className="py-2 px-2.5 font-bold">Mobile No.</th>
+                                    <th className="py-2 px-2.5 font-bold">Aadhaar No.</th>
+                                    <th className="py-2 px-2.5 font-bold">PAN No.</th>
+                                    <th className="py-2 px-2.5 font-bold">PAN Status</th>
+                                    <th className="py-2 px-2.5 font-bold">Bank Name</th>
+                                    <th className="py-2 px-2.5 font-bold">Branch Name</th>
+                                    <th className="py-2 px-2.5 font-bold">Account Number</th>
+                                    <th className="py-2 px-2.5 font-bold">IFSC Code</th>
+                                    <th className="py-2 px-2.5 font-bold">Organization</th>
+                                    <th className="py-2 px-2.5 font-bold">Project</th>
+                                    <th className="py-2 px-2.5 font-bold">State</th>
+                                    <th className="py-2 px-2.5 font-bold">District</th>
+                                    <th className="py-2 px-2.5 font-bold">Tehsil</th>
+                                    <th className="py-2 px-2.5 font-bold">Block</th>
+                                    <th className="py-2 px-2.5 font-bold">Cluster</th>
+                                    <th className="py-2 px-2.5 font-bold">Gram Panchayat</th>
+                                    <th className="py-2 px-2.5 font-bold">Village</th>
+                                    <th className="py-2 px-2.5 font-bold">Entry Date</th>
+                                    <th className="py-2 px-2.5 font-bold">Remarks</th>
+                                    <th className="py-2 px-2.5 font-bold text-right">Remove</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {selectedBeneficiaryItems.map((b, idx) => (
+                                    <tr key={b.accountId || b.uniqueId || idx} className="hover:bg-slate-50">
+                                      <td className="py-1.5 px-2.5 text-slate-500 font-mono">
+                                        {idx + 1}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 font-mono font-bold text-blue-700">
+                                        {b.uniqueId || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 font-semibold text-slate-900">
+                                        {b.name || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-slate-700">
+                                        {b.fatherHusbandName || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 font-mono text-slate-700">
+                                        {b.mobileNo || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 font-mono text-slate-700">
+                                        {b.aadhaarNo || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 font-mono font-semibold text-slate-800">
+                                        {b.panNumber || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-slate-700">
+                                        {Array.isArray(b.panVerificationStatus) &&
+                                        b.panVerificationStatus.length > 0
+                                          ? b.panVerificationStatus.join(', ')
+                                          : '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 font-medium text-slate-900">
+                                        {b.bankName || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-slate-700">
+                                        {b.branchName || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 font-mono font-semibold text-slate-900">
+                                        {b.accountNumber || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 font-mono text-indigo-700">
+                                        {b.ifscCode || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-slate-700">
+                                        {b.organizationName || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-slate-700">
+                                        {b.projectName || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-slate-700">
+                                        {b.stateName || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-slate-700">
+                                        {b.districtName || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-slate-700">
+                                        {b.tehsilName || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-slate-700">
+                                        {b.blockName || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-slate-700">
+                                        {b.clusterName || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-slate-700">
+                                        {b.gramPanchayat || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-slate-700">
+                                        {b.village || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-slate-700">
+                                        {b.entryDate || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-slate-700 max-w-[200px] truncate" title={b.remarks || ''}>
+                                        {b.remarks || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-2.5 text-right">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleToggleBeneficiaryAccount(b.accountId)}
+                                          className="p-1 rounded hover:bg-rose-50 text-slate-500 hover:text-rose-700"
+                                          title="Remove beneficiary"
+                                        >
+                                          <X className="w-3.5 h-3.5" />
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* VENDOR ACCOUNT PICKER */}
+                  {expenseForm.payeeType === 'vendor' && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div className="relative">
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Search Vendor Register
+                          </label>
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="text"
+                              value={payeePickerSearch}
+                              onChange={(e) => setPayeePickerSearch(e.target.value)}
+                              placeholder="Search Vendor name, ID, GSTIN, PAN, bank..."
+                              className="w-full pl-8 pr-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="md:col-span-2">
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Select Vendor Account (Vendor Accounts Register) *
+                          </label>
+                          <select
+                            value={expenseForm.payeeAccountId}
+                            onChange={(e) => handleSelectVendorAccount(e.target.value)}
+                            className="w-full px-3 py-2 border border-indigo-300 rounded-lg text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          >
+                            <option value="">
+                              {vendorAccounts.length === 0
+                                ? '-- No Vendor Accounts found (Add in Finance > Vendor Accounts first) --'
+                                : `-- Select Vendor Account (${filteredVendorAccountOptions.length} available) --`}
+                            </option>
+                            {filteredVendorAccountOptions.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                [{v.uniqueId}] {v.legalName}
+                                {v.tradeName && v.tradeName !== v.legalName
+                                  ? ` (${v.tradeName})`
+                                  : ''}{' '}
+                                — {v.vendorType}
+                                {v.bankName ? ` · ${v.bankName} (${v.bankAccountNumber})` : ''}
+                                {v.status !== 'Active' ? ` [${v.status.toUpperCase()}]` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* FETCHED VENDOR ACCOUNT FULL DETAILS CARD (EXCLUDING ATTACHMENTS) */}
+                      {expenseForm.payeeAccountId && (
+                        <div className="rounded-xl border border-indigo-200 bg-white p-3.5 space-y-3 shadow-2xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-indigo-100">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold uppercase tracking-wider">
+                                Fetched Vendor Details (Attachments Excluded)
+                              </span>
+                              {expenseForm.payeeUniqueId && (
+                                <span className="font-mono text-[11px] font-bold text-blue-800 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+                                  {expenseForm.payeeUniqueId}
+                                </span>
+                              )}
+                              {expenseForm.payeeDetails.tdsApplicable === 'Yes' && (
+                                <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800">
+                                  TDS Applicable
+                                  {expenseForm.payeeDetails.tdsSectionRate
+                                    ? `: ${expenseForm.payeeDetails.tdsSectionRate}`
+                                    : ''}
+                                </span>
+                              )}
+                            </div>
+                            {expenseForm.payeeDetails.status &&
+                              expenseForm.payeeDetails.status !== 'Active' && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-700">
+                                  <AlertTriangle className="w-3 h-3" />
+                                  <span>Vendor Status: {expenseForm.payeeDetails.status}</span>
+                                </span>
+                              )}
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 text-[11px]">
+                            {[
+                              ['Unique ID', expenseForm.payeeDetails.uniqueId],
+                              ['Legal Name', expenseForm.payeeDetails.legalName],
+                              ['Trade Name', expenseForm.payeeDetails.tradeName],
+                              ['Vendor Type', expenseForm.payeeDetails.vendorType],
+                              ['Constitution / Entity', expenseForm.payeeDetails.constitutionType],
+                              ['Contact Person', expenseForm.payeeDetails.contactPersonName],
+                              ['Vendor Status', expenseForm.payeeDetails.status],
+                              ['Mobile No.', expenseForm.payeeDetails.mobileNo],
+                              ['Alternate Mobile', expenseForm.payeeDetails.alternateMobileNo],
+                              ['Email ID', expenseForm.payeeDetails.emailId],
+                              ['State (Address)', expenseForm.payeeDetails.vendorState],
+                              ['District (Address)', expenseForm.payeeDetails.vendorDistrict],
+                              ['City', expenseForm.payeeDetails.city],
+                              ['PIN Code', expenseForm.payeeDetails.pinCode],
+                              ['Full Address / Landmark', expenseForm.payeeDetails.fullAddress],
+                              ['PAN Number', expenseForm.payeeDetails.panNumber],
+                              ['Aadhaar Number', expenseForm.payeeDetails.aadhaarNo],
+                              ['GST Status', expenseForm.payeeDetails.gstRegistrationStatus],
+                              ['GSTIN / UIN', expenseForm.payeeDetails.gstinUin],
+                              ['TDS Applicable', expenseForm.payeeDetails.tdsApplicable],
+                              ['TDS Section / Rate', expenseForm.payeeDetails.tdsSectionRate],
+                              ['Lower / Nil TDS Cert No.', expenseForm.payeeDetails.lowerNilTdsCertNo],
+                              ['MSME / Udyam No.', expenseForm.payeeDetails.msmeUdyamNo],
+                              ['MSME Enterprise Type', expenseForm.payeeDetails.msmeEnterpriseType],
+                              ['MSME Major Activity', expenseForm.payeeDetails.msmeMajorActivity],
+                              ['Account Type', expenseForm.payeeDetails.accountType],
+                              ['Account Holder / Favouring', expenseForm.payeeDetails.accountHolderName],
+                              ['Bank Name', expenseForm.payeeDetails.bankName],
+                              ['Branch Name', expenseForm.payeeDetails.branchName],
+                              ['Bank Account Number', expenseForm.payeeDetails.accountNumber],
+                              ['IFSC Code', expenseForm.payeeDetails.ifscCode],
+                              ['Scope Organization', expenseForm.payeeDetails.organizationName],
+                              ['Scope Project', expenseForm.payeeDetails.projectName],
+                              ['Scope State', expenseForm.payeeDetails.stateName],
+                              ['Scope District', expenseForm.payeeDetails.districtName],
+                              ['Vendor Remarks', expenseForm.payeeDetails.remarks],
+                            ]
+                              .filter(([, val]) => Boolean(val))
+                              .map(([label, val]) => (
+                                <div
+                                  key={label as string}
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-100"
+                                >
+                                  <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                                    {label}
+                                  </div>
+                                  <div className="font-semibold text-slate-900 break-words">
+                                    {val}
+                                  </div>
+                                </div>
+                              ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2219,17 +4110,40 @@ export default function FinanceManagementModule({
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Vendor / Payee Name *
+                      {expenseForm.payeeType === 'beneficiary'
+                        ? selectedBeneficiaryItems.length > 1
+                          ? `Beneficiary Payees (${selectedBeneficiaryItems.length} Selected) *`
+                          : 'Beneficiary Payee Name *'
+                        : expenseForm.payeeType === 'vendor'
+                          ? 'Vendor Payee Name *'
+                          : 'Vendor / Payee Name *'}
                     </label>
                     <input
                       type="text"
                       value={expenseForm.vendorPayeeName}
+                      readOnly={
+                        (expenseForm.payeeType === 'beneficiary' &&
+                          selectedBeneficiaryItems.length > 0) ||
+                        (expenseForm.payeeType === 'vendor' && Boolean(expenseForm.payeeAccountId))
+                      }
                       onChange={(e) =>
                         setExpenseForm((p) => ({ ...p, vendorPayeeName: e.target.value }))
                       }
                       required
-                      placeholder="Supplier, Consultant, or Staff Name"
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      placeholder={
+                        expenseForm.payeeType === 'beneficiary'
+                          ? 'Auto-filled from selected Beneficiary Account(s)'
+                          : expenseForm.payeeType === 'vendor'
+                            ? 'Auto-filled from selected Vendor Account'
+                            : 'Staff, Consultant, or Direct Payee Name'
+                      }
+                      className={`w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                        (expenseForm.payeeType === 'beneficiary' &&
+                          selectedBeneficiaryItems.length > 0) ||
+                        (expenseForm.payeeType === 'vendor' && Boolean(expenseForm.payeeAccountId))
+                          ? 'bg-slate-50 font-semibold text-slate-900'
+                          : 'bg-white'
+                      }`}
                     />
                   </div>
 
@@ -2517,6 +4431,21 @@ export default function FinanceManagementModule({
                     {g.grantCode} — {g.donorName}
                   </option>
                 ))}
+              </select>
+            )}
+
+            {mode === 'expenses' && (
+              <select
+                value={payeeTypeFilter}
+                onChange={(e) =>
+                  setPayeeTypeFilter(e.target.value as 'ALL' | FinanceExpensePayeeType)
+                }
+                className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700"
+              >
+                <option value="ALL">All Payment Types</option>
+                <option value="beneficiary">Beneficiary Payment</option>
+                <option value="vendor">Vendor Payment</option>
+                <option value="other">Other / Direct Payee</option>
               </select>
             )}
 
@@ -2877,11 +4806,77 @@ export default function FinanceManagementModule({
                             </div>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 align-top">
-                          <div className="font-medium text-slate-900">{e.vendorPayeeName}</div>
-                          {e.billInvoiceNo && (
-                            <div className="text-[11px] text-slate-500">Bill: {e.billInvoiceNo}</div>
-                          )}
+                        <td className="py-2.5 px-3 align-top min-w-[220px]">
+                          {(() => {
+                            const rowBenList = getExpenseBeneficiariesList(e);
+                            const isMultiBen = rowBenList.length > 1;
+                            const firstUnique =
+                              rowBenList[0]?.uniqueId || e.payeeUniqueId || e.payeeDetails?.uniqueId;
+                            return (
+                              <>
+                                <div className="flex flex-wrap items-center gap-1 mb-0.5">
+                                  <span
+                                    className={`inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                                      e.payeeType === 'beneficiary'
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : e.payeeType === 'vendor'
+                                          ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                                    }`}
+                                  >
+                                    {formatPayeeTypeLabel(e.payeeType)}
+                                  </span>
+                                  {isMultiBen && (
+                                    <span className="inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-600 text-white">
+                                      {rowBenList.length} Beneficiaries
+                                    </span>
+                                  )}
+                                  {firstUnique && (
+                                    <span className="font-mono text-[9px] font-bold text-blue-800 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
+                                      {firstUnique}
+                                      {isMultiBen ? ` +${rowBenList.length - 1}` : ''}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="font-semibold text-slate-900">{e.vendorPayeeName}</div>
+                                {isMultiBen ? (
+                                  <div className="text-[10px] text-slate-600 mt-0.5">
+                                    {rowBenList.length} Beneficiary Accounts linked · Click View to inspect all Bank &amp; PAN details
+                                  </div>
+                                ) : (
+                                  <>
+                                    {e.payeeDetails?.bankName && (
+                                      <div className="text-[10px] text-slate-600 mt-0.5">
+                                        {e.payeeDetails.bankName}
+                                        {e.payeeDetails.accountNumber ? (
+                                          <span className="font-mono font-semibold text-slate-800">
+                                            {' '}
+                                            · {e.payeeDetails.accountNumber}
+                                          </span>
+                                        ) : null}
+                                        {e.payeeDetails.ifscCode ? (
+                                          <span className="font-mono text-indigo-700">
+                                            {' '}
+                                            ({e.payeeDetails.ifscCode})
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                    )}
+                                    {(e.payeeDetails?.panNumber || e.payeeDetails?.gstinUin) && (
+                                      <div className="text-[10px] font-mono text-slate-500">
+                                        {e.payeeDetails.panNumber ? `PAN: ${e.payeeDetails.panNumber}` : ''}
+                                        {e.payeeDetails.panNumber && e.payeeDetails.gstinUin ? ' · ' : ''}
+                                        {e.payeeDetails.gstinUin ? `GSTIN: ${e.payeeDetails.gstinUin}` : ''}
+                                      </div>
+                                    )}
+                                  </>
+                                )}
+                                {e.billInvoiceNo && (
+                                  <div className="text-[11px] text-slate-500">Bill: {e.billInvoiceNo}</div>
+                                )}
+                              </>
+                            );
+                          })()}
                         </td>
                         <td className="py-2.5 px-3 align-top">
                           <div className="text-slate-800">{e.paymentMode}</div>
@@ -2964,7 +4959,13 @@ export default function FinanceManagementModule({
       {/* =================================================================== */}
       {viewingRecord && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[88vh] overflow-hidden flex flex-col">
+          <div
+            className={`bg-white rounded-xl border border-slate-200 shadow-2xl w-full ${
+              mode === 'expenses' && getExpenseBeneficiariesList(viewingRecord).length > 1
+                ? 'max-w-5xl'
+                : 'max-w-2xl'
+            } max-h-[88vh] overflow-hidden flex flex-col`}
+          >
             <div className="px-5 py-3.5 bg-[#C6D9FC] border-b border-[#8AAEF7] flex items-center justify-between">
               <h4 className="text-sm font-bold text-slate-900">
                 {mode === 'grants' && `Grant Receipt Details — ${viewingRecord.grantCode}`}
@@ -2979,33 +4980,272 @@ export default function FinanceManagementModule({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              {Object.entries(viewingRecord)
-                .filter(
-                  ([k, v]) =>
-                    v !== '' &&
-                    v !== null &&
-                    v !== undefined &&
-                    !['id', 'ownerUid', 'ownerAdminUid', 'createdByUid', 'organizationId', 'projectId', 'linkedGrantId', 'linkedBudgetId', 'role'].includes(k)
-                )
-                .map(([key, val]) => {
-                  const prettyKey = key
-                    .replace(/([A-Z])/g, ' $1')
-                    .replace(/^./, (s) => s.toUpperCase());
-                  const isAmount =
-                    typeof val === 'number' &&
-                    /(amount|allocation|deduction)/i.test(key);
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {Object.entries(viewingRecord)
+                  .filter(
+                    ([k, v]) =>
+                      v !== '' &&
+                      v !== null &&
+                      v !== undefined &&
+                      ![
+                        'id',
+                        'ownerUid',
+                        'ownerAdminUid',
+                        'createdByUid',
+                        'organizationId',
+                        'projectId',
+                        'linkedGrantId',
+                        'linkedBudgetId',
+                        'payeeAccountId',
+                        'payeeDetails',
+                        'role',
+                      ].includes(k)
+                  )
+                  .map(([key, val]) => {
+                    const prettyKey = key
+                      .replace(/([A-Z])/g, ' $1')
+                      .replace(/^./, (s) => s.toUpperCase());
+                    const isAmount =
+                      typeof val === 'number' &&
+                      /(amount|allocation|deduction)/i.test(key);
+                    const displayVal =
+                      key === 'payeeType'
+                        ? formatPayeeTypeLabel(String(val))
+                        : isAmount
+                          ? formatINR(val)
+                          : String(val);
+                    return (
+                      <div key={key} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          {prettyKey}
+                        </div>
+                        <div className="mt-0.5 text-slate-900 font-semibold break-words">
+                          {displayVal}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+
+              {mode === 'expenses' &&
+                viewingRecord.payeeType === 'beneficiary' &&
+                (() => {
+                  const modalBenList = getExpenseBeneficiariesList(viewingRecord);
+                  if (modalBenList.length === 0) return null;
                   return (
-                    <div key={key} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        {prettyKey}
+                    <div className="pt-3 border-t border-slate-200 space-y-2.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>
+                          Linked Beneficiary Account Register Details ({modalBenList.length}{' '}
+                          {modalBenList.length === 1 ? 'Beneficiary' : 'Beneficiaries'} Fetched)
+                        </span>
                       </div>
-                      <div className="mt-0.5 text-slate-900 font-semibold break-words">
-                        {isAmount ? formatINR(val) : String(val)}
-                      </div>
+                      {modalBenList.length === 1 ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                          {[
+                            ['Unique ID', modalBenList[0].uniqueId],
+                            ['Beneficiary Name', modalBenList[0].name],
+                            ['Father / Husband Name', modalBenList[0].fatherHusbandName],
+                            ['Mobile No.', modalBenList[0].mobileNo],
+                            ['Aadhaar Number', modalBenList[0].aadhaarNo],
+                            ['PAN Number', modalBenList[0].panNumber],
+                            [
+                              'PAN Verification Status',
+                              Array.isArray(modalBenList[0].panVerificationStatus)
+                                ? modalBenList[0].panVerificationStatus.join(', ')
+                                : '',
+                            ],
+                            ['Bank Name', modalBenList[0].bankName],
+                            ['Branch Name', modalBenList[0].branchName],
+                            ['Account Number', modalBenList[0].accountNumber],
+                            ['IFSC Code', modalBenList[0].ifscCode],
+                            ['Organization', modalBenList[0].organizationName],
+                            ['Project', modalBenList[0].projectName],
+                            ['State', modalBenList[0].stateName],
+                            ['District', modalBenList[0].districtName],
+                            ['Tehsil', modalBenList[0].tehsilName],
+                            ['Block', modalBenList[0].blockName],
+                            ['Cluster', modalBenList[0].clusterName],
+                            ['Gram Panchayat', modalBenList[0].gramPanchayat],
+                            ['Village', modalBenList[0].village],
+                            ['Entry Date', modalBenList[0].entryDate],
+                            ['Account Remarks', modalBenList[0].remarks],
+                          ]
+                            .filter(([, v]) => Boolean(v))
+                            .map(([label, val]) => (
+                              <div
+                                key={label as string}
+                                className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-100"
+                              >
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                  {label}
+                                </div>
+                                <div className="mt-0.5 text-slate-900 font-semibold break-words">
+                                  {val}
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto rounded-lg border border-emerald-200">
+                          <table className="w-full text-left border-collapse text-[11px] whitespace-nowrap">
+                            <thead>
+                              <tr className="bg-emerald-50 text-slate-700 border-b border-emerald-200">
+                                <th className="py-2 px-2.5 font-bold">#</th>
+                                <th className="py-2 px-2.5 font-bold">Unique ID</th>
+                                <th className="py-2 px-2.5 font-bold">Beneficiary Name</th>
+                                <th className="py-2 px-2.5 font-bold">Father / Husband</th>
+                                <th className="py-2 px-2.5 font-bold">Mobile No.</th>
+                                <th className="py-2 px-2.5 font-bold">Aadhaar No.</th>
+                                <th className="py-2 px-2.5 font-bold">PAN No.</th>
+                                <th className="py-2 px-2.5 font-bold">PAN Status</th>
+                                <th className="py-2 px-2.5 font-bold">Bank Name</th>
+                                <th className="py-2 px-2.5 font-bold">Branch</th>
+                                <th className="py-2 px-2.5 font-bold">Account Number</th>
+                                <th className="py-2 px-2.5 font-bold">IFSC Code</th>
+                                <th className="py-2 px-2.5 font-bold">Organization</th>
+                                <th className="py-2 px-2.5 font-bold">Project</th>
+                                <th className="py-2 px-2.5 font-bold">State</th>
+                                <th className="py-2 px-2.5 font-bold">District</th>
+                                <th className="py-2 px-2.5 font-bold">Tehsil</th>
+                                <th className="py-2 px-2.5 font-bold">Block</th>
+                                <th className="py-2 px-2.5 font-bold">Cluster</th>
+                                <th className="py-2 px-2.5 font-bold">Gram Panchayat</th>
+                                <th className="py-2 px-2.5 font-bold">Village</th>
+                                <th className="py-2 px-2.5 font-bold">Entry Date</th>
+                                <th className="py-2 px-2.5 font-bold">Remarks</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {modalBenList.map((b, idx) => (
+                                <tr key={b.accountId || b.uniqueId || idx} className="hover:bg-slate-50">
+                                  <td className="py-1.5 px-2.5 font-mono text-slate-500">{idx + 1}</td>
+                                  <td className="py-1.5 px-2.5 font-mono font-bold text-blue-700">
+                                    {b.uniqueId || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 font-semibold text-slate-900">
+                                    {b.name || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    {b.fatherHusbandName || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 font-mono text-slate-700">
+                                    {b.mobileNo || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 font-mono text-slate-700">
+                                    {b.aadhaarNo || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 font-mono font-semibold text-slate-800">
+                                    {b.panNumber || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    {Array.isArray(b.panVerificationStatus) &&
+                                    b.panVerificationStatus.length > 0
+                                      ? b.panVerificationStatus.join(', ')
+                                      : '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 font-medium text-slate-900">
+                                    {b.bankName || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    {b.branchName || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 font-mono font-semibold text-slate-900">
+                                    {b.accountNumber || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 font-mono text-indigo-700">
+                                    {b.ifscCode || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    {b.organizationName || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    {b.projectName || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    {b.stateName || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    {b.districtName || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    {b.tehsilName || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    {b.blockName || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    {b.clusterName || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    {b.gramPanchayat || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    {b.village || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    {b.entryDate || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    {b.remarks || '—'}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
                     </div>
                   );
-                })}
+                })()}
+
+              {mode === 'expenses' &&
+                viewingRecord.payeeType === 'vendor' &&
+                viewingRecord.payeeDetails &&
+                typeof viewingRecord.payeeDetails === 'object' &&
+                Object.keys(viewingRecord.payeeDetails).length > 0 && (
+                  <div className="pt-3 border-t border-slate-200">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-800 mb-2.5 flex items-center gap-1.5">
+                      <Store className="w-3.5 h-3.5 text-indigo-700" />
+                      <span>Linked Vendor Account Details (Fetched · Attachments Excluded)</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {Object.entries(viewingRecord.payeeDetails as Record<string, any>)
+                        .filter(
+                          ([k, v]) =>
+                            k !== 'beneficiaryId' &&
+                            k !== 'bankProofAttachment' &&
+                            k !== 'beneficiaries' &&
+                            k !== 'selectedCount' &&
+                            v !== '' &&
+                            v !== null &&
+                            v !== undefined &&
+                            (!Array.isArray(v) || v.length > 0)
+                        )
+                        .map(([key, val]) => {
+                          const prettyKey = key
+                            .replace(/([A-Z])/g, ' $1')
+                            .replace(/^./, (s) => s.toUpperCase());
+                          const formattedVal = Array.isArray(val) ? val.join(', ') : String(val);
+                          return (
+                            <div
+                              key={key}
+                              className="p-2.5 rounded-lg bg-indigo-50/40 border border-indigo-100"
+                            >
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                {prettyKey}
+                              </div>
+                              <div className="mt-0.5 text-slate-900 font-semibold break-words">
+                                {formattedVal}
+                              </div>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
             </div>
             <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
               <button

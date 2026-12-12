@@ -1026,6 +1026,92 @@ export interface FinanceBudgetRecord extends RecordAuditGeoMetadata {
 
 export type FinanceExpenseApprovalStatus = 'Pending' | 'Approved' | 'Paid' | 'Rejected';
 
+export type FinanceExpensePayeeType = 'beneficiary' | 'vendor' | 'other';
+
+export interface FinanceExpenseBeneficiaryItem {
+  accountId: string;
+  beneficiaryId?: string;
+  uniqueId?: string;
+  name?: string;
+  fatherHusbandName?: string;
+  aadhaarNo?: string;
+  mobileNo?: string;
+  panNumber?: string;
+  panVerificationStatus?: string[];
+  bankName?: string;
+  branchName?: string;
+  accountNumber?: string;
+  ifscCode?: string;
+  organizationName?: string;
+  projectName?: string;
+  stateName?: string;
+  districtName?: string;
+  tehsilName?: string;
+  blockName?: string;
+  clusterName?: string;
+  gramPanchayat?: string;
+  village?: string;
+  entryDate?: string;
+  remarks?: string;
+}
+
+export interface FinanceExpensePayeeDetails {
+  // Common / Identity
+  uniqueId?: string;
+  name?: string;
+  mobileNo?: string;
+  aadhaarNo?: string;
+  panNumber?: string;
+  // Bank Details
+  accountType?: string;
+  accountHolderName?: string;
+  bankName?: string;
+  branchName?: string;
+  accountNumber?: string;
+  ifscCode?: string;
+  // Beneficiary-specific
+  beneficiaryId?: string;
+  fatherHusbandName?: string;
+  panVerificationStatus?: string[];
+  gramPanchayat?: string;
+  village?: string;
+  tehsilName?: string;
+  blockName?: string;
+  clusterName?: string;
+  entryDate?: string;
+  // Multi-beneficiary selection snapshot
+  selectedCount?: number;
+  beneficiaries?: FinanceExpenseBeneficiaryItem[];
+  // Vendor-specific
+  vendorType?: string;
+  constitutionType?: string;
+  contactPersonName?: string;
+  legalName?: string;
+  tradeName?: string;
+  vendorState?: string;
+  vendorDistrict?: string;
+  city?: string;
+  pinCode?: string;
+  fullAddress?: string;
+  alternateMobileNo?: string;
+  emailId?: string;
+  gstRegistrationStatus?: string;
+  gstinUin?: string;
+  tdsApplicable?: string;
+  tdsSectionRate?: string;
+  lowerNilTdsCertNo?: string;
+  msmeUdyamNo?: string;
+  msmeEnterpriseType?: string;
+  msmeMajorActivity?: string;
+  status?: string;
+  // Scope / Meta
+  organizationName?: string;
+  projectName?: string;
+  stateName?: string;
+  districtName?: string;
+  remarks?: string;
+}
+
 export interface FinanceExpenseRecord extends RecordAuditGeoMetadata {
   id: string;
   village?: VillageType;
@@ -1038,6 +1124,10 @@ export interface FinanceExpenseRecord extends RecordAuditGeoMetadata {
   linkedGrantId: string;
   linkedGrantTitle: string;
   activityTheme: string;
+  payeeType?: FinanceExpensePayeeType;
+  payeeAccountId?: string;
+  payeeUniqueId?: string;
+  payeeDetails?: FinanceExpensePayeeDetails;
   vendorPayeeName: string;
   paymentMode: string;
   referenceNo: string;
