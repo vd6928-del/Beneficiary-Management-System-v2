@@ -417,7 +417,7 @@ export default function DashboardOverview({
               {/* Temporary Forms Summary Row */}
               <tr className="bg-slate-50/40 hover:bg-slate-50 transition-colors">
                 <td className="px-4 py-3 whitespace-nowrap">
-                  <div className="font-semibold text-slate-900">Temporary / Custom Forms</div>
+                  <div className="font-semibold text-slate-900">Create Own Forms</div>
                   <div className="text-[11px] text-slate-500">Dynamic Builder</div>
                 </td>
                 <td className="px-4 py-3 text-right font-mono tabular-nums font-bold text-slate-900">

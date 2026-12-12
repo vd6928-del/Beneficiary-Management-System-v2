@@ -1965,7 +1965,7 @@ export default function App() {
   const tabs = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, formNumber: null },
     { id: 'directory', label: 'Beneficiary Register', icon: Users, formNumber: null },
-    { id: 'cra', label: 'CRA Activities', icon: Sprout, formNumber: 1 },
+    { id: 'cra', label: 'Dynamic Form Console', icon: Sprout, formNumber: 1 },
     { id: 'trainings', label: 'Trainings & Meetings', icon: Users2, formNumber: 2 },
     { id: 'nutrition', label: 'Health & nutrition', icon: Heart, formNumber: 3 },
     { id: 'convergence', label: 'Convergence', icon: Network, formNumber: 4 },
@@ -2447,7 +2447,7 @@ export default function App() {
                         activeSidebarFlyout === 'temporary' ? 'text-white' : 'text-blue-800'
                       }`}
                     />
-                    <span className="text-xs font-bold truncate">Temporary Forms</span>
+                    <span className="text-xs font-bold truncate">Create Own Forms</span>
                   </span>
                   <span className="flex items-center gap-1.5 shrink-0">
                     <span
@@ -2556,7 +2556,7 @@ export default function App() {
                 {activeSidebarFlyout === 'core' && 'Core Systems'}
                 {activeSidebarFlyout === 'predefined' && 'Pre-defined Forms'}
                 {activeSidebarFlyout === 'finance' && 'Finance Management'}
-                {activeSidebarFlyout === 'temporary' && 'Temporary Forms'}
+                {activeSidebarFlyout === 'temporary' && 'Create Own Forms'}
               </div>
               <div className="text-[11px] text-slate-700">
                 {activeSidebarFlyout === 'baseline' &&
@@ -2933,7 +2933,7 @@ export default function App() {
                   }`}
                 >
                   <FileText className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-xs font-semibold">All Temporary Forms</span>
+                  <span className="text-xs font-semibold">All Create Own Forms</span>
                 </button>
 
                 {(profile.role === 'admin' ||
@@ -2975,7 +2975,7 @@ export default function App() {
                     }`}
                   >
                     <Plus className="w-3.5 h-3.5 shrink-0" />
-                    <span className="text-xs font-semibold">Design New Temp Form</span>
+                    <span className="text-xs font-semibold">Create New Form</span>
                   </button>
                 )}
 
@@ -3093,7 +3093,7 @@ export default function App() {
                 'Location Directory (State, District, Tehsil, Block, Cluster, GP & Village)'}
               {activeTab === 'allRecords' && 'All Forms Tabular Records & Data Explorer'}
               {activeTab === 'projects' && 'Organizations, Projects & Tehsil/Block/Cluster/Village Setup'}
-              {activeTab === 'tempForms' && 'Temporary Data Collection Forms'}
+              {activeTab === 'tempForms' && 'Create Own Forms'}
               {activeTab === 'userDirectory' &&
                 'User Directory — Registered Accounts & Pre-Authorized Role Invitations'}
               {activeTab === 'security' &&
@@ -3104,7 +3104,7 @@ export default function App() {
                     : profile.role === 'state_incharge'
                       ? 'Team Members, Roles & Audit Logs'
                       : 'Security Levels, Users & Audit Logs')}
-              {activeTab === 'cra' && 'Form 1: Climate Resilient Agriculture Activities'}
+              {activeTab === 'cra' && 'Form 1: Dynamic Form Console'}
               {activeTab === 'trainings' && 'Form 2: Trainings & Meetings Record'}
               {activeTab === 'nutrition' && 'Form 3: Health & Nutrition Monitoring'}
               {activeTab === 'convergence' && 'Form 4: Convergence Project Records'}
@@ -3535,12 +3535,22 @@ export default function App() {
                 onAdd={(a) => handleCreateRecord('activities', a, setActivities)}
                 onUpdate={(updated) => handleUpdateRecord('activities', updated, setActivities)}
                 onDelete={(id) => handleDeleteRecord('activities', id, setActivities)}
-                onExportCSV={() => handleExportCSV(orgScopedActivities, 'CRA_Activities_Form1')}
+                onExportCSV={() => handleExportCSV(orgScopedActivities, 'Dynamic_Form_Console_Form1')}
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
                 onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={pendingEdit?.tab === 'cra' ? pendingEdit.record : null}
                 onClearExternalEdit={() => setPendingEdit(null)}
+                customForms={activeScopedTempForms}
+                allowedThemes={
+                  profile.role === 'team_member' &&
+                  Array.isArray(profile.assignedThemes) &&
+                  profile.assignedThemes.length > 0
+                    ? profile.assignedThemes
+                    : undefined
+                }
+                onNavigateToForm={(tabId) => handleOpenFormTab(tabId as ActiveTab)}
+                onOpenTempForm={(formId) => selectTempFormFromFlyout('fill', formId)}
               />
             )}
 

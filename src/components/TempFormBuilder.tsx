@@ -34,6 +34,13 @@ import {
   Paperclip,
   FileText,
   Eye,
+  Phone,
+  Mail,
+  Clock,
+  Hash,
+  IndianRupee,
+  ListChecks,
+  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
@@ -96,14 +103,61 @@ import {
 const FIELD_TYPE_LABELS: Record<CustomFieldType, string> = {
   text: 'Short Text',
   number: 'Number',
+  mobile: 'Mobile No.',
+  email: 'Email Address',
   date: 'Date',
+  datetime: 'Date & Time',
   select: 'Dropdown Options',
+  multiselect: 'Multi-Select Option',
+  amount: 'Amount (₹)',
+  area_hectare: 'Area (Hectare)',
+  area_acre: 'Area (Acre)',
+  unique_id: 'Unique ID',
   textarea: 'Long Text / Notes',
   checkbox: 'Yes / No Checkbox',
   latlong: 'Lat / Long (GPS Coordinates)',
   photo: 'Photo Attachment (Camera / Image)',
   document: 'Document Attachment (PDF / Doc / Sheet)',
 };
+
+const EMAIL_VALUE_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function parseMultiSelectValues(raw: unknown): string[] {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function generateAutoUniqueId(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `UID-${code}`;
+}
+
+function formatDateTimeDisplay(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '—';
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return trimmed;
+  return parsed.toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+}
+
+function formatInrAmount(val: string | number): string {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return String(val);
+  return `₹${num.toLocaleString('en-IN', {
+    minimumFractionDigits: num % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
 
 function parseLatLongValue(raw: string): { lat: string; lng: string } | null {
   const cleaned = raw.trim();
@@ -197,7 +251,6 @@ export default function TempFormBuilder({
   const [formTitle, setFormTitle] = useState('');
   const [formDescription, setFormDescription] = useState('');
   const [formProjectId, setFormProjectId] = useState<string>('');
-  const [formExpiresAt, setFormExpiresAt] = useState('');
   const [formIsActive, setFormIsActive] = useState(true);
   const [fields, setFields] = useState<CustomFormField[]>([]);
   const [savingForm, setSavingForm] = useState(false);
@@ -472,7 +525,6 @@ export default function TempFormBuilder({
       setFormTitle('');
       setFormDescription('');
       setFormProjectId(resolveDefaultProjectId());
-      setFormExpiresAt('');
       setFormIsActive(true);
       setFields([]);
       setWorkbookCtx(null);
@@ -495,7 +547,6 @@ export default function TempFormBuilder({
       setFormTitle('');
       setFormDescription('');
       setFormProjectId(resolveDefaultProjectId());
-      setFormExpiresAt('');
       setFormIsActive(true);
       setWorkbookCtx(null);
       setSelectedSheet('');
@@ -621,7 +672,6 @@ export default function TempFormBuilder({
     setFormTitle('');
     setFormDescription('');
     setFormProjectId(resolveDefaultProjectId());
-    setFormExpiresAt('');
     setFormIsActive(true);
     clearExcelUpload();
     setFields([]);
@@ -635,7 +685,6 @@ export default function TempFormBuilder({
     setFormTitle('');
     setFormDescription('');
     setFormProjectId(resolveDefaultProjectId());
-    setFormExpiresAt('');
     setFormIsActive(true);
     clearExcelUpload();
     setFields([]);
@@ -655,7 +704,6 @@ export default function TempFormBuilder({
     setFormTitle(form.title);
     setFormDescription(form.description || '');
     setFormProjectId(form.projectId ? String(form.projectId) : resolveDefaultProjectId());
-    setFormExpiresAt(form.expiresAt || '');
     setFormIsActive(form.isActive);
     clearExcelUpload();
     setFields(form.fields || []);
@@ -743,7 +791,7 @@ export default function TempFormBuilder({
       prev.map((f) => {
         if (f.id !== fieldId) return f;
         const next: CustomFormField = { ...f, ...patch };
-        if (next.type !== 'select') {
+        if (next.type !== 'select' && next.type !== 'multiselect') {
           delete next.options;
         } else if (!next.options) {
           next.options = [];
@@ -762,18 +810,20 @@ export default function TempFormBuilder({
       .replace(/^_|_$/g, '')
       .slice(0, 32);
     const id = `${slug || 'field'}_${Math.random().toString(36).slice(2, 6)}`;
-    const options =
-      newType === 'select'
-        ? newOptionsText
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean)
-        : undefined;
+    const needsOptions = newType === 'select' || newType === 'multiselect';
+    const options = needsOptions
+      ? newOptionsText
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : undefined;
 
-    if (newType === 'select' && (!options || options.length === 0)) {
+    if (needsOptions && (!options || options.length === 0)) {
       setNotice({
         type: 'error',
-        text: 'Please provide comma-separated options for a Dropdown field.',
+        text: `Please provide comma-separated options for a ${
+          newType === 'multiselect' ? 'Multi-Select' : 'Dropdown'
+        } field.`,
       });
       return;
     }
@@ -852,7 +902,7 @@ export default function TempFormBuilder({
             projectName: selectedProject.name,
             organizationId: resolvedOrgId,
             organizationName: resolvedOrgName,
-            expiresAt: formExpiresAt || null,
+            expiresAt: null,
             isActive: formIsActive,
             fields,
           })
@@ -864,7 +914,7 @@ export default function TempFormBuilder({
             projectName: selectedProject.name,
             organizationId: resolvedOrgId,
             organizationName: resolvedOrgName,
-            expiresAt: formExpiresAt || null,
+            expiresAt: null,
             isActive: formIsActive,
             fields,
             createdByUid: profile.uid,
@@ -1292,6 +1342,74 @@ export default function TempFormBuilder({
         } else {
           sanitizedResponses[field.id] = '';
         }
+      } else if (
+        field.type === 'amount' ||
+        field.type === 'area_hectare' ||
+        field.type === 'area_acre'
+      ) {
+        const isEmpty = rawVal === undefined || rawVal === null || String(rawVal).trim() === '';
+        if (field.required && isEmpty) {
+          setNotice({ type: 'error', text: `"${field.label}" is required.` });
+          return;
+        }
+        if (!isEmpty) {
+          const num = Number(String(rawVal).replace(/,/g, '').trim());
+          if (!Number.isFinite(num) || num < 0) {
+            setNotice({
+              type: 'error',
+              text: `"${field.label}" must be a valid non-negative number.`,
+            });
+            return;
+          }
+          sanitizedResponses[field.id] = num;
+        } else {
+          sanitizedResponses[field.id] = '';
+        }
+      } else if (field.type === 'mobile') {
+        const digits = String(rawVal ?? '').replace(/\D/g, '');
+        if (field.required && !digits) {
+          setNotice({ type: 'error', text: `"${field.label}" is required.` });
+          return;
+        }
+        if (digits && !/^\d{10}$/.test(digits)) {
+          setNotice({
+            type: 'error',
+            text: `"${field.label}" must be a valid 10-digit mobile number.`,
+          });
+          return;
+        }
+        sanitizedResponses[field.id] = digits;
+      } else if (field.type === 'email') {
+        const emailStr = String(rawVal ?? '').trim().toLowerCase();
+        if (field.required && !emailStr) {
+          setNotice({ type: 'error', text: `"${field.label}" is required.` });
+          return;
+        }
+        if (emailStr && !EMAIL_VALUE_REGEX.test(emailStr)) {
+          setNotice({
+            type: 'error',
+            text: `"${field.label}" must be a valid email address (e.g., name@example.com).`,
+          });
+          return;
+        }
+        sanitizedResponses[field.id] = emailStr;
+      } else if (field.type === 'multiselect') {
+        const selected = parseMultiSelectValues(rawVal);
+        if (field.required && selected.length === 0) {
+          setNotice({
+            type: 'error',
+            text: `Please select at least one option for "${field.label}".`,
+          });
+          return;
+        }
+        sanitizedResponses[field.id] = selected.join(', ');
+      } else if (field.type === 'unique_id') {
+        const uidVal = String(rawVal ?? '').trim().toUpperCase();
+        if (field.required && !uidVal) {
+          setNotice({ type: 'error', text: `"${field.label}" is required.` });
+          return;
+        }
+        sanitizedResponses[field.id] = uidVal;
       } else if (field.type === 'latlong') {
         const strVal =
           typeof rawVal === 'string' ? rawVal.trim() : rawVal != null ? String(rawVal).trim() : '';
@@ -1498,13 +1616,15 @@ export default function TempFormBuilder({
       activeForm.fields.forEach((f) => {
         const v = s.responses?.[f.id];
         const parsedAtt = parseTempFormAttachment(v);
-        flat[f.label] = parsedAtt
-          ? formatAttachmentDisplayName(v)
-          : typeof v === 'boolean'
-            ? v
-              ? 'Yes'
-              : 'No'
-            : v ?? '';
+        if (parsedAtt) {
+          flat[f.label] = formatAttachmentDisplayName(v);
+        } else if (typeof v === 'boolean') {
+          flat[f.label] = v ? 'Yes' : 'No';
+        } else if (f.type === 'datetime' && typeof v === 'string' && v.trim()) {
+          flat[f.label] = formatDateTimeDisplay(v);
+        } else {
+          flat[f.label] = v ?? '';
+        }
       });
       return flat;
     });
@@ -1522,7 +1642,7 @@ export default function TempFormBuilder({
           </div>
           <div>
             <h2 className="text-lg font-bold text-slate-900">
-              Temporary Data Collection Forms
+              Create Own Forms
             </h2>
             <p className="text-xs text-slate-500 mt-1">
               {canDesign
@@ -2066,64 +2186,50 @@ export default function TempFormBuilder({
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Respective Project <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    required
-                    value={formProjectId}
-                    onChange={(e) => setFormProjectId(e.target.value)}
-                    disabled={Boolean(
-                      editingFormId &&
-                        forms.find((f) => f.id === editingFormId)?.projectId
-                    )}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="">-- Select Respective Project (Required) --</option>
-                    {eligibleProjects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.code}){p.stateName ? ` · ${p.stateName}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    {editingFormId && forms.find((f) => f.id === editingFormId)?.projectId
-                      ? 'Bound exclusively to this project so collected data stays isolated.'
-                      : 'Applies only to the selected project — not applied across the entire organization.'}
-                  </p>
-                  {selectedDesignerProject && (
-                    <div className="mt-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700 space-y-0.5">
-                      <div className="font-semibold text-slate-800">
-                        Linked Geographic Scope ({selectedDesignerLocations.length} location{selectedDesignerLocations.length === 1 ? '' : 's'})
-                      </div>
-                      <div className="text-slate-600">
-                        Org: {selectedDesignerProject.organizationName || '—'} · State:{' '}
-                        {selectedDesignerProject.stateName || '—'} · District:{' '}
-                        {selectedDesignerProject.districtName || '—'} · Block:{' '}
-                        {selectedDesignerProject.blockName || '—'}
-                      </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Respective Project <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  required
+                  value={formProjectId}
+                  onChange={(e) => setFormProjectId(e.target.value)}
+                  disabled={Boolean(
+                    editingFormId &&
+                      forms.find((f) => f.id === editingFormId)?.projectId
+                  )}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="">-- Select Respective Project (Required) --</option>
+                  {eligibleProjects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.code}){p.stateName ? ` · ${p.stateName}` : ''}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {editingFormId && forms.find((f) => f.id === editingFormId)?.projectId
+                    ? 'Bound exclusively to this project so collected data stays isolated.'
+                    : 'Applies only to the selected project — not applied across the entire organization.'}
+                </p>
+                {selectedDesignerProject && (
+                  <div className="mt-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700 space-y-0.5">
+                    <div className="font-semibold text-slate-800">
+                      Linked Geographic Scope ({selectedDesignerLocations.length} location{selectedDesignerLocations.length === 1 ? '' : 's'})
                     </div>
-                  )}
-                  {eligibleProjects.length === 0 && (
-                    <p className="text-[11px] text-rose-600 font-semibold mt-1">
-                      Create or assign a project under Organizations &amp; Projects before creating a temporary form.
-                    </p>
-                  )}
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Auto-Close / Expiry Date (Optional)
-                  </label>
-                  <input
-                    type="date"
-                    value={formExpiresAt}
-                    onChange={(e) => setFormExpiresAt(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs"
-                  />
-                </div>
+                    <div className="text-slate-600">
+                      Org: {selectedDesignerProject.organizationName || '—'} · State:{' '}
+                      {selectedDesignerProject.stateName || '—'} · District:{' '}
+                      {selectedDesignerProject.districtName || '—'} · Block:{' '}
+                      {selectedDesignerProject.blockName || '—'}
+                    </div>
+                  </div>
+                )}
+                {eligibleProjects.length === 0 && (
+                  <p className="text-[11px] text-rose-600 font-semibold mt-1">
+                    Create or assign a project under Organizations &amp; Projects before creating a form.
+                  </p>
+                )}
               </div>
 
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
@@ -2171,10 +2277,12 @@ export default function TempFormBuilder({
                 </div>
               </div>
 
-              {newType === 'select' ? (
+              {newType === 'select' || newType === 'multiselect' ? (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Dropdown Options (comma-separated)
+                    {newType === 'multiselect'
+                      ? 'Multi-Select Options (comma-separated)'
+                      : 'Dropdown Options (comma-separated)'}
                   </label>
                   <input
                     type="text"
@@ -2183,6 +2291,12 @@ export default function TempFormBuilder({
                     placeholder="e.g., Paddy, Wheat, Maize, Pulses"
                     className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs"
                   />
+                  {newType === 'multiselect' && (
+                    <p className="text-[11px] text-indigo-700 mt-1 flex items-center gap-1">
+                      <ListChecks className="w-3 h-3 shrink-0" />
+                      <span>Field teams can pick multiple options simultaneously.</span>
+                    </p>
+                  )}
                 </div>
               ) : newType === 'photo' ? (
                 <div className="p-2.5 rounded-lg bg-indigo-50/70 border border-indigo-200 text-[11px] text-indigo-800 flex items-start gap-2">
@@ -2200,7 +2314,8 @@ export default function TempFormBuilder({
                 </div>
               ) : (
                 newType !== 'checkbox' &&
-                newType !== 'date' && (
+                newType !== 'date' &&
+                newType !== 'datetime' && (
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Helper Placeholder (Optional)
@@ -2212,7 +2327,19 @@ export default function TempFormBuilder({
                       placeholder={
                         newType === 'latlong'
                           ? 'e.g., 22.598712, 80.371245'
-                          : 'Short hint shown inside the input'
+                          : newType === 'mobile'
+                            ? 'e.g., 9876543210'
+                            : newType === 'email'
+                              ? 'e.g., name@example.com'
+                              : newType === 'amount'
+                                ? 'e.g., 15000.00'
+                                : newType === 'area_hectare'
+                                  ? 'e.g., 1.25'
+                                  : newType === 'area_acre'
+                                    ? 'e.g., 2.50'
+                                    : newType === 'unique_id'
+                                      ? 'e.g., UID-AB12CD'
+                                      : 'Short hint shown inside the input'
                       }
                       className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs"
                     />
@@ -2221,6 +2348,14 @@ export default function TempFormBuilder({
                         <MapPin className="w-3 h-3 shrink-0" />
                         <span>
                           Field teams can auto-capture current GPS coordinates or enter Latitude, Longitude manually.
+                        </span>
+                      </p>
+                    )}
+                    {newType === 'unique_id' && (
+                      <p className="text-[11px] text-indigo-700 mt-1 flex items-center gap-1">
+                        <Hash className="w-3 h-3 shrink-0" />
+                        <span>
+                          Field teams can type a Unique ID manually or click Auto-Generate while submitting.
                         </span>
                       </p>
                     )}
@@ -2378,10 +2513,12 @@ export default function TempFormBuilder({
                                 )}
                               </select>
                             </div>
-                            {field.type === 'select' && (
+                            {(field.type === 'select' || field.type === 'multiselect') && (
                               <div className="sm:col-span-2">
                                 <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
-                                  Dropdown Options (comma-separated)
+                                  {field.type === 'multiselect'
+                                    ? 'Multi-Select Options (comma-separated)'
+                                    : 'Dropdown Options (comma-separated)'}
                                 </label>
                                 <input
                                   type="text"
@@ -2555,6 +2692,172 @@ export default function TempFormBuilder({
                   />
                 )}
 
+                {field.type === 'mobile' && (() => {
+                  const digits = String(fillValues[field.id] ?? '').replace(/\D/g, '').slice(0, 10);
+                  return (
+                    <div className="space-y-1">
+                      <div className="flex items-stretch">
+                        <span className="inline-flex items-center gap-1 px-2.5 border border-r-0 border-slate-200 rounded-l-lg bg-slate-50 text-xs font-semibold text-slate-600">
+                          <Phone className="w-3.5 h-3.5 text-slate-400" />
+                          +91
+                        </span>
+                        <input
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={10}
+                          required={field.required}
+                          placeholder={field.placeholder || '10-digit mobile number'}
+                          value={digits}
+                          onChange={(e) => {
+                            const cleaned = e.target.value.replace(/\D/g, '').slice(0, 10);
+                            setFillValues((prev) => ({ ...prev, [field.id]: cleaned }));
+                          }}
+                          className="w-full px-3 py-2 border border-slate-200 rounded-r-lg text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                      {digits.length > 0 && (
+                        <p
+                          className={`text-[11px] font-medium ${
+                            digits.length === 10 ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {digits.length}/10 digits
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {field.type === 'email' && (
+                  <div className="flex items-stretch">
+                    <span className="inline-flex items-center px-2.5 border border-r-0 border-slate-200 rounded-l-lg bg-slate-50 text-slate-400">
+                      <Mail className="w-3.5 h-3.5" />
+                    </span>
+                    <input
+                      type="email"
+                      required={field.required}
+                      placeholder={field.placeholder || 'name@example.com'}
+                      value={String(fillValues[field.id] ?? '')}
+                      onChange={(e) =>
+                        setFillValues((prev) => ({ ...prev, [field.id]: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 border border-slate-200 rounded-r-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                )}
+
+                {field.type === 'datetime' && (
+                  <input
+                    type="datetime-local"
+                    required={field.required}
+                    value={String(fillValues[field.id] ?? '')}
+                    onChange={(e) =>
+                      setFillValues((prev) => ({ ...prev, [field.id]: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                )}
+
+                {field.type === 'amount' && (
+                  <div className="flex items-stretch">
+                    <span className="inline-flex items-center px-3 border border-r-0 border-slate-200 rounded-l-lg bg-slate-50 text-xs font-bold text-slate-700">
+                      <IndianRupee className="w-3.5 h-3.5 text-slate-500" />
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      required={field.required}
+                      placeholder={field.placeholder || '0.00'}
+                      value={String(fillValues[field.id] ?? '')}
+                      onChange={(e) =>
+                        setFillValues((prev) => ({ ...prev, [field.id]: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 border border-slate-200 rounded-r-lg text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                )}
+
+                {field.type === 'area_hectare' && (
+                  <div className="flex items-stretch">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      required={field.required}
+                      placeholder={field.placeholder || '0.00'}
+                      value={String(fillValues[field.id] ?? '')}
+                      onChange={(e) =>
+                        setFillValues((prev) => ({ ...prev, [field.id]: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 border border-slate-200 rounded-l-lg text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <span className="inline-flex items-center px-3 border border-l-0 border-slate-200 rounded-r-lg bg-slate-50 text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+                      Hectare (Ha)
+                    </span>
+                  </div>
+                )}
+
+                {field.type === 'area_acre' && (
+                  <div className="flex items-stretch">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      required={field.required}
+                      placeholder={field.placeholder || '0.00'}
+                      value={String(fillValues[field.id] ?? '')}
+                      onChange={(e) =>
+                        setFillValues((prev) => ({ ...prev, [field.id]: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 border border-slate-200 rounded-l-lg text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <span className="inline-flex items-center px-3 border border-l-0 border-slate-200 rounded-r-lg bg-slate-50 text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+                      Acre
+                    </span>
+                  </div>
+                )}
+
+                {field.type === 'unique_id' && (
+                  <div className="flex gap-2">
+                    <div className="flex items-stretch flex-1">
+                      <span className="inline-flex items-center px-2.5 border border-r-0 border-slate-200 rounded-l-lg bg-slate-50 text-slate-400">
+                        <Hash className="w-3.5 h-3.5" />
+                      </span>
+                      <input
+                        type="text"
+                        required={field.required}
+                        placeholder={field.placeholder || 'e.g., UID-AB12CD'}
+                        value={String(fillValues[field.id] ?? '')}
+                        onChange={(e) =>
+                          setFillValues((prev) => ({
+                            ...prev,
+                            [field.id]: e.target.value.toUpperCase(),
+                          }))
+                        }
+                        className="w-full px-3 py-2 border border-slate-200 rounded-r-lg text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFillValues((prev) => ({
+                          ...prev,
+                          [field.id]: generateAutoUniqueId(),
+                        }))
+                      }
+                      title="Generate random Unique ID"
+                      className="px-3 py-2 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Generate</span>
+                    </button>
+                  </div>
+                )}
+
                 {field.type === 'select' && (
                   <select
                     required={field.required}
@@ -2572,6 +2875,80 @@ export default function TempFormBuilder({
                     ))}
                   </select>
                 )}
+
+                {field.type === 'multiselect' && (() => {
+                  const selectedList = parseMultiSelectValues(fillValues[field.id]);
+                  const selectedSet = new Set(selectedList);
+                  const opts = field.options || [];
+                  const toggleOption = (opt: string) => {
+                    const next = selectedSet.has(opt)
+                      ? selectedList.filter((item) => item !== opt)
+                      : [...selectedList, opt];
+                    setFillValues((prev) => ({ ...prev, [field.id]: next.join(', ') }));
+                  };
+                  return (
+                    <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/60 space-y-2">
+                      {opts.length === 0 ? (
+                        <p className="text-[11px] text-slate-400">
+                          No options configured for this field.
+                        </p>
+                      ) : (
+                        <>
+                          <div className="flex flex-wrap gap-2">
+                            {opts.map((opt) => {
+                              const checked = selectedSet.has(opt);
+                              return (
+                                <label
+                                  key={opt}
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer select-none transition ${
+                                    checked
+                                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-2xs'
+                                      : 'bg-white border-slate-200 text-slate-700 hover:border-indigo-300'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => toggleOption(opt)}
+                                    className="sr-only"
+                                  />
+                                  <span
+                                    className={`w-3.5 h-3.5 rounded flex items-center justify-center border ${
+                                      checked
+                                        ? 'bg-white/20 border-white/40 text-white'
+                                        : 'border-slate-300 bg-white'
+                                    }`}
+                                  >
+                                    {checked && <Check className="w-2.5 h-2.5" />}
+                                  </span>
+                                  <span>{opt}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
+                            <span>
+                              {selectedList.length > 0
+                                ? `${selectedList.length} selected: ${selectedList.join(', ')}`
+                                : 'Select one or more options'}
+                            </span>
+                            {selectedList.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFillValues((prev) => ({ ...prev, [field.id]: '' }))
+                                }
+                                className="text-rose-600 hover:underline font-semibold ml-2 shrink-0"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {field.type === 'textarea' && (
                   <textarea
@@ -3003,6 +3380,48 @@ export default function TempFormBuilder({
                                 <MapPin className="w-3 h-3 text-indigo-500 shrink-0" />
                                 <span>{String(val)}</span>
                               </span>
+                            ) : f.type === 'mobile' && val !== undefined && String(val).trim() !== '' ? (
+                              <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-800 whitespace-nowrap">
+                                <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span>{String(val)}</span>
+                              </span>
+                            ) : f.type === 'email' && val !== undefined && String(val).trim() !== '' ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] text-slate-800 whitespace-nowrap">
+                                <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span>{String(val)}</span>
+                              </span>
+                            ) : f.type === 'datetime' && val !== undefined && String(val).trim() !== '' ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] text-slate-800 whitespace-nowrap">
+                                <Clock className="w-3 h-3 text-indigo-500 shrink-0" />
+                                <span>{formatDateTimeDisplay(String(val))}</span>
+                              </span>
+                            ) : f.type === 'amount' && val !== undefined && String(val).trim() !== '' ? (
+                              <span className="font-mono font-semibold text-emerald-700 whitespace-nowrap">
+                                {formatInrAmount(val)}
+                              </span>
+                            ) : f.type === 'area_hectare' && val !== undefined && String(val).trim() !== '' ? (
+                              <span className="font-mono text-slate-800 whitespace-nowrap">
+                                {String(val)} Ha
+                              </span>
+                            ) : f.type === 'area_acre' && val !== undefined && String(val).trim() !== '' ? (
+                              <span className="font-mono text-slate-800 whitespace-nowrap">
+                                {String(val)} Acre
+                              </span>
+                            ) : f.type === 'unique_id' && val !== undefined && String(val).trim() !== '' ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono text-[11px] font-semibold whitespace-nowrap">
+                                {String(val)}
+                              </span>
+                            ) : f.type === 'multiselect' && val !== undefined && String(val).trim() !== '' ? (
+                              <div className="flex flex-wrap gap-1">
+                                {parseMultiSelectValues(val).map((item) => (
+                                  <span
+                                    key={item}
+                                    className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-semibold whitespace-nowrap"
+                                  >
+                                    {item}
+                                  </span>
+                                ))}
+                              </div>
                             ) : val !== undefined && val !== '' ? (
                               String(val)
                             ) : (

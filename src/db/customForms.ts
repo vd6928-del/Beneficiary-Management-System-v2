@@ -21,8 +21,16 @@ import type {
 const VALID_FIELD_TYPES = new Set([
   'text',
   'number',
+  'mobile',
+  'email',
   'date',
+  'datetime',
   'select',
+  'multiselect',
+  'amount',
+  'area_hectare',
+  'area_acre',
+  'unique_id',
   'textarea',
   'checkbox',
   'latlong',
@@ -52,7 +60,7 @@ export function sanitizeFormFields(input: unknown): CustomFormField[] {
         ? raw.placeholder.trim().slice(0, 160)
         : undefined;
     const options =
-      type === 'select' && Array.isArray(raw.options)
+      (type === 'select' || type === 'multiselect') && Array.isArray(raw.options)
         ? raw.options
             .map((o) => (typeof o === 'string' ? o.trim().slice(0, 100) : ''))
             .filter(Boolean)

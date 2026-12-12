@@ -41,8 +41,16 @@ import type { CustomFormField } from '../types.ts';
 const VALID_CUSTOM_FIELD_TYPES = new Set([
   'text',
   'number',
+  'mobile',
+  'email',
   'date',
+  'datetime',
   'select',
+  'multiselect',
+  'amount',
+  'area_hectare',
+  'area_acre',
+  'unique_id',
   'textarea',
   'checkbox',
   'latlong',
@@ -133,7 +141,7 @@ function sanitizeFormFields(input: unknown): CustomFormField[] {
         ? raw.placeholder.trim().slice(0, 160)
         : undefined;
     const options =
-      type === 'select' && Array.isArray(raw.options)
+      (type === 'select' || type === 'multiselect') && Array.isArray(raw.options)
         ? raw.options
             .map((o) => (typeof o === 'string' ? o.trim().slice(0, 100) : ''))
             .filter(Boolean)
@@ -1959,11 +1967,21 @@ export async function bulkCreateCustomFormSubmissionsSql(
             : ['yes', 'true', '1', 'y', 'haan', 'ha'].includes(lower);
         sanitizedResponses[field.id] = boolVal;
         if (val !== undefined && val !== null && val !== '') hasAnyValue = true;
-      } else if (field.type === 'number') {
+      } else if (
+        field.type === 'number' ||
+        field.type === 'amount' ||
+        field.type === 'area_hectare' ||
+        field.type === 'area_acre'
+      ) {
         if (val === undefined || val === null || String(val).trim() === '') {
           sanitizedResponses[field.id] = '';
         } else {
-          const num = Number(String(val).replace(/,/g, '').trim());
+          const num = Number(
+            String(val)
+              .replace(/[₹,]/g, '')
+              .replace(/\b(rs\.?|inr|ha|hectare|hectares|acre|acres)\b/gi, '')
+              .trim()
+          );
           if (Number.isFinite(num)) {
             sanitizedResponses[field.id] = num;
             hasAnyValue = true;
@@ -1972,8 +1990,9 @@ export async function bulkCreateCustomFormSubmissionsSql(
           }
         }
       } else {
-        const strVal =
+        const rawStr =
           val !== undefined && val !== null ? String(val).trim().slice(0, 2000) : '';
+        const strVal = field.type === 'unique_id' ? rawStr.toUpperCase() : rawStr;
         sanitizedResponses[field.id] = strVal;
         if (strVal) hasAnyValue = true;
       }

@@ -389,7 +389,7 @@ export function TeamWorkAssignmentTable({
       value: f.key,
       label: f.shortLabel,
       subLabel: f.label !== f.shortLabel ? f.label : undefined,
-      group: f.categoryId ? categoryLabelMap.get(f.categoryId) || 'Other' : 'Temporary Forms',
+      group: f.categoryId ? categoryLabelMap.get(f.categoryId) || 'Other' : 'Create Own Forms',
     }));
   };
 

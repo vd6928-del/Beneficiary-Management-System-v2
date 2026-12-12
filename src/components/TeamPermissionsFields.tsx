@@ -647,7 +647,7 @@ export function TeamPermissionsFields({
                 const viewOnlyChecked = effectiveViewSet.has(form.key);
                 const themeLabel = form.categoryId
                   ? KNOWN_CATEGORY_MAP.get(form.categoryId) || form.categoryId
-                  : 'Temporary Forms';
+                  : 'Create Own Forms';
                 return (
                   <tr
                     key={form.key}

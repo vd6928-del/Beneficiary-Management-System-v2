@@ -78,7 +78,7 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
 export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   beneficiaries: 'Beneficiary Register',
   landRecords: 'Land Records Detail',
-  activities: 'Form 1: CRA Activities',
+  activities: 'Form 1: Dynamic Form Console',
   trainings: 'Form 2: Trainings & Meetings',
   nutritionLogs: 'Form 3: Health & Nutrition',
   convergences: 'Form 4: Convergence',

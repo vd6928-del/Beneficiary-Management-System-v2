@@ -210,9 +210,9 @@ export default function AllFormsTableView({
 
       case 'activities':
         return {
-          formTitle: 'Form 1: CRA Activities',
+          formTitle: 'Form 1: Dynamic Form Console',
           openTabId: 'cra',
-          exportFileName: 'Table_Form1_CRA_Activities',
+          exportFileName: 'Table_Form1_Dynamic_Form_Console',
           columns: [
             { key: 'village', label: 'Village' },
             { key: 'cluster', label: 'Cluster' },
@@ -234,7 +234,7 @@ export default function AllFormsTableView({
             return {
               _rawRecord: a,
               _tabId: 'cra',
-              _title: `Form 1: CRA Activity — ${a.nameOfFarmer}`,
+              _title: `Form 1: Dynamic Form Console — ${a.nameOfFarmer}`,
               _subtitle: `${a.village} · ${a.activityName} (${formattedYear})`,
               village: a.village,
               cluster: a.cluster,
@@ -794,12 +794,19 @@ export default function AllFormsTableView({
           const dynamicCols: TableColumn[] = [
             { key: 'createdAt', label: 'Submitted' },
             { key: 'village', label: 'Village' },
-            ...selectedCustomForm.fields.map((f) => ({
-              key: f.id,
-              label: f.label,
-              align: (f.type === 'number' ? 'right' : 'left') as 'left' | 'right',
-              numeric: f.type === 'number',
-            })),
+            ...selectedCustomForm.fields.map((f) => {
+              const isNumCol =
+                f.type === 'number' ||
+                f.type === 'amount' ||
+                f.type === 'area_hectare' ||
+                f.type === 'area_acre';
+              return {
+                key: f.id,
+                label: f.label,
+                align: (isNumCol ? 'right' : 'left') as 'left' | 'right',
+                numeric: isNumCol,
+              };
+            }),
             { key: 'submittedByEmail', label: 'Submitted By' },
           ];
           const dynamicRows = filteredCustomSubs.map((sub) => {
@@ -820,15 +827,28 @@ export default function AllFormsTableView({
             selectedCustomForm.fields.forEach((f) => {
               const val = sub.responses?.[f.id];
               const parsedAtt = parseTempFormAttachment(val);
-              out[f.id] = parsedAtt
-                ? formatAttachmentDisplayName(val)
-                : typeof val === 'boolean'
+              if (parsedAtt) {
+                out[f.id] = formatAttachmentDisplayName(val);
+              } else if (typeof val === 'boolean') {
+                out[f.id] = val ? 'Yes' : 'No';
+              } else if (
+                f.type === 'number' ||
+                f.type === 'amount' ||
+                f.type === 'area_hectare' ||
+                f.type === 'area_acre'
+              ) {
+                out[f.id] = val !== undefined && val !== '' ? toNum(val) : '—';
+              } else if (f.type === 'datetime' && typeof val === 'string' && val.trim()) {
+                const parsedDt = new Date(val);
+                out[f.id] = Number.isNaN(parsedDt.getTime())
                   ? val
-                    ? 'Yes'
-                    : 'No'
-                  : f.type === 'number'
-                    ? toNum(val)
-                    : val ?? '—';
+                  : parsedDt.toLocaleString('en-IN', {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    });
+              } else {
+                out[f.id] = val !== undefined && val !== '' ? val : '—';
+              }
             });
             return out;
           });
@@ -846,9 +866,9 @@ export default function AllFormsTableView({
           ...filtered.activities.map((a) => ({
             _rawRecord: a,
             _tabId: 'cra',
-            _title: `Form 1: CRA Activity — ${a.nameOfFarmer}`,
+            _title: `Form 1: Dynamic Form Console — ${a.nameOfFarmer}`,
             _subtitle: `${a.village} · ${a.activityName}`,
-            formName: 'Form 1: CRA Activities',
+            formName: 'Form 1: Dynamic Form Console',
             village: a.village,
             district: a.districtName || 'Mandla',
             state: a.stateName || 'Madhya Pradesh',
@@ -1206,7 +1226,7 @@ export default function AllFormsTableView({
               </optgroup>
               <optgroup label="Pre-defined Forms (1–13)">
                 <option value="activities">
-                  Form 1: CRA Activities ({filtered.activities.length})
+                  Form 1: Dynamic Form Console ({filtered.activities.length})
                 </option>
                 <option value="trainings">
                   Form 2: Trainings & Meetings ({filtered.trainings.length})
@@ -1240,7 +1260,7 @@ export default function AllFormsTableView({
                 </option>
               </optgroup>
               {filtered.customForms.length > 0 && (
-                <optgroup label="Temporary Forms">
+                <optgroup label="Create Own Forms">
                   {filtered.customForms.map((cf) => (
                     <option key={cf.id} value={`custom:${cf.id}`}>
                       Temp Form: {cf.title}

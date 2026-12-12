@@ -29,6 +29,15 @@ export interface LoadedWorkbookContext {
 }
 
 const DATE_HEADER_RE = /\b(date|dob|tarikh|dinank|dt|day|month_year)\b|date$/i;
+const DATETIME_HEADER_RE = /\b(date\s*(&|and|\/|-)?\s*time|timestamp|datetime|visit\s*time|recorded\s*at)\b/i;
+const MOBILE_HEADER_RE = /\b(mobile|mob\.?|phone|contact\s*no\.?|whatsapp|cell\s*no\.?)\b/i;
+const EMAIL_HEADER_RE = /\b(e-?mail|email\s*id|email\s*address)\b/i;
+const UNIQUE_ID_HEADER_RE = /\b(unique\s*id|uid|beneficiary\s*id|vendor\s*id|reg(istration)?\s*id|member\s*id)\b/i;
+const AMOUNT_HEADER_RE = /\b(amount|cost|budget|expense|payment|grant|salary|fee|price|value|inr|rs\.?|rupees?)\b/i;
+const AREA_HECTARE_HEADER_RE = /\b(hectare|hectares|hec\.?|ha\b)\b|\(ha\)|\(hectare\)/i;
+const AREA_ACRE_HEADER_RE = /\b(acre|acres)\b|\(acre\)/i;
+const EMAIL_VALUE_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MOBILE_VALUE_RE = /^(\+91[-\s]?)?[6-9]\d{9}$/;
 const TEXTAREA_HEADER_RE =
   /\b(remark|remarks|note|notes|comment|comments|agenda|decision|address|description|detail|details|feedback|observation)\b/i;
 const ID_OR_PHONE_HEADER_RE =
@@ -43,6 +52,31 @@ const LATLONG_VALUE_RE = /^-?\d{1,2}\.\d+\s*,\s*-?\d{1,3}\.\d+$/;
 
 const BOOL_TRUE_SET = new Set(['yes', 'true', 'y', 'haan', 'ha', 'हाँ', 'हां']);
 const BOOL_FALSE_SET = new Set(['no', 'false', 'n', 'nahi', 'nahin', 'नहीं']);
+
+function toIsoDateTimeLocal(val: unknown): string | null {
+  if (val instanceof Date && !Number.isNaN(val.getTime())) {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, '0');
+    const d = String(val.getDate()).padStart(2, '0');
+    const hh = String(val.getHours()).padStart(2, '0');
+    const mm = String(val.getMinutes()).padStart(2, '0');
+    return `${y}-${m}-${d}T${hh}:${mm}`;
+  }
+  if (typeof val !== 'string') return null;
+  const s = val.trim();
+  if (!s) return null;
+  const isoDt = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T\s](\d{1,2}):(\d{2})/);
+  if (isoDt) {
+    const [, y, m, d, hh, mm] = isoDt;
+    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}T${hh.padStart(2, '0')}:${mm}`;
+  }
+  const dmyDt = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})[\s,]+(\d{1,2}):(\d{2})/);
+  if (dmyDt) {
+    const [, d, m, y, hh, mm] = dmyDt;
+    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}T${hh.padStart(2, '0')}:${mm}`;
+  }
+  return null;
+}
 
 function toIsoDate(val: unknown): string | null {
   if (val instanceof Date && !Number.isNaN(val.getTime())) {
@@ -177,7 +211,52 @@ function inferFieldMeta(
     }
   }
 
-  // 1. Date check
+  // 0b. Email Address check
+  if (EMAIL_HEADER_RE.test(headerLabel)) {
+    return { type: 'email', placeholder: 'e.g., name@example.com' };
+  }
+  if (nonEmpty.length > 0) {
+    const emailMatches = nonEmpty.filter((v) =>
+      EMAIL_VALUE_RE.test(String(unwrapSpreadsheetCell(v)).trim())
+    ).length;
+    if (emailMatches / nonEmpty.length >= 0.8) {
+      return { type: 'email', placeholder: 'e.g., name@example.com' };
+    }
+  }
+
+  // 0c. Mobile No check
+  if (MOBILE_HEADER_RE.test(headerLabel)) {
+    return { type: 'mobile', placeholder: 'e.g., 9876543210' };
+  }
+  if (nonEmpty.length > 0) {
+    const mobileMatches = nonEmpty.filter((v) =>
+      MOBILE_VALUE_RE.test(String(unwrapSpreadsheetCell(v)).trim())
+    ).length;
+    if (mobileMatches / nonEmpty.length >= 0.8) {
+      return { type: 'mobile', placeholder: 'e.g., 9876543210' };
+    }
+  }
+
+  // 0d. Unique ID check
+  if (UNIQUE_ID_HEADER_RE.test(headerLabel)) {
+    return { type: 'unique_id', placeholder: 'e.g., UID-AB12CD' };
+  }
+
+  // 0e. Area (Hectare) / Area (Acre) / Amount check
+  if (AREA_HECTARE_HEADER_RE.test(headerLabel)) {
+    return { type: 'area_hectare', placeholder: 'e.g., 1.25' };
+  }
+  if (AREA_ACRE_HEADER_RE.test(headerLabel)) {
+    return { type: 'area_acre', placeholder: 'e.g., 2.50' };
+  }
+  if (AMOUNT_HEADER_RE.test(headerLabel)) {
+    return { type: 'amount', placeholder: 'e.g., 15000.00' };
+  }
+
+  // 1. Date & Time / Date check
+  if (DATETIME_HEADER_RE.test(headerLabel)) {
+    return { type: 'datetime' };
+  }
   if (DATE_HEADER_RE.test(headerLabel)) {
     return { type: 'date' };
   }
@@ -376,15 +455,35 @@ export function parseSheetToFormDraft(
       hasValue = true;
       if (binding.type === 'date') {
         responses[binding.fieldId] = toIsoDate(cell) ?? String(cell).trim();
+      } else if (binding.type === 'datetime') {
+        responses[binding.fieldId] = toIsoDateTimeLocal(cell) ?? String(cell).trim();
+      } else if (binding.type === 'mobile') {
+        const digits = String(cell).replace(/\D/g, '');
+        responses[binding.fieldId] =
+          digits.length === 12 && digits.startsWith('91')
+            ? digits.slice(2)
+            : digits.slice(0, 10) || String(cell).trim();
+      } else if (binding.type === 'unique_id') {
+        responses[binding.fieldId] = String(cell).trim().toUpperCase();
       } else if (binding.type === 'checkbox') {
         const low = String(cell).trim().toLowerCase();
         responses[binding.fieldId] =
           typeof cell === 'boolean' ? cell : BOOL_TRUE_SET.has(low);
-      } else if (binding.type === 'number') {
-        const cleaned = String(cell).replace(/,/g, '').trim();
+      } else if (
+        binding.type === 'number' ||
+        binding.type === 'amount' ||
+        binding.type === 'area_hectare' ||
+        binding.type === 'area_acre'
+      ) {
+        const cleaned = String(cell)
+          .replace(/[₹,]/g, '')
+          .replace(/\b(rs\.?|inr|ha|hectare|hectares|acre|acres)\b/gi, '')
+          .trim();
         const num = Number(cleaned);
         if (!Number.isFinite(num)) {
           responses[binding.fieldId] = '';
+        } else if (binding.type !== 'number') {
+          responses[binding.fieldId] = num;
         } else {
           const unsigned = cleaned.replace(/^[+-]/, '');
           const digitsOnly = unsigned.replace('.', '');
