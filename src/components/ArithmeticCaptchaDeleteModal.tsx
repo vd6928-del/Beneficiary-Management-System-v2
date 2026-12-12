@@ -71,12 +71,13 @@ export default function ArithmeticCaptchaDeleteModal({
       setError(null);
       setDeleting(false);
     }
-  }, [isOpen, itemLabel]);
+  }, [isOpen, itemLabel, itemSublabel]);
 
   if (!isOpen) return null;
 
   const trimmed = answerInput.trim();
-  const parsed = trimmed !== '' ? Number(trimmed) : Number.NaN;
+  const isStrictInt = /^-?\d+$/.test(trimmed);
+  const parsed = isStrictInt ? Number(trimmed) : Number.NaN;
   const isSolved = Number.isFinite(parsed) && parsed === captcha.answer;
 
   const handleRefresh = () => {
@@ -104,7 +105,7 @@ export default function ArithmeticCaptchaDeleteModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1px] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[60] bg-slate-900/55 backdrop-blur-[1px] flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
         <div className="px-5 py-3.5 bg-rose-50 border-b border-rose-200 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-rose-900 font-bold text-sm">

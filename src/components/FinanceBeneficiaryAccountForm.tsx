@@ -1537,12 +1537,21 @@ export default function FinanceBeneficiaryAccountForm({
           <div className="px-5 py-3.5 border-b border-slate-200 space-y-3">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900 flex flex-wrap items-center gap-2">
                   <Building2 className="w-4 h-4 text-blue-600" />
                   <span>Beneficiary Account Register</span>
                   <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                     {filteredRecords.length}
                   </span>
+                  {canDelete && (
+                    <span
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200"
+                      title="Every deletion requires solving an Arithmetic CAPTCHA to prevent accidental removal"
+                    >
+                      <ShieldCheck className="w-3 h-3" />
+                      <span>CAPTCHA Delete Protected</span>
+                    </span>
+                  )}
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   Linked with Organizations, Projects &amp; Geographic Hierarchy and Beneficiary Register (Unique ID, Name, Father / Husband Name, Aadhaar &amp; Mobile)
@@ -2103,7 +2112,23 @@ export default function FinanceBeneficiaryAccountForm({
               </div>
             </div>
 
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              {canDelete ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingEnriched;
+                    setViewingRecord(null);
+                    setDeleteTarget(target);
+                  }}
+                  className="px-3.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete (CAPTCHA)</span>
+                </button>
+              ) : (
+                <span />
+              )}
               <button
                 type="button"
                 onClick={() => setViewingRecord(null)}
@@ -2122,16 +2147,26 @@ export default function FinanceBeneficiaryAccountForm({
         title="Confirm Beneficiary Account Deletion"
         itemLabel={
           deleteTarget
-            ? `${deleteTarget.beneficiaryName} — ${deleteTarget.bankName}`
+            ? `${deleteTarget.beneficiaryName}${
+                deleteTarget.beneficiaryUniqueId ? ` (ID #${deleteTarget.beneficiaryUniqueId})` : ''
+              } — ${deleteTarget.bankName}`
             : ''
         }
         itemSublabel={
           deleteTarget
-            ? `A/C: ${deleteTarget.accountNumber} | IFSC: ${deleteTarget.ifscCode}${
-                deleteTarget.panNumber ? ` | PAN: ${deleteTarget.panNumber}` : ''
-              }`
+            ? [
+                `A/C: ${deleteTarget.accountNumber}`,
+                `IFSC: ${deleteTarget.ifscCode}`,
+                deleteTarget.panNumber ? `PAN: ${deleteTarget.panNumber}` : '',
+                deleteTarget.fatherHusbandName
+                  ? `S/O, W/O: ${deleteTarget.fatherHusbandName}`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' | ')
             : undefined
         }
+        warningMessage="This will permanently delete the beneficiary's bank account and PAN verification record from the Beneficiary Account Register. Solve the arithmetic CAPTCHA below to confirm deletion."
         confirmButtonLabel="Delete Permanently"
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
