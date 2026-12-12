@@ -469,7 +469,11 @@ export default function LandRecordsForm({
 
   const [formError, setFormError] = useState<string | null>(null);
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
+  const [continueAnotherNotice, setContinueAnotherNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [savingAction, setSavingAction] = useState<'save' | 'saveAndAnother' | null>(null);
+  const saveAndFillAnotherRef = useRef(false);
+  const khasraInputRef = useRef<HTMLInputElement | null>(null);
 
   // Table state
   const [tableSearch, setTableSearch] = useState('');
@@ -582,14 +586,17 @@ export default function LandRecordsForm({
     setFatherHusbandName('');
     setGender('');
     setCategory('');
+    setContinueAnotherNotice(null);
   };
 
-  const resetForm = (keepGeo = true) => {
+  const resetForm = (keepGeo = true, keepBeneficiary = false) => {
     setEditId(null);
     if (!keepGeo) {
       setProjectGeo(resolveGeoSelection(EMPTY_PROJECT_GEO));
     }
-    clearLinkedBeneficiary();
+    if (!keepBeneficiary) {
+      clearLinkedBeneficiary();
+    }
     setOwnershipType('Self-owned Land');
     setKhasraNumber('');
     setLandType('Irrigated');
@@ -619,6 +626,9 @@ export default function LandRecordsForm({
     setGpsCoordinates('');
     setFormError(null);
     setGpsNotice(null);
+    if (!keepBeneficiary) {
+      setContinueAnotherNotice(null);
+    }
     onClearExternalEdit?.();
   };
 
@@ -785,6 +795,8 @@ export default function LandRecordsForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const keepBeneficiaryForNext = saveAndFillAnotherRef.current;
+    saveAndFillAnotherRef.current = false;
     setFormError(null);
 
     if (organizations.length > 0 && !projectGeo.organizationId?.trim()) {
@@ -870,17 +882,43 @@ export default function LandRecordsForm({
     };
 
     setSaving(true);
+    setSavingAction(keepBeneficiaryForNext ? 'saveAndAnother' : 'save');
     try {
       if (editId) {
         await onUpdate(record);
       } else {
         await onAdd(record);
       }
-      resetForm(true);
+      if (keepBeneficiaryForNext) {
+        resetForm(true, true);
+        setUniqueId(record.uniqueId);
+        setFarmerName(record.farmerName);
+        setFatherHusbandName(record.fatherHusbandName);
+        setGender(record.gender);
+        setCategory(record.category);
+        const farmerLabel = [
+          record.farmerName,
+          record.uniqueId ? `#${record.uniqueId}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        setContinueAnotherNotice(
+          `Khasra "${record.khasraNumber}" saved. Same farmer${
+            farmerLabel ? ` (${farmerLabel})` : ''
+          } is pre-filled — enter the next Khasra / Survey Number below.`
+        );
+        window.setTimeout(() => {
+          khasraInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          khasraInputRef.current?.focus();
+        }, 60);
+      } else {
+        resetForm(true, false);
+      }
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : 'Unable to save Land Record Detail.');
     } finally {
       setSaving(false);
+      setSavingAction(null);
     }
   };
 
@@ -1219,6 +1257,23 @@ export default function LandRecordsForm({
                 2. Ownership, Parcel Classification &amp; Topography
               </h5>
 
+              {continueAnotherNotice && (
+                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span className="font-medium">{continueAnotherNotice}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setContinueAnotherNotice(null)}
+                    className="p-0.5 rounded hover:bg-emerald-100 text-emerald-700 shrink-0"
+                    aria-label="Dismiss notice"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <ManagedDropdown
                   fieldKey="land_ownership_type"
@@ -1234,6 +1289,7 @@ export default function LandRecordsForm({
                     Khasra / Survey Number <span className="text-rose-600">*</span>
                   </label>
                   <input
+                    ref={khasraInputRef}
                     type="text"
                     value={khasraNumber}
                     onChange={(e) => setKhasraNumber(e.target.value)}
@@ -1241,6 +1297,9 @@ export default function LandRecordsForm({
                     className={inputCls}
                     required
                   />
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-md px-2.5 py-1 mt-1.5 leading-snug">
+                    Remark: Fill another form for other Khasra No. for the same beneficiary.
+                  </p>
                 </div>
 
                 <ManagedDropdown
@@ -1652,11 +1711,34 @@ export default function LandRecordsForm({
               <button
                 type="submit"
                 disabled={saving}
+                onClick={() => {
+                  saveAndFillAnotherRef.current = false;
+                }}
                 className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>
-                  {saving ? 'Saving...' : editId ? 'Update Land Record' : 'Save Land Record'}
+                  {saving && savingAction === 'save'
+                    ? 'Saving...'
+                    : editId
+                      ? 'Update Land Record'
+                      : 'Save Land Record'}
+                </span>
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                onClick={() => {
+                  saveAndFillAnotherRef.current = true;
+                }}
+                className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition"
+                title="Save this Khasra record and immediately open a new form with the same farmer pre-filled"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>
+                  {saving && savingAction === 'saveAndAnother'
+                    ? 'Saving...'
+                    : 'Save & Fill Another Form'}
                 </span>
               </button>
             </div>

@@ -49,7 +49,10 @@ export type ModuleKey =
   | 'netPlans'
   | 'rainfallLogs'
   | 'dugwellLogs'
-  | 'cropCuttingLogs';
+  | 'cropCuttingLogs'
+  | 'financeGrants'
+  | 'financeBudgets'
+  | 'financeExpenses';
 
 export type AccountMode = 'own_admin' | 'assigned_role';
 
@@ -967,4 +970,76 @@ export interface LandRecord extends RecordAuditGeoMetadata {
   fodderPastureAreaHa: number;
   organicFarmingAreaHa: number;
   gpsCoordinates: string;
+}
+
+export type FinanceGrantStatus =
+  | 'Sanctioned'
+  | 'Partially Received'
+  | 'Received'
+  | 'Closed';
+
+export interface FinanceGrantRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  financialYear: string;
+  receiptDate: string;
+  grantCode: string;
+  donorName: string;
+  grantTitle: string;
+  trancheNo: string;
+  sanctionedAmount: number;
+  receivedAmount: number;
+  paymentMode: string;
+  referenceNo: string;
+  bankAccount: string;
+  utilizationDeadline: string;
+  status: FinanceGrantStatus;
+  remarks: string;
+}
+
+export type FinanceBudgetStatus = 'Draft' | 'Approved' | 'Revised' | 'Frozen';
+
+export interface FinanceBudgetRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  financialYear: string;
+  budgetCode: string;
+  budgetHead: string;
+  subHead: string;
+  linkedGrantId: string;
+  linkedGrantTitle: string;
+  allocatedAmount: number;
+  revisedAmount: number;
+  q1Allocation: number;
+  q2Allocation: number;
+  q3Allocation: number;
+  q4Allocation: number;
+  status: FinanceBudgetStatus;
+  remarks: string;
+}
+
+export type FinanceExpenseApprovalStatus = 'Pending' | 'Approved' | 'Paid' | 'Rejected';
+
+export interface FinanceExpenseRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  financialYear: string;
+  expenseDate: string;
+  voucherNo: string;
+  linkedBudgetId: string;
+  budgetHead: string;
+  subHead: string;
+  linkedGrantId: string;
+  linkedGrantTitle: string;
+  activityTheme: string;
+  vendorPayeeName: string;
+  paymentMode: string;
+  referenceNo: string;
+  grossAmount: number;
+  tdsDeduction: number;
+  netAmount: number;
+  billInvoiceNo: string;
+  approvalStatus: FinanceExpenseApprovalStatus;
+  description: string;
+  remarks: string;
 }

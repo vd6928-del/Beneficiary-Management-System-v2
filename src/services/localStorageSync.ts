@@ -61,6 +61,12 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
   land_records: 'landRecords',
   landRecords: 'landRecords',
   land_records_detail: 'landRecords',
+  finance_grants: 'financeGrants',
+  financeGrants: 'financeGrants',
+  finance_budgets: 'financeBudgets',
+  financeBudgets: 'financeBudgets',
+  finance_expenses: 'financeExpenses',
+  financeExpenses: 'financeExpenses',
 };
 
 export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
@@ -77,6 +83,9 @@ export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   rainfallLogs: 'Form 11: Daily Rainfall Log Sheet',
   dugwellLogs: 'Form 12: Dugwell Groundwater Monitoring',
   cropCuttingLogs: 'Form 13: Crop Cutting Data',
+  financeGrants: 'Finance: Grants & Fund Receipts',
+  financeBudgets: 'Finance: Budget Master',
+  financeExpenses: 'Finance: Expense Entry',
 };
 
 export interface LocalStorageSyncCandidate {
@@ -247,6 +256,12 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
       return `${village}|${String(row.year || '').trim()}|${String(row.season || '').trim().toLowerCase()}|${String(row.crop || '').trim().toLowerCase()}`;
     case 'landRecords':
       return `${village}|${String(row.khasraNumber || '').trim().toLowerCase()}|${String(row.farmerName || '').trim().toLowerCase()}`;
+    case 'financeGrants':
+      return `${String(row.grantCode || '').trim().toLowerCase()}|${String(row.donorName || '').trim().toLowerCase()}|${String(row.trancheNo || '').trim().toLowerCase()}`;
+    case 'financeBudgets':
+      return `${String(row.financialYear || '').trim().toLowerCase()}|${String(row.budgetCode || '').trim().toLowerCase()}|${String(row.budgetHead || '').trim().toLowerCase()}`;
+    case 'financeExpenses':
+      return `${String(row.voucherNo || '').trim().toLowerCase()}|${String(row.expenseDate || '').trim()}|${String(row.vendorPayeeName || '').trim().toLowerCase()}`;
   }
 }
 
@@ -347,6 +362,9 @@ export async function buildFullFirestoreBackup(
     rainfallLogs: unknown[];
     dugwellLogs: unknown[];
     cropCuttingLogs: unknown[];
+    financeGrants?: unknown[];
+    financeBudgets?: unknown[];
+    financeExpenses?: unknown[];
   },
   actor: UserProfile
 ): Promise<Record<string, unknown>> {
@@ -419,6 +437,9 @@ export async function buildFullFirestoreBackup(
     rainfall_logs: domainData.rainfallLogs,
     dugwell_logs: domainData.dugwellLogs,
     crop_cutting_logs: domainData.cropCuttingLogs,
+    finance_grants: domainData.financeGrants || [],
+    finance_budgets: domainData.financeBudgets || [],
+    finance_expenses: domainData.financeExpenses || [],
     projects: projectsBundle.projects,
     projects_locations: projectsBundle.locations,
     projects_team: projectsBundle.teamMembers,

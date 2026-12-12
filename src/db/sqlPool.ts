@@ -322,6 +322,179 @@ export async function ensureTrainingsMeetingsSchemaOnDemand(): Promise<boolean> 
   return trainingsMeetingsSchemaEnsureInFlight;
 }
 
+const FINANCE_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "finance_grants" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text,
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "financial_year" text DEFAULT '' NOT NULL,
+  "receipt_date" text DEFAULT '' NOT NULL,
+  "grant_code" text DEFAULT '' NOT NULL,
+  "donor_name" text DEFAULT '' NOT NULL,
+  "grant_title" text DEFAULT '' NOT NULL,
+  "tranche_no" text DEFAULT '' NOT NULL,
+  "sanctioned_amount" double precision DEFAULT 0 NOT NULL,
+  "received_amount" double precision DEFAULT 0 NOT NULL,
+  "payment_mode" text DEFAULT 'NEFT / RTGS' NOT NULL,
+  "reference_no" text DEFAULT '' NOT NULL,
+  "bank_account" text DEFAULT '' NOT NULL,
+  "utilization_deadline" text DEFAULT '' NOT NULL,
+  "status" text DEFAULT 'Sanctioned' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_finance_grants_owner_uid" ON "finance_grants" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_finance_grants_project_id" ON "finance_grants" ("project_id");
+
+CREATE TABLE IF NOT EXISTS "finance_budgets" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text,
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "financial_year" text DEFAULT '' NOT NULL,
+  "budget_code" text DEFAULT '' NOT NULL,
+  "budget_head" text DEFAULT '' NOT NULL,
+  "sub_head" text DEFAULT '' NOT NULL,
+  "linked_grant_id" text DEFAULT '' NOT NULL,
+  "linked_grant_title" text DEFAULT '' NOT NULL,
+  "allocated_amount" double precision DEFAULT 0 NOT NULL,
+  "revised_amount" double precision DEFAULT 0 NOT NULL,
+  "q1_allocation" double precision DEFAULT 0 NOT NULL,
+  "q2_allocation" double precision DEFAULT 0 NOT NULL,
+  "q3_allocation" double precision DEFAULT 0 NOT NULL,
+  "q4_allocation" double precision DEFAULT 0 NOT NULL,
+  "status" text DEFAULT 'Approved' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_finance_budgets_owner_uid" ON "finance_budgets" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_finance_budgets_project_id" ON "finance_budgets" ("project_id");
+
+CREATE TABLE IF NOT EXISTS "finance_expenses" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text,
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "financial_year" text DEFAULT '' NOT NULL,
+  "expense_date" text DEFAULT '' NOT NULL,
+  "voucher_no" text DEFAULT '' NOT NULL,
+  "linked_budget_id" text DEFAULT '' NOT NULL,
+  "budget_head" text DEFAULT '' NOT NULL,
+  "sub_head" text DEFAULT '' NOT NULL,
+  "linked_grant_id" text DEFAULT '' NOT NULL,
+  "linked_grant_title" text DEFAULT '' NOT NULL,
+  "activity_theme" text DEFAULT '' NOT NULL,
+  "vendor_payee_name" text DEFAULT '' NOT NULL,
+  "payment_mode" text DEFAULT 'NEFT / RTGS' NOT NULL,
+  "reference_no" text DEFAULT '' NOT NULL,
+  "gross_amount" double precision DEFAULT 0 NOT NULL,
+  "tds_deduction" double precision DEFAULT 0 NOT NULL,
+  "net_amount" double precision DEFAULT 0 NOT NULL,
+  "bill_invoice_no" text DEFAULT '' NOT NULL,
+  "approval_status" text DEFAULT 'Pending' NOT NULL,
+  "description" text DEFAULT '' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_finance_expenses_owner_uid" ON "finance_expenses" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_finance_expenses_project_id" ON "finance_expenses" ("project_id");
+`;
+
+let financeSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureFinanceSchemaOnDemand(): Promise<boolean> {
+  if (financeSchemaEnsureInFlight) {
+    return financeSchemaEnsureInFlight;
+  }
+
+  financeSchemaEnsureInFlight = (async () => {
+    try {
+      await pool.query(FINANCE_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(FINANCE_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "finance_grants", "finance_budgets", "finance_expenses" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand finance admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand finance schema ensure failed:', err);
+      return false;
+    } finally {
+      financeSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return financeSchemaEnsureInFlight;
+}
+
 export async function closeDatabasePool(): Promise<void> {
   if (global._postgresPool) {
     const p = global._postgresPool;

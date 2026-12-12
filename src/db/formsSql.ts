@@ -6,6 +6,7 @@
 import crypto from 'crypto';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import {
+  ensureFinanceSchemaOnDemand,
   ensureLandRecordsSchemaOnDemand,
   ensureTrainingsMeetingsSchemaOnDemand,
   extractSqlErrorCode,
@@ -27,6 +28,9 @@ import {
   cropCuttingLogs,
   cropDemoRecords,
   dugwellLogs,
+  financeBudgets,
+  financeExpenses,
+  financeGrants,
   healthNutrition,
   landRecords,
   netPlans,
@@ -71,6 +75,9 @@ export const FORM_MODULE_TABLES = {
   rainfallLogs: rainfallLogs,
   dugwellLogs: dugwellLogs,
   cropCuttingLogs: cropCuttingLogs,
+  financeGrants: financeGrants,
+  financeBudgets: financeBudgets,
+  financeExpenses: financeExpenses,
 } as const;
 
 export const ALL_MODULE_KEYS: ModuleKey[] = [
@@ -87,7 +94,18 @@ export const ALL_MODULE_KEYS: ModuleKey[] = [
   'rainfallLogs',
   'dugwellLogs',
   'cropCuttingLogs',
+  'financeGrants',
+  'financeBudgets',
+  'financeExpenses',
 ];
+
+function isFinanceModule(module: ModuleKey): boolean {
+  return (
+    module === 'financeGrants' ||
+    module === 'financeBudgets' ||
+    module === 'financeExpenses'
+  );
+}
 
 export function isValidFormModule(value: string): value is FormModuleKey {
   return Object.prototype.hasOwnProperty.call(FORM_MODULE_TABLES, value);
@@ -240,6 +258,7 @@ function canReadFormRow(
   if (!orgAllowedForActor(actor, row.organizationId)) return false;
   if (!projectAllowedForActor(actor, row.projectId)) return false;
   if (
+    !isFinanceModule(module) &&
     !isManagerOrAbove(actor) &&
     actor.assignedProjectIds.length === 0 &&
     getEffectiveAssignedOrgIds(actor).length === 0 &&
@@ -864,6 +883,98 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         gpsCoordinates: asString(body.gpsCoordinates, '', 120),
       };
     }
+
+    case 'financeGrants': {
+      const sanctionedAmount = Math.max(0, Number(asNumber(body.sanctionedAmount).toFixed(2)));
+      const receivedAmount = Math.max(0, Number(asNumber(body.receivedAmount).toFixed(2)));
+      const rawStatus = asString(body.status, 'Sanctioned', 40);
+      const status =
+        rawStatus === 'Partially Received' || rawStatus === 'Received' || rawStatus === 'Closed'
+          ? rawStatus
+          : 'Sanctioned';
+      return {
+        village: asString(body.village, '', 120),
+        financialYear: asString(body.financialYear, '', 40),
+        receiptDate: asString(body.receiptDate, '', 40),
+        grantCode: asString(body.grantCode, '', 80),
+        donorName: asString(body.donorName, '', 200),
+        grantTitle: asString(body.grantTitle, '', 240),
+        trancheNo: asString(body.trancheNo, '', 60),
+        sanctionedAmount,
+        receivedAmount,
+        paymentMode: asString(body.paymentMode, 'NEFT / RTGS', 80) || 'NEFT / RTGS',
+        referenceNo: asString(body.referenceNo, '', 120),
+        bankAccount: asString(body.bankAccount, '', 160),
+        utilizationDeadline: asString(body.utilizationDeadline, '', 40),
+        status,
+        remarks: asString(body.remarks, '', 2000),
+      };
+    }
+
+    case 'financeBudgets': {
+      const allocatedAmount = Math.max(0, Number(asNumber(body.allocatedAmount).toFixed(2)));
+      const revisedRaw = asOptionalNumber(body.revisedAmount);
+      const revisedAmount =
+        revisedRaw !== null ? Math.max(0, Number(revisedRaw.toFixed(2))) : allocatedAmount;
+      const rawStatus = asString(body.status, 'Approved', 40);
+      const status =
+        rawStatus === 'Draft' || rawStatus === 'Revised' || rawStatus === 'Frozen'
+          ? rawStatus
+          : 'Approved';
+      return {
+        village: asString(body.village, '', 120),
+        financialYear: asString(body.financialYear, '', 40),
+        budgetCode: asString(body.budgetCode, '', 80),
+        budgetHead: asString(body.budgetHead, '', 200),
+        subHead: asString(body.subHead, '', 200),
+        linkedGrantId: asString(body.linkedGrantId, '', 128),
+        linkedGrantTitle: asString(body.linkedGrantTitle, '', 240),
+        allocatedAmount,
+        revisedAmount,
+        q1Allocation: Math.max(0, Number(asNumber(body.q1Allocation).toFixed(2))),
+        q2Allocation: Math.max(0, Number(asNumber(body.q2Allocation).toFixed(2))),
+        q3Allocation: Math.max(0, Number(asNumber(body.q3Allocation).toFixed(2))),
+        q4Allocation: Math.max(0, Number(asNumber(body.q4Allocation).toFixed(2))),
+        status,
+        remarks: asString(body.remarks, '', 2000),
+      };
+    }
+
+    case 'financeExpenses': {
+      const grossAmount = Math.max(0, Number(asNumber(body.grossAmount).toFixed(2)));
+      const tdsDeduction = Math.max(0, Number(asNumber(body.tdsDeduction).toFixed(2)));
+      const computedNet = Math.max(0, Number((grossAmount - tdsDeduction).toFixed(2)));
+      const netRaw = asOptionalNumber(body.netAmount);
+      const netAmount =
+        netRaw !== null && netRaw >= 0 ? Number(netRaw.toFixed(2)) : computedNet;
+      const rawStatus = asString(body.approvalStatus, 'Pending', 40);
+      const approvalStatus =
+        rawStatus === 'Approved' || rawStatus === 'Paid' || rawStatus === 'Rejected'
+          ? rawStatus
+          : 'Pending';
+      return {
+        village: asString(body.village, '', 120),
+        financialYear: asString(body.financialYear, '', 40),
+        expenseDate: asString(body.expenseDate, '', 40),
+        voucherNo: asString(body.voucherNo, '', 80),
+        linkedBudgetId: asString(body.linkedBudgetId, '', 128),
+        budgetHead: asString(body.budgetHead, '', 200),
+        subHead: asString(body.subHead, '', 200),
+        linkedGrantId: asString(body.linkedGrantId, '', 128),
+        linkedGrantTitle: asString(body.linkedGrantTitle, '', 240),
+        activityTheme: asString(body.activityTheme, '', 160),
+        vendorPayeeName: asString(body.vendorPayeeName, '', 200),
+        paymentMode: asString(body.paymentMode, 'NEFT / RTGS', 80) || 'NEFT / RTGS',
+        referenceNo: asString(body.referenceNo, '', 120),
+        grossAmount,
+        tdsDeduction,
+        netAmount,
+        billInvoiceNo: asString(body.billInvoiceNo, '', 120),
+        approvalStatus,
+        description: asString(body.description, '', 2000),
+        remarks: asString(body.remarks, '', 2000),
+      };
+    }
   }
 }
 
@@ -894,6 +1005,17 @@ async function withLandRecordsSchemaRecovery<T>(
       throw new HttpStatusError(
         503,
         'Trainings & Meetings database table needs schema update. Please retry after schema update.',
+        { cause: err }
+      );
+    }
+    if (isFinanceModule(module) && (code === '42P01' || code === '42703')) {
+      const healed = await ensureFinanceSchemaOnDemand();
+      if (healed) {
+        return await operation();
+      }
+      throw new HttpStatusError(
+        503,
+        'Finance Management database tables are not initialized yet. Please retry after schema update.',
         { cause: err }
       );
     }
@@ -978,6 +1100,9 @@ export async function listAllModulesForActorSql(
     rainfallLogs: [],
     dugwellLogs: [],
     cropCuttingLogs: [],
+    financeGrants: [],
+    financeBudgets: [],
+    financeExpenses: [],
   };
   const errors: Partial<Record<ModuleKey, string>> = {};
 
@@ -1047,8 +1172,9 @@ export async function createModuleRecordSql(
     );
   }
 
+  const financeMod = isFinanceModule(module);
   const village = asString(body.village ?? body.villageName, '', 120);
-  if (!village) {
+  if (!financeMod && !village) {
     throw new HttpStatusError(400, 'A valid village must be selected.');
   }
 
@@ -1068,7 +1194,7 @@ export async function createModuleRecordSql(
     );
   }
 
-  if (!villageAllowedForActor(actor, village)) {
+  if (!financeMod && !villageAllowedForActor(actor, village)) {
     throw new HttpStatusError(
       403,
       actor.role === 'field_worker'
@@ -1300,7 +1426,9 @@ export async function updateModuleRecordSql(
     );
   }
 
+  const financeMod = isFinanceModule(module);
   if (
+    !financeMod &&
     !canModifyRecord(
       actor.role,
       actor.uid,
@@ -1325,7 +1453,7 @@ export async function updateModuleRecordSql(
     String(existing.village || ''),
     120
   );
-  if (!targetVillage || !villageAllowedForActor(actor, targetVillage)) {
+  if (!financeMod && (!targetVillage || !villageAllowedForActor(actor, targetVillage))) {
     throw new HttpStatusError(
       403,
       actor.role === 'field_worker'
@@ -1430,7 +1558,7 @@ export async function deleteModuleRecordSql(
   if (!projectAllowedForActor(actor, existingProjectId)) {
     throw new HttpStatusError(403, 'Access denied. This record belongs to another project.');
   }
-  if (!villageAllowedForActor(actor, String(existing.village || ''))) {
+  if (!isFinanceModule(module) && !villageAllowedForActor(actor, String(existing.village || ''))) {
     throw new HttpStatusError(
       403,
       'Access denied. You cannot delete records outside your assigned villages.'

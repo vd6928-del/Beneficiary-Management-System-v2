@@ -68,6 +68,9 @@ export const DEFAULT_FORM_CATEGORY_MAP: Record<string, FormCategoryId> = {
   convergence: 'convergence_govt_schemes',
   nutrition: 'healthcare_nutrition',
   trainings: 'trainings_capacity_building',
+  financeGrants: 'finance_grants_management',
+  financeBudgets: 'finance_grants_management',
+  financeExpenses: 'finance_grants_management',
 };
 
 const STORAGE_KEY = 'cra_portal_form_category_assignments_v1';

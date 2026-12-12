@@ -48,6 +48,9 @@ export const ASSIGNABLE_FORMS: readonly AssignableFormOption[] = [
   { key: 'rainfall', label: 'Form 11: Daily Rainfall Log', shortLabel: 'Form 11: Rainfall', categoryId: 'watershed_development' },
   { key: 'dugwell', label: 'Form 12: Dugwell Water Level', shortLabel: 'Form 12: Dugwell', categoryId: 'watershed_development' },
   { key: 'cropCutting', label: 'Form 13: Crop Cutting Data', shortLabel: 'Form 13: Crop Cutting', categoryId: 'sustainable_agriculture' },
+  { key: 'financeGrants', label: 'Finance: Grants & Fund Receipts', shortLabel: 'Grants & Receipts', categoryId: 'finance_grants_management' },
+  { key: 'financeBudgets', label: 'Finance: Budget Master', shortLabel: 'Budget Master', categoryId: 'finance_grants_management' },
+  { key: 'financeExpenses', label: 'Finance: Expense Entry', shortLabel: 'Expense Entry', categoryId: 'finance_grants_management' },
   { key: 'tempForms', label: 'Temporary Data Collection Forms', shortLabel: 'Temporary Forms', categoryId: null },
 ] as const;
 
@@ -65,6 +68,9 @@ export const MODULE_TO_FORM_KEY: Record<string, string> = {
   rainfallLogs: 'rainfall',
   dugwellLogs: 'dugwell',
   cropCuttingLogs: 'cropCutting',
+  financeGrants: 'financeGrants',
+  financeBudgets: 'financeBudgets',
+  financeExpenses: 'financeExpenses',
 };
 
 export interface TeamWorkAssignmentRow {

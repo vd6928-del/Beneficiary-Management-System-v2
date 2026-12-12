@@ -972,6 +972,95 @@ export const landRecords = pgTable(
   ]
 );
 
+// Finance Management: Grants & Fund Receipts
+export const financeGrants = pgTable(
+  'finance_grants',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    financialYear: text('financial_year').notNull().default(''),
+    receiptDate: text('receipt_date').notNull().default(''),
+    grantCode: text('grant_code').notNull().default(''),
+    donorName: text('donor_name').notNull().default(''),
+    grantTitle: text('grant_title').notNull().default(''),
+    trancheNo: text('tranche_no').notNull().default(''),
+    sanctionedAmount: doublePrecision('sanctioned_amount').notNull().default(0),
+    receivedAmount: doublePrecision('received_amount').notNull().default(0),
+    paymentMode: text('payment_mode').notNull().default('NEFT / RTGS'),
+    referenceNo: text('reference_no').notNull().default(''),
+    bankAccount: text('bank_account').notNull().default(''),
+    utilizationDeadline: text('utilization_deadline').notNull().default(''),
+    status: text('status').notNull().default('Sanctioned'),
+    remarks: text('remarks').notNull().default(''),
+  },
+  (table) => [
+    index('idx_finance_grants_owner_uid').on(table.ownerUid),
+    index('idx_finance_grants_project_id').on(table.projectId),
+  ]
+);
+
+// Finance Management: Budget Master
+export const financeBudgets = pgTable(
+  'finance_budgets',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    financialYear: text('financial_year').notNull().default(''),
+    budgetCode: text('budget_code').notNull().default(''),
+    budgetHead: text('budget_head').notNull().default(''),
+    subHead: text('sub_head').notNull().default(''),
+    linkedGrantId: text('linked_grant_id').notNull().default(''),
+    linkedGrantTitle: text('linked_grant_title').notNull().default(''),
+    allocatedAmount: doublePrecision('allocated_amount').notNull().default(0),
+    revisedAmount: doublePrecision('revised_amount').notNull().default(0),
+    q1Allocation: doublePrecision('q1_allocation').notNull().default(0),
+    q2Allocation: doublePrecision('q2_allocation').notNull().default(0),
+    q3Allocation: doublePrecision('q3_allocation').notNull().default(0),
+    q4Allocation: doublePrecision('q4_allocation').notNull().default(0),
+    status: text('status').notNull().default('Approved'),
+    remarks: text('remarks').notNull().default(''),
+  },
+  (table) => [
+    index('idx_finance_budgets_owner_uid').on(table.ownerUid),
+    index('idx_finance_budgets_project_id').on(table.projectId),
+  ]
+);
+
+// Finance Management: Expense Entry
+export const financeExpenses = pgTable(
+  'finance_expenses',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    financialYear: text('financial_year').notNull().default(''),
+    expenseDate: text('expense_date').notNull().default(''),
+    voucherNo: text('voucher_no').notNull().default(''),
+    linkedBudgetId: text('linked_budget_id').notNull().default(''),
+    budgetHead: text('budget_head').notNull().default(''),
+    subHead: text('sub_head').notNull().default(''),
+    linkedGrantId: text('linked_grant_id').notNull().default(''),
+    linkedGrantTitle: text('linked_grant_title').notNull().default(''),
+    activityTheme: text('activity_theme').notNull().default(''),
+    vendorPayeeName: text('vendor_payee_name').notNull().default(''),
+    paymentMode: text('payment_mode').notNull().default('NEFT / RTGS'),
+    referenceNo: text('reference_no').notNull().default(''),
+    grossAmount: doublePrecision('gross_amount').notNull().default(0),
+    tdsDeduction: doublePrecision('tds_deduction').notNull().default(0),
+    netAmount: doublePrecision('net_amount').notNull().default(0),
+    billInvoiceNo: text('bill_invoice_no').notNull().default(''),
+    approvalStatus: text('approval_status').notNull().default('Pending'),
+    description: text('description').notNull().default(''),
+    remarks: text('remarks').notNull().default(''),
+  },
+  (table) => [
+    index('idx_finance_expenses_owner_uid').on(table.ownerUid),
+    index('idx_finance_expenses_project_id').on(table.projectId),
+  ]
+);
+
 export type SqlUserRow = typeof users.$inferSelect;
 export type SqlRoleInvitationRow = typeof roleInvitations.$inferSelect;
 export type SqlOrganizationRow = typeof organizations.$inferSelect;

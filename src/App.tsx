@@ -18,6 +18,9 @@ import {
   Form12DugwellRecord,
   Form13CropCuttingRecord,
   LandRecord,
+  FinanceGrantRecord,
+  FinanceBudgetRecord,
+  FinanceExpenseRecord,
   type CustomForm,
   type ModuleKey,
   type ProjectLocation,
@@ -100,6 +103,7 @@ import RainfallLogForm from './components/RainfallLogForm';
 import DugwellMonitoringForm from './components/DugwellMonitoringForm';
 import CropCuttingForm from './components/CropCuttingForm';
 import LandRecordsForm from './components/LandRecordsForm';
+import FinanceManagementModule from './components/FinanceManagementModule';
 import LoginScreen from './components/LoginScreen';
 import SecurityAccessPanel from './components/SecurityAccessPanel';
 import ProjectManagement from './components/ProjectManagement';
@@ -149,6 +153,10 @@ import {
   ArrowLeftRight,
   UserPlus,
   Layers,
+  Wallet,
+  Landmark,
+  PieChart,
+  Receipt,
 } from 'lucide-react';
 
 type ActiveTab =
@@ -170,6 +178,9 @@ type ActiveTab =
   | 'rainfall'
   | 'dugwell'
   | 'cropCutting'
+  | 'financeGrants'
+  | 'financeBudgets'
+  | 'financeExpenses'
   | 'security'
   | 'userDirectory';
 
@@ -284,6 +295,9 @@ export default function App() {
   const [rainfallLogs, setRainfallLogs] = useState<Form11RainfallRecord[]>([]);
   const [dugwellLogs, setDugwellLogs] = useState<Form12DugwellRecord[]>([]);
   const [cropCuttingLogs, setCropCuttingLogs] = useState<Form13CropCuttingRecord[]>([]);
+  const [financeGrants, setFinanceGrants] = useState<FinanceGrantRecord[]>([]);
+  const [financeBudgets, setFinanceBudgets] = useState<FinanceBudgetRecord[]>([]);
+  const [financeExpenses, setFinanceExpenses] = useState<FinanceExpenseRecord[]>([]);
 
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -299,7 +313,7 @@ export default function App() {
   const [ownAdminStateName, setOwnAdminStateName] = useState('');
 
   // Sidebar Navigation Right-Side Flyout State
-  type SidebarFlyoutKey = 'baseline' | 'core' | 'predefined' | 'temporary';
+  type SidebarFlyoutKey = 'baseline' | 'core' | 'predefined' | 'finance' | 'temporary';
   const [activeSidebarFlyout, setActiveSidebarFlyout] = useState<SidebarFlyoutKey | null>(null);
   const [sidebarFlyoutPos, setSidebarFlyoutPos] = useState<{ top: number; left: number }>({
     top: 80,
@@ -312,6 +326,7 @@ export default function App() {
     baseline: null,
     core: null,
     predefined: null,
+    finance: null,
     temporary: null,
   });
   const [sidebarTempForms, setSidebarTempForms] = useState<CustomForm[]>([]);
@@ -489,6 +504,9 @@ export default function App() {
     setRainfallLogs(Array.isArray(data?.rainfallLogs) ? data.rainfallLogs : []);
     setDugwellLogs(Array.isArray(data?.dugwellLogs) ? data.dugwellLogs : []);
     setCropCuttingLogs(Array.isArray(data?.cropCuttingLogs) ? data.cropCuttingLogs : []);
+    setFinanceGrants(Array.isArray(data?.financeGrants) ? data.financeGrants : []);
+    setFinanceBudgets(Array.isArray(data?.financeBudgets) ? data.financeBudgets : []);
+    setFinanceExpenses(Array.isArray(data?.financeExpenses) ? data.financeExpenses : []);
   }, []);
 
   const loadBeneficiariesFromBackend = useCallback(async () => {
@@ -670,6 +688,15 @@ export default function App() {
           break;
         case 'cropCuttingLogs':
           setCropCuttingLogs(records);
+          break;
+        case 'financeGrants':
+          setFinanceGrants(records);
+          break;
+        case 'financeBudgets':
+          setFinanceBudgets(records);
+          break;
+        case 'financeExpenses':
+          setFinanceExpenses(records);
           break;
       }
     };
@@ -872,6 +899,18 @@ export default function App() {
     () => landRecords.filter(recordMatchesWorkspace),
     [landRecords, recordMatchesWorkspace]
   );
+  const orgScopedFinanceGrants = useMemo(
+    () => financeGrants.filter(recordMatchesWorkspace),
+    [financeGrants, recordMatchesWorkspace]
+  );
+  const orgScopedFinanceBudgets = useMemo(
+    () => financeBudgets.filter(recordMatchesWorkspace),
+    [financeBudgets, recordMatchesWorkspace]
+  );
+  const orgScopedFinanceExpenses = useMemo(
+    () => financeExpenses.filter(recordMatchesWorkspace),
+    [financeExpenses, recordMatchesWorkspace]
+  );
 
   // Shared Domain Analytics & Cascading Filter Options (Organization -> State -> District -> Project -> Village)
   const domainData = useMemo(
@@ -950,6 +989,9 @@ export default function App() {
         'rainfall',
         'dugwell',
         'cropCutting',
+        'financeGrants',
+        'financeBudgets',
+        'financeExpenses',
       ];
       if (formGatedTabs.includes(tabId as ActiveTab) && !canAccessForm(profile, tabId)) {
         showNotice(
@@ -1107,6 +1149,9 @@ export default function App() {
       'rainfall',
       'dugwell',
       'cropCutting',
+      'financeGrants',
+      'financeBudgets',
+      'financeExpenses',
     ];
     if (profile && formGatedTabs.includes(activeTab) && !canAccessForm(profile, activeTab)) {
       setActiveTab('dashboard');
@@ -1563,6 +1608,9 @@ export default function App() {
         rainfallLogs,
         dugwellLogs,
         cropCuttingLogs,
+        financeGrants,
+        financeBudgets,
+        financeExpenses,
       });
       const remaining = detectUnsyncedLocalStorageEntries();
       setLocalScan(remaining.totalRecords > 0 ? remaining : null);
@@ -1617,6 +1665,9 @@ export default function App() {
           rainfallLogs: orgScopedRainfallLogs,
           dugwellLogs: orgScopedDugwellLogs,
           cropCuttingLogs: orgScopedCropCuttingLogs,
+          financeGrants: orgScopedFinanceGrants,
+          financeBudgets: orgScopedFinanceBudgets,
+          financeExpenses: orgScopedFinanceExpenses,
         },
         profile
       );
@@ -1880,6 +1931,9 @@ export default function App() {
     'rainfall',
     'dugwell',
     'cropCutting',
+    'financeGrants',
+    'financeBudgets',
+    'financeExpenses',
     'tempForms',
   ];
   const isCurrentFormViewOnly =
@@ -1890,6 +1944,13 @@ export default function App() {
   const canOpenLandRecords = canAccessForm(profile, 'landRecords');
   const canOpenLocationDirectory = canAccessForm(profile, 'locationDirectory');
   const canOpenTempForms = canAccessForm(profile, 'tempForms');
+  const canOpenFinanceGrants = canAccessForm(profile, 'financeGrants');
+  const canOpenFinanceBudgets = canAccessForm(profile, 'financeBudgets');
+  const canOpenFinanceExpenses = canAccessForm(profile, 'financeExpenses');
+  const financeModuleCount =
+    (canOpenFinanceGrants ? 1 : 0) +
+    (canOpenFinanceBudgets ? 1 : 0) +
+    (canOpenFinanceExpenses ? 1 : 0);
   const visiblePredefinedTabs = tabs
     .slice(2)
     .map((tab) => ({ tab, formNumber: tab.formNumber ?? 0 }))
@@ -2335,6 +2396,60 @@ export default function App() {
               </div>
             </div>
           )}
+
+          {/* CATEGORY 5: Finance Management (Sub-categories open on right side) */}
+          {financeModuleCount > 0 && (
+            <div className="px-3">
+              <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
+                <button
+                  ref={(el) => {
+                    sidebarCategoryTriggerRefs.current.finance = el;
+                  }}
+                  type="button"
+                  onClick={() =>
+                    setActiveSidebarFlyout((prev) => (prev === 'finance' ? null : 'finance'))
+                  }
+                  aria-expanded={activeSidebarFlyout === 'finance'}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                    activeSidebarFlyout === 'finance'
+                      ? 'bg-blue-600 text-white'
+                      : activeTab === 'financeGrants' ||
+                          activeTab === 'financeBudgets' ||
+                          activeTab === 'financeExpenses'
+                        ? 'bg-blue-600/15 text-slate-950'
+                        : 'text-slate-900 hover:bg-white/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Wallet
+                      className={`w-4 h-4 shrink-0 ${
+                        activeSidebarFlyout === 'finance' ? 'text-white' : 'text-blue-800'
+                      }`}
+                    />
+                    <span className="text-xs font-bold truncate">Finance Management</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                        activeSidebarFlyout === 'finance'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-blue-900/10 text-slate-800'
+                      }`}
+                    >
+                      {financeModuleCount}
+                    </span>
+                    <ChevronRight
+                      className={`w-3.5 h-3.5 transition-transform ${
+                        activeSidebarFlyout === 'finance'
+                          ? 'text-white translate-x-0.5'
+                          : 'text-slate-600'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
         </nav>
 
         {/* Sidebar Footer */}
@@ -2362,6 +2477,7 @@ export default function App() {
                 {activeSidebarFlyout === 'baseline' && 'Baseline & Household Data'}
                 {activeSidebarFlyout === 'core' && 'Core Systems'}
                 {activeSidebarFlyout === 'predefined' && 'Pre-defined Forms'}
+                {activeSidebarFlyout === 'finance' && 'Finance Management'}
                 {activeSidebarFlyout === 'temporary' && 'Temporary Forms'}
               </div>
               <div className="text-[11px] text-slate-700">
@@ -2370,6 +2486,8 @@ export default function App() {
                 {activeSidebarFlyout === 'core' && `${coreSystemCount} modules available`}
                 {activeSidebarFlyout === 'predefined' &&
                   `${visiblePredefinedTabs.length} forms available`}
+                {activeSidebarFlyout === 'finance' &&
+                  `${financeModuleCount} finance modules available`}
                 {activeSidebarFlyout === 'temporary' &&
                   `${activeScopedTempForms.length} active ${
                     activeScopedTempForms.length === 1 ? 'form' : 'forms'
@@ -2561,6 +2679,90 @@ export default function App() {
                 );
               })}
 
+            {activeSidebarFlyout === 'finance' && (
+              <>
+                {canOpenFinanceGrants && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('financeGrants')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'financeGrants'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Landmark className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">
+                        Grants &amp; Fund Receipts
+                      </span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'financeGrants'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {orgScopedFinanceGrants.length}
+                    </span>
+                  </button>
+                )}
+
+                {canOpenFinanceBudgets && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('financeBudgets')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'financeBudgets'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <PieChart className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">Budget Master</span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'financeBudgets'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {orgScopedFinanceBudgets.length}
+                    </span>
+                  </button>
+                )}
+
+                {canOpenFinanceExpenses && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('financeExpenses')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'financeExpenses'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Receipt className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">Expense Entry</span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'financeExpenses'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {orgScopedFinanceExpenses.length}
+                    </span>
+                  </button>
+                )}
+              </>
+            )}
+
             {activeSidebarFlyout === 'temporary' && (
               <>
                 <button
@@ -2711,7 +2913,13 @@ export default function App() {
                               ? 'SEC-RBAC'
                               : activeTab === 'userDirectory'
                                 ? 'USR-DIR'
-                                : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
+                                : activeTab === 'financeGrants'
+                                  ? 'FIN-GRT'
+                                  : activeTab === 'financeBudgets'
+                                    ? 'FIN-BDG'
+                                    : activeTab === 'financeExpenses'
+                                      ? 'FIN-EXP'
+                                      : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
             </span>
             <h2 className="text-base font-bold text-slate-900 truncate">
               {activeTab === 'dashboard' && 'System Dashboard & All Forms Summary'}
@@ -2745,6 +2953,9 @@ export default function App() {
                 'Form 12: Dugwell Groundwater Level Monitoring & Measurement Form'}
               {activeTab === 'cropCutting' &&
                 'Form 13: Crop Cutting Data (Demo vs Control Plot)'}
+              {activeTab === 'financeGrants' && 'Finance Management — Grants & Fund Receipts'}
+              {activeTab === 'financeBudgets' && 'Finance Management — Budget Master'}
+              {activeTab === 'financeExpenses' && 'Finance Management — Expense Entry'}
             </h2>
             {activeOrganization && (
               <span
@@ -2972,6 +3183,9 @@ export default function App() {
                 rainfall: 'rainfallLogs',
                 dugwell: 'dugwellLogs',
                 cropCutting: 'cropCuttingLogs',
+                financeGrants: 'financeGrants',
+                financeBudgets: 'financeBudgets',
+                financeExpenses: 'financeExpenses',
               };
               const activeModule = tabToModule[activeTab];
               const scopedError =
@@ -3351,6 +3565,66 @@ export default function App() {
                 onOpenLocationDirectory={() => {
                   setActiveTab('locationDirectory');
                 }}
+              />
+            )}
+
+            {(activeTab === 'financeGrants' ||
+              activeTab === 'financeBudgets' ||
+              activeTab === 'financeExpenses') && (
+              <FinanceManagementModule
+                mode={
+                  activeTab === 'financeGrants'
+                    ? 'grants'
+                    : activeTab === 'financeBudgets'
+                      ? 'budgets'
+                      : 'expenses'
+                }
+                grants={orgScopedFinanceGrants}
+                budgets={orgScopedFinanceBudgets}
+                expenses={orgScopedFinanceExpenses}
+                onAddGrant={async (g) => {
+                  await handleCreateRecord('financeGrants', g, setFinanceGrants, {
+                    throwOnError: true,
+                  });
+                }}
+                onUpdateGrant={async (updated) => {
+                  await handleUpdateRecord('financeGrants', updated, setFinanceGrants, {
+                    throwOnError: true,
+                  });
+                }}
+                onDeleteGrant={(id) =>
+                  handleDeleteRecord('financeGrants', id, setFinanceGrants)
+                }
+                onAddBudget={async (b) => {
+                  await handleCreateRecord('financeBudgets', b, setFinanceBudgets, {
+                    throwOnError: true,
+                  });
+                }}
+                onUpdateBudget={async (updated) => {
+                  await handleUpdateRecord('financeBudgets', updated, setFinanceBudgets, {
+                    throwOnError: true,
+                  });
+                }}
+                onDeleteBudget={(id) =>
+                  handleDeleteRecord('financeBudgets', id, setFinanceBudgets)
+                }
+                onAddExpense={async (e) => {
+                  await handleCreateRecord('financeExpenses', e, setFinanceExpenses, {
+                    throwOnError: true,
+                  });
+                }}
+                onUpdateExpense={async (updated) => {
+                  await handleUpdateRecord('financeExpenses', updated, setFinanceExpenses, {
+                    throwOnError: true,
+                  });
+                }}
+                onDeleteExpense={(id) =>
+                  handleDeleteRecord('financeExpenses', id, setFinanceExpenses)
+                }
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
               />
             )}
             </div>
