@@ -52,7 +52,8 @@ export type ModuleKey =
   | 'cropCuttingLogs'
   | 'financeGrants'
   | 'financeBudgets'
-  | 'financeExpenses';
+  | 'financeExpenses'
+  | 'financeMasters';
 
 export type AccountMode = 'own_admin' | 'assigned_role';
 
@@ -1041,5 +1042,25 @@ export interface FinanceExpenseRecord extends RecordAuditGeoMetadata {
   billInvoiceNo: string;
   approvalStatus: FinanceExpenseApprovalStatus;
   description: string;
+  remarks: string;
+}
+
+export type FinanceMasterItemType = 'budget_head' | 'sub_head' | 'activity';
+
+export type FinanceMasterStatus = 'Active' | 'Inactive';
+
+export interface FinanceMasterRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  itemType: FinanceMasterItemType;
+  code: string;
+  name: string;
+  categoryType: string;
+  parentHeadId: string;
+  parentHeadName: string;
+  parentSubHeadId: string;
+  parentSubHeadName: string;
+  unitOfMeasure: string;
+  status: FinanceMasterStatus;
   remarks: string;
 }

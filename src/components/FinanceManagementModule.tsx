@@ -11,6 +11,7 @@ import {
   FinanceExpenseRecord,
   FinanceGrantRecord,
   FinanceGrantStatus,
+  FinanceMasterRecord,
 } from '../types';
 import { generateId } from '../utils';
 import { useAuth } from '../contexts/AuthContext';
@@ -51,6 +52,7 @@ interface FinanceManagementModuleProps {
   grants: FinanceGrantRecord[];
   budgets: FinanceBudgetRecord[];
   expenses: FinanceExpenseRecord[];
+  masters?: FinanceMasterRecord[];
   onAddGrant: (record: FinanceGrantRecord) => void | Promise<void>;
   onUpdateGrant: (record: FinanceGrantRecord) => void | Promise<void>;
   onDeleteGrant: (id: string) => void | Promise<void>;
@@ -195,6 +197,7 @@ export default function FinanceManagementModule({
   grants,
   budgets,
   expenses,
+  masters = [],
   onAddGrant,
   onUpdateGrant,
   onDeleteGrant,
@@ -325,6 +328,101 @@ export default function FinanceManagementModule({
       setGeo((prev) => resolveGeoSelection(prev));
     }
   }, [activeOrganization?.id, activeProject?.id, editingId, resolveGeoSelection]);
+
+  // =========================================================================
+  // LINKED MASTER OPTIONS (BUDGET HEAD -> SUB-HEAD -> ACTIVITY)
+  // =========================================================================
+  const masterBudgetHeads = useMemo(
+    () => masters.filter((m) => m.itemType === 'budget_head' && m.status !== 'Inactive'),
+    [masters]
+  );
+  const masterSubHeads = useMemo(
+    () => masters.filter((m) => m.itemType === 'sub_head' && m.status !== 'Inactive'),
+    [masters]
+  );
+  const masterActivities = useMemo(
+    () => masters.filter((m) => m.itemType === 'activity' && m.status !== 'Inactive'),
+    [masters]
+  );
+
+  const mergedBudgetHeadOptions = useMemo(() => {
+    const names = masterBudgetHeads.map((h) => h.name).filter(Boolean);
+    return Array.from(new Set([...names, ...DEFAULT_BUDGET_HEADS]));
+  }, [masterBudgetHeads]);
+
+  const linkedSubHeadsForBudgetForm = useMemo(() => {
+    const targetHead = budgetForm.budgetHead.trim().toLowerCase();
+    if (!targetHead) return [];
+    const matchedHeadIds = new Set(
+      masterBudgetHeads
+        .filter((h) => h.name.trim().toLowerCase() === targetHead)
+        .map((h) => h.id)
+    );
+    return masterSubHeads
+      .filter(
+        (s) =>
+          matchedHeadIds.has(s.parentHeadId) ||
+          s.parentHeadName.trim().toLowerCase() === targetHead
+      )
+      .map((s) => s.name)
+      .filter(Boolean);
+  }, [budgetForm.budgetHead, masterBudgetHeads, masterSubHeads]);
+
+  const linkedSubHeadsForExpenseForm = useMemo(() => {
+    const targetHead = expenseForm.budgetHead.trim().toLowerCase();
+    if (!targetHead) return [];
+    const matchedHeadIds = new Set(
+      masterBudgetHeads
+        .filter((h) => h.name.trim().toLowerCase() === targetHead)
+        .map((h) => h.id)
+    );
+    return masterSubHeads
+      .filter(
+        (s) =>
+          matchedHeadIds.has(s.parentHeadId) ||
+          s.parentHeadName.trim().toLowerCase() === targetHead
+      )
+      .map((s) => s.name)
+      .filter(Boolean);
+  }, [expenseForm.budgetHead, masterBudgetHeads, masterSubHeads]);
+
+  const linkedActivitiesForExpenseForm = useMemo(() => {
+    const targetHead = expenseForm.budgetHead.trim().toLowerCase();
+    const targetSub = expenseForm.subHead.trim().toLowerCase();
+    const matchedHeadIds = new Set(
+      masterBudgetHeads
+        .filter((h) => h.name.trim().toLowerCase() === targetHead)
+        .map((h) => h.id)
+    );
+    const matchedSubIds = new Set(
+      masterSubHeads
+        .filter((s) => s.name.trim().toLowerCase() === targetSub)
+        .map((s) => s.id)
+    );
+    const filtered = masterActivities.filter((a) => {
+      if (targetSub) {
+        return (
+          matchedSubIds.has(a.parentSubHeadId) ||
+          a.parentSubHeadName.trim().toLowerCase() === targetSub
+        );
+      }
+      if (targetHead) {
+        return (
+          matchedHeadIds.has(a.parentHeadId) ||
+          a.parentHeadName.trim().toLowerCase() === targetHead
+        );
+      }
+      return true;
+    });
+    const names = filtered.map((a) => a.name).filter(Boolean);
+    return Array.from(new Set([...names, ...DEFAULT_ACTIVITY_THEMES]));
+  }, [
+    expenseForm.budgetHead,
+    expenseForm.subHead,
+    masterBudgetHeads,
+    masterSubHeads,
+    masterActivities,
+  ]);
 
   // =========================================================================
   // CROSS-MODULE UTILIZATION CALCULATIONS
@@ -1640,8 +1738,14 @@ export default function FinanceManagementModule({
                       label="Budget Head"
                       required
                       value={budgetForm.budgetHead}
-                      onChange={(val) => setBudgetForm((p) => ({ ...p, budgetHead: val }))}
-                      defaultOptions={DEFAULT_BUDGET_HEADS}
+                      onChange={(val) =>
+                        setBudgetForm((p) => ({
+                          ...p,
+                          budgetHead: val,
+                          subHead: val !== p.budgetHead ? '' : p.subHead,
+                        }))
+                      }
+                      defaultOptions={mergedBudgetHeadOptions}
                     />
                   </div>
 
@@ -1649,13 +1753,36 @@ export default function FinanceManagementModule({
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Sub-Head / Line Item
                     </label>
-                    <input
-                      type="text"
-                      value={budgetForm.subHead}
-                      onChange={(e) => setBudgetForm((p) => ({ ...p, subHead: e.target.value }))}
-                      placeholder="e.g. Farmer Field School / Seeds"
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
+                    {linkedSubHeadsForBudgetForm.length > 0 ? (
+                      <select
+                        value={budgetForm.subHead}
+                        onChange={(e) =>
+                          setBudgetForm((p) => ({ ...p, subHead: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="">-- Select Linked Sub-Head --</option>
+                        {linkedSubHeadsForBudgetForm.map((sh) => (
+                          <option key={sh} value={sh}>
+                            {sh}
+                          </option>
+                        ))}
+                        {budgetForm.subHead &&
+                          !linkedSubHeadsForBudgetForm.includes(budgetForm.subHead) && (
+                            <option value={budgetForm.subHead}>{budgetForm.subHead}</option>
+                          )}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        value={budgetForm.subHead}
+                        onChange={(e) =>
+                          setBudgetForm((p) => ({ ...p, subHead: e.target.value }))
+                        }
+                        placeholder="e.g. Farmer Field School / Seeds"
+                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    )}
                   </div>
 
                   <div className="lg:col-span-2">
@@ -1997,8 +2124,14 @@ export default function FinanceManagementModule({
                       label="Budget Head"
                       required
                       value={expenseForm.budgetHead}
-                      onChange={(val) => setExpenseForm((p) => ({ ...p, budgetHead: val }))}
-                      defaultOptions={DEFAULT_BUDGET_HEADS}
+                      onChange={(val) =>
+                        setExpenseForm((p) => ({
+                          ...p,
+                          budgetHead: val,
+                          subHead: val !== p.budgetHead ? '' : p.subHead,
+                        }))
+                      }
+                      defaultOptions={mergedBudgetHeadOptions}
                     />
                   </div>
 
@@ -2006,13 +2139,36 @@ export default function FinanceManagementModule({
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Sub-Head
                     </label>
-                    <input
-                      type="text"
-                      value={expenseForm.subHead}
-                      onChange={(e) => setExpenseForm((p) => ({ ...p, subHead: e.target.value }))}
-                      placeholder="Line item sub-head"
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
+                    {linkedSubHeadsForExpenseForm.length > 0 ? (
+                      <select
+                        value={expenseForm.subHead}
+                        onChange={(e) =>
+                          setExpenseForm((p) => ({ ...p, subHead: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="">-- Select Linked Sub-Head --</option>
+                        {linkedSubHeadsForExpenseForm.map((sh) => (
+                          <option key={sh} value={sh}>
+                            {sh}
+                          </option>
+                        ))}
+                        {expenseForm.subHead &&
+                          !linkedSubHeadsForExpenseForm.includes(expenseForm.subHead) && (
+                            <option value={expenseForm.subHead}>{expenseForm.subHead}</option>
+                          )}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        value={expenseForm.subHead}
+                        onChange={(e) =>
+                          setExpenseForm((p) => ({ ...p, subHead: e.target.value }))
+                        }
+                        placeholder="Line item sub-head"
+                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    )}
                   </div>
                 </div>
 
@@ -2089,7 +2245,7 @@ export default function FinanceManagementModule({
                       label="Activity / Thematic Area"
                       value={expenseForm.activityTheme}
                       onChange={(val) => setExpenseForm((p) => ({ ...p, activityTheme: val }))}
-                      defaultOptions={DEFAULT_ACTIVITY_THEMES}
+                      defaultOptions={linkedActivitiesForExpenseForm}
                     />
                   </div>
 

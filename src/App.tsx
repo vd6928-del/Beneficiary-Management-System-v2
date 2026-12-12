@@ -21,6 +21,7 @@ import {
   FinanceGrantRecord,
   FinanceBudgetRecord,
   FinanceExpenseRecord,
+  FinanceMasterRecord,
   type CustomForm,
   type ModuleKey,
   type ProjectLocation,
@@ -104,6 +105,7 @@ import DugwellMonitoringForm from './components/DugwellMonitoringForm';
 import CropCuttingForm from './components/CropCuttingForm';
 import LandRecordsForm from './components/LandRecordsForm';
 import FinanceManagementModule from './components/FinanceManagementModule';
+import FinanceHeadActivityMaster from './components/FinanceHeadActivityMaster';
 import LoginScreen from './components/LoginScreen';
 import SecurityAccessPanel from './components/SecurityAccessPanel';
 import ProjectManagement from './components/ProjectManagement';
@@ -157,6 +159,7 @@ import {
   Landmark,
   PieChart,
   Receipt,
+  FolderTree,
 } from 'lucide-react';
 
 type ActiveTab =
@@ -179,6 +182,7 @@ type ActiveTab =
   | 'dugwell'
   | 'cropCutting'
   | 'financeGrants'
+  | 'financeMasters'
   | 'financeBudgets'
   | 'financeExpenses'
   | 'security'
@@ -298,6 +302,7 @@ export default function App() {
   const [financeGrants, setFinanceGrants] = useState<FinanceGrantRecord[]>([]);
   const [financeBudgets, setFinanceBudgets] = useState<FinanceBudgetRecord[]>([]);
   const [financeExpenses, setFinanceExpenses] = useState<FinanceExpenseRecord[]>([]);
+  const [financeMasters, setFinanceMasters] = useState<FinanceMasterRecord[]>([]);
 
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -507,6 +512,7 @@ export default function App() {
     setFinanceGrants(Array.isArray(data?.financeGrants) ? data.financeGrants : []);
     setFinanceBudgets(Array.isArray(data?.financeBudgets) ? data.financeBudgets : []);
     setFinanceExpenses(Array.isArray(data?.financeExpenses) ? data.financeExpenses : []);
+    setFinanceMasters(Array.isArray(data?.financeMasters) ? data.financeMasters : []);
   }, []);
 
   const loadBeneficiariesFromBackend = useCallback(async () => {
@@ -697,6 +703,9 @@ export default function App() {
           break;
         case 'financeExpenses':
           setFinanceExpenses(records);
+          break;
+        case 'financeMasters':
+          setFinanceMasters(records);
           break;
       }
     };
@@ -911,6 +920,10 @@ export default function App() {
     () => financeExpenses.filter(recordMatchesWorkspace),
     [financeExpenses, recordMatchesWorkspace]
   );
+  const orgScopedFinanceMasters = useMemo(
+    () => financeMasters.filter(recordMatchesWorkspace),
+    [financeMasters, recordMatchesWorkspace]
+  );
 
   // Shared Domain Analytics & Cascading Filter Options (Organization -> State -> District -> Project -> Village)
   const domainData = useMemo(
@@ -990,6 +1003,7 @@ export default function App() {
         'dugwell',
         'cropCutting',
         'financeGrants',
+        'financeMasters',
         'financeBudgets',
         'financeExpenses',
       ];
@@ -1150,6 +1164,7 @@ export default function App() {
       'dugwell',
       'cropCutting',
       'financeGrants',
+      'financeMasters',
       'financeBudgets',
       'financeExpenses',
     ];
@@ -1611,6 +1626,7 @@ export default function App() {
         financeGrants,
         financeBudgets,
         financeExpenses,
+        financeMasters,
       });
       const remaining = detectUnsyncedLocalStorageEntries();
       setLocalScan(remaining.totalRecords > 0 ? remaining : null);
@@ -1668,6 +1684,7 @@ export default function App() {
           financeGrants: orgScopedFinanceGrants,
           financeBudgets: orgScopedFinanceBudgets,
           financeExpenses: orgScopedFinanceExpenses,
+          financeMasters: orgScopedFinanceMasters,
         },
         profile
       );
@@ -1932,6 +1949,7 @@ export default function App() {
     'dugwell',
     'cropCutting',
     'financeGrants',
+    'financeMasters',
     'financeBudgets',
     'financeExpenses',
     'tempForms',
@@ -1945,10 +1963,12 @@ export default function App() {
   const canOpenLocationDirectory = canAccessForm(profile, 'locationDirectory');
   const canOpenTempForms = canAccessForm(profile, 'tempForms');
   const canOpenFinanceGrants = canAccessForm(profile, 'financeGrants');
+  const canOpenFinanceMasters = canAccessForm(profile, 'financeMasters');
   const canOpenFinanceBudgets = canAccessForm(profile, 'financeBudgets');
   const canOpenFinanceExpenses = canAccessForm(profile, 'financeExpenses');
   const financeModuleCount =
     (canOpenFinanceGrants ? 1 : 0) +
+    (canOpenFinanceMasters ? 1 : 0) +
     (canOpenFinanceBudgets ? 1 : 0) +
     (canOpenFinanceExpenses ? 1 : 0);
   const visiblePredefinedTabs = tabs
@@ -2414,6 +2434,7 @@ export default function App() {
                     activeSidebarFlyout === 'finance'
                       ? 'bg-blue-600 text-white'
                       : activeTab === 'financeGrants' ||
+                          activeTab === 'financeMasters' ||
                           activeTab === 'financeBudgets' ||
                           activeTab === 'financeExpenses'
                         ? 'bg-blue-600/15 text-slate-950'
@@ -2709,6 +2730,34 @@ export default function App() {
                   </button>
                 )}
 
+                {canOpenFinanceMasters && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('financeMasters')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'financeMasters'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <FolderTree className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">
+                        Head, Sub-Head &amp; Activity Setup
+                      </span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'financeMasters'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {orgScopedFinanceMasters.length}
+                    </span>
+                  </button>
+                )}
+
                 {canOpenFinanceBudgets && (
                   <button
                     type="button"
@@ -2915,11 +2964,13 @@ export default function App() {
                                 ? 'USR-DIR'
                                 : activeTab === 'financeGrants'
                                   ? 'FIN-GRT'
-                                  : activeTab === 'financeBudgets'
-                                    ? 'FIN-BDG'
-                                    : activeTab === 'financeExpenses'
-                                      ? 'FIN-EXP'
-                                      : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
+                                  : activeTab === 'financeMasters'
+                                    ? 'FIN-MST'
+                                    : activeTab === 'financeBudgets'
+                                      ? 'FIN-BDG'
+                                      : activeTab === 'financeExpenses'
+                                        ? 'FIN-EXP'
+                                        : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
             </span>
             <h2 className="text-base font-bold text-slate-900 truncate">
               {activeTab === 'dashboard' && 'System Dashboard & All Forms Summary'}
@@ -2954,6 +3005,8 @@ export default function App() {
               {activeTab === 'cropCutting' &&
                 'Form 13: Crop Cutting Data (Demo vs Control Plot)'}
               {activeTab === 'financeGrants' && 'Finance Management — Grants & Fund Receipts'}
+              {activeTab === 'financeMasters' &&
+                'Finance Management — Budget Head, Sub-Head & Activity Master'}
               {activeTab === 'financeBudgets' && 'Finance Management — Budget Master'}
               {activeTab === 'financeExpenses' && 'Finance Management — Expense Entry'}
             </h2>
@@ -3184,6 +3237,7 @@ export default function App() {
                 dugwell: 'dugwellLogs',
                 cropCutting: 'cropCuttingLogs',
                 financeGrants: 'financeGrants',
+                financeMasters: 'financeMasters',
                 financeBudgets: 'financeBudgets',
                 financeExpenses: 'financeExpenses',
               };
@@ -3568,6 +3622,29 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'financeMasters' && (
+              <FinanceHeadActivityMaster
+                masters={orgScopedFinanceMasters}
+                onAdd={async (m) => {
+                  await handleCreateRecord('financeMasters', m, setFinanceMasters, {
+                    throwOnError: true,
+                  });
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord('financeMasters', updated, setFinanceMasters, {
+                    throwOnError: true,
+                  });
+                }}
+                onDelete={(id) =>
+                  handleDeleteRecord('financeMasters', id, setFinanceMasters)
+                }
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+              />
+            )}
+
             {(activeTab === 'financeGrants' ||
               activeTab === 'financeBudgets' ||
               activeTab === 'financeExpenses') && (
@@ -3582,6 +3659,7 @@ export default function App() {
                 grants={orgScopedFinanceGrants}
                 budgets={orgScopedFinanceBudgets}
                 expenses={orgScopedFinanceExpenses}
+                masters={orgScopedFinanceMasters}
                 onAddGrant={async (g) => {
                   await handleCreateRecord('financeGrants', g, setFinanceGrants, {
                     throwOnError: true,

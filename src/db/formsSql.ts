@@ -31,6 +31,7 @@ import {
   financeBudgets,
   financeExpenses,
   financeGrants,
+  financeMasters,
   healthNutrition,
   landRecords,
   netPlans,
@@ -78,6 +79,7 @@ export const FORM_MODULE_TABLES = {
   financeGrants: financeGrants,
   financeBudgets: financeBudgets,
   financeExpenses: financeExpenses,
+  financeMasters: financeMasters,
 } as const;
 
 export const ALL_MODULE_KEYS: ModuleKey[] = [
@@ -97,13 +99,15 @@ export const ALL_MODULE_KEYS: ModuleKey[] = [
   'financeGrants',
   'financeBudgets',
   'financeExpenses',
+  'financeMasters',
 ];
 
 function isFinanceModule(module: ModuleKey): boolean {
   return (
     module === 'financeGrants' ||
     module === 'financeBudgets' ||
-    module === 'financeExpenses'
+    module === 'financeExpenses' ||
+    module === 'financeMasters'
   );
 }
 
@@ -975,6 +979,28 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         remarks: asString(body.remarks, '', 2000),
       };
     }
+
+    case 'financeMasters': {
+      const rawType = asString(body.itemType, 'budget_head', 40);
+      const itemType =
+        rawType === 'sub_head' || rawType === 'activity' ? rawType : 'budget_head';
+      const rawStatus = asString(body.status, 'Active', 30);
+      const status = rawStatus === 'Inactive' ? 'Inactive' : 'Active';
+      return {
+        village: asString(body.village, '', 120),
+        itemType,
+        code: asString(body.code, '', 80),
+        name: asString(body.name, '', 240),
+        categoryType: asString(body.categoryType, 'Program Cost', 120) || 'Program Cost',
+        parentHeadId: asString(body.parentHeadId, '', 128),
+        parentHeadName: asString(body.parentHeadName, '', 240),
+        parentSubHeadId: asString(body.parentSubHeadId, '', 128),
+        parentSubHeadName: asString(body.parentSubHeadName, '', 240),
+        unitOfMeasure: asString(body.unitOfMeasure, '', 80),
+        status,
+        remarks: asString(body.remarks, '', 2000),
+      };
+    }
   }
 }
 
@@ -1103,6 +1129,7 @@ export async function listAllModulesForActorSql(
     financeGrants: [],
     financeBudgets: [],
     financeExpenses: [],
+    financeMasters: [],
   };
   const errors: Partial<Record<ModuleKey, string>> = {};
 

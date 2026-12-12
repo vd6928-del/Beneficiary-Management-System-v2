@@ -59,6 +59,10 @@ export default defineConfig({
     'rainfall_logs',
     'dugwell_logs',
     'crop_cutting_logs',
+    'finance_grants',
+    'finance_budgets',
+    'finance_expenses',
+    'finance_masters',
   ],
   dbCredentials: {
     host: sqlHost,

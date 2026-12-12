@@ -31,6 +31,7 @@ const ALL_MODULES: ModuleKey[] = [
   'financeGrants',
   'financeBudgets',
   'financeExpenses',
+  'financeMasters',
 ];
 
 export function isValidModuleKey(value: string): value is ModuleKey {
@@ -213,7 +214,8 @@ export async function createModuleRecord(
   const isFinanceModule =
     module === 'financeGrants' ||
     module === 'financeBudgets' ||
-    module === 'financeExpenses';
+    module === 'financeExpenses' ||
+    module === 'financeMasters';
   const village = typeof body.village === 'string' ? body.village.trim() : '';
   if (!isFinanceModule && !village) {
     throw new Error('A valid village must be selected.');

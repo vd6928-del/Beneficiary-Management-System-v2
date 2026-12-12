@@ -444,6 +444,43 @@ CREATE TABLE IF NOT EXISTS "finance_expenses" (
 );
 CREATE INDEX IF NOT EXISTS "idx_finance_expenses_owner_uid" ON "finance_expenses" ("owner_uid");
 CREATE INDEX IF NOT EXISTS "idx_finance_expenses_project_id" ON "finance_expenses" ("project_id");
+
+CREATE TABLE IF NOT EXISTS "finance_masters" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text,
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "item_type" text DEFAULT 'budget_head' NOT NULL,
+  "code" text DEFAULT '' NOT NULL,
+  "name" text DEFAULT '' NOT NULL,
+  "category_type" text DEFAULT 'Program Cost' NOT NULL,
+  "parent_head_id" text DEFAULT '' NOT NULL,
+  "parent_head_name" text DEFAULT '' NOT NULL,
+  "parent_sub_head_id" text DEFAULT '' NOT NULL,
+  "parent_sub_head_name" text DEFAULT '' NOT NULL,
+  "unit_of_measure" text DEFAULT '' NOT NULL,
+  "status" text DEFAULT 'Active' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_finance_masters_owner_uid" ON "finance_masters" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_finance_masters_project_id" ON "finance_masters" ("project_id");
+CREATE INDEX IF NOT EXISTS "idx_finance_masters_item_type" ON "finance_masters" ("item_type");
 `;
 
 let financeSchemaEnsureInFlight: Promise<boolean> | null = null;
@@ -474,7 +511,7 @@ export async function ensureFinanceSchemaOnDemand(): Promise<boolean> {
           await adminClient.query(FINANCE_ON_DEMAND_DDL);
           if (appUser) {
             await adminClient.query(
-              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "finance_grants", "finance_budgets", "finance_expenses" TO "${appUser}";`
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "finance_grants", "finance_budgets", "finance_expenses", "finance_masters" TO "${appUser}";`
             );
           }
           return true;

@@ -1061,6 +1061,32 @@ export const financeExpenses = pgTable(
   ]
 );
 
+// Finance Management: Budget Head, Sub-Head & Activity Master
+export const financeMasters = pgTable(
+  'finance_masters',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    itemType: text('item_type').notNull().default('budget_head'),
+    code: text('code').notNull().default(''),
+    name: text('name').notNull().default(''),
+    categoryType: text('category_type').notNull().default('Program Cost'),
+    parentHeadId: text('parent_head_id').notNull().default(''),
+    parentHeadName: text('parent_head_name').notNull().default(''),
+    parentSubHeadId: text('parent_sub_head_id').notNull().default(''),
+    parentSubHeadName: text('parent_sub_head_name').notNull().default(''),
+    unitOfMeasure: text('unit_of_measure').notNull().default(''),
+    status: text('status').notNull().default('Active'),
+    remarks: text('remarks').notNull().default(''),
+  },
+  (table) => [
+    index('idx_finance_masters_owner_uid').on(table.ownerUid),
+    index('idx_finance_masters_project_id').on(table.projectId),
+    index('idx_finance_masters_item_type').on(table.itemType),
+  ]
+);
+
 export type SqlUserRow = typeof users.$inferSelect;
 export type SqlRoleInvitationRow = typeof roleInvitations.$inferSelect;
 export type SqlOrganizationRow = typeof organizations.$inferSelect;

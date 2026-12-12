@@ -67,6 +67,8 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
   financeBudgets: 'financeBudgets',
   finance_expenses: 'financeExpenses',
   financeExpenses: 'financeExpenses',
+  finance_masters: 'financeMasters',
+  financeMasters: 'financeMasters',
 };
 
 export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
@@ -86,6 +88,7 @@ export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   financeGrants: 'Finance: Grants & Fund Receipts',
   financeBudgets: 'Finance: Budget Master',
   financeExpenses: 'Finance: Expense Entry',
+  financeMasters: 'Finance: Budget Head, Sub-Head & Activity Master',
 };
 
 export interface LocalStorageSyncCandidate {
@@ -262,6 +265,8 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
       return `${String(row.financialYear || '').trim().toLowerCase()}|${String(row.budgetCode || '').trim().toLowerCase()}|${String(row.budgetHead || '').trim().toLowerCase()}`;
     case 'financeExpenses':
       return `${String(row.voucherNo || '').trim().toLowerCase()}|${String(row.expenseDate || '').trim()}|${String(row.vendorPayeeName || '').trim().toLowerCase()}`;
+    case 'financeMasters':
+      return `${String(row.itemType || '').trim().toLowerCase()}|${String(row.code || '').trim().toLowerCase()}|${String(row.name || '').trim().toLowerCase()}`;
   }
 }
 
@@ -365,6 +370,7 @@ export async function buildFullFirestoreBackup(
     financeGrants?: unknown[];
     financeBudgets?: unknown[];
     financeExpenses?: unknown[];
+    financeMasters?: unknown[];
   },
   actor: UserProfile
 ): Promise<Record<string, unknown>> {
@@ -440,6 +446,7 @@ export async function buildFullFirestoreBackup(
     finance_grants: domainData.financeGrants || [],
     finance_budgets: domainData.financeBudgets || [],
     finance_expenses: domainData.financeExpenses || [],
+    finance_masters: domainData.financeMasters || [],
     projects: projectsBundle.projects,
     projects_locations: projectsBundle.locations,
     projects_team: projectsBundle.teamMembers,
