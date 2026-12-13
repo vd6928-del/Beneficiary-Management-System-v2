@@ -322,6 +322,103 @@ export async function ensureTrainingsMeetingsSchemaOnDemand(): Promise<boolean> 
   return trainingsMeetingsSchemaEnsureInFlight;
 }
 
+const CRA_ACTIVITIES_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "cra_activities" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "cluster" text DEFAULT '' NOT NULL,
+  "gram_panchayat" text DEFAULT '' NOT NULL,
+  "village" text NOT NULL,
+  "unique_id" text NOT NULL,
+  "name_of_farmer" text NOT NULL,
+  "father_husband_name" text DEFAULT '' NOT NULL,
+  "gender" text NOT NULL,
+  "beneficiary_type" text NOT NULL,
+  "year" text NOT NULL,
+  "season" text NOT NULL,
+  "theme" text NOT NULL,
+  "activity_name" text NOT NULL,
+  "unit1_name" text NOT NULL,
+  "unit1_value" double precision NOT NULL,
+  "unit2_name" text,
+  "unit2_value" double precision,
+  "unit3_name" text,
+  "unit3_value" double precision,
+  "remark" text,
+  "form_data" jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+ALTER TABLE "cra_activities" ADD COLUMN IF NOT EXISTS "gram_panchayat" text DEFAULT '' NOT NULL;
+ALTER TABLE "cra_activities" ADD COLUMN IF NOT EXISTS "form_data" jsonb DEFAULT '{}'::jsonb NOT NULL;
+CREATE INDEX IF NOT EXISTS "idx_cra_activities_owner_uid" ON "cra_activities" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_cra_activities_project_id" ON "cra_activities" ("project_id");
+`;
+
+let craActivitiesSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureCraActivitiesSchemaOnDemand(): Promise<boolean> {
+  if (craActivitiesSchemaEnsureInFlight) {
+    return craActivitiesSchemaEnsureInFlight;
+  }
+
+  craActivitiesSchemaEnsureInFlight = (async () => {
+    try {
+      await pool.query(CRA_ACTIVITIES_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(CRA_ACTIVITIES_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "cra_activities" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand cra_activities admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand cra_activities schema ensure failed:', err);
+      return false;
+    } finally {
+      craActivitiesSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return craActivitiesSchemaEnsureInFlight;
+}
+
 const FINANCE_ON_DEMAND_DDL = `
 CREATE TABLE IF NOT EXISTS "finance_grants" (
   "id" text PRIMARY KEY NOT NULL,

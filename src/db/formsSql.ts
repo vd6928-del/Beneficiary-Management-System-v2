@@ -4,13 +4,16 @@
  */
 
 import crypto from 'crypto';
-import { and, desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, isNull, ne, or, sql } from 'drizzle-orm';
+import { getTableConfig } from 'drizzle-orm/pg-core';
 import {
+  ensureCraActivitiesSchemaOnDemand,
   ensureFinanceSchemaOnDemand,
   ensureLandRecordsSchemaOnDemand,
   ensureTrainingsMeetingsSchemaOnDemand,
   extractSqlErrorCode,
   isTransientSqlError,
+  pool,
   sqlDb,
 } from './sqlPool.ts';
 import {
@@ -1675,6 +1678,47 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
   }
 }
 
+async function getExistingTableColumns(table: any): Promise<Set<string>> {
+  try {
+    const pgName = getTableConfig(table).name;
+    const res = await pool.query(
+      `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
+      [pgName]
+    );
+    return new Set(
+      (res.rows as Array<{ column_name?: string }>)
+        .map((r) => String(r.column_name || '').trim())
+        .filter(Boolean)
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+async function selectExistingColumnsFallback(
+  table: any,
+  scopeFilter: any
+): Promise<Record<string, any>[] | null> {
+  const existingCols = await getExistingTableColumns(table);
+  if (existingCols.size === 0) return null;
+
+  const allCols = getTableColumns(table) as Record<string, any>;
+  const selectShape: Record<string, any> = {};
+  for (const [propKey, colDef] of Object.entries(allCols)) {
+    if (colDef && typeof colDef.name === 'string' && existingCols.has(colDef.name)) {
+      selectShape[propKey] = colDef;
+    }
+  }
+  if (Object.keys(selectShape).length === 0) return null;
+
+  const query = sqlDb.select(selectShape).from(table);
+  const filteredQuery = selectShape.ownerUid ? query.where(scopeFilter) : query;
+  const orderedRows = selectShape.createdAt
+    ? await filteredQuery.orderBy(desc(table.createdAt))
+    : await filteredQuery;
+  return orderedRows as Record<string, any>[];
+}
+
 async function withLandRecordsSchemaRecovery<T>(
   module: FormModuleKey,
   operation: () => Promise<T>
@@ -1691,6 +1735,17 @@ async function withLandRecordsSchemaRecovery<T>(
       throw new HttpStatusError(
         503,
         'Land Records database table is not initialized yet. Please retry after schema update or grant CREATE/ALTER privilege on schema public.',
+        { cause: err }
+      );
+    }
+    if (module === 'activities' && (code === '42P01' || code === '42703')) {
+      const healed = await ensureCraActivitiesSchemaOnDemand();
+      if (healed) {
+        return await operation();
+      }
+      throw new HttpStatusError(
+        503,
+        'Cloud SQL database tables or columns are not initialized yet. Please run schema setup and retry.',
         { cause: err }
       );
     }
@@ -1745,10 +1800,25 @@ export async function listFormRecordsSql(actor: BackendActor, module: FormModule
       .filter((r) => canReadFormRow(actor, module, r))
       .map(serializeFormRow);
   } catch (err) {
+    const code = extractSqlErrorCode(err);
+    if (code === '42703') {
+      try {
+        const fallbackRows = await selectExistingColumnsFallback(table, scopeFilter);
+        if (fallbackRows) {
+          console.warn(
+            `Loaded ${module} using existing-column fallback because new schema columns are pending migration.`
+          );
+          return fallbackRows
+            .filter((r) => canReadFormRow(actor, module, r))
+            .map(serializeFormRow);
+        }
+      } catch (fallbackErr) {
+        console.error(`Column-intersection fallback failed loading ${module}:`, fallbackErr);
+      }
+    }
     if (err instanceof HttpStatusError) {
       throw err;
     }
-    const code = extractSqlErrorCode(err);
     if (code === '42P01' || code === '42703') {
       console.error(`Missing table or column loading ${module} (${code}):`, err);
       throw new HttpStatusError(
@@ -1807,6 +1877,8 @@ export async function listAllModulesForActorSql(
   const errors: Partial<Record<ModuleKey, string>> = {};
 
   const targetModules = ALL_MODULE_KEYS.filter((m) => !excluded.has(m));
+  let first5xxError: HttpStatusError | null = null;
+  let successCount = 0;
   const CONCURRENCY = 2;
   for (let i = 0; i < targetModules.length; i += CONCURRENCY) {
     const batch = targetModules.slice(i, i + CONCURRENCY);
@@ -1818,26 +1890,31 @@ export async function listAllModulesForActorSql(
           } else {
             result[mod] = await listFormRecordsSql(actor, mod);
           }
+          successCount += 1;
         } catch (err: any) {
-          if (err instanceof HttpStatusError) {
-            if (err.status >= 500) {
-              throw err;
-            }
-            errors[mod] = err.message;
-            return;
-          }
-          if (isTransientSqlError(err)) {
+          if (isTransientSqlError(err) || extractSqlErrorCode(err) === '28P01') {
             console.warn(`Transient Cloud SQL error loading ${mod}:`, err);
             throw new HttpStatusError(
               503,
               'Cloud SQL connection was temporarily interrupted. Please retry in a moment.'
             );
           }
+          if (err instanceof HttpStatusError) {
+            if (err.status >= 500 && !first5xxError) {
+              first5xxError = err;
+            }
+            errors[mod] = err.message;
+            return;
+          }
           console.error(`Failed to load ${mod} records from Cloud SQL:`, err);
           errors[mod] = `Unable to load ${mod} records right now.`;
         }
       })
     );
+  }
+
+  if (successCount === 0 && first5xxError) {
+    throw first5xxError;
   }
 
   return { ...result, _errors: errors };
