@@ -44,6 +44,8 @@ interface PortalTopBannerProps {
   onSelectTab: (tabId: string) => void;
   onOpenTempForm: (formId: string) => void;
   onDesignNewTempForm: () => void;
+  activeCraSelection?: { theme: string; formKey: string } | null;
+  onOpenCraRelatedForm?: (themeLabel: string, formKey: string) => void;
 }
 
 type OpenMenu = 'org' | 'project' | 'clusters' | 'villages' | 'category' | 'clock' | null;
@@ -73,6 +75,8 @@ export default function PortalTopBanner({
   onSelectTab,
   onOpenTempForm,
   onDesignNewTempForm,
+  activeCraSelection,
+  onOpenCraRelatedForm,
 }: PortalTopBannerProps) {
   const {
     organizations,
@@ -884,6 +888,8 @@ export default function PortalTopBanner({
             onSelectTab={onSelectTab}
             onOpenTempForm={onOpenTempForm}
             onDesignNewTempForm={onDesignNewTempForm}
+            activeCraSelection={activeCraSelection}
+            onOpenCraRelatedForm={onOpenCraRelatedForm}
           />
 
           {hasActiveScopeFilter && (

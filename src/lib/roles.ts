@@ -37,7 +37,7 @@ export const ASSIGNABLE_FORMS: readonly AssignableFormOption[] = [
   { key: 'directory', label: 'Beneficiary Register (Master Directory)', shortLabel: 'Beneficiary Register', categoryId: 'master_governance' },
   { key: 'landRecords', label: 'Land Records Detail', shortLabel: 'Land Records Detail', categoryId: 'master_governance' },
   { key: 'locationDirectory', label: 'Location Directory', shortLabel: 'Location Directory', categoryId: 'master_governance' },
-  { key: 'cra', label: 'Form 1: Dynamic Form Console', shortLabel: 'Form 1: Dynamic Form Console', categoryId: 'sustainable_agriculture' },
+  { key: 'cra', label: 'Climate-Resilient Agriculture (CRA) Forms', shortLabel: 'CRA Forms', categoryId: 'climate_resilient_agriculture' },
   { key: 'trainings', label: 'Form 2: Trainings & Meetings', shortLabel: 'Form 2: Trainings', categoryId: 'trainings_capacity_building' },
   { key: 'nutrition', label: 'Form 3: Health & Nutrition', shortLabel: 'Form 3: Nutrition', categoryId: 'healthcare_nutrition' },
   { key: 'convergence', label: 'Form 4: Convergence', shortLabel: 'Form 4: Convergence', categoryId: 'convergence_govt_schemes' },
@@ -801,7 +801,10 @@ export function canAccessForm(
   }
 
   if (formKey === 'tempForms') return true;
-  const catId = customCategoryOverrides?.[formKey] || DEFAULT_FORM_CATEGORY_MAP[formKey];
+  const catId =
+    customCategoryOverrides?.[formKey] ||
+    DEFAULT_FORM_CATEGORY_MAP[formKey] ||
+    ASSIGNABLE_FORMS.find((f) => f.key === formKey)?.categoryId;
   if (!catId) return true;
   const catDef = FORM_CATEGORIES.find((c) => c.id === catId);
   return canAccessThemeCategory(profile, catId, catDef?.label);

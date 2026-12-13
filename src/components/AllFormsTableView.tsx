@@ -210,9 +210,9 @@ export default function AllFormsTableView({
 
       case 'activities':
         return {
-          formTitle: 'Form 1: Dynamic Form Console',
+          formTitle: 'Climate-Resilient Agriculture (CRA)',
           openTabId: 'cra',
-          exportFileName: 'Table_Form1_Dynamic_Form_Console',
+          exportFileName: 'Table_Climate_Resilient_Agriculture_CRA',
           columns: [
             { key: 'village', label: 'Village' },
             { key: 'cluster', label: 'Cluster' },
@@ -234,7 +234,7 @@ export default function AllFormsTableView({
             return {
               _rawRecord: a,
               _tabId: 'cra',
-              _title: `Form 1: Dynamic Form Console — ${a.nameOfFarmer}`,
+              _title: `${a.activityName || 'Climate-Resilient Agriculture (CRA)'} — ${a.nameOfFarmer}`,
               _subtitle: `${a.village} · ${a.activityName} (${formattedYear})`,
               village: a.village,
               cluster: a.cluster,
@@ -866,9 +866,9 @@ export default function AllFormsTableView({
           ...filtered.activities.map((a) => ({
             _rawRecord: a,
             _tabId: 'cra',
-            _title: `Form 1: Dynamic Form Console — ${a.nameOfFarmer}`,
+            _title: `${a.activityName || 'Climate-Resilient Agriculture (CRA)'} — ${a.nameOfFarmer}`,
             _subtitle: `${a.village} · ${a.activityName}`,
-            formName: 'Form 1: Dynamic Form Console',
+            formName: a.activityName || 'Climate-Resilient Agriculture (CRA)',
             village: a.village,
             district: a.districtName || 'Mandla',
             state: a.stateName || 'Madhya Pradesh',
@@ -1226,7 +1226,7 @@ export default function AllFormsTableView({
               </optgroup>
               <optgroup label="Pre-defined Forms (1–13)">
                 <option value="activities">
-                  Form 1: Dynamic Form Console ({filtered.activities.length})
+                  Climate-Resilient Agriculture (CRA) ({filtered.activities.length})
                 </option>
                 <option value="trainings">
                   Form 2: Trainings & Meetings ({filtered.trainings.length})

@@ -881,9 +881,9 @@ export function computeFilteredAnalytics(
     {
       key: 'activities',
       tabId: 'cra',
-      code: 'Form 1',
-      name: 'Dynamic Form Console',
-      shortName: 'Dynamic Form Console',
+      code: 'CRA',
+      name: 'Climate-Resilient Agriculture (CRA)',
+      shortName: 'CRA Forms',
       count: activities.length,
       villagesCount: actVillages,
       primaryMetricLabel: 'Unit-1 Total',

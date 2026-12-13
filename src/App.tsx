@@ -88,6 +88,10 @@ import {
   isViewOnlyProfile,
   resolveEffectiveProfileForScope,
 } from './lib/roles';
+import {
+  CRA_THEME_LABEL,
+  DYNAMIC_CONSOLE_THEMES,
+} from './data/dynamicFormConsole';
 
 // Components
 import DashboardOverview from './components/DashboardOverview';
@@ -260,6 +264,15 @@ export default function App() {
   const tenantAdminUid = profile ? resolveTenantAdminUid(profile) : '';
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+  const [craRequestedSelection, setCraRequestedSelection] = useState<{
+    theme: string;
+    formKey: string;
+    token: number;
+  } | null>(null);
+  const [activeCraSelection, setActiveCraSelection] = useState<{
+    theme: string;
+    formKey: string;
+  } | null>(null);
   const [linkedProjectFocus, setLinkedProjectFocus] = useState<{
     orgId?: string;
     projectId?: string;
@@ -1058,6 +1071,23 @@ export default function App() {
         return;
       }
       setActiveTab(tabId as ActiveTab);
+      setActiveSidebarFlyout(null);
+    },
+    [profile, showNotice]
+  );
+
+  const handleOpenCraRelatedForm = useCallback(
+    (themeLabel: string, formKey: string) => {
+      if (!canAccessForm(profile, 'cra')) {
+        showNotice(
+          'error',
+          'Access restricted: This form is not assigned to your account. Contact your Admin, State Incharge, or Project Manager.'
+        );
+        return;
+      }
+      setCraRequestedSelection({ theme: themeLabel, formKey, token: Date.now() });
+      setActiveCraSelection({ theme: themeLabel, formKey });
+      setActiveTab('cra');
       setActiveSidebarFlyout(null);
     },
     [profile, showNotice]
@@ -1968,7 +1998,6 @@ export default function App() {
   const tabs = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, formNumber: null },
     { id: 'directory', label: 'Beneficiary Register', icon: Users, formNumber: null },
-    { id: 'cra', label: 'Dynamic Form Console', icon: Sprout, formNumber: 1 },
     { id: 'trainings', label: 'Trainings & Meetings', icon: Users2, formNumber: 2 },
     { id: 'nutrition', label: 'Health & nutrition', icon: Heart, formNumber: 3 },
     { id: 'convergence', label: 'Convergence', icon: Network, formNumber: 4 },
@@ -2068,6 +2097,24 @@ export default function App() {
           },
         ]
       : []),
+    ...(canAccessForm(profile, 'cra')
+      ? DYNAMIC_CONSOLE_THEMES.flatMap((theme) =>
+          theme.forms.map((form) => ({
+            key: `cra:${form.key}`,
+            label: form.label,
+            icon:
+              form.key === 'soil_health_card_reports'
+                ? FileText
+                : form.key === 'mixed_intercropping'
+                  ? Wheat
+                  : Sprout,
+            kind: 'predefined' as const,
+            tabId: 'cra',
+            craTheme: theme.label,
+            craFormKey: form.key,
+          }))
+        )
+      : []),
     ...visiblePredefinedTabs.map(({ tab, formNumber }) => ({
       key: tab.id,
       label: `Form ${formNumber}: ${tab.label}`,
@@ -2111,6 +2158,8 @@ export default function App() {
         onDesignNewTempForm={() => {
           openTempFormsSection('design', null);
         }}
+        activeCraSelection={activeCraSelection}
+        onOpenCraRelatedForm={handleOpenCraRelatedForm}
       />
 
       {/* Workspace Body: Sidebar + Main Content */}
@@ -3122,7 +3171,9 @@ export default function App() {
                                           ? 'FIN-ACC'
                                           : activeTab === 'financeVendorAccounts'
                                             ? 'FIN-VND'
-                                            : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
+                                            : activeTab === 'cra'
+                                              ? 'CRA'
+                                              : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
             </span>
             <h2 className="text-base font-bold text-slate-900 truncate">
               {activeTab === 'myDashboard' && 'My Dashboard — Self-Service Analytics & Report Builder'}
@@ -3144,7 +3195,14 @@ export default function App() {
                     : profile.role === 'state_incharge'
                       ? 'Team Members, Roles & Audit Logs'
                       : 'Security Levels, Users & Audit Logs')}
-              {activeTab === 'cra' && 'Form 1: Dynamic Form Console'}
+              {activeTab === 'cra' && (() => {
+                const themeLabel = activeCraSelection?.theme || CRA_THEME_LABEL;
+                const themeDef = DYNAMIC_CONSOLE_THEMES.find((t) => t.label === themeLabel);
+                const formLabel = themeDef?.forms.find(
+                  (f) => f.key === activeCraSelection?.formKey
+                )?.label;
+                return formLabel ? `${themeLabel} — ${formLabel}` : themeLabel;
+              })()}
               {activeTab === 'trainings' && 'Form 2: Trainings & Meetings Record'}
               {activeTab === 'nutrition' && 'Form 3: Health & Nutrition Monitoring'}
               {activeTab === 'convergence' && 'Form 4: Convergence Project Records'}
@@ -3594,7 +3652,7 @@ export default function App() {
                 onExportCSV={(rows, filename) =>
                   handleExportCSV(
                     Array.isArray(rows) && rows.length > 0 ? rows : orgScopedActivities,
-                    filename || 'Dynamic_Form_Console_Form1'
+                    filename || 'Climate_Resilient_Agriculture_CRA'
                   )
                 }
                 hideSummaryTable={hideFormSummaryTable}
@@ -3612,6 +3670,8 @@ export default function App() {
                 }
                 onNavigateToForm={(tabId) => handleOpenFormTab(tabId as ActiveTab)}
                 onOpenTempForm={(formId) => selectTempFormFromFlyout('fill', formId)}
+                requestedThemeSelection={craRequestedSelection}
+                onActiveSelectionChange={setActiveCraSelection}
               />
             )}
 

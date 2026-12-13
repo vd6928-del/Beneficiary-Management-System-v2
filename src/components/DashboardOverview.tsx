@@ -145,8 +145,8 @@ export default function DashboardOverview({
     const items = [
       ...filtered.activities.map((a) => ({
         formKey: 'activities' as FormSelectionKey,
-        code: 'Form 1',
-        type: 'CRA Activity',
+        code: 'CRA',
+        type: a.activityName || 'CRA Activity',
         name: a.nameOfFarmer,
         detail: a.activityName,
         village: a.village,

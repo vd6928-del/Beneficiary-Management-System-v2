@@ -69,7 +69,7 @@ interface ModuleMeta {
 const MODULE_META_LIST: ModuleMeta[] = [
   { key: 'beneficiaries', label: 'Beneficiary Register', tabId: 'directory', category: 'Baseline & Household', formKey: 'directory' },
   { key: 'landRecords', label: 'Land Records Detail', tabId: 'landRecords', category: 'Baseline & Household', formKey: 'landRecords' },
-  { key: 'activities', label: 'CRA Activities (Form 1)', tabId: 'cra', category: 'Climate-Resilient Agriculture', formKey: 'cra' },
+  { key: 'activities', label: 'Climate-Resilient Agriculture (CRA)', tabId: 'cra', category: 'Climate-Resilient Agriculture', formKey: 'cra' },
   { key: 'trainings', label: 'Trainings & Meetings (Form 2)', tabId: 'trainings', category: 'Trainings & Capacity Building', formKey: 'trainings' },
   { key: 'nutritionLogs', label: 'Health & Nutrition (Form 3)', tabId: 'nutrition', category: 'Healthcare & Nutrition', formKey: 'nutrition' },
   { key: 'convergences', label: 'Convergence (Form 4)', tabId: 'convergence', category: 'Convergence & Govt Schemes', formKey: 'convergence' },

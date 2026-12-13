@@ -26,9 +26,10 @@ import {
   saveCustomCategoryAssignments,
   type FormCategoryId,
 } from '../data/formCategories';
+import { CRA_THEME_LABEL, CROP_ROTATION_FORM_KEY } from '../data/dynamicFormConsole';
 
 export interface CategorizableFormItem {
-  key: string; // e.g. 'cra', 'directory', or 'temp:<id>'
+  key: string; // e.g. 'cra:crop_rotation_practices', 'directory', or 'temp:<id>'
   label: string;
   badgeText?: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -36,6 +37,8 @@ export interface CategorizableFormItem {
   tabId?: string;
   tempFormId?: string;
   isActiveTemp?: boolean;
+  craTheme?: string;
+  craFormKey?: string;
 }
 
 export interface CategoryDropdownProps {
@@ -53,6 +56,8 @@ export interface CategoryDropdownProps {
   onSelectTab: (tabId: string) => void;
   onOpenTempForm: (formId: string) => void;
   onDesignNewTempForm: () => void;
+  activeCraSelection?: { theme: string; formKey: string } | null;
+  onOpenCraRelatedForm?: (themeLabel: string, formKey: string) => void;
 }
 
 export default function SidebarCategoryDropdown({
@@ -70,6 +75,8 @@ export default function SidebarCategoryDropdown({
   onSelectTab,
   onOpenTempForm,
   onDesignNewTempForm,
+  activeCraSelection,
+  onOpenCraRelatedForm,
 }: CategoryDropdownProps) {
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
   const [selectedCategoryId, setSelectedCategoryId] = useState<FormCategoryId | null>(null);
@@ -79,7 +86,7 @@ export default function SidebarCategoryDropdown({
     loadCustomCategoryAssignments()
   );
   const headerMenuWrapperRef = useRef<HTMLDivElement | null>(null);
-  const categoryRowRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const rowRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const flyoutRef = useRef<HTMLDivElement | null>(null);
   const [flyoutTop, setFlyoutTop] = useState<number>(0);
 
@@ -139,6 +146,13 @@ export default function SidebarCategoryDropdown({
         activeTempFormId === item.tempFormId
       );
     }
+    if (item.craFormKey) {
+      return (
+        activeTab === 'cra' &&
+        (activeCraSelection?.theme || CRA_THEME_LABEL) === (item.craTheme || CRA_THEME_LABEL) &&
+        (activeCraSelection?.formKey || CROP_ROTATION_FORM_KEY) === item.craFormKey
+      );
+    }
     return activeTab === item.tabId;
   };
 
@@ -147,7 +161,7 @@ export default function SidebarCategoryDropdown({
     if (!activeItem) return null;
     const catId = getAssignedCategory(activeItem);
     return catId || null;
-  }, [allItems, activeTab, activeTempFormId, tempFormInitialMode, customAssignments]);
+  }, [allItems, activeTab, activeTempFormId, tempFormInitialMode, customAssignments, activeCraSelection]);
 
   const activeCategoryLabel = useMemo(() => {
     if (!activeCategoryId) return null;
@@ -213,6 +227,8 @@ export default function SidebarCategoryDropdown({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
+  const totalHeaderCategoryCount = allowedCategories.length;
+
   const visibleCategories = useMemo(() => {
     if (!normalizedQuery) {
       return allowedCategories.map((category) => ({
@@ -221,35 +237,38 @@ export default function SidebarCategoryDropdown({
         autoExpand: false,
       }));
     }
-    return allowedCategories.map((category) => {
-      const items = groupedByCategory.get(category.id) || [];
-      const catMatches = category.label.toLowerCase().includes(normalizedQuery);
-      const matchingItems = catMatches
-        ? items
-        : items.filter((it) => it.label.toLowerCase().includes(normalizedQuery));
-      if (!catMatches && matchingItems.length === 0) return null;
-      return {
-        category,
-        items: matchingItems,
-        autoExpand: true,
-      };
-    }).filter(
-      (
-        entry
-      ): entry is {
-        category: (typeof FORM_CATEGORIES)[number];
-        items: CategorizableFormItem[];
-        autoExpand: boolean;
-      } => entry !== null
-    );
+    return allowedCategories
+      .map((category) => {
+        const items = groupedByCategory.get(category.id) || [];
+        const catMatches = category.label.toLowerCase().includes(normalizedQuery);
+        const matchingItems = catMatches
+          ? items
+          : items.filter((it) => it.label.toLowerCase().includes(normalizedQuery));
+        if (!catMatches && matchingItems.length === 0) return null;
+        return {
+          category,
+          items: matchingItems,
+          autoExpand: true,
+        };
+      })
+      .filter(
+        (
+          entry
+        ): entry is {
+          category: (typeof FORM_CATEGORIES)[number];
+          items: CategorizableFormItem[];
+          autoExpand: boolean;
+        } => entry !== null
+      );
   }, [allowedCategories, groupedByCategory, normalizedQuery]);
 
-  // Resolve which category's forms panel is currently shown side-by-side in header mode
-  const effectiveSelectedCategoryId = useMemo<FormCategoryId | null>(() => {
-    if (selectedCategoryId) {
-      if (visibleCategories.some((entry) => entry.category.id === selectedCategoryId)) {
-        return selectedCategoryId;
-      }
+  // Resolve which category flyout panel is currently shown side-by-side in header mode
+  const effectiveCategoryId = useMemo<FormCategoryId | null>(() => {
+    if (
+      selectedCategoryId &&
+      visibleCategories.some((entry) => entry.category.id === selectedCategoryId)
+    ) {
+      return selectedCategoryId;
     }
     if (normalizedQuery && visibleCategories.length > 0) {
       return visibleCategories[0].category.id;
@@ -262,28 +281,27 @@ export default function SidebarCategoryDropdown({
 
   const selectedCategoryEntry = useMemo(
     () =>
-      effectiveSelectedCategoryId
-        ? visibleCategories.find((entry) => entry.category.id === effectiveSelectedCategoryId) ||
-          null
+      effectiveCategoryId
+        ? visibleCategories.find((entry) => entry.category.id === effectiveCategoryId) || null
         : null,
-    [effectiveSelectedCategoryId, visibleCategories]
+    [effectiveCategoryId, visibleCategories]
   );
 
   const updateFlyoutPosition = useCallback(() => {
-    if (!isOpen || variant !== 'header' || !effectiveSelectedCategoryId) return;
+    if (!isOpen || variant !== 'header' || !effectiveCategoryId) return;
     const wrapperEl = headerMenuWrapperRef.current;
-    const rowEl = categoryRowRefs.current[effectiveSelectedCategoryId];
+    const rowEl = rowRefs.current[effectiveCategoryId];
     if (!wrapperEl || !rowEl) return;
     const wrapperRect = wrapperEl.getBoundingClientRect();
     const rowRect = rowEl.getBoundingClientRect();
     const desiredTop = Math.max(0, rowRect.top - wrapperRect.top);
-    const flyoutHeight = flyoutRef.current?.offsetHeight || 180;
+    const flyoutHeight = flyoutRef.current?.offsetHeight || 200;
     const maxTopInViewport = Math.max(
       0,
       window.innerHeight - 12 - wrapperRect.top - flyoutHeight
     );
     setFlyoutTop(Math.round(Math.min(desiredTop, maxTopInViewport)));
-  }, [isOpen, variant, effectiveSelectedCategoryId]);
+  }, [isOpen, variant, effectiveCategoryId]);
 
   useLayoutEffect(() => {
     updateFlyoutPosition();
@@ -297,6 +315,8 @@ export default function SidebarCategoryDropdown({
   const handleActivateItem = (item: CategorizableFormItem) => {
     if (item.kind === 'temporary' && item.tempFormId) {
       onOpenTempForm(item.tempFormId);
+    } else if (item.craTheme && item.craFormKey && onOpenCraRelatedForm) {
+      onOpenCraRelatedForm(item.craTheme, item.craFormKey);
     } else if (item.tabId) {
       onSelectTab(item.tabId);
     }
@@ -319,8 +339,8 @@ export default function SidebarCategoryDropdown({
           }`}
           title={
             activeCategoryLabel
-              ? `Active Category: ${activeCategoryLabel} — Click to browse all ${allowedCategories.length} form categories`
-              : `Browse all ${allowedCategories.length} Form Categories`
+              ? `Active Category: ${activeCategoryLabel} — Click to browse all ${totalHeaderCategoryCount} form categories`
+              : `Browse all ${totalHeaderCategoryCount} Form Categories`
           }
         >
           <FolderTree className="w-4 h-4 text-blue-800 shrink-0" />
@@ -330,7 +350,7 @@ export default function SidebarCategoryDropdown({
             </div>
             <div className="text-xs font-semibold text-slate-900 truncate max-w-[155px] xl:max-w-[195px] mt-0.5 flex items-center gap-1">
               <span className="truncate">
-                {activeCategoryLabel || `All Categories (${allowedCategories.length})`}
+                {activeCategoryLabel || `All Categories (${totalHeaderCategoryCount})`}
               </span>
               <ChevronDown
                 className={`w-3 h-3 text-slate-700 shrink-0 transition-transform duration-150 ${
@@ -351,7 +371,7 @@ export default function SidebarCategoryDropdown({
               {/* Popover Header */}
               <div className="px-3.5 py-2 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/80 shrink-0">
                 <span className="text-xs font-semibold text-slate-700">
-                  Form Categories ({allowedCategories.length})
+                  Form Categories ({totalHeaderCategoryCount})
                 </span>
                 <div className="flex items-center gap-2">
                   {hasCustomOverrides && organizeMode && (
@@ -416,14 +436,14 @@ export default function SidebarCategoryDropdown({
                   </div>
                 ) : (
                   visibleCategories.map(({ category, items }) => {
-                    const isSelected = effectiveSelectedCategoryId === category.id;
+                    const isSelected = effectiveCategoryId === category.id;
                     const hasActiveChild = items.some(isItemActive);
 
                     return (
                       <button
                         key={category.id}
                         ref={(el) => {
-                          categoryRowRefs.current[category.id] = el;
+                          rowRefs.current[category.id] = el;
                         }}
                         type="button"
                         onMouseEnter={() => setSelectedCategoryId(category.id)}
@@ -473,14 +493,14 @@ export default function SidebarCategoryDropdown({
               )}
             </div>
 
-            {/* Secondary Right-Side Flyout Panel: Opens directly opposite the selected category row */}
+            {/* Secondary Right-Side Flyout Panel: Opens directly opposite selected Category */}
             {selectedCategoryEntry && (
               <div
                 ref={flyoutRef}
                 style={{ top: `${flyoutTop}px` }}
                 className="mt-1.5 sm:mt-0 sm:absolute sm:left-full sm:pl-1.5 z-50"
               >
-                <div className="w-72 sm:w-[295px] max-w-[calc(100vw-1.5rem)] bg-white border border-slate-200 rounded-xl shadow-xl flex flex-col overflow-hidden max-h-[min(440px,72vh)]">
+                <div className="w-72 sm:w-[310px] max-w-[calc(100vw-1.5rem)] bg-white border border-slate-200 rounded-xl shadow-xl flex flex-col overflow-hidden max-h-[min(480px,74vh)]">
                   <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-slate-900 truncate">

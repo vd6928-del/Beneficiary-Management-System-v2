@@ -3,11 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import {
+  CROP_ROTATION_FORM_KEY,
+  MIXED_INTERCROPPING_FORM_KEY,
+  SOIL_HEALTH_CARD_FORM_KEY,
+} from './dynamicFormConsole';
+
 export type FormCategoryId =
   | 'master_governance'
   | 'social_development'
   | 'watershed_development'
   | 'sustainable_agriculture'
+  | 'climate_resilient_agriculture'
   | 'women_child_empowerment'
   | 'livelihoods_micro_enterprise'
   | 'livestock_animal_husbandry'
@@ -31,6 +38,7 @@ export const FORM_CATEGORIES: readonly FormCategoryDefinition[] = [
   { id: 'social_development', label: 'Social Development' },
   { id: 'watershed_development', label: 'Watershed Development' },
   { id: 'sustainable_agriculture', label: 'Sustainable Agriculture' },
+  { id: 'climate_resilient_agriculture', label: 'Climate-Resilient Agriculture (CRA)' },
   { id: 'women_child_empowerment', label: 'Women and Child Empowerment' },
   { id: 'livelihoods_micro_enterprise', label: 'Livelihoods & Micro-Enterprise' },
   { id: 'livestock_animal_husbandry', label: 'Livestock & Animal Husbandry' },
@@ -57,11 +65,14 @@ export const DEFAULT_FORM_CATEGORY_MAP: Record<string, FormCategoryId> = {
   directory: 'master_governance',
   landRecords: 'master_governance',
   locationDirectory: 'master_governance',
+  cra: 'climate_resilient_agriculture',
+  [`cra:${CROP_ROTATION_FORM_KEY}`]: 'climate_resilient_agriculture',
+  [`cra:${SOIL_HEALTH_CARD_FORM_KEY}`]: 'climate_resilient_agriculture',
+  [`cra:${MIXED_INTERCROPPING_FORM_KEY}`]: 'climate_resilient_agriculture',
   waterBudget: 'watershed_development',
   netPlan: 'watershed_development',
   rainfall: 'watershed_development',
   dugwell: 'watershed_development',
-  cra: 'sustainable_agriculture',
   sprinkler: 'sustainable_agriculture',
   cropDemo: 'sustainable_agriculture',
   cropCutting: 'sustainable_agriculture',
