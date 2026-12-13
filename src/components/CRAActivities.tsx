@@ -9,8 +9,14 @@ import {
   CRA_THEME_LABEL,
   CROP_ROTATION_FORM_KEY,
   DYNAMIC_CONSOLE_THEMES,
+  MIXED_INTERCROPPING_FORM_KEY,
+  MIXED_INTERCROPPING_FORM_LABEL,
+  SOIL_HEALTH_CARD_FORM_KEY,
+  SOIL_HEALTH_CARD_FORM_LABEL,
 } from '../data/dynamicFormConsole';
 import CropRotationPracticesForm from './CropRotationPracticesForm';
+import SoilHealthCardReportsForm from './SoilHealthCardReportsForm';
+import MixedIntercroppingForm from './MixedIntercroppingForm';
 import { ClipboardList, Layers } from 'lucide-react';
 
 interface CRAActivitiesProps {
@@ -54,7 +60,7 @@ export default function CRAActivities({
     [selectedTheme]
   );
 
-  // Auto-open CRA -> Crop Rotation Practices when editing a record from outside (e.g. All Forms table)
+  // Auto-open CRA -> matching Related Form when editing a record from outside (e.g. All Forms table)
   useEffect(() => {
     if (!externalEditRecord) return;
     const fd = externalEditRecord.formData as { relatedFormKey?: string } | undefined;
@@ -64,6 +70,18 @@ export default function CRAActivities({
     ) {
       setSelectedTheme(CRA_THEME_LABEL);
       setSelectedRelatedForm(CROP_ROTATION_FORM_KEY);
+    } else if (
+      fd?.relatedFormKey === SOIL_HEALTH_CARD_FORM_KEY ||
+      externalEditRecord.activityName === SOIL_HEALTH_CARD_FORM_LABEL
+    ) {
+      setSelectedTheme(CRA_THEME_LABEL);
+      setSelectedRelatedForm(SOIL_HEALTH_CARD_FORM_KEY);
+    } else if (
+      fd?.relatedFormKey === MIXED_INTERCROPPING_FORM_KEY ||
+      externalEditRecord.activityName === MIXED_INTERCROPPING_FORM_LABEL
+    ) {
+      setSelectedTheme(CRA_THEME_LABEL);
+      setSelectedRelatedForm(MIXED_INTERCROPPING_FORM_KEY);
     }
   }, [externalEditRecord]);
 
@@ -148,6 +166,40 @@ export default function CRAActivities({
       {/* Render Selected Dynamic Form */}
       {selectedTheme === CRA_THEME_LABEL && selectedRelatedForm === CROP_ROTATION_FORM_KEY && (
         <CropRotationPracticesForm
+          activities={activities}
+          beneficiaries={beneficiaries}
+          landRecords={landRecords}
+          onAdd={onAdd}
+          onUpdate={onUpdate}
+          onDelete={onDelete}
+          onExportCSV={(rows, filename) => onExportCSV(rows, filename)}
+          hideEntryForm={hideEntryForm}
+          hideSummaryTable={hideSummaryTable}
+          onShowEntryForm={onShowEntryForm}
+          externalEditRecord={externalEditRecord}
+          onClearExternalEdit={onClearExternalEdit}
+        />
+      )}
+
+      {selectedTheme === CRA_THEME_LABEL && selectedRelatedForm === SOIL_HEALTH_CARD_FORM_KEY && (
+        <SoilHealthCardReportsForm
+          activities={activities}
+          beneficiaries={beneficiaries}
+          landRecords={landRecords}
+          onAdd={onAdd}
+          onUpdate={onUpdate}
+          onDelete={onDelete}
+          onExportCSV={(rows, filename) => onExportCSV(rows, filename)}
+          hideEntryForm={hideEntryForm}
+          hideSummaryTable={hideSummaryTable}
+          onShowEntryForm={onShowEntryForm}
+          externalEditRecord={externalEditRecord}
+          onClearExternalEdit={onClearExternalEdit}
+        />
+      )}
+
+      {selectedTheme === CRA_THEME_LABEL && selectedRelatedForm === MIXED_INTERCROPPING_FORM_KEY && (
+        <MixedIntercroppingForm
           activities={activities}
           beneficiaries={beneficiaries}
           landRecords={landRecords}

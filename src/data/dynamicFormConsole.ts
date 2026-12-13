@@ -8,6 +8,10 @@ export type CropRotationSeason = 'Kharif' | 'Rabi' | 'Zayad';
 export const CRA_THEME_LABEL = 'Climate-Resilient Agriculture (CRA)';
 export const CROP_ROTATION_FORM_KEY = 'crop_rotation_practices';
 export const CROP_ROTATION_FORM_LABEL = 'Crop Rotation Practices';
+export const SOIL_HEALTH_CARD_FORM_KEY = 'soil_health_card_reports';
+export const SOIL_HEALTH_CARD_FORM_LABEL = 'Soil Health Card Reports';
+export const MIXED_INTERCROPPING_FORM_KEY = 'mixed_intercropping';
+export const MIXED_INTERCROPPING_FORM_LABEL = 'Mixed & Intercropping';
 
 export interface DynamicConsoleFormDef {
   key: string;
@@ -26,6 +30,14 @@ export const DYNAMIC_CONSOLE_THEMES: DynamicConsoleThemeDef[] = [
       {
         key: CROP_ROTATION_FORM_KEY,
         label: CROP_ROTATION_FORM_LABEL,
+      },
+      {
+        key: SOIL_HEALTH_CARD_FORM_KEY,
+        label: SOIL_HEALTH_CARD_FORM_LABEL,
+      },
+      {
+        key: MIXED_INTERCROPPING_FORM_KEY,
+        label: MIXED_INTERCROPPING_FORM_LABEL,
       },
     ],
   },
@@ -167,3 +179,166 @@ export const PRIMARY_OBJECTIVE_OPTIONS = [
 ] as const;
 
 export type PrimaryObjectiveOption = (typeof PRIMARY_OBJECTIVE_OPTIONS)[number];
+
+// Soil Health Card Reports (CRA Theme) Options
+export const SHC_TESTING_LAB_OPTIONS = [
+  'Government Soil Testing Lab',
+  'KVK (Krishi Vigyan Kendra)',
+  'Project / Partner Lab',
+  'Soil Health Card (SHC) Portal',
+  'Other',
+] as const;
+
+export const SHC_TESTING_STATUS_OPTIONS = [
+  'Sample Collected',
+  'Sent to Lab',
+  'Report Received',
+  'Soil Health Card Issued',
+] as const;
+
+export const SHC_STATUS_REQUIRING_REPORT_DATE = new Set<string>([
+  'Report Received',
+  'Soil Health Card Issued',
+]);
+
+export const SHC_SOIL_PH_OPTIONS = [
+  'Acidic (< 6.5)',
+  'Neutral (6.5 – 7.5)',
+  'Alkaline (> 7.5)',
+] as const;
+
+export const SHC_EC_OPTIONS = [
+  'Normal (< 1.0)',
+  'Saline / High (1.0 – 2.0)',
+  'Harmful (> 2.0)',
+] as const;
+
+export const SHC_ORGANIC_CARBON_OPTIONS = [
+  'Low (< 0.50%)',
+  'Medium (0.50% – 0.75%)',
+  'High (> 0.75%)',
+] as const;
+
+export const SHC_NPK_LEVEL_OPTIONS = ['Low', 'Medium', 'High'] as const;
+
+export const SHC_SULPHUR_OPTIONS = [
+  'Deficient / Low',
+  'Sufficient / Medium',
+  'High',
+] as const;
+
+export const SHC_MICRONUTRIENTS_OPTIONS = ['Deficient', 'Sufficient'] as const;
+
+export const SHC_RECOMMENDED_AMENDMENTS_OPTIONS = [
+  'FYM / Compost',
+  'Vermicompost',
+  'Green Manure',
+  'Bio-fertilizers (Rhizobium / PSB / Azotobacter)',
+  'Lime Application (Acidic Soil)',
+  'Gypsum Application (Alkaline / Sodic Soil)',
+  'Balanced NPK / Micronutrient Dosage',
+  'Crop Rotation / Legume Inclusion',
+  'None',
+] as const;
+
+export const SHC_SAMPLING_DEPTH_SUGGESTIONS = [
+  '0–15 cm (Plough Layer)',
+  '0–20 cm',
+  '15–30 cm (Sub-Surface)',
+  '0–30 cm',
+  '30–60 cm (Orchard / Deep Root)',
+] as const;
+
+// Mixed & Intercropping (CRA Theme) Options
+export const MIXED_INTERCROPPING_CROPS_MAP: Record<CropRotationSeason, string[]> = {
+  Kharif: [
+    'Paddy (Rice)',
+    'Maize',
+    'Pigeon Pea (Arhar / Tur)',
+    'Cotton',
+    'Soybean',
+    'Sugarcane',
+    'Groundnut',
+    'Sesame (Til)',
+    'Black Gram (Urad)',
+    'Green Gram (Moong)',
+    'Sorghum (Jowar)',
+    'Pearl Millet (Bajra)',
+    'Finger Millet (Ragi)',
+    'Kodo Millet',
+    'Little Millet (Kutki)',
+    'Foxtail Millet (Kangni)',
+    'Barnyard Millet (Sanwa)',
+    'Cowpea (Lobia)',
+    'Horse Gram (Kulthi)',
+    'Niger Seed (Ramtil)',
+    'Castor',
+    'Jute',
+    'Vegetables',
+    'Fodder',
+    'Fallow',
+    'Other',
+  ],
+  Rabi: [
+    'Wheat',
+    'Chickpea (Gram)',
+    'Field Pea (Batri / Matar)',
+    'Lentil (Masoor)',
+    'Barley',
+    'Oat',
+    'Mustard',
+    'Rapeseed (Toria)',
+    'Coriander',
+    'Cumin',
+    'Linseed (Flaxseed)',
+    'Safflower',
+    'Potato',
+    'Onion',
+    'Garlic',
+    'Vegetables',
+    'Fenugreek (Methi)',
+    'Fallow',
+    'Other',
+  ],
+  Zayad: [
+    'Summer Maize',
+    'Summer Paddy',
+    'Maize Fodder',
+    'Pearl Millet Fodder',
+    'Summer Moong (Green Gram)',
+    'Summer Urad (Black Gram)',
+    'Cowpea',
+    'Summer Groundnut',
+    'Summer Sesame (Til)',
+    'Sunflower',
+    'Watermelon',
+    'Muskmelon',
+    'Cucumber',
+    'Bottle Gourd',
+    'Ridge Gourd',
+    'Bitter Gourd',
+    'Sponge Gourd',
+    'Pumpkin',
+    'Ash Gourd',
+    'Okra (Ladyfinger)',
+    'Other Vegetables',
+    'Fallow',
+    'Other',
+  ],
+};
+
+export const CROPPING_PATTERN_OPTIONS = [
+  'Mixed Broadcast',
+  'Seed Mix',
+  'Alternate Rows',
+  'Strip / Inter-row',
+  'Other',
+] as const;
+
+export const ADOPTION_SOURCE_OPTIONS = [
+  'Traditional Practice',
+  'Project Training / Demo',
+  'Peer Farmer',
+  'Self-initiative',
+  'Government Initiative',
+] as const;

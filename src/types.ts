@@ -376,6 +376,59 @@ export interface CropRotationFormData {
   geoTag?: string;
 }
 
+export interface SoilHealthCardFormData {
+  relatedFormKey: 'soil_health_card_reports';
+  landRecordId?: string;
+  selectedLandRecordIds?: string[];
+  selectedKhasras?: string[];
+  aadhaarNo: string;
+  mobileNo: string;
+  khasraNumber: string;
+  totalRakbaHa: number;
+  sampleIdShcNo: string;
+  sampleCollectionDate: string;
+  samplingDepth: string;
+  soilTypes: string[];
+  testingLabSource: string;
+  testingLabSourceOther?: string;
+  testingStatus: string;
+  reportShcDate: string;
+  soilPh: string;
+  electricalConductivity: string;
+  organicCarbon: string;
+  availableNitrogen: string;
+  availablePhosphorus: string;
+  availablePotassium: string;
+  sulphur: string;
+  micronutrients: string;
+  recommendedAmendments: string[];
+  soilHealthCardAttachment?: string;
+  remarks?: string;
+}
+
+export interface MixedIntercroppingFormData {
+  relatedFormKey: 'mixed_intercropping';
+  landRecordId?: string;
+  aadhaarNo: string;
+  mobileNo: string;
+  khasraNumber: string;
+  totalRakbaHa: number;
+  cultivableAreaHa: number;
+  soilTypes: string[];
+  sowingDate: string;
+  primaryCrop: string;
+  primaryCropOther?: string;
+  companionCrops: string[];
+  companionCropsOther?: string;
+  seedVarietyUsed: string;
+  croppingPattern: string;
+  croppingPatternOther?: string;
+  areaUnderMixedCroppingHa: number;
+  irrigationSources: string[];
+  adoptionSource: string;
+  remarks?: string;
+}
+
 export interface Form1CRAActivity extends RecordAuditGeoMetadata {
   id: string;
   cluster: string;
@@ -397,7 +450,11 @@ export interface Form1CRAActivity extends RecordAuditGeoMetadata {
   unit3Name?: string;
   unit3Value?: number;
   remark?: string;
-  formData?: CropRotationFormData | Record<string, unknown>;
+  formData?:
+    | CropRotationFormData
+    | SoilHealthCardFormData
+    | MixedIntercroppingFormData
+    | Record<string, unknown>;
 }
 
 export interface TrainingParticipant {

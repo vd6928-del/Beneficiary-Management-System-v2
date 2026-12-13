@@ -410,6 +410,71 @@ function buildAuditGeoUpdateColumns(existing: Record<string, any>, body: Record<
   };
 }
 
+function getTodayYmdIST(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+}
+
+function deriveFyYearFromYmd(dateStr: string): string {
+  const m = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const y = Number(m[1]);
+  const month = Number(m[2]);
+  if (!Number.isFinite(y) || !Number.isFinite(month) || month < 1 || month > 12) return '';
+  const fyStart = month >= 4 ? y : y - 1;
+  return `${fyStart}-${String(fyStart + 1).slice(-2)}`;
+}
+
+function validatePdfJpgPngAttachment(
+  rawValue: unknown,
+  fieldLabel: string,
+  fallbackName: string
+): string {
+  if (typeof rawValue !== 'string' || !rawValue.trim()) return '';
+  const trimmed = rawValue.trim();
+  if (trimmed.length > 8_000_000) {
+    throw new HttpStatusError(400, `${fieldLabel} exceeds maximum allowed size (5 MB).`);
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as {
+      __attachment?: boolean;
+      kind?: string;
+      name?: string;
+      mimeType?: string;
+      size?: number;
+      dataUrl?: string;
+    };
+    const allowedMimes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
+    const dataUrl = typeof parsed?.dataUrl === 'string' ? parsed.dataUrl : '';
+    const mimeMatch = dataUrl.match(/^data:(application\/pdf|image\/jpeg|image\/png);base64,/i);
+    if (!parsed || parsed.__attachment !== true || !mimeMatch) {
+      throw new HttpStatusError(400, `${fieldLabel} must be a valid PDF, JPG, or PNG file.`);
+    }
+    const verifiedMime = mimeMatch[1].toLowerCase();
+    if (!allowedMimes.has(verifiedMime)) {
+      throw new HttpStatusError(400, `${fieldLabel} must be a valid PDF, JPG, or PNG file.`);
+    }
+    const cleanName =
+      String(parsed.name || fallbackName)
+        .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+        .trim()
+        .slice(0, 140) || fallbackName;
+    return JSON.stringify({
+      __attachment: true,
+      kind: verifiedMime === 'application/pdf' ? 'document' : 'photo',
+      name: cleanName,
+      mimeType: verifiedMime,
+      size:
+        typeof parsed.size === 'number' && Number.isFinite(parsed.size)
+          ? Math.max(0, Math.round(parsed.size))
+          : 0,
+      dataUrl,
+    });
+  } catch (err) {
+    if (err instanceof HttpStatusError) throw err;
+    throw new HttpStatusError(400, `Invalid ${fieldLabel} format.`);
+  }
+}
+
 function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unknown>): Record<string, unknown> {
   switch (module) {
     case 'activities': {
@@ -506,7 +571,204 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
           fieldPhoto: sanitizeFieldPhoto(rawFormData.fieldPhoto),
           geoTag: asString(rawFormData.geoTag, '', 120),
         };
+      } else if (rawFormData.relatedFormKey === 'soil_health_card_reports') {
+        const sampleCollectionDate = asString(rawFormData.sampleCollectionDate, '', 40);
+        const reportShcDate = asString(rawFormData.reportShcDate, '', 40);
+        const testingStatus = asString(rawFormData.testingStatus, '', 80);
+        const todayIst = getTodayYmdIST();
+
+        if (!sampleCollectionDate || !/^\d{4}-\d{2}-\d{2}$/.test(sampleCollectionDate)) {
+          throw new HttpStatusError(400, 'Sample Collection Date is required (YYYY-MM-DD).');
+        }
+        if (sampleCollectionDate > todayIst) {
+          throw new HttpStatusError(
+            400,
+            'Sample Collection Date cannot be in the future (must be <= Today).'
+          );
+        }
+
+        const statusesRequiringReport = new Set(['Report Received', 'Soil Health Card Issued']);
+        if (statusesRequiringReport.has(testingStatus)) {
+          if (!reportShcDate || !/^\d{4}-\d{2}-\d{2}$/.test(reportShcDate)) {
+            throw new HttpStatusError(
+              400,
+              `Report / SHC Date is required when Testing Status is "${testingStatus}".`
+            );
+          }
+        } else if (reportShcDate && !/^\d{4}-\d{2}-\d{2}$/.test(reportShcDate)) {
+          throw new HttpStatusError(400, 'Report / SHC Date must be in YYYY-MM-DD format.');
+        }
+
+        if (reportShcDate && reportShcDate < sampleCollectionDate) {
+          throw new HttpStatusError(
+            400,
+            'Report / SHC Date must be on or after Sample Collection Date.'
+          );
+        }
+
+        const rawAmendments = cleanStringArray(rawFormData.recommendedAmendments, 20, 120);
+        const recommendedAmendments = rawAmendments.includes('None')
+          ? ['None']
+          : rawAmendments;
+
+        const soilHealthCardAttachment = validatePdfJpgPngAttachment(
+          rawFormData.soilHealthCardAttachment,
+          'Soil Health Card Attachment',
+          'soil_health_card'
+        );
+
+        const testingLabSource = asString(rawFormData.testingLabSource, '', 120);
+        cleanedFormData = {
+          relatedFormKey: 'soil_health_card_reports',
+          landRecordId: asString(rawFormData.landRecordId, '', 128),
+          selectedLandRecordIds: cleanStringArray(rawFormData.selectedLandRecordIds, 20, 128),
+          selectedKhasras: cleanStringArray(rawFormData.selectedKhasras, 40, 120),
+          aadhaarNo: asString(rawFormData.aadhaarNo, '', 20),
+          mobileNo: asString(rawFormData.mobileNo, '', 20),
+          khasraNumber: asString(rawFormData.khasraNumber, '', 300),
+          totalRakbaHa: asNumber(rawFormData.totalRakbaHa),
+          sampleIdShcNo: asString(rawFormData.sampleIdShcNo, '', 120),
+          sampleCollectionDate,
+          samplingDepth: asString(rawFormData.samplingDepth, '', 120),
+          soilTypes: cleanStringArray(rawFormData.soilTypes, 20, 80),
+          testingLabSource,
+          testingLabSourceOther:
+            testingLabSource === 'Other'
+              ? asString(rawFormData.testingLabSourceOther, '', 160)
+              : '',
+          testingStatus,
+          reportShcDate,
+          soilPh: asString(rawFormData.soilPh, '', 80),
+          electricalConductivity: asString(rawFormData.electricalConductivity, '', 80),
+          organicCarbon: asString(rawFormData.organicCarbon, '', 80),
+          availableNitrogen: asString(rawFormData.availableNitrogen, '', 60),
+          availablePhosphorus: asString(rawFormData.availablePhosphorus, '', 60),
+          availablePotassium: asString(rawFormData.availablePotassium, '', 60),
+          sulphur: asString(rawFormData.sulphur, '', 60),
+          micronutrients: asString(rawFormData.micronutrients, '', 60),
+          recommendedAmendments,
+          soilHealthCardAttachment,
+          remarks: asString(rawFormData.remarks, '', 2000),
+        };
+      } else if (rawFormData.relatedFormKey === 'mixed_intercropping') {
+        const todayIst = getTodayYmdIST();
+        const sowingDate = asString(rawFormData.sowingDate, '', 40);
+        if (sowingDate) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(sowingDate)) {
+            throw new HttpStatusError(400, 'Sowing Date must be in YYYY-MM-DD format.');
+          }
+          if (sowingDate > todayIst) {
+            throw new HttpStatusError(
+              400,
+              'Sowing Date cannot be in the future (must be <= Today).'
+            );
+          }
+        }
+
+        const primaryCrop = asString(rawFormData.primaryCrop, '', 160);
+        if (!primaryCrop) {
+          throw new HttpStatusError(400, 'Primary / Main Crop is required.');
+        }
+
+        const rawCompanionCrops = cleanStringArray(rawFormData.companionCrops, 40, 120);
+        const hasCompanionFallow = rawCompanionCrops.includes('Fallow');
+        const hasCompanionActive = rawCompanionCrops.some((c) => c !== 'Fallow');
+
+        if (primaryCrop === 'Fallow' && hasCompanionActive) {
+          throw new HttpStatusError(
+            400,
+            'Fallow cannot be mixed with active Companion / Inter-mixed Crop(s).'
+          );
+        }
+        if (hasCompanionFallow && primaryCrop !== 'Fallow') {
+          throw new HttpStatusError(
+            400,
+            'Fallow cannot be selected in Companion / Inter-mixed Crop(s) alongside an active Primary Crop.'
+          );
+        }
+        if (hasCompanionFallow && hasCompanionActive) {
+          throw new HttpStatusError(
+            400,
+            'Fallow cannot be combined with other active Companion / Inter-mixed Crop(s).'
+          );
+        }
+        if (primaryCrop !== 'Fallow' && rawCompanionCrops.length === 0) {
+          throw new HttpStatusError(
+            400,
+            'Please select at least one Companion / Inter-mixed Crop.'
+          );
+        }
+
+        const croppingPattern = asString(rawFormData.croppingPattern, '', 120);
+        if (!croppingPattern) {
+          throw new HttpStatusError(400, 'Cropping Pattern / Layout is required.');
+        }
+
+        const adoptionSource = asString(rawFormData.adoptionSource, '', 120);
+        if (!adoptionSource) {
+          throw new HttpStatusError(400, 'Adoption Source / Reason is required.');
+        }
+
+        const areaUnderMixedCroppingHa = asNumber(rawFormData.areaUnderMixedCroppingHa);
+        if (!Number.isFinite(areaUnderMixedCroppingHa) || areaUnderMixedCroppingHa <= 0) {
+          throw new HttpStatusError(
+            400,
+            'Area Under Mixed/Inter Cropping (ha) must be greater than 0.'
+          );
+        }
+
+        const cultivableAreaHa = asNumber(rawFormData.cultivableAreaHa);
+        if (cultivableAreaHa > 0 && areaUnderMixedCroppingHa > cultivableAreaHa) {
+          throw new HttpStatusError(
+            400,
+            `Area Under Mixed/Inter Cropping (${areaUnderMixedCroppingHa} ha) cannot exceed Cultivable Area (${cultivableAreaHa} ha).`
+          );
+        }
+
+        const companionCrops =
+          primaryCrop === 'Fallow'
+            ? hasCompanionFallow
+              ? ['Fallow']
+              : []
+            : rawCompanionCrops;
+
+        cleanedFormData = {
+          relatedFormKey: 'mixed_intercropping',
+          landRecordId: asString(rawFormData.landRecordId, '', 128),
+          aadhaarNo: asString(rawFormData.aadhaarNo, '', 20),
+          mobileNo: asString(rawFormData.mobileNo, '', 20),
+          khasraNumber: asString(rawFormData.khasraNumber, '', 300),
+          totalRakbaHa: asNumber(rawFormData.totalRakbaHa),
+          cultivableAreaHa,
+          soilTypes: cleanStringArray(rawFormData.soilTypes, 20, 80),
+          sowingDate,
+          primaryCrop,
+          primaryCropOther:
+            primaryCrop === 'Other'
+              ? asString(rawFormData.primaryCropOther, '', 160)
+              : '',
+          companionCrops,
+          companionCropsOther: companionCrops.includes('Other')
+            ? asString(rawFormData.companionCropsOther, '', 160)
+            : '',
+          seedVarietyUsed: asString(rawFormData.seedVarietyUsed, '', 160),
+          croppingPattern,
+          croppingPatternOther:
+            croppingPattern === 'Other'
+              ? asString(rawFormData.croppingPatternOther, '', 160)
+              : '',
+          areaUnderMixedCroppingHa,
+          irrigationSources: cleanStringArray(rawFormData.irrigationSources, 20, 80),
+          adoptionSource,
+          remarks: asString(rawFormData.remarks, '', 2000),
+        };
       }
+
+      const resolvedYear =
+        cleanedFormData.relatedFormKey === 'soil_health_card_reports' &&
+        typeof cleanedFormData.sampleCollectionDate === 'string'
+          ? deriveFyYearFromYmd(cleanedFormData.sampleCollectionDate) || asString(body.year, '', 40)
+          : asString(body.year, '', 40);
 
       return {
         cluster: asString(body.cluster, '', 120),
@@ -517,7 +779,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         fatherHusbandName: asString(body.fatherHusbandName, '', 160),
         gender: asGender(body.gender),
         beneficiaryType: asBeneficiaryType(body.beneficiaryType),
-        year: asString(body.year, '', 40),
+        year: resolvedYear,
         season: asString(body.season, '', 60),
         theme: asString(body.theme, '', 160),
         activityName: asString(body.activityName, '', 240),
@@ -1350,66 +1612,6 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         throw new HttpStatusError(400, 'Mobile Number must be exactly 10 digits.');
       }
 
-      const validatePdfJpgPngAttachment = (
-        rawValue: unknown,
-        fieldLabel: string,
-        fallbackName: string
-      ): string => {
-        if (typeof rawValue !== 'string' || !rawValue.trim()) return '';
-        const trimmed = rawValue.trim();
-        if (trimmed.length > 8_000_000) {
-          throw new HttpStatusError(
-            400,
-            `${fieldLabel} exceeds maximum allowed size (5 MB).`
-          );
-        }
-        try {
-          const parsed = JSON.parse(trimmed) as {
-            __attachment?: boolean;
-            kind?: string;
-            name?: string;
-            mimeType?: string;
-            size?: number;
-            dataUrl?: string;
-          };
-          const allowedMimes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
-          const dataUrl = typeof parsed?.dataUrl === 'string' ? parsed.dataUrl : '';
-          const mimeMatch = dataUrl.match(/^data:(application\/pdf|image\/jpeg|image\/png);base64,/i);
-          if (!parsed || parsed.__attachment !== true || !mimeMatch) {
-            throw new HttpStatusError(
-              400,
-              `${fieldLabel} must be a valid PDF, JPG, or PNG file.`
-            );
-          }
-          const verifiedMime = mimeMatch[1].toLowerCase();
-          if (!allowedMimes.has(verifiedMime)) {
-            throw new HttpStatusError(
-              400,
-              `${fieldLabel} must be a valid PDF, JPG, or PNG file.`
-            );
-          }
-          const cleanName =
-            String(parsed.name || fallbackName)
-              .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
-              .trim()
-              .slice(0, 140) || fallbackName;
-          return JSON.stringify({
-            __attachment: true,
-            kind: verifiedMime === 'application/pdf' ? 'document' : 'photo',
-            name: cleanName,
-            mimeType: verifiedMime,
-            size:
-              typeof parsed.size === 'number' && Number.isFinite(parsed.size)
-                ? Math.max(0, Math.round(parsed.size))
-                : 0,
-            dataUrl,
-          });
-        } catch (err) {
-          if (err instanceof HttpStatusError) throw err;
-          throw new HttpStatusError(400, `Invalid ${fieldLabel} format.`);
-        }
-      };
-
       const aadhaarAttachment = validatePdfJpgPngAttachment(
         body.aadhaarAttachment,
         'Aadhaar Attachment',
@@ -2106,6 +2308,76 @@ async function assertNoDuplicateVendorAccountSql(
   }
 }
 
+async function assertMixedIntercroppingCultivableAreaSql(
+  ownerUid: string,
+  mutableCols: Record<string, unknown>
+): Promise<void> {
+  const fd =
+    mutableCols.formData && typeof mutableCols.formData === 'object'
+      ? (mutableCols.formData as Record<string, unknown>)
+      : null;
+  if (!fd || fd.relatedFormKey !== 'mixed_intercropping') return;
+
+  const area = Number(fd.areaUnderMixedCroppingHa ?? 0);
+  const landRecordId = String(fd.landRecordId || '').trim();
+  const uniqueId = String(mutableCols.uniqueId || '').trim();
+
+  if (landRecordId) {
+    const rows = (await withLandRecordsSchemaRecovery('landRecords', () =>
+      sqlDb
+        .select({
+          cultivableAreaHa: landRecords.cultivableAreaHa,
+          ownerUid: landRecords.ownerUid,
+        })
+        .from(landRecords)
+        .where(eq(landRecords.id, landRecordId))
+        .limit(1)
+    )) as Array<{ cultivableAreaHa?: number | null; ownerUid?: string | null }>;
+    const lr = rows[0];
+    if (lr && (!lr.ownerUid || lr.ownerUid === ownerUid)) {
+      const limit = Number(lr.cultivableAreaHa) || 0;
+      if (limit > 0 && area > limit) {
+        throw new HttpStatusError(
+          400,
+          `Area Under Mixed/Inter Cropping (${area} ha) exceeds selected Khasra Cultivable Area (${limit} ha).`
+        );
+      }
+      return;
+    }
+  }
+
+  if (uniqueId) {
+    const lrRows = (await withLandRecordsSchemaRecovery('landRecords', () =>
+      sqlDb
+        .select({
+          cultivableAreaHa: landRecords.cultivableAreaHa,
+          ownerUid: landRecords.ownerUid,
+        })
+        .from(landRecords)
+        .where(
+          and(
+            eq(landRecords.uniqueId, uniqueId),
+            or(eq(landRecords.ownerUid, ownerUid), isNull(landRecords.ownerUid))
+          )
+        )
+    )) as Array<{ cultivableAreaHa?: number | null }>;
+    if (lrRows.length > 0) {
+      const totalCultivable = lrRows.reduce(
+        (sum, r) => sum + (Number(r.cultivableAreaHa) || 0),
+        0
+      );
+      if (totalCultivable > 0 && area > totalCultivable) {
+        throw new HttpStatusError(
+          400,
+          `Area Under Mixed/Inter Cropping (${area} ha) exceeds farmer's Cultivable Area (${Number(
+            totalCultivable.toFixed(4)
+          )} ha).`
+        );
+      }
+    }
+  }
+}
+
 export async function createModuleRecordSql(
   actor: BackendActor,
   module: ModuleKey,
@@ -2185,7 +2457,9 @@ export async function createModuleRecordSql(
     asString(resolvedBody.id, '', 128).replace(/[^a-zA-Z0-9_-]/g, '_') || crypto.randomUUID();
   const mutableCols = buildFormMutableColumns(module, { ...resolvedBody, village });
 
-  if (module === 'financeBeneficiaryAccounts') {
+  if (module === 'activities') {
+    await assertMixedIntercroppingCultivableAreaSql(actor.ownerUid, mutableCols);
+  } else if (module === 'financeBeneficiaryAccounts') {
     await assertNoDuplicateBeneficiaryAccountSql(actor.ownerUid, {
       aadhaarNo: String((mutableCols as Record<string, unknown>).aadhaarNo || ''),
       panNumber: String((mutableCols as Record<string, unknown>).panNumber || ''),
@@ -2508,7 +2782,12 @@ export async function updateModuleRecordSql(
 
   const mutableCols = buildFormMutableColumns(module, resolvedBody);
 
-  if (module === 'financeBeneficiaryAccounts') {
+  if (module === 'activities') {
+    await assertMixedIntercroppingCultivableAreaSql(
+      String(existing.ownerUid || actor.ownerUid),
+      mutableCols
+    );
+  } else if (module === 'financeBeneficiaryAccounts') {
     await assertNoDuplicateBeneficiaryAccountSql(String(existing.ownerUid || actor.ownerUid), {
       aadhaarNo: String((mutableCols as Record<string, unknown>).aadhaarNo || ''),
       panNumber: String((mutableCols as Record<string, unknown>).panNumber || ''),
