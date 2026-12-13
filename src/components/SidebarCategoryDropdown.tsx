@@ -7,23 +7,17 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import {
   ChevronDown,
   ChevronRight,
-  FolderKanban,
   FolderTree,
   Layers,
   Plus,
-  RotateCcw,
   Search,
-  SlidersHorizontal,
   FileText,
   X,
 } from 'lucide-react';
 import type { CustomForm } from '../types';
 import {
-  clearCustomCategoryAssignments,
   DEFAULT_FORM_CATEGORY_MAP,
   FORM_CATEGORIES,
-  loadCustomCategoryAssignments,
-  saveCustomCategoryAssignments,
   type FormCategoryId,
 } from '../data/formCategories';
 import { CRA_THEME_LABEL, CROP_ROTATION_FORM_KEY } from '../data/dynamicFormConsole';
@@ -80,11 +74,7 @@ export default function SidebarCategoryDropdown({
 }: CategoryDropdownProps) {
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
   const [selectedCategoryId, setSelectedCategoryId] = useState<FormCategoryId | null>(null);
-  const [organizeMode, setOrganizeMode] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [customAssignments, setCustomAssignments] = useState<Record<string, FormCategoryId>>(() =>
-    loadCustomCategoryAssignments()
-  );
   const headerMenuWrapperRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const flyoutRef = useRef<HTMLDivElement | null>(null);
@@ -112,12 +102,11 @@ export default function SidebarCategoryDropdown({
   }, [predefinedItems, tempForms]);
 
   const getAssignedCategory = (item: CategorizableFormItem): FormCategoryId | '' => {
-    if (customAssignments[item.key]) return customAssignments[item.key];
     if (DEFAULT_FORM_CATEGORY_MAP[item.key]) return DEFAULT_FORM_CATEGORY_MAP[item.key];
     return '';
   };
 
-  // Group items into the 16 ordered categories
+  // Group items into the ordered categories
   const groupedByCategory = useMemo(() => {
     const map = new Map<FormCategoryId, CategorizableFormItem[]>();
     for (const cat of FORM_CATEGORIES) {
@@ -130,13 +119,7 @@ export default function SidebarCategoryDropdown({
       }
     }
     return map;
-  }, [allItems, customAssignments]);
-
-  // Temporary forms not yet assigned to a category (available to place in Organize mode)
-  const unassignedTempItems = useMemo(
-    () => allItems.filter((item) => !getAssignedCategory(item)),
-    [allItems, customAssignments]
-  );
+  }, [allItems]);
 
   const isItemActive = (item: CategorizableFormItem): boolean => {
     if (item.kind === 'temporary') {
@@ -161,7 +144,7 @@ export default function SidebarCategoryDropdown({
     if (!activeItem) return null;
     const catId = getAssignedCategory(activeItem);
     return catId || null;
-  }, [allItems, activeTab, activeTempFormId, tempFormInitialMode, customAssignments, activeCraSelection]);
+  }, [allItems, activeTab, activeTempFormId, tempFormInitialMode, activeCraSelection]);
 
   const activeCategoryLabel = useMemo(() => {
     if (!activeCategoryId) return null;
@@ -193,23 +176,6 @@ export default function SidebarCategoryDropdown({
       setExpandedCategories(next);
     }
   };
-
-  const handleMoveFormToCategory = (formKey: string, nextCategoryId: FormCategoryId) => {
-    setCustomAssignments((prev) => {
-      const next = { ...prev, [formKey]: nextCategoryId };
-      saveCustomCategoryAssignments(next);
-      return next;
-    });
-    setExpandedCategories((prev) => ({ ...prev, [nextCategoryId]: true }));
-    setSelectedCategoryId(nextCategoryId);
-  };
-
-  const handleResetAssignments = () => {
-    clearCustomCategoryAssignments();
-    setCustomAssignments({});
-  };
-
-  const hasCustomOverrides = Object.keys(customAssignments).length > 0;
 
   const allowedCategories = useMemo(() => {
     const cleanAllowed = Array.isArray(allowedThemes)
@@ -308,7 +274,6 @@ export default function SidebarCategoryDropdown({
   }, [
     updateFlyoutPosition,
     selectedCategoryEntry?.items.length,
-    organizeMode,
     visibleCategories.length,
   ]);
 
@@ -373,32 +338,6 @@ export default function SidebarCategoryDropdown({
                 <span className="text-xs font-semibold text-slate-700">
                   Form Categories ({totalHeaderCategoryCount})
                 </span>
-                <div className="flex items-center gap-2">
-                  {hasCustomOverrides && organizeMode && (
-                    <button
-                      type="button"
-                      onClick={handleResetAssignments}
-                      className="text-[11px] font-medium text-amber-700 hover:text-amber-900 inline-flex items-center gap-1 transition-colors"
-                      title="Reset all forms to their default categories"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Reset</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setOrganizeMode((prev) => !prev)}
-                    className={`text-[11px] font-semibold inline-flex items-center gap-1 px-2 py-0.5 rounded transition-colors ${
-                      organizeMode
-                        ? 'bg-blue-600 text-white'
-                        : 'text-blue-600 hover:text-blue-700 hover:bg-blue-50'
-                    }`}
-                    title="Assign or move forms into any of the categories"
-                  >
-                    <SlidersHorizontal className="w-3 h-3" />
-                    <span>{organizeMode ? 'Done' : 'Organize'}</span>
-                  </button>
-                </div>
               </div>
 
               {/* Quick Search Input */}
@@ -483,14 +422,6 @@ export default function SidebarCategoryDropdown({
                 )}
               </div>
 
-              {organizeMode && (
-                <div className="px-3.5 py-2 border-t border-slate-100 bg-slate-50 flex items-start gap-1.5 shrink-0">
-                  <FolderKanban className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
-                  <p className="text-[11px] text-slate-600 leading-snug">
-                    Hover or select a category below, then reassign any form on the right.
-                  </p>
-                </div>
-              )}
             </div>
 
             {/* Secondary Right-Side Flyout Panel: Opens directly opposite selected Category */}
@@ -567,56 +498,9 @@ export default function SidebarCategoryDropdown({
                                 />
                               )}
                             </button>
-
-                            {organizeMode && (
-                              <div className="px-2 pb-1">
-                                <select
-                                  aria-label={`Category for ${item.label}`}
-                                  value={selectedCategoryEntry.category.id}
-                                  onChange={(e) =>
-                                    handleMoveFormToCategory(
-                                      item.key,
-                                      e.target.value as FormCategoryId
-                                    )
-                                  }
-                                  className="w-full px-2 py-1 rounded-md bg-white border border-slate-200 text-[11px] text-slate-800 focus:outline-none focus:border-blue-600"
-                                >
-                                  {FORM_CATEGORIES.map((opt) => (
-                                    <option key={opt.id} value={opt.id}>
-                                      Move to: {opt.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                            )}
                           </div>
                         );
                       })
-                    )}
-
-                    {organizeMode && unassignedTempItems.length > 0 && (
-                      <div className="pt-2 mt-2 border-t border-slate-200 px-1">
-                        <select
-                          aria-label={`Add temporary form to ${selectedCategoryEntry.category.label}`}
-                          value=""
-                          onChange={(e) => {
-                            if (e.target.value) {
-                              handleMoveFormToCategory(
-                                e.target.value,
-                                selectedCategoryEntry.category.id
-                              );
-                            }
-                          }}
-                          className="w-full px-2 py-1.5 rounded-md bg-white border border-slate-200 text-[11px] text-slate-800 focus:outline-none focus:border-blue-600"
-                        >
-                          <option value="">+ Add Temp Form to this category...</option>
-                          {unassignedTempItems.map((u) => (
-                            <option key={u.key} value={u.key}>
-                              {u.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
                     )}
                   </div>
                 </div>
@@ -660,7 +544,7 @@ export default function SidebarCategoryDropdown({
         {/* Collapsible Body with Thematic Category Groups */}
         {isOpen && (
           <div className="border-t border-slate-800 bg-[#0f172a]/70">
-            {/* Compact Toolbar: Expand/Collapse All + Organize Forms */}
+            {/* Compact Toolbar: Expand/Collapse All */}
             <div className="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/80">
               <button
                 type="button"
@@ -669,32 +553,6 @@ export default function SidebarCategoryDropdown({
               >
                 {allExpanded ? 'Collapse All' : 'Expand All'}
               </button>
-              <div className="flex items-center gap-2">
-                {hasCustomOverrides && organizeMode && (
-                  <button
-                    type="button"
-                    onClick={handleResetAssignments}
-                    className="text-[10px] font-medium text-amber-300 hover:text-white inline-flex items-center gap-1 transition-colors"
-                    title="Reset all forms to their default categories"
-                  >
-                    <RotateCcw className="w-2.5 h-2.5" />
-                    <span>Reset</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setOrganizeMode((prev) => !prev)}
-                  className={`text-[10px] font-semibold inline-flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors ${
-                    organizeMode
-                      ? 'bg-slate-700 text-white'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                  }`}
-                  title="Assign or move forms into any of the categories"
-                >
-                  <SlidersHorizontal className="w-2.5 h-2.5" />
-                  <span>{organizeMode ? 'Done' : 'Organize'}</span>
-                </button>
-              </div>
             </div>
 
             {/* Collapsible Thematic Category Groups */}
@@ -783,53 +641,9 @@ export default function SidebarCategoryDropdown({
                                     />
                                   )}
                                 </button>
-
-                                {organizeMode && (
-                                  <div className="pl-6 pr-3 pb-1">
-                                    <select
-                                      aria-label={`Category for ${item.label}`}
-                                      value={category.id}
-                                      onChange={(e) =>
-                                        handleMoveFormToCategory(
-                                          item.key,
-                                          e.target.value as FormCategoryId
-                                        )
-                                      }
-                                      className="w-full px-2 py-1 rounded bg-[#4f4f4f] border border-white/20 text-[10px] text-white focus:outline-none focus:border-white"
-                                    >
-                                      {FORM_CATEGORIES.map((opt) => (
-                                        <option key={opt.id} value={opt.id}>
-                                          Move to: {opt.label}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </div>
-                                )}
                               </div>
                             );
                           })
-                        )}
-
-                        {organizeMode && unassignedTempItems.length > 0 && (
-                          <div className="px-4 pt-1 pb-1.5">
-                            <select
-                              aria-label={`Add temporary form to ${category.label}`}
-                              value=""
-                              onChange={(e) => {
-                                if (e.target.value) {
-                                  handleMoveFormToCategory(e.target.value, category.id);
-                                }
-                              }}
-                              className="w-full px-2 py-1 rounded bg-[#4f4f4f] border border-white/20 text-[10px] text-white focus:outline-none focus:border-white"
-                            >
-                              <option value="">+ Add Temp Form here...</option>
-                              {unassignedTempItems.map((u) => (
-                                <option key={u.key} value={u.key}>
-                                  {u.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
                         )}
                       </div>
                     )}
@@ -837,15 +651,6 @@ export default function SidebarCategoryDropdown({
                 );
               })}
             </div>
-
-            {organizeMode && (
-              <div className="px-3 py-2 border-t border-white/15 bg-black/15 flex items-start gap-1.5">
-                <FolderKanban className="w-3 h-3 text-white shrink-0 mt-0.5" />
-                <p className="text-[10px] text-white/85 leading-snug">
-                  Select a category on any form to organize it. Routes, permissions, and saved data stay unchanged.
-                </p>
-              </div>
-            )}
           </div>
         )}
       </div>
