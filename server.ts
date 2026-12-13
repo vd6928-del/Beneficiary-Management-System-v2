@@ -93,6 +93,15 @@ import {
   updateModuleRecordSql,
 } from './src/db/formsSql.ts';
 import {
+  createDashboardConfigSql,
+  deleteDashboardConfigSql,
+  getMyDashboardInsightsSql,
+  getMyDashboardOverviewSql,
+  listDashboardConfigsSql,
+  runMyDashboardExplorerSql,
+  updateDashboardConfigSql,
+} from './src/db/dashboardSql.ts';
+import {
   requireAuth,
   requireFirebaseUser,
   type AuthRequest,
@@ -1283,6 +1292,81 @@ app.delete(
     }
   }
 );
+
+// ======================= MY DASHBOARD & REPORT BUILDER =======================
+
+app.get('/api/my-dashboard/overview', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const overview = await getMyDashboardOverviewSql(
+      req.actor!,
+      req.query as Record<string, unknown>
+    );
+    res.json(overview);
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load My Dashboard overview.');
+  }
+});
+
+app.get('/api/my-dashboard/insights', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const insights = await getMyDashboardInsightsSql(
+      req.actor!,
+      req.query as Record<string, unknown>
+    );
+    res.json(insights);
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load My Dashboard charts & actionable insights.');
+  }
+});
+
+app.post('/api/my-dashboard/explorer', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const result = await runMyDashboardExplorerSql(req.actor!, getBodyObject(req));
+    res.json(result);
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to run Big Table Explorer query.');
+  }
+});
+
+app.get('/api/my-dashboard/configs', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const configs = await listDashboardConfigsSql(req.actor!);
+    res.json({ configs });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load saved dashboard configurations.');
+  }
+});
+
+app.post('/api/my-dashboard/configs', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const config = await createDashboardConfigSql(req.actor!, getBodyObject(req));
+    res.status(201).json({ config });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to save dashboard configuration.');
+  }
+});
+
+app.put('/api/my-dashboard/configs/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const config = await updateDashboardConfigSql(
+      req.actor!,
+      req.params.id,
+      getBodyObject(req)
+    );
+    res.json({ config });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to update dashboard configuration.');
+  }
+});
+
+app.delete('/api/my-dashboard/configs/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const deleted = await deleteDashboardConfigSql(req.actor!, req.params.id);
+    res.json({ deleted });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to delete dashboard configuration.');
+  }
+});
 
 // Guard any unknown /api/* route so it returns JSON 404 instead of index.html
 app.all('/api/*', (_req, res) => {

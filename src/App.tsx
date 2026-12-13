@@ -91,6 +91,7 @@ import {
 
 // Components
 import DashboardOverview from './components/DashboardOverview';
+import MyDashboard from './components/MyDashboard';
 import AllFormsTableView from './components/AllFormsTableView';
 import AnalyticsRightSidebar from './components/AnalyticsRightSidebar';
 import BeneficiaryMaster from './components/BeneficiaryMaster';
@@ -166,9 +167,11 @@ import {
   FolderTree,
   CreditCard,
   Store,
+  BarChart3,
 } from 'lucide-react';
 
 type ActiveTab =
+  | 'myDashboard'
   | 'dashboard'
   | 'directory'
   | 'landRecords'
@@ -2261,59 +2264,41 @@ export default function App() {
           onScroll={updateSidebarFlyoutPosition}
           className="flex-1 py-4 overflow-y-auto space-y-3"
         >
-          {/* CATEGORY 1: Baseline & Household Data (Forms open on right side) */}
-          {(canOpenDirectory || canOpenLandRecords) && (
-            <div className="px-3">
-              <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
-                <button
-                  ref={(el) => {
-                    sidebarCategoryTriggerRefs.current.baseline = el;
-                  }}
-                  type="button"
-                  onClick={() =>
-                    setActiveSidebarFlyout((prev) => (prev === 'baseline' ? null : 'baseline'))
-                  }
-                  aria-expanded={activeSidebarFlyout === 'baseline'}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
-                    activeSidebarFlyout === 'baseline'
-                      ? 'bg-blue-600 text-white'
-                      : activeTab === 'directory' || activeTab === 'landRecords'
-                        ? 'bg-blue-600/15 text-slate-950'
-                        : 'text-slate-900 hover:bg-white/80'
+          {/* Standalone Entry: My Dashboard (Above Core Systems) */}
+          <div className="px-3">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('myDashboard');
+                setActiveSidebarFlyout(null);
+              }}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-left transition-colors ${
+                activeTab === 'myDashboard'
+                  ? 'bg-blue-600 border-blue-700 text-white shadow-sm'
+                  : 'border-[#7894F2] bg-white/60 text-slate-900 hover:bg-white/85'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <BarChart3
+                  className={`w-4 h-4 shrink-0 ${
+                    activeTab === 'myDashboard' ? 'text-white' : 'text-blue-800'
                   }`}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Users
-                      className={`w-4 h-4 shrink-0 ${
-                        activeSidebarFlyout === 'baseline' ? 'text-white' : 'text-blue-800'
-                      }`}
-                    />
-                    <span className="text-xs font-bold truncate">Baseline &amp; Household Data</span>
-                  </span>
-                  <span className="flex items-center gap-1.5 shrink-0">
-                    <span
-                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold ${
-                        activeSidebarFlyout === 'baseline'
-                          ? 'bg-blue-700 text-white'
-                          : 'bg-blue-900/10 text-slate-800'
-                      }`}
-                    >
-                      {(canOpenDirectory ? 1 : 0) + (canOpenLandRecords ? 1 : 0)}
-                    </span>
-                    <ChevronRight
-                      className={`w-3.5 h-3.5 transition-transform ${
-                        activeSidebarFlyout === 'baseline'
-                          ? 'text-white translate-x-0.5'
-                          : 'text-slate-600'
-                      }`}
-                    />
-                  </span>
-                </button>
-              </div>
-            </div>
-          )}
+                />
+                <span className="text-xs font-bold truncate">My Dashboard</span>
+              </span>
+              <span
+                className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold shrink-0 ${
+                  activeTab === 'myDashboard'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white text-slate-800 border border-[#7894F2]/60'
+                }`}
+              >
+                BI
+              </span>
+            </button>
+          </div>
 
-          {/* CATEGORY 2: Core Systems (Forms open on right side) */}
+          {/* CATEGORY 1: Core Systems (Forms open on right side) */}
           <div className="px-3">
             <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
               <button
@@ -2367,6 +2352,58 @@ export default function App() {
               </button>
             </div>
           </div>
+
+          {/* CATEGORY 2: Baseline & Household Data (Forms open on right side) */}
+          {(canOpenDirectory || canOpenLandRecords) && (
+            <div className="px-3">
+              <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
+                <button
+                  ref={(el) => {
+                    sidebarCategoryTriggerRefs.current.baseline = el;
+                  }}
+                  type="button"
+                  onClick={() =>
+                    setActiveSidebarFlyout((prev) => (prev === 'baseline' ? null : 'baseline'))
+                  }
+                  aria-expanded={activeSidebarFlyout === 'baseline'}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                    activeSidebarFlyout === 'baseline'
+                      ? 'bg-blue-600 text-white'
+                      : activeTab === 'directory' || activeTab === 'landRecords'
+                        ? 'bg-blue-600/15 text-slate-950'
+                        : 'text-slate-900 hover:bg-white/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Users
+                      className={`w-4 h-4 shrink-0 ${
+                        activeSidebarFlyout === 'baseline' ? 'text-white' : 'text-blue-800'
+                      }`}
+                    />
+                    <span className="text-xs font-bold truncate">Baseline &amp; Household Data</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                        activeSidebarFlyout === 'baseline'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-blue-900/10 text-slate-800'
+                      }`}
+                    >
+                      {(canOpenDirectory ? 1 : 0) + (canOpenLandRecords ? 1 : 0)}
+                    </span>
+                    <ChevronRight
+                      className={`w-3.5 h-3.5 transition-transform ${
+                        activeSidebarFlyout === 'baseline'
+                          ? 'text-white translate-x-0.5'
+                          : 'text-slate-600'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* CATEGORY 3: Pre-defined Forms (Forms open on right side) */}
           {visiblePredefinedTabs.length > 0 && (
@@ -3053,8 +3090,10 @@ export default function App() {
         <header className="h-16 bg-[#99B1FF] text-slate-900 border-b border-[#7894F2] flex items-center justify-between px-6 lg:px-8 shrink-0">
           <div className="flex items-center space-x-3 min-w-0">
             <span className="bg-white/75 text-slate-900 border border-[#7894F2] px-2.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider shrink-0">
-              {activeTab === 'dashboard'
-                ? 'SYS-DB'
+              {activeTab === 'myDashboard'
+                ? 'MY-DB'
+                : activeTab === 'dashboard'
+                  ? 'SYS-DB'
                 : activeTab === 'directory'
                   ? 'CAT-01'
                   : activeTab === 'landRecords'
@@ -3086,6 +3125,7 @@ export default function App() {
                                             : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
             </span>
             <h2 className="text-base font-bold text-slate-900 truncate">
+              {activeTab === 'myDashboard' && 'My Dashboard — Self-Service Analytics & Report Builder'}
               {activeTab === 'dashboard' && 'System Dashboard & All Forms Summary'}
               {activeTab === 'directory' && 'Beneficiary Register'}
               {activeTab === 'landRecords' && 'Land Records Detail'}
@@ -3366,6 +3406,7 @@ export default function App() {
               if (
                 !scopedError ||
                 dataLoading ||
+                activeTab === 'myDashboard' ||
                 activeTab === 'security' ||
                 activeTab === 'userDirectory' ||
                 activeTab === 'projects' ||
@@ -3392,6 +3433,7 @@ export default function App() {
             })()}
 
             {dataLoading &&
+              activeTab !== 'myDashboard' &&
               activeTab !== 'security' &&
               activeTab !== 'userDirectory' &&
               activeTab !== 'projects' &&
@@ -3402,6 +3444,13 @@ export default function App() {
                   <span>Loading authorized records from Cloud Database...</span>
                 </div>
               )}
+
+            {activeTab === 'myDashboard' && (
+              <MyDashboard
+                onOpenFormTab={handleOpenFormTab}
+                roleLabel={`${roleMeta.shortLabel} · ${villageScopeLabel}`}
+              />
+            )}
 
             {activeTab === 'dashboard' && (
               <DashboardOverview

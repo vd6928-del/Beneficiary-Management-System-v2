@@ -1178,6 +1178,31 @@ export const financeVendorAccounts = pgTable(
   ]
 );
 
+// Self-Service My Dashboard Configs, Saved Report Templates & Filter Presets
+export const dashboardConfigs = pgTable(
+  'dashboard_configs',
+  {
+    id: text('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull(),
+    scopeType: text('scope_type').notNull().default('user_layout'),
+    visibility: text('visibility').notNull().default('private'),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    createdByUid: text('created_by_uid').notNull(),
+    createdByEmail: text('created_by_email').notNull(),
+    createdByRole: text('created_by_role').notNull().default('field_worker'),
+    targetRole: text('target_role').notNull().default('all'),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_dashboard_configs_owner_uid').on(table.ownerUid),
+    index('idx_dashboard_configs_owner_scope').on(table.ownerUid, table.scopeType),
+    index('idx_dashboard_configs_created_by').on(table.createdByUid),
+  ]
+);
+
 export type SqlUserRow = typeof users.$inferSelect;
 export type SqlRoleInvitationRow = typeof roleInvitations.$inferSelect;
 export type SqlOrganizationRow = typeof organizations.$inferSelect;
@@ -1191,3 +1216,4 @@ export type SqlPortalCustomFormSubmissionRow = typeof portalCustomFormSubmission
 export type SqlPortalAuditLogRow = typeof portalAuditLogs.$inferSelect;
 export type SqlBeneficiaryRow = typeof beneficiaries.$inferSelect;
 export type SqlBeneficiaryDocumentRow = typeof beneficiaryDocuments.$inferSelect;
+export type SqlDashboardConfigRow = typeof dashboardConfigs.$inferSelect;

@@ -748,6 +748,76 @@ export async function ensureFinanceSchemaOnDemand(): Promise<boolean> {
   return financeSchemaEnsureInFlight;
 }
 
+const DASHBOARD_CONFIGS_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "dashboard_configs" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text NOT NULL,
+  "scope_type" text DEFAULT 'user_layout' NOT NULL,
+  "visibility" text DEFAULT 'private' NOT NULL,
+  "name" text NOT NULL,
+  "description" text DEFAULT '' NOT NULL,
+  "created_by_uid" text NOT NULL,
+  "created_by_email" text NOT NULL,
+  "created_by_role" text DEFAULT 'field_worker' NOT NULL,
+  "target_role" text DEFAULT 'all' NOT NULL,
+  "payload" jsonb DEFAULT '{}'::jsonb NOT NULL,
+  "created_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp without time zone DEFAULT now() NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_dashboard_configs_owner_uid" ON "dashboard_configs" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_dashboard_configs_owner_scope" ON "dashboard_configs" ("owner_uid", "scope_type");
+CREATE INDEX IF NOT EXISTS "idx_dashboard_configs_created_by" ON "dashboard_configs" ("created_by_uid");
+`;
+
+let dashboardConfigsSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureDashboardConfigsSchemaOnDemand(): Promise<boolean> {
+  if (dashboardConfigsSchemaEnsureInFlight) {
+    return dashboardConfigsSchemaEnsureInFlight;
+  }
+
+  dashboardConfigsSchemaEnsureInFlight = (async () => {
+    try {
+      await pool.query(DASHBOARD_CONFIGS_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(DASHBOARD_CONFIGS_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "dashboard_configs" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand dashboard_configs admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand dashboard_configs schema ensure failed:', err);
+      return false;
+    } finally {
+      dashboardConfigsSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return dashboardConfigsSchemaEnsureInFlight;
+}
+
 export async function closeDatabasePool(): Promise<void> {
   if (global._postgresPool) {
     const p = global._postgresPool;
