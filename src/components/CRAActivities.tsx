@@ -36,6 +36,7 @@ interface CRAActivitiesProps {
   onOpenTempForm?: (formId: string) => void;
   requestedThemeSelection?: { theme: string; formKey: string; token: number } | null;
   onActiveSelectionChange?: (selection: { theme: string; formKey: string } | null) => void;
+  allowedFormKeys?: string[];
 }
 
 export default function CRAActivities({
@@ -53,19 +54,30 @@ export default function CRAActivities({
   onClearExternalEdit,
   requestedThemeSelection,
   onActiveSelectionChange,
+  allowedFormKeys,
 }: CRAActivitiesProps) {
+  const defaultFormKey =
+    (allowedFormKeys && allowedFormKeys.length > 0 ? allowedFormKeys[0] : undefined) ||
+    CROP_ROTATION_FORM_KEY;
   const [selectedTheme, setSelectedTheme] = useState(
     () => requestedThemeSelection?.theme || CRA_THEME_LABEL
   );
   const [selectedRelatedForm, setSelectedRelatedForm] = useState(
-    () => requestedThemeSelection?.formKey || CROP_ROTATION_FORM_KEY
+    () => requestedThemeSelection?.formKey || defaultFormKey
   );
+
+  useEffect(() => {
+    if (!allowedFormKeys || allowedFormKeys.length === 0) return;
+    if (!allowedFormKeys.includes(selectedRelatedForm)) {
+      setSelectedRelatedForm(allowedFormKeys[0]);
+    }
+  }, [allowedFormKeys, selectedRelatedForm]);
 
   useEffect(() => {
     if (!requestedThemeSelection) return;
     setSelectedTheme(requestedThemeSelection.theme || CRA_THEME_LABEL);
-    setSelectedRelatedForm(requestedThemeSelection.formKey || CROP_ROTATION_FORM_KEY);
-  }, [requestedThemeSelection]);
+    setSelectedRelatedForm(requestedThemeSelection.formKey || defaultFormKey);
+  }, [requestedThemeSelection, defaultFormKey]);
 
   useEffect(() => {
     if (!onActiveSelectionChange) return;

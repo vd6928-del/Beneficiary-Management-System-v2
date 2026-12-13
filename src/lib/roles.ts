@@ -8,6 +8,36 @@ import {
   FORM_CATEGORIES,
   type FormCategoryId,
 } from '../data/formCategories';
+import {
+  CROP_ROTATION_FORM_KEY,
+  CROP_ROTATION_FORM_LABEL,
+  MIXED_INTERCROPPING_FORM_KEY,
+  MIXED_INTERCROPPING_FORM_LABEL,
+  SOIL_HEALTH_CARD_FORM_KEY,
+  SOIL_HEALTH_CARD_FORM_LABEL,
+} from '../data/dynamicFormConsole';
+
+export const CRA_SUBFORM_KEYS = [
+  `cra:${CROP_ROTATION_FORM_KEY}`,
+  `cra:${SOIL_HEALTH_CARD_FORM_KEY}`,
+  `cra:${MIXED_INTERCROPPING_FORM_KEY}`,
+] as const;
+
+export function expandLegacyFormKeys(keys: string[]): string[] {
+  const out: string[] = [];
+  for (const raw of keys) {
+    const clean = String(raw || '').trim();
+    if (!clean) continue;
+    if (clean === 'cra') {
+      for (const subKey of CRA_SUBFORM_KEYS) {
+        if (!out.includes(subKey)) out.push(subKey);
+      }
+    } else if (!out.includes(clean)) {
+      out.push(clean);
+    }
+  }
+  return out;
+}
 
 export type SecurityRole =
   | 'admin'
@@ -37,7 +67,9 @@ export const ASSIGNABLE_FORMS: readonly AssignableFormOption[] = [
   { key: 'directory', label: 'Beneficiary Register (Master Directory)', shortLabel: 'Beneficiary Register', categoryId: 'master_governance' },
   { key: 'landRecords', label: 'Land Records Detail', shortLabel: 'Land Records Detail', categoryId: 'master_governance' },
   { key: 'locationDirectory', label: 'Location Directory', shortLabel: 'Location Directory', categoryId: 'master_governance' },
-  { key: 'cra', label: 'Climate-Resilient Agriculture (CRA) Forms', shortLabel: 'CRA Forms', categoryId: 'climate_resilient_agriculture' },
+  { key: `cra:${CROP_ROTATION_FORM_KEY}`, label: CROP_ROTATION_FORM_LABEL, shortLabel: CROP_ROTATION_FORM_LABEL, categoryId: 'climate_resilient_agriculture' },
+  { key: `cra:${SOIL_HEALTH_CARD_FORM_KEY}`, label: SOIL_HEALTH_CARD_FORM_LABEL, shortLabel: SOIL_HEALTH_CARD_FORM_LABEL, categoryId: 'climate_resilient_agriculture' },
+  { key: `cra:${MIXED_INTERCROPPING_FORM_KEY}`, label: MIXED_INTERCROPPING_FORM_LABEL, shortLabel: MIXED_INTERCROPPING_FORM_LABEL, categoryId: 'climate_resilient_agriculture' },
   { key: 'trainings', label: 'Form 2: Trainings & Meetings', shortLabel: 'Form 2: Trainings', categoryId: 'trainings_capacity_building' },
   { key: 'nutrition', label: 'Form 3: Health & Nutrition', shortLabel: 'Form 3: Nutrition', categoryId: 'healthcare_nutrition' },
   { key: 'convergence', label: 'Form 4: Convergence', shortLabel: 'Form 4: Convergence', categoryId: 'convergence_govt_schemes' },
@@ -383,10 +415,11 @@ export function sanitizeWorkAssignmentRows(input: unknown): TeamWorkAssignmentRo
     const forms = Array.isArray(row.assignedForms)
       ? Array.from(
           new Set(
-            row.assignedForms
-              .filter((f): f is string => typeof f === 'string')
-              .map((f) => f.trim())
-              .filter((f) => validFormKeys.has(f))
+            expandLegacyFormKeys(
+              row.assignedForms
+                .filter((f): f is string => typeof f === 'string')
+                .map((f) => f.trim())
+            ).filter((f) => validFormKeys.has(f))
           )
         ).slice(0, 30)
       : [];
@@ -518,14 +551,20 @@ export function buildWorkAssignmentFromProfile(profile?: {
   }
 
   const rows: TeamWorkAssignmentRow[] = [];
-  const editForms = Array.isArray(profile?.editForms) ? profile!.editForms.filter(Boolean) : [];
-  const viewForms = Array.isArray(profile?.viewForms) ? profile!.viewForms.filter(Boolean) : [];
-  const hiddenForms = Array.isArray(profile?.hiddenForms) ? profile!.hiddenForms.filter(Boolean) : [];
+  const editForms = Array.isArray(profile?.editForms)
+    ? expandLegacyFormKeys(profile!.editForms.filter(Boolean))
+    : [];
+  const viewForms = Array.isArray(profile?.viewForms)
+    ? expandLegacyFormKeys(profile!.viewForms.filter(Boolean))
+    : [];
+  const hiddenForms = Array.isArray(profile?.hiddenForms)
+    ? expandLegacyFormKeys(profile!.hiddenForms.filter(Boolean))
+    : [];
   const assignedThemes = Array.isArray(profile?.assignedThemes)
     ? profile!.assignedThemes.filter(Boolean)
     : [];
   const assignedForms = Array.isArray(profile?.assignedForms)
-    ? profile!.assignedForms.filter(Boolean)
+    ? expandLegacyFormKeys(profile!.assignedForms.filter(Boolean))
     : [];
 
   const deriveThemes = (formKeys: string[]): string[] => {
@@ -763,10 +802,20 @@ export function canAccessForm(
 ): boolean {
   if (!profile || profile.role === 'admin') return true;
 
+  if (formKey === 'cra') {
+    return CRA_SUBFORM_KEYS.some((subKey) =>
+      canAccessForm(profile, subKey, customCategoryOverrides)
+    );
+  }
+
+  const isCraSubForm = CRA_SUBFORM_KEYS.includes(
+    formKey as (typeof CRA_SUBFORM_KEYS)[number]
+  );
+
   const hiddenForms = Array.isArray(profile.hiddenForms)
     ? profile.hiddenForms.map((f) => f.trim()).filter(Boolean)
     : [];
-  if (hiddenForms.includes(formKey)) {
+  if (hiddenForms.includes(formKey) || (isCraSubForm && hiddenForms.includes('cra'))) {
     return false;
   }
 
@@ -782,7 +831,11 @@ export function canAccessForm(
     : [];
 
   if (viewForms.length > 0 || editForms.length > 0) {
-    return viewForms.includes(formKey) || editForms.includes(formKey);
+    return (
+      viewForms.includes(formKey) ||
+      editForms.includes(formKey) ||
+      (isCraSubForm && (viewForms.includes('cra') || editForms.includes('cra')))
+    );
   }
 
   const assignedForms = Array.isArray(profile.assignedForms)
@@ -797,7 +850,10 @@ export function canAccessForm(
   }
 
   if (assignedForms.length > 0) {
-    return assignedForms.includes(formKey);
+    return (
+      assignedForms.includes(formKey) ||
+      (isCraSubForm && assignedForms.includes('cra'))
+    );
   }
 
   if (formKey === 'tempForms') return true;
@@ -833,12 +889,23 @@ export function canEditForm(
 ): boolean {
   if (!profile) return false;
   if (profile.role === 'admin') return true;
+  if (formKey === 'cra') {
+    return CRA_SUBFORM_KEYS.some((subKey) =>
+      canEditForm(profile, subKey, customCategoryOverrides)
+    );
+  }
   if (!canAccessForm(profile, formKey, customCategoryOverrides)) return false;
+
+  const isCraSubForm = CRA_SUBFORM_KEYS.includes(
+    formKey as (typeof CRA_SUBFORM_KEYS)[number]
+  );
 
   const hiddenForms = Array.isArray(profile.hiddenForms)
     ? profile.hiddenForms.map((f) => f.trim()).filter(Boolean)
     : [];
-  if (hiddenForms.includes(formKey)) return false;
+  if (hiddenForms.includes(formKey) || (isCraSubForm && hiddenForms.includes('cra'))) {
+    return false;
+  }
 
   if (profile.accessMode === 'view_only') return false;
 
@@ -854,7 +921,7 @@ export function canEditForm(
   }
 
   if (editForms.length > 0 || viewForms.length > 0) {
-    return editForms.includes(formKey);
+    return editForms.includes(formKey) || (isCraSubForm && editForms.includes('cra'));
   }
 
   return true;

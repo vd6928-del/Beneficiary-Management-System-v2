@@ -32,6 +32,7 @@ import {
   canManageTargetRole,
   compileWorkAssignmentPayload,
   createEmptyWorkAssignmentRow,
+  expandLegacyFormKeys,
   getAssignableRoles,
   getEffectiveAssignedOrgIds,
   getHighestRoleFromAssignments,
@@ -783,10 +784,10 @@ export default function SecurityAccessPanel({
         assignedProjectIds: u.assignedProjectIds || [],
         assignedVillages: u.assignedVillages || [],
         assignedThemes: u.assignedThemes || [],
-        assignedForms: u.assignedForms || [],
-        viewForms: u.viewForms || [],
-        editForms: u.editForms || [],
-        hiddenForms: u.hiddenForms || [],
+        assignedForms: expandLegacyFormKeys(u.assignedForms || []),
+        viewForms: expandLegacyFormKeys(u.viewForms || []),
+        editForms: expandLegacyFormKeys(u.editForms || []),
+        hiddenForms: expandLegacyFormKeys(u.hiddenForms || []),
         canCreateTempForms: Boolean(u.canCreateTempForms),
         canCreateFieldWorkers: Boolean(u.canCreateFieldWorkers),
         canAssignVillagesToFieldWorkers: Boolean(u.canAssignVillagesToFieldWorkers),
@@ -810,10 +811,10 @@ export default function SecurityAccessPanel({
         assignedProjectIds: inv.assignedProjectIds || [],
         assignedVillages: inv.assignedVillages || [],
         assignedThemes: inv.assignedThemes || [],
-        assignedForms: inv.assignedForms || [],
-        viewForms: inv.viewForms || [],
-        editForms: inv.editForms || [],
-        hiddenForms: inv.hiddenForms || [],
+        assignedForms: expandLegacyFormKeys(inv.assignedForms || []),
+        viewForms: expandLegacyFormKeys(inv.viewForms || []),
+        editForms: expandLegacyFormKeys(inv.editForms || []),
+        hiddenForms: expandLegacyFormKeys(inv.hiddenForms || []),
         canCreateTempForms: Boolean(inv.canCreateTempForms),
         canCreateFieldWorkers: Boolean(inv.canCreateFieldWorkers),
         canAssignVillagesToFieldWorkers: Boolean(inv.canAssignVillagesToFieldWorkers),
@@ -1397,9 +1398,9 @@ export default function SecurityAccessPanel({
     setEditingUserId(u.id);
     setEditRole(u.role);
     const existingMode: AccessMode = u.accessMode === 'view_only' ? 'view_only' : 'edit';
-    const existingAssignedForms = u.assignedForms || [];
-    const existingViewForms = u.viewForms || [];
-    const existingEditForms = u.editForms || [];
+    const existingAssignedForms = expandLegacyFormKeys(u.assignedForms || []);
+    const existingViewForms = expandLegacyFormKeys(u.viewForms || []);
+    const existingEditForms = expandLegacyFormKeys(u.editForms || []);
     const hasExplicitSplit = existingViewForms.length > 0 || existingEditForms.length > 0;
     setEditAccessMode(existingMode);
     setEditAssignedForms(existingAssignedForms);

@@ -11,7 +11,7 @@ import {
   Layers,
   Search,
 } from 'lucide-react';
-import { ASSIGNABLE_FORMS, getFormsForThemes, type AccessMode } from '../lib/roles';
+import { ASSIGNABLE_FORMS, expandLegacyFormKeys, getFormsForThemes, type AccessMode } from '../lib/roles';
 import { FORM_CATEGORIES } from '../data/formCategories';
 
 interface TeamPermissionsFieldsProps {
@@ -760,11 +760,19 @@ export function TeamPermissionBadges({
   }
 
   const isViewOnly = accessMode === 'view_only';
-  const formKeys = Array.isArray(assignedForms) ? assignedForms.filter(Boolean) : [];
+  const formKeys = Array.isArray(assignedForms)
+    ? expandLegacyFormKeys(assignedForms.filter(Boolean))
+    : [];
   const themeIds = Array.isArray(assignedThemes) ? assignedThemes.filter(Boolean) : [];
-  const viewList = Array.isArray(viewForms) ? viewForms.filter(Boolean) : [];
-  const editList = Array.isArray(editForms) ? editForms.filter(Boolean) : [];
-  const hideList = Array.isArray(hiddenForms) ? hiddenForms.filter(Boolean) : [];
+  const viewList = Array.isArray(viewForms)
+    ? expandLegacyFormKeys(viewForms.filter(Boolean))
+    : [];
+  const editList = Array.isArray(editForms)
+    ? expandLegacyFormKeys(editForms.filter(Boolean))
+    : [];
+  const hideList = Array.isArray(hiddenForms)
+    ? expandLegacyFormKeys(hiddenForms.filter(Boolean))
+    : [];
 
   const formNames = formKeys.map(
     (k) => ASSIGNABLE_FORMS.find((f) => f.key === k)?.shortLabel || k

@@ -90,8 +90,25 @@ import {
 } from './lib/roles';
 import {
   CRA_THEME_LABEL,
+  CROP_ROTATION_FORM_KEY,
   DYNAMIC_CONSOLE_THEMES,
+  MIXED_INTERCROPPING_FORM_KEY,
+  MIXED_INTERCROPPING_FORM_LABEL,
+  SOIL_HEALTH_CARD_FORM_KEY,
+  SOIL_HEALTH_CARD_FORM_LABEL,
 } from './data/dynamicFormConsole';
+
+function resolveCraSubFormKeyFromRecord(rec: any): string {
+  const fd = rec?.formData as { relatedFormKey?: string } | undefined;
+  if (fd?.relatedFormKey) return `cra:${fd.relatedFormKey}`;
+  if (rec?.activityName === SOIL_HEALTH_CARD_FORM_LABEL) {
+    return `cra:${SOIL_HEALTH_CARD_FORM_KEY}`;
+  }
+  if (rec?.activityName === MIXED_INTERCROPPING_FORM_LABEL) {
+    return `cra:${MIXED_INTERCROPPING_FORM_KEY}`;
+  }
+  return `cra:${CROP_ROTATION_FORM_KEY}`;
+}
 
 // Components
 import DashboardOverview from './components/DashboardOverview';
@@ -1078,7 +1095,7 @@ export default function App() {
 
   const handleOpenCraRelatedForm = useCallback(
     (themeLabel: string, formKey: string) => {
-      if (!canAccessForm(profile, 'cra')) {
+      if (!canAccessForm(profile, `cra:${formKey}`)) {
         showNotice(
           'error',
           'Access restricted: This form is not assigned to your account. Contact your Admin, State Incharge, or Project Manager.'
@@ -1102,21 +1119,22 @@ export default function App() {
         );
         return;
       }
-      if (!canAccessForm(profile, tabId)) {
+      const permFormKey = tabId === 'cra' ? resolveCraSubFormKeyFromRecord(record) : tabId;
+      if (!canAccessForm(profile, permFormKey)) {
         showNotice(
           'error',
           'Access restricted: This form is not assigned to your account.'
         );
         return;
       }
-      if (!canEditForm(profile, tabId)) {
+      if (!canEditForm(profile, permFormKey)) {
         showNotice(
           'error',
           'View-Only Form: Your Project Manager granted Form View access only for this form.'
         );
         return;
       }
-      if (!canEditRecordForProfile(profile, record, tabId)) {
+      if (!canEditRecordForProfile(profile, record, permFormKey)) {
         showNotice(
           'error',
           'Field Workers can view records of all project villages, but can only edit forms for their own assigned village(s).'
@@ -1391,7 +1409,10 @@ export default function App() {
       if (throwOnError) throw new Error(msg);
       return false;
     }
-    const formKey = MODULE_TO_FORM_KEY[module];
+    const formKey =
+      module === 'activities'
+        ? resolveCraSubFormKeyFromRecord(item)
+        : MODULE_TO_FORM_KEY[module];
     if (formKey && !canAccessForm(profile, formKey)) {
       const msg = 'Access restricted: This form is not assigned to your account.';
       showNotice('error', msg);
@@ -1479,7 +1500,10 @@ export default function App() {
       if (throwOnError) throw new Error(msg);
       return false;
     }
-    const formKey = MODULE_TO_FORM_KEY[module];
+    const formKey =
+      module === 'activities'
+        ? resolveCraSubFormKeyFromRecord(updated)
+        : MODULE_TO_FORM_KEY[module];
     if (formKey && !canAccessForm(profile, formKey)) {
       const msg = 'Access restricted: This form is not assigned to your account.';
       showNotice('error', msg);
@@ -1897,6 +1921,16 @@ export default function App() {
     setActiveSidebarFlyout(null);
   };
 
+  const allowedCraFormKeys = useMemo(
+    () =>
+      DYNAMIC_CONSOLE_THEMES.flatMap((theme) =>
+        theme.forms
+          .filter((form) => canAccessForm(profile, `cra:${form.key}`))
+          .map((form) => form.key)
+      ),
+    [profile]
+  );
+
   // Authentication Gates
   if (authLoading) {
     return (
@@ -2034,8 +2068,12 @@ export default function App() {
     'financeVendorAccounts',
     'tempForms',
   ];
+  const activeFormPermissionKey =
+    activeTab === 'cra'
+      ? `cra:${activeCraSelection?.formKey || allowedCraFormKeys[0] || CROP_ROTATION_FORM_KEY}`
+      : activeTab;
   const isCurrentFormViewOnly =
-    allFormTabIds.includes(activeTab) && !canEditForm(profile, activeTab);
+    allFormTabIds.includes(activeTab) && !canEditForm(profile, activeFormPermissionKey);
   const effectiveIsViewOnly = isViewOnly || isCurrentFormViewOnly;
   const effectiveHideEntryForm = effectiveIsViewOnly ? true : hideEntryForm;
   const canOpenDirectory = canAccessForm(profile, 'directory');
@@ -2097,24 +2135,24 @@ export default function App() {
           },
         ]
       : []),
-    ...(canAccessForm(profile, 'cra')
-      ? DYNAMIC_CONSOLE_THEMES.flatMap((theme) =>
-          theme.forms.map((form) => ({
-            key: `cra:${form.key}`,
-            label: form.label,
-            icon:
-              form.key === 'soil_health_card_reports'
-                ? FileText
-                : form.key === 'mixed_intercropping'
-                  ? Wheat
-                  : Sprout,
-            kind: 'predefined' as const,
-            tabId: 'cra',
-            craTheme: theme.label,
-            craFormKey: form.key,
-          }))
-        )
-      : []),
+    ...DYNAMIC_CONSOLE_THEMES.flatMap((theme) =>
+      theme.forms
+        .filter((form) => canAccessForm(profile, `cra:${form.key}`))
+        .map((form) => ({
+          key: `cra:${form.key}`,
+          label: form.label,
+          icon:
+            form.key === 'soil_health_card_reports'
+              ? FileText
+              : form.key === 'mixed_intercropping'
+                ? Wheat
+                : Sprout,
+          kind: 'predefined' as const,
+          tabId: 'cra',
+          craTheme: theme.label,
+          craFormKey: form.key,
+        }))
+    ),
     ...visiblePredefinedTabs.map(({ tab, formNumber }) => ({
       key: tab.id,
       label: `Form ${formNumber}: ${tab.label}`,
@@ -3672,6 +3710,7 @@ export default function App() {
                 onOpenTempForm={(formId) => selectTempFormFromFlyout('fill', formId)}
                 requestedThemeSelection={craRequestedSelection}
                 onActiveSelectionChange={setActiveCraSelection}
+                allowedFormKeys={allowedCraFormKeys}
               />
             )}
 
