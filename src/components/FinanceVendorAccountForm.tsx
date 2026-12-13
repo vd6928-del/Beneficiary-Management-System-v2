@@ -315,8 +315,57 @@ export default function FinanceVendorAccountForm({
   const panClean = panNumber.trim().toUpperCase();
   const panValid = panClean.length === 0 ? null : PAN_REGEX.test(panClean);
 
+  const aadhaarClean = aadhaarNo.replace(/\D/g, '');
+  const bankAccountDigitsClean = bankAccountNumber.replace(/\D/g, '');
+
   const ifscClean = ifscCode.trim().toUpperCase();
   const ifscValid = ifscClean.length === 0 ? null : IFSC_REGEX.test(ifscClean);
+
+  // Live duplicate detection across PAN Number, Aadhaar Number & Bank Account Number
+  const duplicateMatches = useMemo(() => {
+    let panDup: FinanceVendorAccountRecord | null = null;
+    let aadhaarDup: FinanceVendorAccountRecord | null = null;
+    let accountDup: FinanceVendorAccountRecord | null = null;
+
+    for (const r of records) {
+      if (editingId && r.id === editingId) continue;
+
+      if (!panDup && panClean) {
+        const recPan = String(r.panNumber || '').trim().toUpperCase();
+        if (recPan && recPan === panClean) {
+          panDup = r;
+        }
+      }
+
+      if (!aadhaarDup && aadhaarClean) {
+        const recAadhaar = String(r.aadhaarNo || '').replace(/\D/g, '');
+        if (recAadhaar && recAadhaar === aadhaarClean) {
+          aadhaarDup = r;
+        }
+      }
+
+      if (!accountDup && bankAccountDigitsClean) {
+        const recAccount = String(r.bankAccountNumber || '').replace(/\D/g, '');
+        if (recAccount && recAccount === bankAccountDigitsClean) {
+          accountDup = r;
+        }
+      }
+
+      if (panDup && aadhaarDup && accountDup) break;
+    }
+
+    return { panDup, aadhaarDup, accountDup };
+  }, [records, editingId, panClean, aadhaarClean, bankAccountDigitsClean]);
+
+  const hasAnyDuplicate = Boolean(
+    duplicateMatches.panDup || duplicateMatches.aadhaarDup || duplicateMatches.accountDup
+  );
+
+  const formatDupVendor = (rec: FinanceVendorAccountRecord): string => {
+    const name = rec.tradeName?.trim() || rec.legalName?.trim() || 'another vendor';
+    const uid = rec.uniqueId?.trim() || '';
+    return uid ? `${name} (#${uid})` : name;
+  };
 
   const ifscPrefixHintMismatch = useMemo(() => {
     if (!ifscValid || !activeBankRule.ifscPrefixes || activeBankRule.ifscPrefixes.length === 0) {
@@ -586,6 +635,28 @@ export default function FinanceVendorAccountForm({
     // UI-ONLY Confirm Bank Account Number exact match check
     if (accCheck.digits !== confirmBankAccountNumber.replace(/\D/g, '')) {
       setFormError('Bank Account Number and Confirm Bank Account Number must match exactly.');
+      return;
+    }
+
+    // Prevent duplicate Vendor Account creation on PAN Number, Aadhaar Number & Bank Account Number
+    const duplicateReasons: string[] = [];
+    if (duplicateMatches.panDup) {
+      duplicateReasons.push(
+        `PAN Number (${panClean}) is already registered for ${formatDupVendor(duplicateMatches.panDup)}`
+      );
+    }
+    if (duplicateMatches.aadhaarDup) {
+      duplicateReasons.push(
+        `Aadhaar Number (${aadhaarClean}) is already registered for ${formatDupVendor(duplicateMatches.aadhaarDup)}`
+      );
+    }
+    if (duplicateMatches.accountDup) {
+      duplicateReasons.push(
+        `Bank Account Number (${accCheck.digits}) is already registered for ${formatDupVendor(duplicateMatches.accountDup)}`
+      );
+    }
+    if (duplicateReasons.length > 0) {
+      setFormError(`Duplicate Vendor Account blocked: ${duplicateReasons.join(' · ')}.`);
       return;
     }
 
@@ -1270,16 +1341,32 @@ export default function FinanceVendorAccountForm({
                       )
                     }
                     placeholder="e.g., ABCDE1234F (10 chars)"
-                    className={`${inputCls} font-mono uppercase tracking-wider`}
+                    className={`${inputCls} font-mono uppercase tracking-wider ${
+                      duplicateMatches.panDup
+                        ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500'
+                        : ''
+                    }`}
                   />
-                  {panClean.length > 0 && (
-                    <p
-                      className={`mt-1 text-[10px] font-medium ${
-                        panValid ? 'text-emerald-700' : 'text-amber-700'
-                      }`}
-                    >
-                      {panValid ? 'Valid 10-char PAN format' : `Format: AAAAA9999A (${panClean.length}/10)`}
+                  {duplicateMatches.panDup ? (
+                    <p className="mt-1 text-[10px] font-semibold text-rose-700 flex items-start gap-1">
+                      <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                      <span>
+                        Duplicate PAN: already registered for{' '}
+                        {formatDupVendor(duplicateMatches.panDup)}.
+                      </span>
                     </p>
+                  ) : (
+                    panClean.length > 0 && (
+                      <p
+                        className={`mt-1 text-[10px] font-medium ${
+                          panValid ? 'text-emerald-700' : 'text-amber-700'
+                        }`}
+                      >
+                        {panValid
+                          ? 'Valid 10-char PAN format'
+                          : `Format: AAAAA9999A (${panClean.length}/10)`}
+                      </p>
+                    )
                   )}
                 </div>
 
@@ -1293,10 +1380,25 @@ export default function FinanceVendorAccountForm({
                     value={aadhaarNo}
                     onChange={(e) => setAadhaarNo(e.target.value.replace(/\D/g, '').slice(0, 12))}
                     placeholder="12-digit Aadhaar (Optional)"
-                    className={`${inputCls} font-mono`}
+                    className={`${inputCls} font-mono ${
+                      duplicateMatches.aadhaarDup
+                        ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500'
+                        : ''
+                    }`}
                   />
-                  {aadhaarNo.length > 0 && aadhaarNo.length < 12 && (
-                    <p className="mt-0.5 text-[10px] text-amber-700">{aadhaarNo.length}/12 digits</p>
+                  {duplicateMatches.aadhaarDup ? (
+                    <p className="mt-1 text-[10px] font-semibold text-rose-700 flex items-start gap-1">
+                      <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                      <span>
+                        Duplicate Aadhaar: already registered for{' '}
+                        {formatDupVendor(duplicateMatches.aadhaarDup)}.
+                      </span>
+                    </p>
+                  ) : (
+                    aadhaarNo.length > 0 &&
+                    aadhaarNo.length < 12 && (
+                      <p className="mt-0.5 text-[10px] text-amber-700">{aadhaarNo.length}/12 digits</p>
+                    )
                   )}
                 </div>
               </div>
@@ -1648,31 +1750,41 @@ export default function FinanceVendorAccountForm({
                     }
                     placeholder="Leading zeros preserved (e.g., 001234...)"
                     className={`${inputCls} font-mono tracking-wide ${
-                      accountValidation && !accountValidation.valid
-                        ? 'border-rose-400 focus:ring-rose-500'
+                      duplicateMatches.accountDup || (accountValidation && !accountValidation.valid)
+                        ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500'
                         : accountValidation?.valid
                           ? 'border-emerald-400 focus:ring-emerald-500'
                           : ''
                     }`}
                   />
-                  {accountValidation && (
-                    <p
-                      className={`mt-1 text-[10px] font-medium flex items-center gap-1 ${
-                        accountValidation.valid ? 'text-emerald-700' : 'text-rose-600'
-                      }`}
-                    >
-                      {accountValidation.valid ? (
-                        <>
-                          <CheckCircle2 className="w-3 h-3 shrink-0" />
-                          <span>Valid length for {activeBankRule.name}</span>
-                        </>
-                      ) : (
-                        <>
-                          <AlertTriangle className="w-3 h-3 shrink-0" />
-                          <span>{accountValidation.error}</span>
-                        </>
-                      )}
+                  {duplicateMatches.accountDup ? (
+                    <p className="mt-1 text-[10px] font-semibold text-rose-700 flex items-start gap-1">
+                      <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                      <span>
+                        Duplicate Account Number: already registered for{' '}
+                        {formatDupVendor(duplicateMatches.accountDup)}.
+                      </span>
                     </p>
+                  ) : (
+                    accountValidation && (
+                      <p
+                        className={`mt-1 text-[10px] font-medium flex items-center gap-1 ${
+                          accountValidation.valid ? 'text-emerald-700' : 'text-rose-600'
+                        }`}
+                      >
+                        {accountValidation.valid ? (
+                          <>
+                            <CheckCircle2 className="w-3 h-3 shrink-0" />
+                            <span>Valid length for {activeBankRule.name}</span>
+                          </>
+                        ) : (
+                          <>
+                            <AlertTriangle className="w-3 h-3 shrink-0" />
+                            <span>{accountValidation.error}</span>
+                          </>
+                        )}
+                      </p>
+                    )
                   )}
                 </div>
 
@@ -1793,6 +1905,15 @@ export default function FinanceVendorAccountForm({
               </div>
             </div>
 
+            {hasAnyDuplicate && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <div>
+                  Duplicate entry detected — cannot save while PAN Number, Aadhaar Number, or Bank Account Number matches an existing Vendor Account.
+                </div>
+              </div>
+            )}
+
             <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
@@ -1804,8 +1925,8 @@ export default function FinanceVendorAccountForm({
               </button>
               <button
                 type="submit"
-                disabled={submitting || proofUploading}
-                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+                disabled={submitting || proofUploading || hasAnyDuplicate}
+                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
               >
                 <Save className="w-3.5 h-3.5" />
                 {submitting

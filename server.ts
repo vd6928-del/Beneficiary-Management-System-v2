@@ -219,14 +219,14 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: '16mb' }));
+app.use(express.json({ limit: '25mb' }));
 
 // Handle malformed JSON or oversized upload bodies cleanly
 app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
   if (err?.type === 'entity.too.large') {
     res
       .status(413)
-      .json({ error: 'Request payload exceeds maximum allowed size (10 MB file limit).' });
+      .json({ error: 'Request payload exceeds maximum allowed size (25 MB total limit).' });
     return;
   }
   if (err instanceof SyntaxError && 'body' in err) {

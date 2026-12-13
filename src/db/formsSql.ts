@@ -4,7 +4,7 @@
  */
 
 import crypto from 'crypto';
-import { and, desc, eq, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import {
   ensureFinanceSchemaOnDemand,
   ensureLandRecordsSchemaOnDemand,
@@ -409,9 +409,105 @@ function buildAuditGeoUpdateColumns(existing: Record<string, any>, body: Record<
 
 function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unknown>): Record<string, unknown> {
   switch (module) {
-    case 'activities':
+    case 'activities': {
+      const rawFormData =
+        body.formData && typeof body.formData === 'object' && !Array.isArray(body.formData)
+          ? (body.formData as Record<string, unknown>)
+          : {};
+
+      const cleanStringArray = (val: unknown, maxItems = 40, maxLen = 120): string[] => {
+        if (!Array.isArray(val)) return [];
+        const seen = new Set<string>();
+        const out: string[] = [];
+        for (const item of val) {
+          const s = asString(item, '', maxLen);
+          if (!s || seen.has(s)) continue;
+          seen.add(s);
+          out.push(s);
+          if (out.length >= maxItems) break;
+        }
+        return out;
+      };
+
+      const sanitizeFieldPhoto = (rawPhoto: unknown): string => {
+        if (typeof rawPhoto !== 'string' || !rawPhoto.trim()) return '';
+        const trimmed = rawPhoto.trim();
+        if (trimmed.length > 8_000_000) {
+          throw new HttpStatusError(400, 'Field Photo exceeds maximum allowed size (5 MB).');
+        }
+        try {
+          const parsed = JSON.parse(trimmed) as {
+            __attachment?: boolean;
+            name?: string;
+            mimeType?: string;
+            size?: number;
+            dataUrl?: string;
+          };
+          const dataUrl = typeof parsed?.dataUrl === 'string' ? parsed.dataUrl : '';
+          const mimeMatch = dataUrl.match(/^data:(image\/jpeg|image\/png|image\/webp|image\/gif);base64,/i);
+          if (!parsed || parsed.__attachment !== true || !mimeMatch) {
+            throw new HttpStatusError(400, 'Field Photo must be a valid JPG, PNG, or WEBP image.');
+          }
+          const verifiedMime = mimeMatch[1].toLowerCase();
+          const cleanName =
+            String(parsed.name || 'field_photo.jpg')
+              .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+              .trim()
+              .slice(0, 140) || 'field_photo.jpg';
+          return JSON.stringify({
+            __attachment: true,
+            kind: 'photo',
+            name: cleanName,
+            mimeType: verifiedMime,
+            size:
+              typeof parsed.size === 'number' && Number.isFinite(parsed.size)
+                ? Math.max(0, Math.round(parsed.size))
+                : 0,
+            dataUrl,
+          });
+        } catch (err) {
+          if (err instanceof HttpStatusError) throw err;
+          throw new HttpStatusError(400, 'Invalid Field Photo format.');
+        }
+      };
+
+      let cleanedFormData: Record<string, unknown> = {};
+      if (rawFormData.relatedFormKey === 'crop_rotation_practices') {
+        const irrigationSource = asString(rawFormData.irrigationSource, '', 60);
+        const rawAvailability = asString(rawFormData.irrigationAvailability, '', 60);
+        // Mandatory business rule: if Irrigation Source is Rainfed, Irrigation Availability must be None
+        const irrigationAvailability =
+          irrigationSource === 'Rainfed' ? 'None' : rawAvailability;
+
+        cleanedFormData = {
+          relatedFormKey: 'crop_rotation_practices',
+          landRecordId: asString(rawFormData.landRecordId, '', 128),
+          khasraNumber: asString(rawFormData.khasraNumber, '', 120),
+          landType: asString(rawFormData.landType, '', 120),
+          ownershipType: asString(rawFormData.ownershipType, '', 120),
+          landTypeOwnership: asString(rawFormData.landTypeOwnership, '', 200),
+          soilTypes: cleanStringArray(rawFormData.soilTypes, 20, 80),
+          sowingDate: asString(rawFormData.sowingDate, '', 40),
+          previousCrops: cleanStringArray(rawFormData.previousCrops, 40, 120),
+          previousCropOther: asString(rawFormData.previousCropOther, '', 160),
+          currentRotationCrops: cleanStringArray(rawFormData.currentRotationCrops, 40, 120),
+          currentRotationCropOther: asString(rawFormData.currentRotationCropOther, '', 160),
+          nextPlannedCrop: asString(rawFormData.nextPlannedCrop, '', 160),
+          areaUnderCropRotationHa: asNumber(rawFormData.areaUnderCropRotationHa),
+          irrigationSource,
+          irrigationAvailability,
+          seedVariety: asString(rawFormData.seedVariety, '', 160),
+          bioInputPractices: cleanStringArray(rawFormData.bioInputPractices, 20, 80),
+          primaryObjective: asString(rawFormData.primaryObjective, '', 160),
+          remarks: asString(rawFormData.remarks, '', 2000),
+          fieldPhoto: sanitizeFieldPhoto(rawFormData.fieldPhoto),
+          geoTag: asString(rawFormData.geoTag, '', 120),
+        };
+      }
+
       return {
         cluster: asString(body.cluster, '', 120),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
         village: asString(body.village, '', 120),
         uniqueId: asString(body.uniqueId, '', 120),
         nameOfFarmer: asString(body.nameOfFarmer, '', 160),
@@ -429,7 +525,9 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         unit3Name: asOptionalString(body.unit3Name, 100),
         unit3Value: asOptionalNumber(body.unit3Value),
         remark: asOptionalString(body.remark, 1000),
+        formData: cleanedFormData,
       };
+    }
 
     case 'trainings': {
       const rawParticipants = Array.isArray(body.participants) ? body.participants : [];
@@ -1249,6 +1347,82 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         throw new HttpStatusError(400, 'Mobile Number must be exactly 10 digits.');
       }
 
+      const validatePdfJpgPngAttachment = (
+        rawValue: unknown,
+        fieldLabel: string,
+        fallbackName: string
+      ): string => {
+        if (typeof rawValue !== 'string' || !rawValue.trim()) return '';
+        const trimmed = rawValue.trim();
+        if (trimmed.length > 8_000_000) {
+          throw new HttpStatusError(
+            400,
+            `${fieldLabel} exceeds maximum allowed size (5 MB).`
+          );
+        }
+        try {
+          const parsed = JSON.parse(trimmed) as {
+            __attachment?: boolean;
+            kind?: string;
+            name?: string;
+            mimeType?: string;
+            size?: number;
+            dataUrl?: string;
+          };
+          const allowedMimes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
+          const dataUrl = typeof parsed?.dataUrl === 'string' ? parsed.dataUrl : '';
+          const mimeMatch = dataUrl.match(/^data:(application\/pdf|image\/jpeg|image\/png);base64,/i);
+          if (!parsed || parsed.__attachment !== true || !mimeMatch) {
+            throw new HttpStatusError(
+              400,
+              `${fieldLabel} must be a valid PDF, JPG, or PNG file.`
+            );
+          }
+          const verifiedMime = mimeMatch[1].toLowerCase();
+          if (!allowedMimes.has(verifiedMime)) {
+            throw new HttpStatusError(
+              400,
+              `${fieldLabel} must be a valid PDF, JPG, or PNG file.`
+            );
+          }
+          const cleanName =
+            String(parsed.name || fallbackName)
+              .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+              .trim()
+              .slice(0, 140) || fallbackName;
+          return JSON.stringify({
+            __attachment: true,
+            kind: verifiedMime === 'application/pdf' ? 'document' : 'photo',
+            name: cleanName,
+            mimeType: verifiedMime,
+            size:
+              typeof parsed.size === 'number' && Number.isFinite(parsed.size)
+                ? Math.max(0, Math.round(parsed.size))
+                : 0,
+            dataUrl,
+          });
+        } catch (err) {
+          if (err instanceof HttpStatusError) throw err;
+          throw new HttpStatusError(400, `Invalid ${fieldLabel} format.`);
+        }
+      };
+
+      const aadhaarAttachment = validatePdfJpgPngAttachment(
+        body.aadhaarAttachment,
+        'Aadhaar Attachment',
+        'aadhaar_card'
+      );
+      const panAttachment = validatePdfJpgPngAttachment(
+        body.panAttachment,
+        'PAN Attachment',
+        'pan_card'
+      );
+      const bankPassbookAttachment = validatePdfJpgPngAttachment(
+        body.bankPassbookAttachment,
+        'Bank Passbook Attachment',
+        'bank_passbook'
+      );
+
       return {
         village: asString(body.village, '', 120),
         gramPanchayat: asString(body.gramPanchayat, '', 120),
@@ -1265,6 +1439,9 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         ifscCode,
         accountNumber: accCheck.digits,
         remarks: asString(body.remarks, '', 2000),
+        aadhaarAttachment,
+        panAttachment,
+        bankPassbookAttachment,
       };
     }
     case 'financeVendorAccounts': {
@@ -1673,6 +1850,185 @@ export async function listModuleRecordsSql(actor: BackendActor, module: ModuleKe
   return listFormRecordsSql(actor, module);
 }
 
+async function assertNoDuplicateBeneficiaryAccountSql(
+  ownerUid: string,
+  params: {
+    aadhaarNo: string;
+    panNumber: string;
+    accountNumber: string;
+    excludeId?: string;
+  }
+): Promise<void> {
+  const cleanAadhaar = params.aadhaarNo.replace(/\D/g, '');
+  const cleanPan = params.panNumber.trim().toUpperCase();
+  const cleanAccount = params.accountNumber.replace(/\D/g, '');
+
+  const matchConds = [];
+  if (cleanAadhaar) {
+    matchConds.push(
+      sql`REGEXP_REPLACE(${financeBeneficiaryAccounts.aadhaarNo}, '[^0-9]', '', 'g') = ${cleanAadhaar}`
+    );
+  }
+  if (cleanPan) {
+    matchConds.push(sql`UPPER(TRIM(${financeBeneficiaryAccounts.panNumber})) = ${cleanPan}`);
+  }
+  if (cleanAccount) {
+    matchConds.push(
+      sql`REGEXP_REPLACE(${financeBeneficiaryAccounts.accountNumber}, '[^0-9]', '', 'g') = ${cleanAccount}`
+    );
+  }
+
+  if (matchConds.length === 0) return;
+
+  const whereConds = [eq(financeBeneficiaryAccounts.ownerUid, ownerUid), or(...matchConds)];
+  if (params.excludeId) {
+    whereConds.push(ne(financeBeneficiaryAccounts.id, params.excludeId));
+  }
+
+  const conflicts = await withLandRecordsSchemaRecovery('financeBeneficiaryAccounts', () =>
+    sqlDb
+      .select({
+        id: financeBeneficiaryAccounts.id,
+        beneficiaryName: financeBeneficiaryAccounts.beneficiaryName,
+        beneficiaryUniqueId: financeBeneficiaryAccounts.beneficiaryUniqueId,
+        aadhaarNo: financeBeneficiaryAccounts.aadhaarNo,
+        panNumber: financeBeneficiaryAccounts.panNumber,
+        accountNumber: financeBeneficiaryAccounts.accountNumber,
+      })
+      .from(financeBeneficiaryAccounts)
+      .where(and(...whereConds))
+      .limit(5)
+  );
+
+  if (conflicts.length === 0) return;
+
+  const formatHolder = (row: (typeof conflicts)[number]) => {
+    const name = row.beneficiaryName?.trim() || 'another beneficiary';
+    const uid = row.beneficiaryUniqueId?.trim() || '';
+    return uid ? `${name} (#${uid})` : name;
+  };
+
+  const reasons: string[] = [];
+  if (cleanAadhaar) {
+    const dup = conflicts.find(
+      (r) => String(r.aadhaarNo || '').replace(/\D/g, '') === cleanAadhaar
+    );
+    if (dup) {
+      reasons.push(`Aadhaar Number (${cleanAadhaar}) is already registered for ${formatHolder(dup)}`);
+    }
+  }
+  if (cleanPan) {
+    const dup = conflicts.find((r) => String(r.panNumber || '').trim().toUpperCase() === cleanPan);
+    if (dup) {
+      reasons.push(`PAN Number (${cleanPan}) is already registered for ${formatHolder(dup)}`);
+    }
+  }
+  if (cleanAccount) {
+    const dup = conflicts.find(
+      (r) => String(r.accountNumber || '').replace(/\D/g, '') === cleanAccount
+    );
+    if (dup) {
+      reasons.push(
+        `Bank Account Number (${cleanAccount}) is already registered for ${formatHolder(dup)}`
+      );
+    }
+  }
+
+  if (reasons.length > 0) {
+    throw new HttpStatusError(409, `Duplicate Beneficiary Account blocked: ${reasons.join(' · ')}.`);
+  }
+}
+
+async function assertNoDuplicateVendorAccountSql(
+  ownerUid: string,
+  params: {
+    aadhaarNo: string;
+    panNumber: string;
+    bankAccountNumber: string;
+    excludeId?: string;
+  }
+): Promise<void> {
+  const cleanAadhaar = params.aadhaarNo.replace(/\D/g, '');
+  const cleanPan = params.panNumber.trim().toUpperCase();
+  const cleanAccount = params.bankAccountNumber.replace(/\D/g, '');
+
+  const matchConds = [];
+  if (cleanAadhaar) {
+    matchConds.push(
+      sql`REGEXP_REPLACE(${financeVendorAccounts.aadhaarNo}, '[^0-9]', '', 'g') = ${cleanAadhaar}`
+    );
+  }
+  if (cleanPan) {
+    matchConds.push(sql`UPPER(TRIM(${financeVendorAccounts.panNumber})) = ${cleanPan}`);
+  }
+  if (cleanAccount) {
+    matchConds.push(
+      sql`REGEXP_REPLACE(${financeVendorAccounts.bankAccountNumber}, '[^0-9]', '', 'g') = ${cleanAccount}`
+    );
+  }
+
+  if (matchConds.length === 0) return;
+
+  const whereConds = [eq(financeVendorAccounts.ownerUid, ownerUid), or(...matchConds)];
+  if (params.excludeId) {
+    whereConds.push(ne(financeVendorAccounts.id, params.excludeId));
+  }
+
+  const conflicts = await withLandRecordsSchemaRecovery('financeVendorAccounts', () =>
+    sqlDb
+      .select({
+        id: financeVendorAccounts.id,
+        legalName: financeVendorAccounts.legalName,
+        tradeName: financeVendorAccounts.tradeName,
+        uniqueId: financeVendorAccounts.uniqueId,
+        aadhaarNo: financeVendorAccounts.aadhaarNo,
+        panNumber: financeVendorAccounts.panNumber,
+        bankAccountNumber: financeVendorAccounts.bankAccountNumber,
+      })
+      .from(financeVendorAccounts)
+      .where(and(...whereConds))
+      .limit(5)
+  );
+
+  if (conflicts.length === 0) return;
+
+  const formatHolder = (row: (typeof conflicts)[number]) => {
+    const name = row.tradeName?.trim() || row.legalName?.trim() || 'another vendor';
+    const uid = row.uniqueId?.trim() || '';
+    return uid ? `${name} (#${uid})` : name;
+  };
+
+  const reasons: string[] = [];
+  if (cleanPan) {
+    const dup = conflicts.find((r) => String(r.panNumber || '').trim().toUpperCase() === cleanPan);
+    if (dup) {
+      reasons.push(`PAN Number (${cleanPan}) is already registered for ${formatHolder(dup)}`);
+    }
+  }
+  if (cleanAadhaar) {
+    const dup = conflicts.find(
+      (r) => String(r.aadhaarNo || '').replace(/\D/g, '') === cleanAadhaar
+    );
+    if (dup) {
+      reasons.push(`Aadhaar Number (${cleanAadhaar}) is already registered for ${formatHolder(dup)}`);
+    }
+  }
+  if (cleanAccount) {
+    const dup = conflicts.find(
+      (r) => String(r.bankAccountNumber || '').replace(/\D/g, '') === cleanAccount
+    );
+    if (dup) {
+      reasons.push(
+        `Bank Account Number (${cleanAccount}) is already registered for ${formatHolder(dup)}`
+      );
+    }
+  }
+
+  if (reasons.length > 0) {
+    throw new HttpStatusError(409, `Duplicate Vendor Account blocked: ${reasons.join(' · ')}.`);
+  }
+}
+
 export async function createModuleRecordSql(
   actor: BackendActor,
   module: ModuleKey,
@@ -1750,10 +2106,26 @@ export async function createModuleRecordSql(
   const table = FORM_MODULE_TABLES[module] as any;
   const cleanId =
     asString(resolvedBody.id, '', 128).replace(/[^a-zA-Z0-9_-]/g, '_') || crypto.randomUUID();
+  const mutableCols = buildFormMutableColumns(module, { ...resolvedBody, village });
+
+  if (module === 'financeBeneficiaryAccounts') {
+    await assertNoDuplicateBeneficiaryAccountSql(actor.ownerUid, {
+      aadhaarNo: String((mutableCols as Record<string, unknown>).aadhaarNo || ''),
+      panNumber: String((mutableCols as Record<string, unknown>).panNumber || ''),
+      accountNumber: String((mutableCols as Record<string, unknown>).accountNumber || ''),
+    });
+  } else if (module === 'financeVendorAccounts') {
+    await assertNoDuplicateVendorAccountSql(actor.ownerUid, {
+      aadhaarNo: String((mutableCols as Record<string, unknown>).aadhaarNo || ''),
+      panNumber: String((mutableCols as Record<string, unknown>).panNumber || ''),
+      bankAccountNumber: String((mutableCols as Record<string, unknown>).bankAccountNumber || ''),
+    });
+  }
+
   const values = {
     id: cleanId,
     ...buildAuditGeoCreateColumns(actor, resolvedBody, village),
-    ...buildFormMutableColumns(module, { ...resolvedBody, village }),
+    ...mutableCols,
   };
 
   const insertedRows = (await withLandRecordsSchemaRecovery(module, () =>
@@ -2057,8 +2429,26 @@ export async function updateModuleRecordSql(
         ? await enrichTrainingMeetingPayload(actor, normalizedSafeBody, existing)
         : normalizedSafeBody;
 
+  const mutableCols = buildFormMutableColumns(module, resolvedBody);
+
+  if (module === 'financeBeneficiaryAccounts') {
+    await assertNoDuplicateBeneficiaryAccountSql(String(existing.ownerUid || actor.ownerUid), {
+      aadhaarNo: String((mutableCols as Record<string, unknown>).aadhaarNo || ''),
+      panNumber: String((mutableCols as Record<string, unknown>).panNumber || ''),
+      accountNumber: String((mutableCols as Record<string, unknown>).accountNumber || ''),
+      excludeId: String(existing.id),
+    });
+  } else if (module === 'financeVendorAccounts') {
+    await assertNoDuplicateVendorAccountSql(String(existing.ownerUid || actor.ownerUid), {
+      aadhaarNo: String((mutableCols as Record<string, unknown>).aadhaarNo || ''),
+      panNumber: String((mutableCols as Record<string, unknown>).panNumber || ''),
+      bankAccountNumber: String((mutableCols as Record<string, unknown>).bankAccountNumber || ''),
+      excludeId: String(existing.id),
+    });
+  }
+
   const updateSet = {
-    ...buildFormMutableColumns(module, resolvedBody),
+    ...mutableCols,
     ...buildAuditGeoUpdateColumns(existing, resolvedBody, targetVillage),
     ownerUid: existing.ownerUid || actor.ownerUid,
   };

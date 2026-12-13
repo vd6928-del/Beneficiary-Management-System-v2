@@ -365,7 +365,7 @@ export default function App() {
     project: activeProjectId || 'ALL',
   }));
   const [selectedTableForm, setSelectedTableForm] = useState<FormSelectionKey>('all');
-  const [rightSidebarOpen, setRightSidebarOpen] = useState<boolean>(true);
+  const [rightSidebarOpen, setRightSidebarOpen] = useState<boolean>(false);
   const [pendingEdit, setPendingEdit] = useState<{ tab: ActiveTab; record: any } | null>(null);
 
   // Keep geoFilters.organization & geoFilters.project synchronized with global workspace scope
@@ -3532,10 +3532,22 @@ export default function App() {
               <CRAActivities
                 activities={orgScopedActivities}
                 beneficiaries={orgScopedBeneficiaries}
-                onAdd={(a) => handleCreateRecord('activities', a, setActivities)}
-                onUpdate={(updated) => handleUpdateRecord('activities', updated, setActivities)}
+                landRecords={orgScopedLandRecords}
+                onAdd={async (a) => {
+                  await handleCreateRecord('activities', a, setActivities, { throwOnError: true });
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord('activities', updated, setActivities, {
+                    throwOnError: true,
+                  });
+                }}
                 onDelete={(id) => handleDeleteRecord('activities', id, setActivities)}
-                onExportCSV={() => handleExportCSV(orgScopedActivities, 'Dynamic_Form_Console_Form1')}
+                onExportCSV={(rows, filename) =>
+                  handleExportCSV(
+                    Array.isArray(rows) && rows.length > 0 ? rows : orgScopedActivities,
+                    filename || 'Dynamic_Form_Console_Form1'
+                  )
+                }
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
                 onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}

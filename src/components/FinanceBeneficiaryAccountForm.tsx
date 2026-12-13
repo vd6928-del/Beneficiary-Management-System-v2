@@ -40,18 +40,30 @@ import {
   Download,
   Edit2,
   Eye,
+  FileText,
   Filter,
   Landmark,
   MapPin,
+  Paperclip,
   Phone,
   RotateCcw,
   Save,
   Search,
   ShieldCheck,
   Trash2,
+  Upload,
   UserCheck,
   X,
 } from 'lucide-react';
+import {
+  downloadTempFormAttachment,
+  formatFileSize,
+  parseTempFormAttachment,
+  readAndOptimizePhotoFile,
+  readDocumentAttachmentFile,
+  serializeTempFormAttachment,
+  TempFormAttachmentPayload,
+} from '../utils/tempFormAttachments';
 
 interface FinanceBeneficiaryAccountFormProps {
   records: FinanceBeneficiaryAccountRecord[];
@@ -73,6 +85,10 @@ const BANK_CATEGORIES = [
   'Regional Rural / Cooperative',
   'Other',
 ] as const;
+
+const ALLOWED_DOC_MIMES = new Set(['application/pdf', 'image/jpeg', 'image/png']);
+const ALLOWED_DOC_EXT_RE = /\.(pdf|jpg|jpeg|png)$/i;
+type BeneficiaryAttachmentKey = 'aadhaar' | 'pan' | 'passbook';
 
 function panStatusBadgeClass(status: string): string {
   switch (status) {
@@ -142,6 +158,21 @@ export default function FinanceBeneficiaryAccountForm({
   const [confirmAccountNumber, setConfirmAccountNumber] = useState('');
   const [remarks, setRemarks] = useState('');
 
+  // KYC & Bank Proof Attachments (PDF, JPG, PNG)
+  const [aadhaarAttachment, setAadhaarAttachment] = useState<TempFormAttachmentPayload | null>(null);
+  const [panAttachment, setPanAttachment] = useState<TempFormAttachmentPayload | null>(null);
+  const [bankPassbookAttachment, setBankPassbookAttachment] =
+    useState<TempFormAttachmentPayload | null>(null);
+  const [uploadingAttachment, setUploadingAttachment] = useState<BeneficiaryAttachmentKey | null>(
+    null
+  );
+  const [attachmentErrors, setAttachmentErrors] = useState<
+    Partial<Record<BeneficiaryAttachmentKey, string>>
+  >({});
+  const aadhaarInputRef = useRef<HTMLInputElement | null>(null);
+  const panInputRef = useRef<HTMLInputElement | null>(null);
+  const passbookInputRef = useRef<HTMLInputElement | null>(null);
+
   // Dropdown open states
   const [panStatusMenuOpen, setPanStatusMenuOpen] = useState(false);
   const panStatusMenuRef = useRef<HTMLDivElement | null>(null);
@@ -163,6 +194,10 @@ export default function FinanceBeneficiaryAccountForm({
 
   // Modals
   const [viewingRecord, setViewingRecord] = useState<FinanceBeneficiaryAccountRecord | null>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<{
+    label: string;
+    file: TempFormAttachmentPayload;
+  } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FinanceBeneficiaryAccountRecord | null>(null);
 
   useEffect(() => {
@@ -323,6 +358,57 @@ export default function FinanceBeneficiaryAccountForm({
   const mobileClean = mobileNo.replace(/\D/g, '');
   const mobileValid = mobileClean.length === 0 ? null : /^\d{10}$/.test(mobileClean);
 
+  const accountDigitsClean = accountNumber.replace(/\D/g, '');
+
+  // Live duplicate detection across Aadhaar Number, PAN Number & Bank Account Number
+  const duplicateMatches = useMemo(() => {
+    let aadhaarDup: FinanceBeneficiaryAccountRecord | null = null;
+    let panDup: FinanceBeneficiaryAccountRecord | null = null;
+    let accountDup: FinanceBeneficiaryAccountRecord | null = null;
+
+    for (const r of records) {
+      if (editingId && r.id === editingId) continue;
+      const master = resolveMasterForRecord(r);
+
+      if (!aadhaarDup && aadhaarClean) {
+        const recAadhaar = String(r.aadhaarNo || master?.aadhaarNo || '').replace(/\D/g, '');
+        if (recAadhaar && recAadhaar === aadhaarClean) {
+          aadhaarDup = r;
+        }
+      }
+
+      if (!panDup && panClean) {
+        const recPan = String(r.panNumber || '').trim().toUpperCase();
+        if (recPan && recPan === panClean) {
+          panDup = r;
+        }
+      }
+
+      if (!accountDup && accountDigitsClean) {
+        const recAccount = String(r.accountNumber || '').replace(/\D/g, '');
+        if (recAccount && recAccount === accountDigitsClean) {
+          accountDup = r;
+        }
+      }
+
+      if (aadhaarDup && panDup && accountDup) break;
+    }
+
+    return { aadhaarDup, panDup, accountDup };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [records, editingId, aadhaarClean, panClean, accountDigitsClean, beneficiaryById, beneficiaryByUniqueId]);
+
+  const hasAnyDuplicate = Boolean(
+    duplicateMatches.aadhaarDup || duplicateMatches.panDup || duplicateMatches.accountDup
+  );
+
+  const formatDupHolder = (rec: FinanceBeneficiaryAccountRecord): string => {
+    const m = resolveMasterForRecord(rec);
+    const name = rec.beneficiaryName || m?.name || 'another beneficiary';
+    const uid = rec.beneficiaryUniqueId || m?.uniqueId || '';
+    return uid ? `${name} (#${uid})` : name;
+  };
+
   const ifscPrefixHintMismatch = useMemo(() => {
     if (!ifscValid || !activeBankRule.ifscPrefixes || activeBankRule.ifscPrefixes.length === 0) {
       return false;
@@ -351,6 +437,54 @@ export default function FinanceBeneficiaryAccountForm({
     setMobileNo('');
   };
 
+  const handleAttachmentUpload = async (
+    key: BeneficiaryAttachmentKey,
+    label: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setAttachmentErrors((prev) => ({ ...prev, [key]: undefined }));
+
+    const mime = (file.type || '').toLowerCase();
+    const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(file.name);
+    const isJpgPng =
+      mime === 'image/jpeg' || mime === 'image/png' || /\.(jpg|jpeg|png)$/i.test(file.name);
+
+    if (
+      (!ALLOWED_DOC_MIMES.has(mime) && !ALLOWED_DOC_EXT_RE.test(file.name)) ||
+      (!isPdf && !isJpgPng)
+    ) {
+      setAttachmentErrors((prev) => ({
+        ...prev,
+        [key]: `Only PDF, JPG, or PNG files are allowed for ${label}.`,
+      }));
+      return;
+    }
+
+    setUploadingAttachment(key);
+    try {
+      const payload = isPdf
+        ? await readDocumentAttachmentFile(file)
+        : await readAndOptimizePhotoFile(file);
+      if (!ALLOWED_DOC_MIMES.has(payload.mimeType.toLowerCase())) {
+        throw new Error(`Only PDF, JPG, or PNG files are allowed for ${label}.`);
+      }
+      if (key === 'aadhaar') setAadhaarAttachment(payload);
+      else if (key === 'pan') setPanAttachment(payload);
+      else setBankPassbookAttachment(payload);
+    } catch (err: any) {
+      setAttachmentErrors((prev) => ({
+        ...prev,
+        [key]: err?.message || `Unable to process ${label} file.`,
+      }));
+    } finally {
+      setUploadingAttachment(null);
+    }
+  };
+
   const resetForm = (keepGeo = false) => {
     setEditingId(null);
     clearLinkedBeneficiary();
@@ -363,6 +497,10 @@ export default function FinanceBeneficiaryAccountForm({
     setAccountNumber('');
     setConfirmAccountNumber('');
     setRemarks('');
+    setAadhaarAttachment(null);
+    setPanAttachment(null);
+    setBankPassbookAttachment(null);
+    setAttachmentErrors({});
     setFormError(null);
     if (!keepGeo) {
       setGeo(resolveGeoSelection(EMPTY_PROJECT_GEO));
@@ -436,6 +574,10 @@ export default function FinanceBeneficiaryAccountForm({
     setAccountNumber(rec.accountNumber || '');
     setConfirmAccountNumber(rec.accountNumber || '');
     setRemarks(rec.remarks || '');
+    setAadhaarAttachment(parseTempFormAttachment(rec.aadhaarAttachment));
+    setPanAttachment(parseTempFormAttachment(rec.panAttachment));
+    setBankPassbookAttachment(parseTempFormAttachment(rec.bankPassbookAttachment));
+    setAttachmentErrors({});
     setGeo(
       resolveGeoSelection({
         organizationId: rec.organizationId || matchedMaster?.organizationId || '',
@@ -517,6 +659,28 @@ export default function FinanceBeneficiaryAccountForm({
       return;
     }
 
+    // Prevent duplicate Beneficiary Account creation on Aadhaar Number, PAN Number & Account Number
+    const duplicateReasons: string[] = [];
+    if (duplicateMatches.aadhaarDup) {
+      duplicateReasons.push(
+        `Aadhaar Number (${formatAadhaarDisplay(aadhaarClean)}) is already registered for ${formatDupHolder(duplicateMatches.aadhaarDup)}`
+      );
+    }
+    if (duplicateMatches.panDup) {
+      duplicateReasons.push(
+        `PAN Number (${panClean}) is already registered for ${formatDupHolder(duplicateMatches.panDup)}`
+      );
+    }
+    if (duplicateMatches.accountDup) {
+      duplicateReasons.push(
+        `Bank Account Number (${accCheck.digits}) is already registered for ${formatDupHolder(duplicateMatches.accountDup)}`
+      );
+    }
+    if (duplicateReasons.length > 0) {
+      setFormError(`Duplicate Beneficiary Account blocked: ${duplicateReasons.join(' · ')}.`);
+      return;
+    }
+
     const existing = editingId ? records.find((r) => r.id === editingId) : null;
     const payload: FinanceBeneficiaryAccountRecord = {
       id: editingId || generateId(),
@@ -546,6 +710,11 @@ export default function FinanceBeneficiaryAccountForm({
       ifscCode: ifscClean,
       accountNumber: accCheck.digits,
       remarks: remarks.trim(),
+      aadhaarAttachment: aadhaarAttachment ? serializeTempFormAttachment(aadhaarAttachment) : '',
+      panAttachment: panAttachment ? serializeTempFormAttachment(panAttachment) : '',
+      bankPassbookAttachment: bankPassbookAttachment
+        ? serializeTempFormAttachment(bankPassbookAttachment)
+        : '',
     };
 
     setSubmitting(true);
@@ -760,6 +929,9 @@ export default function FinanceBeneficiaryAccountForm({
       'Branch Name': r.branchName || '',
       'IFS Code': r.ifscCode || '',
       'Account Number': r.accountNumber || '',
+      'Aadhaar Attachment': parseTempFormAttachment(r.aadhaarAttachment)?.name || '',
+      'PAN Attachment': parseTempFormAttachment(r.panAttachment)?.name || '',
+      'Bank Passbook Attachment': parseTempFormAttachment(r.bankPassbookAttachment)?.name || '',
       Remarks: r.remarks || '',
     }));
     onExportCSV(rows, 'Finance_Beneficiary_Accounts');
@@ -1023,17 +1195,30 @@ export default function FinanceBeneficiaryAccountForm({
                     readOnly={Boolean(linkedBeneficiary && linkedBeneficiary.aadhaarNo)}
                     placeholder="12-digit Aadhaar No."
                     className={`${inputCls} font-mono ${
-                      linkedBeneficiary && linkedBeneficiary.aadhaarNo
-                        ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
-                        : aadhaarValid === false
-                          ? 'border-amber-400 focus:ring-amber-500'
-                          : ''
+                      duplicateMatches.aadhaarDup
+                        ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500'
+                        : linkedBeneficiary && linkedBeneficiary.aadhaarNo
+                          ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
+                          : aadhaarValid === false
+                            ? 'border-amber-400 focus:ring-amber-500'
+                            : ''
                     }`}
                   />
-                  {aadhaarClean.length > 0 && aadhaarValid === false && (
-                    <p className="mt-0.5 text-[10px] text-amber-700 font-medium">
-                      {aadhaarClean.length}/12 digits
+                  {duplicateMatches.aadhaarDup ? (
+                    <p className="mt-1 text-[10px] text-rose-700 font-semibold flex items-start gap-1">
+                      <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                      <span>
+                        Duplicate Aadhaar: already exists for{' '}
+                        {formatDupHolder(duplicateMatches.aadhaarDup)}.
+                      </span>
                     </p>
+                  ) : (
+                    aadhaarClean.length > 0 &&
+                    aadhaarValid === false && (
+                      <p className="mt-0.5 text-[10px] text-amber-700 font-medium">
+                        {aadhaarClean.length}/12 digits
+                      </p>
+                    )
                   )}
                 </div>
 
@@ -1096,26 +1281,40 @@ export default function FinanceBeneficiaryAccountForm({
                       setPanNumber(cleaned);
                     }}
                     placeholder="e.g., ABCDE1234F (10 characters)"
-                    className={`${inputCls} font-mono uppercase tracking-wider`}
+                    className={`${inputCls} font-mono uppercase tracking-wider ${
+                      duplicateMatches.panDup
+                        ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500'
+                        : ''
+                    }`}
                   />
-                  {panClean.length > 0 && (
-                    <p
-                      className={`mt-1 text-[11px] font-medium flex items-center gap-1 ${
-                        panValid ? 'text-emerald-700' : 'text-amber-700'
-                      }`}
-                    >
-                      {panValid ? (
-                        <>
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>Valid 10-character PAN format ({panClean})</span>
-                        </>
-                      ) : (
-                        <span>
-                          Format: 5 letters + 4 digits + 1 letter (e.g., ABCDE1234F) —{' '}
-                          {panClean.length}/10
-                        </span>
-                      )}
+                  {duplicateMatches.panDup ? (
+                    <p className="mt-1 text-[11px] font-semibold text-rose-700 flex items-start gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>
+                        Duplicate PAN Number: Already registered for{' '}
+                        {formatDupHolder(duplicateMatches.panDup)}.
+                      </span>
                     </p>
+                  ) : (
+                    panClean.length > 0 && (
+                      <p
+                        className={`mt-1 text-[11px] font-medium flex items-center gap-1 ${
+                          panValid ? 'text-emerald-700' : 'text-amber-700'
+                        }`}
+                      >
+                        {panValid ? (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Valid 10-character PAN format ({panClean})</span>
+                          </>
+                        ) : (
+                          <span>
+                            Format: 5 letters + 4 digits + 1 letter (e.g., ABCDE1234F) —{' '}
+                            {panClean.length}/10
+                          </span>
+                        )}
+                      </p>
+                    )
                   )}
                 </div>
 
@@ -1435,31 +1634,41 @@ export default function FinanceBeneficiaryAccountForm({
                         : 'Select bank first, then enter account number'
                     }
                     className={`${inputCls} font-mono tracking-wide ${
-                      accountValidation && !accountValidation.valid
-                        ? 'border-rose-400 focus:ring-rose-500'
+                      duplicateMatches.accountDup || (accountValidation && !accountValidation.valid)
+                        ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500'
                         : accountValidation?.valid
                           ? 'border-emerald-400 focus:ring-emerald-500'
                           : ''
                     }`}
                   />
-                  {accountValidation && (
-                    <p
-                      className={`mt-1 text-[11px] font-medium flex items-center gap-1 ${
-                        accountValidation.valid ? 'text-emerald-700' : 'text-rose-600'
-                      }`}
-                    >
-                      {accountValidation.valid ? (
-                        <>
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>Valid account number length for {activeBankRule.name}</span>
-                        </>
-                      ) : (
-                        <>
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                          <span>{accountValidation.error}</span>
-                        </>
-                      )}
+                  {duplicateMatches.accountDup ? (
+                    <p className="mt-1 text-[11px] font-semibold text-rose-700 flex items-start gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>
+                        Duplicate Account Number: Already registered for{' '}
+                        {formatDupHolder(duplicateMatches.accountDup)}.
+                      </span>
                     </p>
+                  ) : (
+                    accountValidation && (
+                      <p
+                        className={`mt-1 text-[11px] font-medium flex items-center gap-1 ${
+                          accountValidation.valid ? 'text-emerald-700' : 'text-rose-600'
+                        }`}
+                      >
+                        {accountValidation.valid ? (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Valid account number length for {activeBankRule.name}</span>
+                          </>
+                        ) : (
+                          <>
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{accountValidation.error}</span>
+                          </>
+                        )}
+                      </p>
+                    )
                   )}
                 </div>
 
@@ -1505,6 +1714,156 @@ export default function FinanceBeneficiaryAccountForm({
               </div>
             </div>
 
+            {/* 4. KYC & Bank Document Attachments (PDF, JPG, PNG) */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+                <h5 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  4. KYC &amp; Bank Proof Attachments (PDF, JPG, PNG)
+                </h5>
+                <span className="text-[11px] text-slate-500 font-medium">
+                  Allowed formats: PDF, JPG, PNG (Max 5 MB each)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {(
+                  [
+                    {
+                      key: 'aadhaar' as const,
+                      label: 'Aadhaar Number — Attachment',
+                      hint: 'Upload Aadhaar Card copy (PDF, JPG, PNG)',
+                      file: aadhaarAttachment,
+                      inputRef: aadhaarInputRef,
+                      onClear: () => setAadhaarAttachment(null),
+                    },
+                    {
+                      key: 'pan' as const,
+                      label: 'PAN Number — Attachment',
+                      hint: 'Upload PAN Card copy (PDF, JPG, PNG)',
+                      file: panAttachment,
+                      inputRef: panInputRef,
+                      onClear: () => setPanAttachment(null),
+                    },
+                    {
+                      key: 'passbook' as const,
+                      label: 'Bank Passbook — Attachment',
+                      hint: 'Upload Bank Passbook / Cancelled Cheque (PDF, JPG, PNG)',
+                      file: bankPassbookAttachment,
+                      inputRef: passbookInputRef,
+                      onClear: () => setBankPassbookAttachment(null),
+                    },
+                  ] as const
+                ).map((slot) => {
+                  const isBusy = uploadingAttachment === slot.key;
+                  const errMsg = attachmentErrors[slot.key];
+                  return (
+                    <div
+                      key={slot.key}
+                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 flex flex-col justify-between gap-2.5"
+                    >
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-800">
+                          {slot.label}
+                        </label>
+                        <p className="text-[11px] text-slate-500 mt-0.5">{slot.hint}</p>
+                      </div>
+
+                      <input
+                        ref={slot.inputRef}
+                        type="file"
+                        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                        onChange={(ev) => handleAttachmentUpload(slot.key, slot.label, ev)}
+                        className="hidden"
+                      />
+
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => slot.inputRef.current?.click()}
+                          className="w-full px-3 py-2 bg-white hover:bg-blue-50 border border-slate-300 hover:border-blue-300 text-slate-800 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
+                        >
+                          <Upload className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                          <span>
+                            {isBusy
+                              ? 'Processing...'
+                              : slot.file
+                                ? 'Replace File (PDF / JPG / PNG)'
+                                : 'Upload PDF / JPG / PNG'}
+                          </span>
+                        </button>
+
+                        {slot.file && (
+                          <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 space-y-1.5">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <FileText className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                              <span
+                                className="text-[11px] font-semibold text-emerald-900 truncate flex-1"
+                                title={slot.file.name}
+                              >
+                                {slot.file.name}
+                              </span>
+                              {slot.file.size > 0 && (
+                                <span className="text-[10px] text-emerald-700 font-mono shrink-0">
+                                  {formatFileSize(slot.file.size)}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center justify-between gap-2 pt-1 border-t border-emerald-200/70">
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewAttachment({ label: slot.label, file: slot.file! })
+                                  }
+                                  className="text-[11px] text-blue-700 hover:underline font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  Preview
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => downloadTempFormAttachment(slot.file!)}
+                                  className="text-[11px] text-slate-700 hover:underline font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  Download
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={slot.onClear}
+                                className="text-rose-600 hover:text-rose-800 p-0.5 rounded"
+                                title={`Remove ${slot.label}`}
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {errMsg && (
+                          <p className="text-[11px] text-rose-600 font-medium flex items-start gap-1">
+                            <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                            <span>{errMsg}</span>
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {hasAnyDuplicate && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <div>
+                  Duplicate entry detected — cannot save while Aadhaar Number, PAN Number, or Bank Account Number matches an existing Beneficiary Account.
+                </div>
+              </div>
+            )}
+
             <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
@@ -1516,8 +1875,8 @@ export default function FinanceBeneficiaryAccountForm({
               </button>
               <button
                 type="submit"
-                disabled={submitting}
-                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+                disabled={submitting || hasAnyDuplicate}
+                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
               >
                 <Save className="w-3.5 h-3.5" />
                 {submitting
@@ -1752,13 +2111,14 @@ export default function FinanceBeneficiaryAccountForm({
                   <th className="py-2.5 px-3 font-bold">PAN &amp; Status</th>
                   <th className="py-2.5 px-3 font-bold">Bank &amp; Branch</th>
                   <th className="py-2.5 px-3 font-bold">IFSC &amp; Account No.</th>
+                  <th className="py-2.5 px-3 font-bold">Documents</th>
                   <th className="py-2.5 px-3 font-bold text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredRecords.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-slate-500">
+                    <td colSpan={7} className="py-10 text-center text-slate-500">
                       No beneficiary account records match the current view. Add a new beneficiary bank account above.
                     </td>
                   </tr>
@@ -1868,6 +2228,50 @@ export default function FinanceBeneficiaryAccountForm({
                           <div className="text-[11px] font-mono font-semibold text-indigo-700 mt-0.5">
                             {r.ifscCode}
                           </div>
+                        </td>
+
+                        {/* KYC & Bank Documents */}
+                        <td className="py-2.5 px-3 align-top">
+                          {(() => {
+                            const docs = [
+                              {
+                                short: 'Aadhaar',
+                                label: 'Aadhaar Attachment',
+                                file: parseTempFormAttachment(r.aadhaarAttachment),
+                              },
+                              {
+                                short: 'PAN',
+                                label: 'PAN Attachment',
+                                file: parseTempFormAttachment(r.panAttachment),
+                              },
+                              {
+                                short: 'Passbook',
+                                label: 'Bank Passbook Attachment',
+                                file: parseTempFormAttachment(r.bankPassbookAttachment),
+                              },
+                            ].filter((d) => Boolean(d.file));
+                            if (docs.length === 0) {
+                              return <span className="text-[11px] text-slate-400">—</span>;
+                            }
+                            return (
+                              <div className="flex flex-wrap gap-1">
+                                {docs.map((doc) => (
+                                  <button
+                                    key={doc.short}
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewAttachment({ label: doc.label, file: doc.file! })
+                                    }
+                                    title={`Preview ${doc.label}: ${doc.file!.name}`}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-semibold whitespace-nowrap"
+                                  >
+                                    <Paperclip className="w-2.5 h-2.5 shrink-0" />
+                                    <span>{doc.short}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </td>
 
                         {/* Actions */}
@@ -2110,6 +2514,81 @@ export default function FinanceBeneficiaryAccountForm({
                   )}
                 </div>
               </div>
+
+              {/* KYC & Bank Document Attachments */}
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-blue-800 mb-2">
+                  KYC &amp; Bank Proof Attachments (PDF / JPG / PNG)
+                </div>
+                <div className="space-y-2">
+                  {[
+                    {
+                      label: 'Aadhaar Number — Attachment',
+                      file: parseTempFormAttachment(viewingEnriched.aadhaarAttachment),
+                    },
+                    {
+                      label: 'PAN Number — Attachment',
+                      file: parseTempFormAttachment(viewingEnriched.panAttachment),
+                    },
+                    {
+                      label: 'Bank Passbook — Attachment',
+                      file: parseTempFormAttachment(viewingEnriched.bankPassbookAttachment),
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Paperclip
+                          className={`w-4 h-4 shrink-0 ${
+                            item.file ? 'text-blue-600' : 'text-slate-400'
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-bold uppercase text-slate-500">
+                            {item.label}
+                          </div>
+                          {item.file ? (
+                            <div className="font-semibold text-slate-900 truncate">
+                              {item.file.name}
+                              {item.file.size > 0 && (
+                                <span className="ml-1.5 text-[10px] font-mono text-slate-500">
+                                  ({formatFileSize(item.file.size)})
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-slate-400">Not uploaded</div>
+                          )}
+                        </div>
+                      </div>
+                      {item.file && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewAttachment({ label: item.label, file: item.file! })
+                            }
+                            className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded text-xs font-semibold inline-flex items-center gap-1"
+                          >
+                            <Eye className="w-3 h-3" />
+                            Preview
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => downloadTempFormAttachment(item.file!)}
+                            className="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded text-xs font-semibold inline-flex items-center gap-1"
+                          >
+                            <Download className="w-3 h-3" />
+                            Download
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
@@ -2136,6 +2615,51 @@ export default function FinanceBeneficiaryAccountForm({
               >
                 Close
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ATTACHMENT PREVIEW MODAL */}
+      {previewAttachment && (
+        <div className="fixed inset-0 z-[55] bg-slate-900/70 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-4 py-3 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="text-xs font-bold text-slate-900 truncate">
+                {previewAttachment.label} — {previewAttachment.file.name}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => downloadTempFormAttachment(previewAttachment.file)}
+                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewAttachment(null)}
+                  className="p-1 text-slate-600 hover:bg-slate-200 rounded-lg"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 flex-1 overflow-auto flex items-center justify-center bg-slate-50 min-h-[360px]">
+              {previewAttachment.file.mimeType === 'application/pdf' ? (
+                <iframe
+                  src={previewAttachment.file.dataUrl}
+                  title={previewAttachment.file.name}
+                  className="w-full h-[70vh] rounded border border-slate-200 bg-white"
+                />
+              ) : (
+                <img
+                  src={previewAttachment.file.dataUrl}
+                  alt={previewAttachment.file.name}
+                  className="max-w-full max-h-[70vh] object-contain rounded border border-slate-200 shadow-sm"
+                />
+              )}
             </div>
           </div>
         </div>

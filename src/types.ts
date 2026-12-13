@@ -351,9 +351,35 @@ export interface Beneficiary extends RecordAuditGeoMetadata {
   category?: string;
 }
 
+export interface CropRotationFormData {
+  relatedFormKey: 'crop_rotation_practices';
+  landRecordId?: string;
+  khasraNumber: string;
+  landType: string;
+  ownershipType: string;
+  landTypeOwnership: string;
+  soilTypes: string[];
+  sowingDate: string;
+  previousCrops: string[];
+  previousCropOther?: string;
+  currentRotationCrops: string[];
+  currentRotationCropOther?: string;
+  nextPlannedCrop: string;
+  areaUnderCropRotationHa: number;
+  irrigationSource: string;
+  irrigationAvailability: string;
+  seedVariety: string;
+  bioInputPractices: string[];
+  primaryObjective: string;
+  remarks: string;
+  fieldPhoto?: string;
+  geoTag?: string;
+}
+
 export interface Form1CRAActivity extends RecordAuditGeoMetadata {
   id: string;
   cluster: string;
+  gramPanchayat?: string;
   village: VillageType;
   uniqueId: string;
   nameOfFarmer: string;
@@ -361,7 +387,7 @@ export interface Form1CRAActivity extends RecordAuditGeoMetadata {
   gender: 'Male' | 'Female' | 'Other';
   beneficiaryType: 'Direct' | 'Indirect';
   year: string;
-  season: 'Kharif' | 'Rabi' | 'Zaid' | 'Whole Year' | string;
+  season: 'Kharif' | 'Rabi' | 'Zaid' | 'Zayad' | 'Whole Year' | string;
   theme: string;
   activityName: string;
   unit1Name: string;
@@ -371,6 +397,7 @@ export interface Form1CRAActivity extends RecordAuditGeoMetadata {
   unit3Name?: string;
   unit3Value?: number;
   remark?: string;
+  formData?: CropRotationFormData | Record<string, unknown>;
 }
 
 export interface TrainingParticipant {
@@ -1191,6 +1218,9 @@ export interface FinanceBeneficiaryAccountRecord extends RecordAuditGeoMetadata 
   ifscCode: string;
   accountNumber: string;
   remarks: string;
+  aadhaarAttachment?: string;
+  panAttachment?: string;
+  bankPassbookAttachment?: string;
 }
 
 export interface FinanceVendorAccountRecord extends RecordAuditGeoMetadata {

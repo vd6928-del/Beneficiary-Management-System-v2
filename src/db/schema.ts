@@ -452,6 +452,7 @@ export const craActivities = pgTable(
     id: text('id').primaryKey(),
     ...formAuditGeoColumns(),
     cluster: text('cluster').notNull().default(''),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
     village: text('village').notNull(),
     uniqueId: text('unique_id').notNull(),
     nameOfFarmer: text('name_of_farmer').notNull(),
@@ -469,6 +470,7 @@ export const craActivities = pgTable(
     unit3Name: text('unit3_name'),
     unit3Value: doublePrecision('unit3_value'),
     remark: text('remark'),
+    formData: jsonb('form_data').$type<Record<string, unknown>>().notNull().default({}),
   },
   (table) => [
     index('idx_cra_activities_owner_uid').on(table.ownerUid),
@@ -1116,6 +1118,9 @@ export const financeBeneficiaryAccounts = pgTable(
     ifscCode: text('ifsc_code').notNull().default(''),
     accountNumber: text('account_number').notNull().default(''),
     remarks: text('remarks').notNull().default(''),
+    aadhaarAttachment: text('aadhaar_attachment').notNull().default(''),
+    panAttachment: text('pan_attachment').notNull().default(''),
+    bankPassbookAttachment: text('bank_passbook_attachment').notNull().default(''),
   },
   (table) => [
     index('idx_finance_ben_acc_owner_uid').on(table.ownerUid),

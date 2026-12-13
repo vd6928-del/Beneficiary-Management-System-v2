@@ -525,12 +525,18 @@ CREATE TABLE IF NOT EXISTS "finance_beneficiary_accounts" (
   "branch_name" text DEFAULT '' NOT NULL,
   "ifsc_code" text DEFAULT '' NOT NULL,
   "account_number" text DEFAULT '' NOT NULL,
-  "remarks" text DEFAULT '' NOT NULL
+  "remarks" text DEFAULT '' NOT NULL,
+  "aadhaar_attachment" text DEFAULT '' NOT NULL,
+  "pan_attachment" text DEFAULT '' NOT NULL,
+  "bank_passbook_attachment" text DEFAULT '' NOT NULL
 );
 ALTER TABLE "finance_beneficiary_accounts" ADD COLUMN IF NOT EXISTS "gram_panchayat" text DEFAULT '' NOT NULL;
 ALTER TABLE "finance_beneficiary_accounts" ADD COLUMN IF NOT EXISTS "father_husband_name" text DEFAULT '' NOT NULL;
 ALTER TABLE "finance_beneficiary_accounts" ADD COLUMN IF NOT EXISTS "aadhaar_no" text DEFAULT '' NOT NULL;
 ALTER TABLE "finance_beneficiary_accounts" ADD COLUMN IF NOT EXISTS "mobile_no" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_beneficiary_accounts" ADD COLUMN IF NOT EXISTS "aadhaar_attachment" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_beneficiary_accounts" ADD COLUMN IF NOT EXISTS "pan_attachment" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_beneficiary_accounts" ADD COLUMN IF NOT EXISTS "bank_passbook_attachment" text DEFAULT '' NOT NULL;
 CREATE INDEX IF NOT EXISTS "idx_finance_ben_acc_owner_uid" ON "finance_beneficiary_accounts" ("owner_uid");
 CREATE INDEX IF NOT EXISTS "idx_finance_ben_acc_project_id" ON "finance_beneficiary_accounts" ("project_id");
 CREATE INDEX IF NOT EXISTS "idx_finance_ben_acc_pan" ON "finance_beneficiary_accounts" ("pan_number");
