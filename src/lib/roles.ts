@@ -86,6 +86,7 @@ export const ASSIGNABLE_FORMS: readonly AssignableFormOption[] = [
   { key: 'financeExpenses', label: 'Finance: Expense Entry', shortLabel: 'Expense Entry', categoryId: 'finance_grants_management' },
   { key: 'financeBeneficiaryAccounts', label: 'Finance: Beneficiary Account', shortLabel: 'Beneficiary Account', categoryId: 'finance_grants_management' },
   { key: 'financeVendorAccounts', label: 'Finance: Vendor Accounts', shortLabel: 'Vendor Accounts', categoryId: 'finance_grants_management' },
+  { key: 'financeCostCentres', label: 'Finance: Cost Categories & Centres', shortLabel: 'Cost Categories & Centres', categoryId: 'finance_grants_management' },
   { key: 'tempForms', label: 'Create Own Forms', shortLabel: 'Create Own Forms', categoryId: null },
 ] as const;
 
@@ -109,6 +110,8 @@ export const MODULE_TO_FORM_KEY: Record<string, string> = {
   financeExpenses: 'financeExpenses',
   financeBeneficiaryAccounts: 'financeBeneficiaryAccounts',
   financeVendorAccounts: 'financeVendorAccounts',
+  costCategories: 'financeCostCentres',
+  costCentres: 'financeCostCentres',
 };
 
 export interface TeamWorkAssignmentRow {
@@ -831,6 +834,20 @@ export function canAccessForm(
     : [];
 
   if (viewForms.length > 0 || editForms.length > 0) {
+    if (
+      formKey === 'financeCostCentres' &&
+      !viewForms.includes('financeCostCentres') &&
+      !editForms.includes('financeCostCentres')
+    ) {
+      return (
+        viewForms.includes('financeMasters') ||
+        editForms.includes('financeMasters') ||
+        viewForms.includes('financeExpenses') ||
+        editForms.includes('financeExpenses') ||
+        viewForms.includes('financeBudgets') ||
+        editForms.includes('financeBudgets')
+      );
+    }
     return (
       viewForms.includes(formKey) ||
       editForms.includes(formKey) ||
@@ -850,6 +867,13 @@ export function canAccessForm(
   }
 
   if (assignedForms.length > 0) {
+    if (formKey === 'financeCostCentres' && !assignedForms.includes('financeCostCentres')) {
+      return (
+        assignedForms.includes('financeMasters') ||
+        assignedForms.includes('financeExpenses') ||
+        assignedForms.includes('financeBudgets')
+      );
+    }
     return (
       assignedForms.includes(formKey) ||
       (isCraSubForm && assignedForms.includes('cra'))
@@ -921,6 +945,13 @@ export function canEditForm(
   }
 
   if (editForms.length > 0 || viewForms.length > 0) {
+    if (
+      formKey === 'financeCostCentres' &&
+      !editForms.includes('financeCostCentres') &&
+      !viewForms.includes('financeCostCentres')
+    ) {
+      return editForms.includes('financeMasters');
+    }
     return editForms.includes(formKey) || (isCraSubForm && editForms.includes('cra'));
   }
 

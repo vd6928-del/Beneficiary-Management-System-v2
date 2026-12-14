@@ -53,6 +53,13 @@ const formAuditGeoColumns = () => ({
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });
 
+const costAllocationColumns = () => ({
+  costCategoryId: text('cost_category_id').notNull().default(''),
+  costCategoryName: text('cost_category_name').notNull().default(''),
+  costCentreId: text('cost_centre_id').notNull().default(''),
+  costCentreName: text('cost_centre_name').notNull().default(''),
+});
+
 export const users = pgTable(
   'users',
   {
@@ -470,6 +477,7 @@ export const craActivities = pgTable(
     unit3Name: text('unit3_name'),
     unit3Value: doublePrecision('unit3_value'),
     remark: text('remark'),
+    ...costAllocationColumns(),
     formData: jsonb('form_data').$type<Record<string, unknown>>().notNull().default({}),
   },
   (table) => [
@@ -502,6 +510,7 @@ export const trainingsMeetings = pgTable(
     beneficiaryType: text('beneficiary_type').notNull(),
     agenda: text('agenda').notNull().default(''),
     remarks: text('remarks'),
+    ...costAllocationColumns(),
   },
   (table) => [
     index('idx_trainings_meetings_owner_uid').on(table.ownerUid),
@@ -528,6 +537,7 @@ export const healthNutrition = pgTable(
     activityName: text('activity_name').notNull(),
     areaHa: doublePrecision('area_ha').notNull(),
     remark: text('remark'),
+    ...costAllocationColumns(),
   },
   (table) => [
     index('idx_health_nutrition_owner_uid').on(table.ownerUid),
@@ -576,6 +586,7 @@ export const convergences = pgTable(
     evidencePhoto: text('evidence_photo'),
     evidenceProceedings: text('evidence_proceedings'),
     evidenceLetter: text('evidence_letter'),
+    ...costAllocationColumns(),
   },
   (table) => [
     index('idx_convergences_owner_uid').on(table.ownerUid),
@@ -608,6 +619,7 @@ export const sprinklers = pgTable(
     photo1: text('photo1'),
     photo2: text('photo2'),
     relatedDocuments: text('related_documents'),
+    ...costAllocationColumns(),
   },
   (table) => [
     index('idx_sprinklers_owner_uid').on(table.ownerUid),
@@ -773,6 +785,7 @@ export const cropDemoRecords = pgTable(
     photo1: text('photo1'),
     photo2: text('photo2'),
     relatedDocuments: text('related_documents'),
+    ...costAllocationColumns(),
   },
   (table) => [
     index('idx_crop_demo_records_owner_uid').on(table.ownerUid),
@@ -995,6 +1008,7 @@ export const financeGrants = pgTable(
     utilizationDeadline: text('utilization_deadline').notNull().default(''),
     status: text('status').notNull().default('Sanctioned'),
     remarks: text('remarks').notNull().default(''),
+    ...costAllocationColumns(),
   },
   (table) => [
     index('idx_finance_grants_owner_uid').on(table.ownerUid),
@@ -1023,6 +1037,7 @@ export const financeBudgets = pgTable(
     q4Allocation: doublePrecision('q4_allocation').notNull().default(0),
     status: text('status').notNull().default('Approved'),
     remarks: text('remarks').notNull().default(''),
+    ...costAllocationColumns(),
   },
   (table) => [
     index('idx_finance_budgets_owner_uid').on(table.ownerUid),
@@ -1060,6 +1075,7 @@ export const financeExpenses = pgTable(
     approvalStatus: text('approval_status').notNull().default('Pending'),
     description: text('description').notNull().default(''),
     remarks: text('remarks').notNull().default(''),
+    ...costAllocationColumns(),
   },
   (table) => [
     index('idx_finance_expenses_owner_uid').on(table.ownerUid),
@@ -1200,6 +1216,53 @@ export const dashboardConfigs = pgTable(
     index('idx_dashboard_configs_owner_uid').on(table.ownerUid),
     index('idx_dashboard_configs_owner_scope').on(table.ownerUid, table.scopeType),
     index('idx_dashboard_configs_created_by').on(table.createdByUid),
+  ]
+);
+
+// Tally-style Cost Category Master
+export const costCategories = pgTable(
+  'cost_categories',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    code: text('code').notNull().default(''),
+    name: text('name').notNull().default(''),
+    allocationScope: text('allocation_scope').notNull().default('All Modules'),
+    allowRevenueItems: boolean('allow_revenue_items').notNull().default(true),
+    allowNonRevenueItems: boolean('allow_non_revenue_items').notNull().default(false),
+    description: text('description').notNull().default(''),
+    status: text('status').notNull().default('Active'),
+    remarks: text('remarks').notNull().default(''),
+  },
+  (table) => [
+    index('idx_cost_categories_owner_uid').on(table.ownerUid),
+    index('idx_cost_categories_org_id').on(table.organizationId),
+  ]
+);
+
+// Tally-style Cost Centre Master (linked to 1 Cost Category)
+export const costCentres = pgTable(
+  'cost_centres',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    costCategoryId: text('cost_category_id').notNull().default(''),
+    costCategoryName: text('cost_category_name').notNull().default(''),
+    code: text('code').notNull().default(''),
+    name: text('name').notNull().default(''),
+    centreType: text('centre_type').notNull().default('Project'),
+    linkedProjectId: text('linked_project_id').notNull().default(''),
+    linkedProjectName: text('linked_project_name').notNull().default(''),
+    description: text('description').notNull().default(''),
+    status: text('status').notNull().default('Active'),
+    remarks: text('remarks').notNull().default(''),
+  },
+  (table) => [
+    index('idx_cost_centres_owner_uid').on(table.ownerUid),
+    index('idx_cost_centres_org_id').on(table.organizationId),
+    index('idx_cost_centres_category_id').on(table.costCategoryId),
   ]
 );
 

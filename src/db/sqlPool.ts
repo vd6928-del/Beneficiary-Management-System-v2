@@ -277,6 +277,10 @@ const TRAININGS_MEETINGS_ON_DEMAND_DDL = `
 ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "meeting_id" text DEFAULT '' NOT NULL;
 ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "aadhaar_no" text DEFAULT '' NOT NULL;
 ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "participants" jsonb DEFAULT '[]'::jsonb NOT NULL;
+ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "cost_category_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
 `;
 
 let trainingsMeetingsSchemaEnsureInFlight: Promise<boolean> | null = null;
@@ -366,6 +370,10 @@ CREATE TABLE IF NOT EXISTS "cra_activities" (
 );
 ALTER TABLE "cra_activities" ADD COLUMN IF NOT EXISTS "gram_panchayat" text DEFAULT '' NOT NULL;
 ALTER TABLE "cra_activities" ADD COLUMN IF NOT EXISTS "form_data" jsonb DEFAULT '{}'::jsonb NOT NULL;
+ALTER TABLE "cra_activities" ADD COLUMN IF NOT EXISTS "cost_category_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "cra_activities" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "cra_activities" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "cra_activities" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
 CREATE INDEX IF NOT EXISTS "idx_cra_activities_owner_uid" ON "cra_activities" ("owner_uid");
 CREATE INDEX IF NOT EXISTS "idx_cra_activities_project_id" ON "cra_activities" ("project_id");
 `;
@@ -547,6 +555,18 @@ ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "payee_type" text DEFAUL
 ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "payee_account_id" text DEFAULT '' NOT NULL;
 ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "payee_unique_id" text DEFAULT '' NOT NULL;
 ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "payee_details" jsonb DEFAULT '{}'::jsonb NOT NULL;
+ALTER TABLE "finance_grants" ADD COLUMN IF NOT EXISTS "cost_category_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_grants" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_grants" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_grants" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_budgets" ADD COLUMN IF NOT EXISTS "cost_category_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_budgets" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_budgets" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_budgets" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "cost_category_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
 CREATE INDEX IF NOT EXISTS "idx_finance_expenses_owner_uid" ON "finance_expenses" ("owner_uid");
 CREATE INDEX IF NOT EXISTS "idx_finance_expenses_project_id" ON "finance_expenses" ("project_id");
 CREATE INDEX IF NOT EXISTS "idx_finance_expenses_payee_type" ON "finance_expenses" ("payee_type");
@@ -816,6 +836,171 @@ export async function ensureDashboardConfigsSchemaOnDemand(): Promise<boolean> {
   })();
 
   return dashboardConfigsSchemaEnsureInFlight;
+}
+
+const COST_MASTERS_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "cost_categories" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "code" text DEFAULT '' NOT NULL,
+  "name" text DEFAULT '' NOT NULL,
+  "allocation_scope" text DEFAULT 'All Modules' NOT NULL,
+  "allow_revenue_items" boolean DEFAULT true NOT NULL,
+  "allow_non_revenue_items" boolean DEFAULT false NOT NULL,
+  "description" text DEFAULT '' NOT NULL,
+  "status" text DEFAULT 'Active' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_cost_categories_owner_uid" ON "cost_categories" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_cost_categories_org_id" ON "cost_categories" ("organization_id");
+
+CREATE TABLE IF NOT EXISTS "cost_centres" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "cost_category_id" text DEFAULT '' NOT NULL,
+  "cost_category_name" text DEFAULT '' NOT NULL,
+  "code" text DEFAULT '' NOT NULL,
+  "name" text DEFAULT '' NOT NULL,
+  "centre_type" text DEFAULT 'Project' NOT NULL,
+  "linked_project_id" text DEFAULT '' NOT NULL,
+  "linked_project_name" text DEFAULT '' NOT NULL,
+  "description" text DEFAULT '' NOT NULL,
+  "status" text DEFAULT 'Active' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_cost_centres_owner_uid" ON "cost_centres" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_cost_centres_org_id" ON "cost_centres" ("organization_id");
+CREATE INDEX IF NOT EXISTS "idx_cost_centres_category_id" ON "cost_centres" ("cost_category_id");
+
+ALTER TABLE "finance_grants" ADD COLUMN IF NOT EXISTS "cost_category_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_grants" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_grants" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_grants" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "finance_budgets" ADD COLUMN IF NOT EXISTS "cost_category_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_budgets" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_budgets" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_budgets" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "cost_category_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_expenses" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "cra_activities" ADD COLUMN IF NOT EXISTS "cost_category_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "cra_activities" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "cra_activities" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "cra_activities" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "cost_category_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "health_nutrition" ADD COLUMN IF NOT EXISTS "cost_category_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "health_nutrition" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "health_nutrition" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "health_nutrition" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "convergences" ADD COLUMN IF NOT EXISTS "cost_category_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "convergences" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "convergences" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "convergences" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "sprinklers" ADD COLUMN IF NOT EXISTS "cost_category_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "sprinklers" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "sprinklers" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "sprinklers" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "crop_demo_records" ADD COLUMN IF NOT EXISTS "cost_category_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "crop_demo_records" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "crop_demo_records" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "crop_demo_records" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
+`;
+
+let costAllocationSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureCostAllocationSchemaOnDemand(): Promise<boolean> {
+  if (costAllocationSchemaEnsureInFlight) {
+    return costAllocationSchemaEnsureInFlight;
+  }
+
+  costAllocationSchemaEnsureInFlight = (async () => {
+    try {
+      await pool.query(COST_MASTERS_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(COST_MASTERS_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "cost_categories", "cost_centres" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand cost allocation admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand cost allocation schema ensure failed:', err);
+      return false;
+    } finally {
+      costAllocationSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return costAllocationSchemaEnsureInFlight;
 }
 
 export async function closeDatabasePool(): Promise<void> {

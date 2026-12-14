@@ -4,9 +4,18 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Form3HealthNutrition, Beneficiary, VillageType } from '../types';
+import {
+  Beneficiary,
+  CostAllocationSelection,
+  CostCategoryRecord,
+  CostCentreRecord,
+  Form3HealthNutrition,
+  VillageType,
+} from '../types';
 import { generateId } from '../utils';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
+import CostAllocationFields, { EMPTY_COST_ALLOCATION } from './CostAllocationFields';
 import {
   DatePeriodPicker,
   DropdownManagerButton,
@@ -33,6 +42,8 @@ import {
 interface HealthNutritionProps {
   nutritionLogs: Form3HealthNutrition[];
   beneficiaries: Beneficiary[];
+  costCategories?: CostCategoryRecord[];
+  costCentres?: CostCentreRecord[];
   onAdd: (hn: Form3HealthNutrition) => void;
   onUpdate: (hn: Form3HealthNutrition) => void;
   onDelete: (id: string) => void;
@@ -68,6 +79,8 @@ const DROPDOWN_MANAGER_FIELDS = [
 export default function HealthNutrition({
   nutritionLogs,
   beneficiaries,
+  costCategories = [],
+  costCentres = [],
   onAdd,
   onUpdate,
   onDelete,
@@ -79,12 +92,15 @@ export default function HealthNutrition({
   onClearExternalEdit,
 }: HealthNutritionProps) {
   const resolveGeoSelection = useGeoSelectionResolver();
+  const { activeOrganization } = usePortalConfig();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [viewingRecord, setViewingRecord] = useState<Form3HealthNutrition | null>(null);
 
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
+  const [costAllocation, setCostAllocation] =
+    useState<CostAllocationSelection>(EMPTY_COST_ALLOCATION);
 
   // Form Fields
   const [cluster, setCluster] = useState('');
@@ -177,6 +193,12 @@ export default function HealthNutrition({
     setActivityName(hn.activityName);
     setAreaHa(hn.areaHa);
     setRemark(hn.remark || '');
+    setCostAllocation({
+      costCategoryId: hn.costCategoryId || '',
+      costCategoryName: hn.costCategoryName || '',
+      costCentreId: hn.costCentreId || '',
+      costCentreName: hn.costCentreName || '',
+    });
     onShowEntryForm?.();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -193,6 +215,7 @@ export default function HealthNutrition({
     setEditId(null);
     setFormError(null);
     setProjectGeo(EMPTY_PROJECT_GEO);
+    setCostAllocation(EMPTY_COST_ALLOCATION);
     setCluster('');
     setVillage('');
     setUniqueId('');
@@ -260,6 +283,10 @@ export default function HealthNutrition({
       activityName: activityName.trim(),
       areaHa: Number(areaHa) || 0,
       remark: remark.trim() || undefined,
+      costCategoryId: costAllocation.costCategoryId || undefined,
+      costCategoryName: costAllocation.costCategoryName || undefined,
+      costCentreId: costAllocation.costCentreId || undefined,
+      costCentreName: costAllocation.costCentreName || undefined,
       createdAt:
         isEditing && editId
           ? nutritionLogs.find((n) => n.id === editId)?.createdAt || new Date().toISOString()
@@ -279,7 +306,9 @@ export default function HealthNutrition({
       hn.nameOfFarmer.toLowerCase().includes(searchTerm.toLowerCase()) ||
       hn.uniqueId.toLowerCase().includes(searchTerm.toLowerCase()) ||
       hn.activityName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      hn.village.toLowerCase().includes(searchTerm.toLowerCase())
+      hn.village.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (hn.costCategoryName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (hn.costCentreName || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   return (
@@ -487,6 +516,16 @@ export default function HealthNutrition({
               />
             </div>
 
+            <CostAllocationFields
+              compact
+              moduleScope={['Projects & Activities', 'Beneficiary & Inputs']}
+              organizationId={projectGeo.organizationId || activeOrganization?.id}
+              value={costAllocation}
+              onChange={setCostAllocation}
+              costCategories={costCategories}
+              costCentres={costCentres}
+            />
+
             <div className="pt-4 flex gap-3">
               {isEditing && (
                 <button
@@ -583,6 +622,14 @@ export default function HealthNutrition({
                           {hn.theme} • {hn.season} • {hn.month ? `${hn.month} ` : ''}
                           {formatYearFY(hn.year, hn.entryDate)}
                         </div>
+                        {(hn.costCategoryName || hn.costCentreName) && (
+                          <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200/80 text-[10px] font-semibold">
+                            <span>Cost:</span>
+                            <span>
+                              {[hn.costCategoryName, hn.costCentreName].filter(Boolean).join(' → ')}
+                            </span>
+                          </div>
+                        )}
                         {hn.remark && (
                           <div className="text-[10px] text-gray-400 italic mt-0.5" title={hn.remark}>
                             {hn.remark}

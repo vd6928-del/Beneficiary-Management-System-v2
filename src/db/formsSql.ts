@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { and, desc, eq, getTableColumns, isNull, ne, or, sql } from 'drizzle-orm';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import {
+  ensureCostAllocationSchemaOnDemand,
   ensureCraActivitiesSchemaOnDemand,
   ensureFinanceSchemaOnDemand,
   ensureLandRecordsSchemaOnDemand,
@@ -46,6 +47,8 @@ import {
 import {
   beneficiaries,
   convergences,
+  costCategories,
+  costCentres,
   craActivities,
   cropCuttingLogs,
   cropDemoRecords,
@@ -106,6 +109,8 @@ export const FORM_MODULE_TABLES = {
   financeMasters: financeMasters,
   financeBeneficiaryAccounts: financeBeneficiaryAccounts,
   financeVendorAccounts: financeVendorAccounts,
+  costCategories: costCategories,
+  costCentres: costCentres,
 } as const;
 
 export const ALL_MODULE_KEYS: ModuleKey[] = [
@@ -128,6 +133,8 @@ export const ALL_MODULE_KEYS: ModuleKey[] = [
   'financeMasters',
   'financeBeneficiaryAccounts',
   'financeVendorAccounts',
+  'costCategories',
+  'costCentres',
 ];
 
 function isFinanceModule(module: ModuleKey): boolean {
@@ -137,7 +144,27 @@ function isFinanceModule(module: ModuleKey): boolean {
     module === 'financeExpenses' ||
     module === 'financeMasters' ||
     module === 'financeBeneficiaryAccounts' ||
-    module === 'financeVendorAccounts'
+    module === 'financeVendorAccounts' ||
+    module === 'costCategories' ||
+    module === 'costCentres'
+  );
+}
+
+function isCostMasterModule(module: ModuleKey): boolean {
+  return module === 'costCategories' || module === 'costCentres';
+}
+
+function isCostAllocationModule(module: ModuleKey): boolean {
+  return (
+    module === 'activities' ||
+    module === 'trainings' ||
+    module === 'nutritionLogs' ||
+    module === 'convergences' ||
+    module === 'sprinklers' ||
+    module === 'cropDemoRecords' ||
+    module === 'financeGrants' ||
+    module === 'financeBudgets' ||
+    module === 'financeExpenses'
   );
 }
 
@@ -291,16 +318,31 @@ function isVendorAllProjectsRow(module: FormModuleKey, projectId: string | null 
   return module === 'financeVendorAccounts' && String(projectId ?? '').trim() === ALL_PROJECTS_SCOPE_ID;
 }
 
+function isOrgWideCostMasterRow(module: FormModuleKey, projectId: string | null | undefined): boolean {
+  if (!isCostMasterModule(module)) return false;
+  const clean = String(projectId ?? '').trim();
+  return !clean || clean === ALL_PROJECTS_SCOPE_ID;
+}
+
 function canReadFormRow(
   actor: BackendActor,
   module: FormModuleKey,
   row: Record<string, any>
 ): boolean {
   const formKey = MODULE_TO_FORM_KEY[module];
-  if (formKey && !canAccessForm(actor, formKey)) return false;
+  if (isCostMasterModule(module)) {
+    const hidden = Array.isArray(actor.hiddenForms) ? actor.hiddenForms : [];
+    if (hidden.includes('financeCostCentres')) return false;
+  } else if (formKey && !canAccessForm(actor, formKey)) {
+    return false;
+  }
   if (!matchesOwnerScope(actor, row.ownerUid, row.createdByUid)) return false;
   if (!orgAllowedForActor(actor, row.organizationId)) return false;
-  if (!isVendorAllProjectsRow(module, row.projectId) && !projectAllowedForActor(actor, row.projectId)) {
+  if (
+    !isVendorAllProjectsRow(module, row.projectId) &&
+    !isOrgWideCostMasterRow(module, row.projectId) &&
+    !projectAllowedForActor(actor, row.projectId)
+  ) {
     return false;
   }
   if (
@@ -473,6 +515,15 @@ function validatePdfJpgPngAttachment(
     if (err instanceof HttpStatusError) throw err;
     throw new HttpStatusError(400, `Invalid ${fieldLabel} format.`);
   }
+}
+
+function extractOptionalCostAllocationInputs(body: Record<string, unknown>) {
+  return {
+    costCategoryId: asString(body.costCategoryId, '', 128),
+    costCategoryName: asString(body.costCategoryName, '', 240),
+    costCentreId: asString(body.costCentreId, '', 128),
+    costCentreName: asString(body.costCentreName, '', 240),
+  };
 }
 
 function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unknown>): Record<string, unknown> {
@@ -790,6 +841,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         unit3Name: asOptionalString(body.unit3Name, 100),
         unit3Value: asOptionalNumber(body.unit3Value),
         remark: asOptionalString(body.remark, 1000),
+        ...extractOptionalCostAllocationInputs(body),
         formData: cleanedFormData,
       };
     }
@@ -864,6 +916,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         beneficiaryType: asBeneficiaryType(body.beneficiaryType),
         agenda: asString(body.agenda, '', 1000),
         remarks: asOptionalString(body.remarks, 1000),
+        ...extractOptionalCostAllocationInputs(body),
       };
     }
 
@@ -882,6 +935,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         activityName: asString(body.activityName, '', 240),
         areaHa: asNumber(body.areaHa),
         remark: asOptionalString(body.remark, 1000),
+        ...extractOptionalCostAllocationInputs(body),
       };
 
     case 'convergences':
@@ -921,6 +975,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         evidencePhoto: asOptionalString(body.evidencePhoto, 500),
         evidenceProceedings: asOptionalString(body.evidenceProceedings, 500),
         evidenceLetter: asOptionalString(body.evidenceLetter, 500),
+        ...extractOptionalCostAllocationInputs(body),
       };
 
     case 'sprinklers':
@@ -944,6 +999,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         photo1: asOptionalString(body.photo1, 500),
         photo2: asOptionalString(body.photo2, 500),
         relatedDocuments: asOptionalString(body.relatedDocuments, 500),
+        ...extractOptionalCostAllocationInputs(body),
       };
 
     case 'cropDemoRecords': {
@@ -1065,6 +1121,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         photo1: asOptionalString(body.photo1, 500),
         photo2: asOptionalString(body.photo2, 500),
         relatedDocuments: asOptionalString(body.relatedDocuments, 500),
+        ...extractOptionalCostAllocationInputs(body),
       };
     }
 
@@ -1314,6 +1371,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         utilizationDeadline: asString(body.utilizationDeadline, '', 40),
         status,
         remarks: asString(body.remarks, '', 2000),
+        ...extractOptionalCostAllocationInputs(body),
       };
     }
 
@@ -1343,6 +1401,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         q4Allocation: Math.max(0, Number(asNumber(body.q4Allocation).toFixed(2))),
         status,
         remarks: asString(body.remarks, '', 2000),
+        ...extractOptionalCostAllocationInputs(body),
       };
     }
 
@@ -1521,6 +1580,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         approvalStatus,
         description: asString(body.description, '', 2000),
         remarks: asString(body.remarks, '', 2000),
+        ...extractOptionalCostAllocationInputs(body),
       };
     }
 
@@ -1877,6 +1937,68 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         bankProofAttachment,
       };
     }
+
+    case 'costCategories': {
+      const name = asString(body.name, '', 200);
+      if (!name) {
+        throw new HttpStatusError(400, 'Cost Category Name is required.');
+      }
+      const allowedScopes = new Set([
+        'All Modules',
+        'Finance Only',
+        'Projects & Activities',
+        'Beneficiary & Inputs',
+      ]);
+      const rawScope = asString(body.allocationScope, 'All Modules', 60);
+      const allocationScope = allowedScopes.has(rawScope) ? rawScope : 'All Modules';
+      const status = asString(body.status, 'Active', 30) === 'Inactive' ? 'Inactive' : 'Active';
+      return {
+        village: asString(body.village, '', 120),
+        code: asString(body.code, '', 60).toUpperCase(),
+        name,
+        allocationScope,
+        allowRevenueItems: body.allowRevenueItems === false ? false : true,
+        allowNonRevenueItems: Boolean(body.allowNonRevenueItems),
+        description: asString(body.description, '', 1000),
+        status,
+        remarks: asString(body.remarks, '', 2000),
+      };
+    }
+
+    case 'costCentres': {
+      const costCategoryId = asString(body.costCategoryId, '', 128);
+      if (!costCategoryId) {
+        throw new HttpStatusError(400, 'Please select a Cost Category for this Cost Centre.');
+      }
+      const name = asString(body.name, '', 200);
+      if (!name) {
+        throw new HttpStatusError(400, 'Cost Centre Name is required.');
+      }
+      const allowedTypes = new Set([
+        'Project',
+        'Activity / Program',
+        'Beneficiary / Group',
+        'Department / Unit',
+        'Village / Cluster',
+        'General',
+      ]);
+      const rawType = asString(body.centreType, 'Project', 60);
+      const centreType = allowedTypes.has(rawType) ? rawType : 'Project';
+      const status = asString(body.status, 'Active', 30) === 'Inactive' ? 'Inactive' : 'Active';
+      return {
+        village: asString(body.village, '', 120),
+        costCategoryId,
+        costCategoryName: asString(body.costCategoryName, '', 240),
+        code: asString(body.code, '', 60).toUpperCase(),
+        name,
+        centreType,
+        linkedProjectId: asString(body.linkedProjectId, '', 128),
+        linkedProjectName: asString(body.linkedProjectName, '', 200),
+        description: asString(body.description, '', 1000),
+        status,
+        remarks: asString(body.remarks, '', 2000),
+      };
+    }
   }
 }
 
@@ -1962,14 +2084,15 @@ async function withLandRecordsSchemaRecovery<T>(
         { cause: err }
       );
     }
-    if (isFinanceModule(module) && (code === '42P01' || code === '42703')) {
-      const healed = await ensureFinanceSchemaOnDemand();
-      if (healed) {
+    if ((isFinanceModule(module) || isCostAllocationModule(module)) && (code === '42P01' || code === '42703')) {
+      const healedFinance = isFinanceModule(module) ? await ensureFinanceSchemaOnDemand() : true;
+      const healedCost = await ensureCostAllocationSchemaOnDemand();
+      if (healedFinance || healedCost) {
         return await operation();
       }
       throw new HttpStatusError(
         503,
-        'Finance Management database tables are not initialized yet. Please retry after schema update.',
+        'Finance or Cost Allocation database tables are not initialized yet. Please retry after schema update.',
         { cause: err }
       );
     }
@@ -1979,7 +2102,12 @@ async function withLandRecordsSchemaRecovery<T>(
 
 export async function listFormRecordsSql(actor: BackendActor, module: FormModuleKey) {
   const formKey = MODULE_TO_FORM_KEY[module];
-  if (formKey && !canAccessForm(actor, formKey)) {
+  if (isCostMasterModule(module)) {
+    const hidden = Array.isArray(actor.hiddenForms) ? actor.hiddenForms : [];
+    if (hidden.includes('financeCostCentres')) {
+      throw new HttpStatusError(403, 'Access denied: Cost Categories & Centres are hidden for your role.');
+    }
+  } else if (formKey && !canAccessForm(actor, formKey)) {
     throw new HttpStatusError(403, 'Access denied: This form is not assigned to your role.');
   }
 
@@ -2075,6 +2203,8 @@ export async function listAllModulesForActorSql(
     financeMasters: [],
     financeBeneficiaryAccounts: [],
     financeVendorAccounts: [],
+    costCategories: [],
+    costCentres: [],
   };
   const errors: Partial<Record<ModuleKey, string>> = {};
 
@@ -2416,11 +2546,13 @@ export async function createModuleRecordSql(
 
   const targetProjectId = asOptionalString(body.projectId, 128);
   const isAllProjectsVendor = isVendorAllProjectsRow(module, targetProjectId);
-  if (isAllProjectsVendor) {
+  const isOrgWideCostMaster =
+    isCostMasterModule(module) && (!targetProjectId || targetProjectId === ALL_PROJECTS_SCOPE_ID);
+  if (isAllProjectsVendor || isOrgWideCostMaster) {
     if (!canManageAllProjectsScope(actor)) {
       throw new HttpStatusError(
         403,
-        'Access denied. Only users with organization-wide project access can assign a vendor account to All Projects.'
+        'Access denied. Only users with organization-wide project access can manage organization-wide records.'
       );
     }
   } else if (!projectAllowedForActor(actor, targetProjectId)) {
@@ -2471,6 +2603,24 @@ export async function createModuleRecordSql(
       panNumber: String((mutableCols as Record<string, unknown>).panNumber || ''),
       bankAccountNumber: String((mutableCols as Record<string, unknown>).bankAccountNumber || ''),
     });
+  } else if (module === 'costCategories') {
+    await assertNoDuplicateCostCategorySql(actor.ownerUid, targetOrgId, String(mutableCols.name || ''));
+  } else if (module === 'costCentres') {
+    await assertAndResolveCostCentreParentSql(
+      actor,
+      actor.ownerUid,
+      targetOrgId,
+      mutableCols
+    );
+  }
+
+  if (isCostAllocationModule(module)) {
+    await resolveOptionalCostAllocationSql(
+      actor,
+      actor.ownerUid,
+      targetOrgId,
+      mutableCols
+    );
   }
 
   const values = {
@@ -2483,6 +2633,219 @@ export async function createModuleRecordSql(
     sqlDb.insert(table).values(values).returning()
   )) as Record<string, any>[];
   return serializeFormRow(insertedRows[0]);
+}
+
+async function assertNoDuplicateCostCategorySql(
+  ownerUid: string,
+  organizationId: string | null,
+  name: string,
+  excludeId?: string
+): Promise<void> {
+  const cleanName = name.trim().toLowerCase();
+  if (!cleanName) return;
+  const rows = (await withLandRecordsSchemaRecovery('costCategories', () =>
+    sqlDb
+      .select({
+        id: costCategories.id,
+        name: costCategories.name,
+        organizationId: costCategories.organizationId,
+      })
+      .from(costCategories)
+      .where(or(eq(costCategories.ownerUid, ownerUid), isNull(costCategories.ownerUid)))
+  )) as Array<{ id: string; name: string; organizationId: string | null }>;
+
+  const targetOrg = (organizationId || '').trim();
+  const conflict = rows.find((row) => {
+    if (excludeId && row.id === excludeId) return false;
+    const rowOrg = (row.organizationId || '').trim();
+    if (targetOrg && rowOrg && rowOrg !== targetOrg) return false;
+    if (!targetOrg && rowOrg) return false;
+    return row.name.trim().toLowerCase() === cleanName;
+  });
+
+  if (conflict) {
+    throw new HttpStatusError(
+      409,
+      `Cost Category "${conflict.name}" already exists in this organization.`
+    );
+  }
+}
+
+async function assertAndResolveCostCentreParentSql(
+  actor: BackendActor,
+  ownerUid: string,
+  targetOrgId: string | null,
+  mutableCols: Record<string, unknown>,
+  existingRow?: Record<string, any>
+): Promise<void> {
+  const costCategoryId = String(mutableCols.costCategoryId || '').trim();
+  const parentRows = (await withLandRecordsSchemaRecovery('costCategories', () =>
+    sqlDb
+      .select()
+      .from(costCategories)
+      .where(eq(costCategories.id, costCategoryId))
+      .limit(1)
+  )) as Record<string, any>[];
+  const parent = parentRows[0];
+  if (!parent) {
+    throw new HttpStatusError(400, 'Selected Cost Category does not exist.');
+  }
+  if (!matchesOwnerScope(actor, parent.ownerUid, parent.createdByUid)) {
+    throw new HttpStatusError(403, 'Access denied to selected Cost Category workspace.');
+  }
+  if (!orgAllowedForActor(actor, parent.organizationId)) {
+    throw new HttpStatusError(403, 'Selected Cost Category belongs to another organization.');
+  }
+  const parentOrg = String(parent.organizationId || '').trim();
+  const centreOrg = String(targetOrgId || '').trim();
+  if (parentOrg && centreOrg && parentOrg !== centreOrg) {
+    throw new HttpStatusError(
+      400,
+      'Cost Centre organization must match the selected Cost Category organization.'
+    );
+  }
+  const parentChanged = !existingRow || String(existingRow.costCategoryId || '') !== parent.id;
+  if (parentChanged && String(parent.status || 'Active') === 'Inactive') {
+    throw new HttpStatusError(
+      400,
+      `Cannot link Cost Centre to Inactive Cost Category "${parent.name}".`
+    );
+  }
+
+  const centreName = String(mutableCols.name || '').trim().toLowerCase();
+  const siblings = (await withLandRecordsSchemaRecovery('costCentres', () =>
+    sqlDb
+      .select({ id: costCentres.id, name: costCentres.name })
+      .from(costCentres)
+      .where(
+        and(
+          eq(costCentres.costCategoryId, parent.id),
+          or(eq(costCentres.ownerUid, ownerUid), isNull(costCentres.ownerUid))
+        )
+      )
+  )) as Array<{ id: string; name: string }>;
+
+  const dup = siblings.find(
+    (s) =>
+      (!existingRow || s.id !== String(existingRow.id)) &&
+      s.name.trim().toLowerCase() === centreName
+  );
+  if (dup) {
+    throw new HttpStatusError(
+      409,
+      `Cost Centre "${dup.name}" already exists under Cost Category "${parent.name}".`
+    );
+  }
+
+  mutableCols.costCategoryId = parent.id;
+  mutableCols.costCategoryName = String(parent.name || '').trim();
+}
+
+async function resolveOptionalCostAllocationSql(
+  actor: BackendActor,
+  ownerUid: string,
+  targetOrgId: string | null,
+  mutableCols: Record<string, unknown>,
+  existingRow?: Record<string, any>
+): Promise<void> {
+  const rawCatId = String(mutableCols.costCategoryId || '').trim();
+  const rawCentreId = String(mutableCols.costCentreId || '').trim();
+
+  if (!rawCatId && !rawCentreId) {
+    mutableCols.costCategoryId = '';
+    mutableCols.costCategoryName = '';
+    mutableCols.costCentreId = '';
+    mutableCols.costCentreName = '';
+    return;
+  }
+
+  if (rawCentreId) {
+    const centreRows = (await withLandRecordsSchemaRecovery('costCentres', () =>
+      sqlDb.select().from(costCentres).where(eq(costCentres.id, rawCentreId)).limit(1)
+    )) as Record<string, any>[];
+    const centre = centreRows[0];
+    if (!centre) {
+      throw new HttpStatusError(400, 'Selected Cost Centre does not exist.');
+    }
+    if (!matchesOwnerScope(actor, centre.ownerUid, centre.createdByUid)) {
+      throw new HttpStatusError(403, 'Access denied to selected Cost Centre.');
+    }
+    if (!orgAllowedForActor(actor, centre.organizationId)) {
+      throw new HttpStatusError(403, 'Selected Cost Centre belongs to another organization.');
+    }
+    const centreOrg = String(centre.organizationId || '').trim();
+    const rowOrg = String(targetOrgId || '').trim();
+    if (centreOrg && rowOrg && centreOrg !== rowOrg) {
+      throw new HttpStatusError(400, 'Selected Cost Centre belongs to another organization.');
+    }
+    if (rawCatId && String(centre.costCategoryId || '') !== rawCatId) {
+      throw new HttpStatusError(
+        400,
+        'Selected Cost Centre does not belong to the chosen Cost Category.'
+      );
+    }
+
+    const parentCatId = String(centre.costCategoryId || '').trim();
+    const catRows = parentCatId
+      ? ((await withLandRecordsSchemaRecovery('costCategories', () =>
+          sqlDb.select().from(costCategories).where(eq(costCategories.id, parentCatId)).limit(1)
+        )) as Record<string, any>[])
+      : [];
+    const cat = catRows[0];
+    if (!cat) {
+      throw new HttpStatusError(400, 'Parent Cost Category for selected Cost Centre not found.');
+    }
+    if (!matchesOwnerScope(actor, cat.ownerUid, cat.createdByUid)) {
+      throw new HttpStatusError(403, 'Access denied to parent Cost Category.');
+    }
+
+    const isLegacyUnchangedCentre =
+      Boolean(existingRow) && String(existingRow?.costCentreId || '') === centre.id;
+    const isLegacyUnchangedCat =
+      Boolean(existingRow) && String(existingRow?.costCategoryId || '') === cat.id;
+
+    if (!isLegacyUnchangedCentre && String(centre.status || 'Active') === 'Inactive') {
+      throw new HttpStatusError(400, `Cost Centre "${centre.name}" is Inactive.`);
+    }
+    if (!isLegacyUnchangedCat && String(cat.status || 'Active') === 'Inactive') {
+      throw new HttpStatusError(400, `Cost Category "${cat.name}" is Inactive.`);
+    }
+
+    mutableCols.costCategoryId = cat.id;
+    mutableCols.costCategoryName = String(cat.name || '').trim();
+    mutableCols.costCentreId = centre.id;
+    mutableCols.costCentreName = String(centre.name || '').trim();
+    return;
+  }
+
+  // Only Cost Category selected (Cost Centre optional / not selected)
+  const catRows = (await withLandRecordsSchemaRecovery('costCategories', () =>
+    sqlDb.select().from(costCategories).where(eq(costCategories.id, rawCatId)).limit(1)
+  )) as Record<string, any>[];
+  const cat = catRows[0];
+  if (!cat) {
+    throw new HttpStatusError(400, 'Selected Cost Category does not exist.');
+  }
+  if (!matchesOwnerScope(actor, cat.ownerUid, cat.createdByUid)) {
+    throw new HttpStatusError(403, 'Access denied to selected Cost Category.');
+  }
+  if (!orgAllowedForActor(actor, cat.organizationId)) {
+    throw new HttpStatusError(403, 'Selected Cost Category belongs to another organization.');
+  }
+  const catOrg = String(cat.organizationId || '').trim();
+  const rowOrg = String(targetOrgId || '').trim();
+  if (catOrg && rowOrg && catOrg !== rowOrg) {
+    throw new HttpStatusError(400, 'Selected Cost Category belongs to another organization.');
+  }
+  const isLegacyUnchangedCat =
+    Boolean(existingRow) && String(existingRow?.costCategoryId || '') === cat.id;
+  if (!isLegacyUnchangedCat && String(cat.status || 'Active') === 'Inactive') {
+    throw new HttpStatusError(400, `Cost Category "${cat.name}" is Inactive.`);
+  }
+  mutableCols.costCategoryId = cat.id;
+  mutableCols.costCategoryName = String(cat.name || '').trim();
+  mutableCols.costCentreId = '';
+  mutableCols.costCentreName = '';
 }
 
 async function enrichLandRecordPayloadWithBeneficiary(
@@ -2675,11 +3038,12 @@ export async function updateModuleRecordSql(
   }
   const existingProjectId = existing.projectId ? String(existing.projectId) : null;
   const existingIsAllProjectsVendor = isVendorAllProjectsRow(module, existingProjectId);
-  if (existingIsAllProjectsVendor) {
+  const existingIsOrgWideCostMaster = isOrgWideCostMasterRow(module, existingProjectId);
+  if (existingIsAllProjectsVendor || existingIsOrgWideCostMaster) {
     if (!canManageAllProjectsScope(actor)) {
       throw new HttpStatusError(
         403,
-        'Access denied. Only users with organization-wide project access can modify an All Projects vendor account.'
+        'Access denied. Only users with organization-wide project access can modify organization-wide records.'
       );
     }
   } else if (!projectAllowedForActor(actor, existingProjectId)) {
@@ -2751,11 +3115,13 @@ export async function updateModuleRecordSql(
   }
   const targetProjectId = asOptionalString(safeBody.projectId, 128);
   const targetIsAllProjectsVendor = isVendorAllProjectsRow(module, targetProjectId);
-  if (targetIsAllProjectsVendor) {
+  const targetIsOrgWideCostMaster =
+    isCostMasterModule(module) && (!targetProjectId || targetProjectId === ALL_PROJECTS_SCOPE_ID);
+  if (targetIsAllProjectsVendor || targetIsOrgWideCostMaster) {
     if (!canManageAllProjectsScope(actor)) {
       throw new HttpStatusError(
         403,
-        'Access denied. Only users with organization-wide project access can assign a vendor account to All Projects.'
+        'Access denied. Only users with organization-wide project access can assign organization-wide records.'
       );
     }
   } else if (!projectAllowedForActor(actor, targetProjectId)) {
@@ -2782,25 +3148,48 @@ export async function updateModuleRecordSql(
 
   const mutableCols = buildFormMutableColumns(module, resolvedBody);
 
+  const effectiveOwnerUid = String(existing.ownerUid || actor.ownerUid);
   if (module === 'activities') {
-    await assertMixedIntercroppingCultivableAreaSql(
-      String(existing.ownerUid || actor.ownerUid),
-      mutableCols
-    );
+    await assertMixedIntercroppingCultivableAreaSql(effectiveOwnerUid, mutableCols);
   } else if (module === 'financeBeneficiaryAccounts') {
-    await assertNoDuplicateBeneficiaryAccountSql(String(existing.ownerUid || actor.ownerUid), {
+    await assertNoDuplicateBeneficiaryAccountSql(effectiveOwnerUid, {
       aadhaarNo: String((mutableCols as Record<string, unknown>).aadhaarNo || ''),
       panNumber: String((mutableCols as Record<string, unknown>).panNumber || ''),
       accountNumber: String((mutableCols as Record<string, unknown>).accountNumber || ''),
       excludeId: String(existing.id),
     });
   } else if (module === 'financeVendorAccounts') {
-    await assertNoDuplicateVendorAccountSql(String(existing.ownerUid || actor.ownerUid), {
+    await assertNoDuplicateVendorAccountSql(effectiveOwnerUid, {
       aadhaarNo: String((mutableCols as Record<string, unknown>).aadhaarNo || ''),
       panNumber: String((mutableCols as Record<string, unknown>).panNumber || ''),
       bankAccountNumber: String((mutableCols as Record<string, unknown>).bankAccountNumber || ''),
       excludeId: String(existing.id),
     });
+  } else if (module === 'costCategories') {
+    await assertNoDuplicateCostCategorySql(
+      effectiveOwnerUid,
+      targetOrgId,
+      String(mutableCols.name || ''),
+      String(existing.id)
+    );
+  } else if (module === 'costCentres') {
+    await assertAndResolveCostCentreParentSql(
+      actor,
+      effectiveOwnerUid,
+      targetOrgId,
+      mutableCols,
+      existing
+    );
+  }
+
+  if (isCostAllocationModule(module)) {
+    await resolveOptionalCostAllocationSql(
+      actor,
+      effectiveOwnerUid,
+      targetOrgId,
+      mutableCols,
+      existing
+    );
   }
 
   const updateSet = {
@@ -2816,6 +3205,27 @@ export async function updateModuleRecordSql(
       .where(eq(table.id, existing.id))
       .returning()
   );
+
+  if (
+    module === 'costCategories' &&
+    updated &&
+    String(updated.name || '').trim() !== String(existing.name || '').trim()
+  ) {
+    await withLandRecordsSchemaRecovery('costCentres', () =>
+      sqlDb
+        .update(costCentres)
+        .set({
+          costCategoryName: String(updated.name || '').trim(),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(costCentres.costCategoryId, String(existing.id)),
+            or(eq(costCentres.ownerUid, effectiveOwnerUid), isNull(costCentres.ownerUid))
+          )
+        )
+    );
+  }
 
   return serializeFormRow(updated);
 }
@@ -2863,21 +3273,41 @@ export async function deleteModuleRecordSql(
   }
   const existingProjectId = existing.projectId ? String(existing.projectId) : null;
   const deleteIsAllProjectsVendor = isVendorAllProjectsRow(module, existingProjectId);
-  if (deleteIsAllProjectsVendor) {
+  const deleteIsOrgWideCostMaster = isOrgWideCostMasterRow(module, existingProjectId);
+  if (deleteIsAllProjectsVendor || deleteIsOrgWideCostMaster) {
     if (!canManageAllProjectsScope(actor)) {
       throw new HttpStatusError(
         403,
-        'Access denied. Only users with organization-wide project access can delete an All Projects vendor account.'
+        'Access denied. Only users with organization-wide project access can delete organization-wide records.'
       );
     }
   } else if (!projectAllowedForActor(actor, existingProjectId)) {
     throw new HttpStatusError(403, 'Access denied. This record belongs to another project.');
+  }
+  const deleteFormKey = MODULE_TO_FORM_KEY[module];
+  if (deleteFormKey && !canEditForm(actor, deleteFormKey)) {
+    throw new HttpStatusError(403, 'Access denied. You do not have permission to delete records here.');
   }
   if (!isFinanceModule(module) && !villageAllowedForActor(actor, String(existing.village || ''))) {
     throw new HttpStatusError(
       403,
       'Access denied. You cannot delete records outside your assigned villages.'
     );
+  }
+
+  if (module === 'costCategories') {
+    const linkedCentres = (await withLandRecordsSchemaRecovery('costCentres', () =>
+      sqlDb
+        .select({ id: costCentres.id })
+        .from(costCentres)
+        .where(eq(costCentres.costCategoryId, String(existing.id)))
+    )) as Array<{ id: string }>;
+    if (linkedCentres.length > 0) {
+      throw new HttpStatusError(
+        409,
+        `Cannot delete Cost Category "${existing.name}" because ${linkedCentres.length} Cost Centre(s) are linked to it. Delete or reassign linked Cost Centres first.`
+      );
+    }
   }
 
   await sqlDb.delete(table).where(eq(table.id, existing.id));

@@ -38,6 +38,12 @@ function buildFilterQuery(filters: Partial<DashboardScopeFilters>): string {
   if (filters.category && filters.category !== 'ALL') {
     params.set('category', filters.category);
   }
+  if (filters.costCategory && filters.costCategory !== 'ALL') {
+    params.set('costCategory', filters.costCategory);
+  }
+  if (filters.costCentre && filters.costCentre !== 'ALL') {
+    params.set('costCentre', filters.costCentre);
+  }
   if (filters.dateFrom) {
     params.set('dateFrom', filters.dateFrom);
   }

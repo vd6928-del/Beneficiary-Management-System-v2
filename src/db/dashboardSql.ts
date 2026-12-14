@@ -4,13 +4,18 @@
  */
 
 import crypto from 'crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import {
   ensureDashboardConfigsSchemaOnDemand,
   extractSqlErrorCode,
   sqlDb,
 } from './sqlPool.ts';
-import { dashboardConfigs, type SqlDashboardConfigRow } from './schema.ts';
+import {
+  costCategories,
+  costCentres,
+  dashboardConfigs,
+  type SqlDashboardConfigRow,
+} from './schema.ts';
 import type { BackendActor } from '../middleware/auth.ts';
 import { HttpStatusError, listBeneficiariesForActor } from './beneficiariesSql.ts';
 import {
@@ -152,6 +157,8 @@ function parseFilters(raw: Partial<DashboardScopeFilters> | Record<string, unkno
     village: cleanStr(raw.village, 120, 'ALL') || 'ALL',
     status: cleanStr(raw.status, 120, 'ALL') || 'ALL',
     category: cleanStr(raw.category, 160, 'ALL') || 'ALL',
+    costCategory: cleanStr(raw.costCategory, 200, 'ALL') || 'ALL',
+    costCentre: cleanStr(raw.costCentre, 200, 'ALL') || 'ALL',
     dateFrom: parseDateIso(raw.dateFrom),
     dateTo: parseDateIso(raw.dateTo),
     periodDays,
@@ -322,6 +329,22 @@ function matchesScopeFilters(
       return false;
     }
   }
+  if (filters.costCategory !== 'ALL') {
+    const qCostCat = filters.costCategory.toLowerCase();
+    const rowCatName = cleanStr(row.costCategoryName, 240).toLowerCase();
+    const rowCatId = cleanStr(row.costCategoryId, 128).toLowerCase();
+    if (rowCatName !== qCostCat && rowCatId !== qCostCat) {
+      return false;
+    }
+  }
+  if (filters.costCentre !== 'ALL') {
+    const qCostCtr = filters.costCentre.toLowerCase();
+    const rowCtrName = cleanStr(row.costCentreName, 240).toLowerCase();
+    const rowCtrId = cleanStr(row.costCentreId, 128).toLowerCase();
+    if (rowCtrName !== qCostCtr && rowCtrId !== qCostCtr) {
+      return false;
+    }
+  }
   if (filters.dateFrom || filters.dateTo) {
     const d = extractRecordDate(row);
     if (!d) return false;
@@ -341,6 +364,8 @@ function matchesScopeFilters(
       row.organizationName,
       row.activityName,
       row.theme,
+      row.costCategoryName,
+      row.costCentreName,
       row.khasraNumber,
       row.khasraNo,
       row.voucherNo,
@@ -356,6 +381,44 @@ function matchesScopeFilters(
     if (!hay.includes(q)) return false;
   }
   return true;
+}
+
+async function loadScopedCostMasterRowsSql(
+  actor: BackendActor,
+  organizationIdFilter: string
+) {
+  try {
+    const [catRows, ctrRows] = await Promise.all([
+      sqlDb
+        .select({
+          id: costCategories.id,
+          name: costCategories.name,
+          organizationId: costCategories.organizationId,
+        })
+        .from(costCategories)
+        .where(or(eq(costCategories.ownerUid, actor.ownerUid), isNull(costCategories.ownerUid))),
+      sqlDb
+        .select({
+          id: costCentres.id,
+          name: costCentres.name,
+          costCategoryId: costCentres.costCategoryId,
+          costCategoryName: costCentres.costCategoryName,
+          organizationId: costCentres.organizationId,
+        })
+        .from(costCentres)
+        .where(or(eq(costCentres.ownerUid, actor.ownerUid), isNull(costCentres.ownerUid))),
+    ]);
+
+    const matchesOrg = (orgId: string | null | undefined) =>
+      organizationIdFilter === 'ALL' || !orgId || orgId === organizationIdFilter;
+
+    return {
+      categories: catRows.filter((r) => matchesOrg(r.organizationId)),
+      centres: ctrRows.filter((r) => matchesOrg(r.organizationId)),
+    };
+  } catch {
+    return { categories: [], centres: [] };
+  }
 }
 
 async function fetchScopedModuleRecords(
@@ -467,7 +530,7 @@ export async function getMyDashboardOverviewSql(
   const perms = getEffectivePermissions(actor);
   const permittedModules = getPermittedModulesForActor(actor);
 
-  const [orgs, projectsBundle, bundle] = await Promise.all([
+  const [orgs, projectsBundle, bundle, costMasters] = await Promise.all([
     listOrganizationsSql(actor).catch(() => []),
     listProjectsBundleSql(actor, { includeTeam: false }).catch(() => ({
       projects: [],
@@ -475,6 +538,7 @@ export async function getMyDashboardOverviewSql(
       teamMembers: [],
     })),
     loadPermittedDataBundle(actor, permittedModules),
+    loadScopedCostMasterRowsSql(actor, filters.organizationId),
   ]);
 
   const districts = new Set<string>();
@@ -482,6 +546,33 @@ export async function getMyDashboardOverviewSql(
   const villages = new Set<string>();
   const statuses = new Set<string>();
   const categories = new Set<string>();
+  const costCategorySet = new Set<string>();
+  const costCentreSet = new Set<string>();
+  const costCategoryCentresMap = new Map<string, Set<string>>();
+
+  const catNameById = new Map<string, string>();
+  for (const cat of costMasters.categories) {
+    const catName = cleanStr(cat.name, 200);
+    if (catName) {
+      costCategorySet.add(catName);
+      if (cat.id) catNameById.set(cat.id, catName);
+      if (!costCategoryCentresMap.has(catName)) {
+        costCategoryCentresMap.set(catName, new Set<string>());
+      }
+    }
+  }
+  for (const ctr of costMasters.centres) {
+    const ctrName = cleanStr(ctr.name, 200);
+    const catName =
+      cleanStr(ctr.costCategoryName, 200) || catNameById.get(ctr.costCategoryId) || '';
+    if (ctrName) costCentreSet.add(ctrName);
+    if (catName) {
+      costCategorySet.add(catName);
+      const bucket = costCategoryCentresMap.get(catName) || new Set<string>();
+      if (ctrName) bucket.add(ctrName);
+      costCategoryCentresMap.set(catName, bucket);
+    }
+  }
 
   for (const loc of projectsBundle.locations) {
     if (loc.districtName) districts.add(loc.districtName);
@@ -532,6 +623,18 @@ export async function getMyDashboardOverviewSql(
       if (v) villages.add(v);
       statuses.add(extractStatus(meta.key, r));
       categories.add(extractCategory(meta, r));
+
+      const recCostCat = cleanStr(r.costCategoryName, 200);
+      const recCostCtr = cleanStr(r.costCentreName, 200);
+      if (recCostCat) {
+        costCategorySet.add(recCostCat);
+        const bucket = costCategoryCentresMap.get(recCostCat) || new Set<string>();
+        if (recCostCtr) bucket.add(recCostCtr);
+        costCategoryCentresMap.set(recCostCat, bucket);
+      }
+      if (recCostCtr) {
+        costCentreSet.add(recCostCtr);
+      }
     }
 
     const filteredRows = rawRows.filter((r) => matchesScopeFilters(meta, r, filters));
@@ -694,6 +797,13 @@ export async function getMyDashboardOverviewSql(
       villages: Array.from(villages).filter(Boolean).sort(),
       statuses: Array.from(statuses).filter(Boolean).sort(),
       categories: Array.from(categories).filter(Boolean).sort(),
+      costCategories: Array.from(costCategorySet).filter(Boolean).sort(),
+      costCentres: Array.from(costCentreSet).filter(Boolean).sort(),
+      costCategoryCentres: Object.fromEntries(
+        Array.from(costCategoryCentresMap.entries())
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([cat, ctrSet]) => [cat, Array.from(ctrSet).filter(Boolean).sort()])
+      ),
     },
     roleCapabilities: {
       role: actor.role,
@@ -1281,6 +1391,8 @@ const COMMON_EXPLORER_COLUMNS: ExplorerColumnDef[] = [
   { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
   { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
   { key: 'category', label: 'Category / Theme', type: 'text', defaultVisible: true },
+  { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+  { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
   { key: 'status', label: 'Status', type: 'text', defaultVisible: true },
   { key: 'areaHa', label: 'Area (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
   { key: 'amountRs', label: 'Amount (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
@@ -1327,6 +1439,8 @@ function normalizeRowForExplorer(meta: ModuleMeta, raw: Record<string, any>): Re
     blockName: cleanStr(raw.blockName, 120),
     village: cleanStr(raw.village || raw.villageName, 120),
     category: extractCategory(meta, raw),
+    costCategoryName: cleanStr(raw.costCategoryName, 240),
+    costCentreName: cleanStr(raw.costCentreName, 240),
     status: extractStatus(meta.key, raw),
     areaHa: Math.round(extractAreaHa(meta.key, raw) * 100) / 100,
     amountRs: Math.round(extractAmountRs(meta.key, raw) * 100) / 100,
@@ -1342,6 +1456,8 @@ function normalizeRowForExplorer(meta: ModuleMeta, raw: Record<string, any>): Re
     'createdByUid',
     'organizationId',
     'projectId',
+    'costCategoryId',
+    'costCentreId',
     'formData',
     'participants',
     'payeeDetails',
@@ -1452,6 +1568,7 @@ export async function runMyDashboardExplorerSql(
       if (filters.projectId !== 'ALL' && cf.projectId !== filters.projectId) continue;
       const subs = await listCustomFormSubmissionsSql(actor, cf.id);
       for (const s of subs) {
+        if (filters.costCategory !== 'ALL' || filters.costCentre !== 'ALL') continue;
         if (filters.village !== 'ALL' && s.village.toLowerCase() !== filters.village.toLowerCase()) continue;
         const d = parseDateIso(s.createdAt);
         if (filters.dateFrom && (!d || d < filters.dateFrom)) continue;
@@ -1469,6 +1586,8 @@ export async function runMyDashboardExplorerSql(
           blockName: '',
           village: s.village || '',
           category: 'Temporary Form',
+          costCategoryName: '',
+          costCentreName: '',
           status: 'Submitted',
           areaHa: 0,
           amountRs: 0,

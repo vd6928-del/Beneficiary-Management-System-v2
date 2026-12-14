@@ -6,6 +6,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Beneficiary,
+  CostAllocationSelection,
+  CostCategoryRecord,
+  CostCentreRecord,
   Form1CRAActivity,
   LandRecord,
   MixedIntercroppingFormData,
@@ -15,6 +18,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { sameGeo } from '../lib/geoHierarchy';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
+import CostAllocationFields, { EMPTY_COST_ALLOCATION } from './CostAllocationFields';
 import {
   buildScopedDropdownFieldKey,
   EMPTY_PROJECT_GEO,
@@ -68,6 +72,8 @@ interface MixedIntercroppingFormProps {
   onShowEntryForm?: () => void;
   externalEditRecord?: Form1CRAActivity | null;
   onClearExternalEdit?: () => void;
+  costCategories?: CostCategoryRecord[];
+  costCentres?: CostCentreRecord[];
 }
 
 interface KhasraDropdownItem {
@@ -183,6 +189,8 @@ export default function MixedIntercroppingForm({
   onShowEntryForm,
   externalEditRecord,
   onClearExternalEdit,
+  costCategories = [],
+  costCentres = [],
 }: MixedIntercroppingFormProps) {
   const { permissions } = useAuth();
   const { activeOrganization, activeProject, getOptions } = usePortalConfig();
@@ -235,6 +243,8 @@ export default function MixedIntercroppingForm({
   const [croppingPatternOther, setCroppingPatternOther] = useState('');
   const [areaUnderMixedCroppingHa, setAreaUnderMixedCroppingHa] = useState('');
   const [adoptionSource, setAdoptionSource] = useState('');
+  const [costAllocation, setCostAllocation] =
+    useState<CostAllocationSelection>(EMPTY_COST_ALLOCATION);
   const [remarks, setRemarks] = useState('');
 
   // Register Filters & View Modal
@@ -459,6 +469,7 @@ export default function MixedIntercroppingForm({
     setCroppingPatternOther('');
     setAreaUnderMixedCroppingHa('');
     setAdoptionSource('');
+    setCostAllocation(EMPTY_COST_ALLOCATION);
     setRemarks('');
     setFormError(null);
     if (!keepGeo) {
@@ -562,6 +573,12 @@ export default function MixedIntercroppingForm({
           : ''
     );
     setAdoptionSource(fd.adoptionSource || '');
+    setCostAllocation({
+      costCategoryId: rec.costCategoryId || '',
+      costCategoryName: rec.costCategoryName || '',
+      costCentreId: rec.costCentreId || '',
+      costCentreName: rec.costCentreName || '',
+    });
     setRemarks(fd.remarks || rec.remark || '');
 
     if (hideEntryForm && onShowEntryForm) onShowEntryForm();
@@ -785,6 +802,10 @@ export default function MixedIntercroppingForm({
       activityName: MIXED_INTERCROPPING_FORM_LABEL,
       unit1Name: 'Area Under Mixed/Inter Cropping (ha)',
       unit1Value: Number(parsedAreaVal.toFixed(4)),
+      costCategoryId: costAllocation.costCategoryId || '',
+      costCategoryName: costAllocation.costCategoryName || '',
+      costCentreId: costAllocation.costCentreId || '',
+      costCentreName: costAllocation.costCentreName || '',
       remark: remarks.trim(),
       formData,
     };
@@ -844,6 +865,8 @@ export default function MixedIntercroppingForm({
         fd.seedVarietyUsed,
         fd.croppingPattern,
         fd.adoptionSource,
+        r.costCategoryName,
+        r.costCentreName,
         ...(fd.soilTypes || []),
         ...(fd.irrigationSources || []),
       ]
@@ -915,6 +938,8 @@ export default function MixedIntercroppingForm({
           ? fd.irrigationSources.join(', ')
           : '',
         'Adoption Source / Reason': fd.adoptionSource || '',
+        'Cost Category': r.costCategoryName || '',
+        'Cost Centre': r.costCentreName || '',
         Remarks: fd.remarks || r.remark || '',
       };
     });
@@ -1511,6 +1536,16 @@ export default function MixedIntercroppingForm({
                   className={inputCls}
                 />
               </div>
+
+              <CostAllocationFields
+                compact
+                moduleScope={['Projects & Activities', 'Beneficiary & Inputs']}
+                organizationId={geo.organizationId || activeOrganization?.id}
+                value={costAllocation}
+                onChange={setCostAllocation}
+                costCategories={costCategories}
+                costCentres={costCentres}
+              />
             </div>
 
             <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
@@ -1785,6 +1820,12 @@ export default function MixedIntercroppingForm({
                                   ))}
                                 </div>
                               )}
+                            {(r.costCategoryName || r.costCentreName) && (
+                              <div className="mt-1 inline-flex flex-wrap items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-100 text-[10px] font-medium text-indigo-800">
+                                <span>{r.costCategoryName || 'Cost'}</span>
+                                {r.costCentreName && <span>→ {r.costCentreName}</span>}
+                              </div>
+                            )}
                           </td>
 
                           <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
@@ -1893,6 +1934,8 @@ export default function MixedIntercroppingForm({
                         `${(Number(fd.areaUnderMixedCroppingHa ?? viewingRecord.unit1Value ?? 0) || 0).toFixed(2)} ha`,
                       ],
                       ['Adoption Source / Reason', fd.adoptionSource || '—'],
+                      ['Cost Category', viewingRecord.costCategoryName || '—'],
+                      ['Cost Centre', viewingRecord.costCentreName || '—'],
                     ].map(([k, v]) => (
                       <div key={k} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
                         <div className="text-[10px] font-bold uppercase text-slate-500">{k}</div>

@@ -227,6 +227,8 @@ export default function AllFormsTableView({
             { key: 'unit1Name', label: 'Unit 1' },
             { key: 'unit1Value', label: 'Unit 1 Val', align: 'right', numeric: true },
             { key: 'unit2Value', label: 'Unit 2 Val', align: 'right', numeric: true },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
             { key: 'remark', label: 'Remark' },
           ],
           rows: filtered.activities.map((a) => {
@@ -249,6 +251,8 @@ export default function AllFormsTableView({
               unit1Name: a.unit1Name,
               unit1Value: toNum(a.unit1Value),
               unit2Value: toNum(a.unit2Value),
+              costCategoryName: a.costCategoryName || '—',
+              costCentreName: a.costCentreName || '—',
               remark: a.remark || '—',
             };
           }),
@@ -270,6 +274,8 @@ export default function AllFormsTableView({
             { key: 'beneficiaryType', label: 'Type' },
             { key: 'theme', label: 'Theme' },
             { key: 'activityName', label: 'Training / Meeting' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
             { key: 'agenda', label: 'Agenda' },
           ],
           rows: filtered.trainings.map((t) => {
@@ -290,6 +296,8 @@ export default function AllFormsTableView({
               beneficiaryType: t.beneficiaryType,
               theme: t.theme,
               activityName: t.activityName,
+              costCategoryName: t.costCategoryName || '—',
+              costCentreName: t.costCentreName || '—',
               agenda: t.agenda,
             };
           }),
@@ -312,6 +320,8 @@ export default function AllFormsTableView({
             { key: 'theme', label: 'Theme' },
             { key: 'activityName', label: 'Activity' },
             { key: 'areaHa', label: 'Area (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
             { key: 'remark', label: 'Remark' },
           ],
           rows: filtered.nutritionLogs.map((n) => {
@@ -332,6 +342,8 @@ export default function AllFormsTableView({
               theme: n.theme,
               activityName: n.activityName,
               areaHa: toNum(n.areaHa),
+              costCategoryName: n.costCategoryName || '—',
+              costCentreName: n.costCentreName || '—',
               remark: n.remark || '—',
             };
           }),
@@ -354,6 +366,8 @@ export default function AllFormsTableView({
             { key: 'areaCoveredHa', label: 'Covered (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
             { key: 'estimatedAmount', label: 'Est. Amount', align: 'right', numeric: true, sumPrefix: '₹' },
             { key: 'actualExpenses', label: 'Actual Spend', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
             { key: 'workStatus', label: 'Status' },
           ],
           rows: filtered.convergences.map((c) => ({
@@ -372,6 +386,8 @@ export default function AllFormsTableView({
             areaCoveredHa: toNum(c.areaCoveredHa),
             estimatedAmount: toNum(c.estimatedAmount),
             actualExpenses: toNum(c.actualExpenses),
+            costCategoryName: c.costCategoryName || '—',
+            costCentreName: c.costCentreName || '—',
             workStatus: c.workStatus,
           })),
         };
@@ -391,6 +407,8 @@ export default function AllFormsTableView({
             { key: 'receiptNo', label: 'Receipt No' },
             { key: 'areaCoveredHac', label: 'Area (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
             { key: 'contributionAmount', label: 'Contribution', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
             { key: 'mobileNo', label: 'Mobile' },
           ],
           rows: filtered.sprinklers.map((s) => {
@@ -409,6 +427,8 @@ export default function AllFormsTableView({
               receiptNo: s.receiptNo || '—',
               areaCoveredHac: toNum(s.areaCoveredHac),
               contributionAmount: toNum(s.contributionAmount),
+              costCategoryName: s.costCategoryName || '—',
+              costCentreName: s.costCentreName || '—',
               mobileNo: s.mobileNo || '—',
             };
           }),
@@ -432,6 +452,8 @@ export default function AllFormsTableView({
             { key: 'totalProductionKg', label: 'Yield (kg)', align: 'right', numeric: true, sumSuffix: ' kg' },
             { key: 'sellValue', label: 'Sell Value', align: 'right', numeric: true, sumPrefix: '₹' },
             { key: 'netProfit', label: 'Net Profit', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
           ],
           rows: filtered.cropDemoRecords.map((c) => {
             const formattedYear = formatYearFY(c.year, c.sowingTransplantingDate || c.entryDate);
@@ -452,6 +474,8 @@ export default function AllFormsTableView({
               totalProductionKg: toNum(c.totalProductionKg),
               sellValue: toNum(c.sellValue),
               netProfit: toNum(c.netProfit),
+              costCategoryName: c.costCategoryName || '—',
+              costCentreName: c.costCentreName || '—',
             };
           }),
         };

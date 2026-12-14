@@ -4,9 +4,18 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Form5SprinklerActivity, Beneficiary, VillageType } from '../types';
+import {
+  Beneficiary,
+  CostAllocationSelection,
+  CostCategoryRecord,
+  CostCentreRecord,
+  Form5SprinklerActivity,
+  VillageType,
+} from '../types';
 import { generateId } from '../utils';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
+import CostAllocationFields, { EMPTY_COST_ALLOCATION } from './CostAllocationFields';
 import {
   DatePeriodPicker,
   DropdownManagerButton,
@@ -33,6 +42,8 @@ import {
 interface SprinklerActivitiesProps {
   sprinklers: Form5SprinklerActivity[];
   beneficiaries: Beneficiary[];
+  costCategories?: CostCategoryRecord[];
+  costCentres?: CostCentreRecord[];
   onAdd: (s: Form5SprinklerActivity) => void;
   onUpdate: (s: Form5SprinklerActivity) => void;
   onDelete: (id: string) => void;
@@ -66,6 +77,8 @@ const DROPDOWN_MANAGER_FIELDS = [
 export default function SprinklerActivities({
   sprinklers,
   beneficiaries,
+  costCategories = [],
+  costCentres = [],
   onAdd,
   onUpdate,
   onDelete,
@@ -77,12 +90,15 @@ export default function SprinklerActivities({
   onClearExternalEdit,
 }: SprinklerActivitiesProps) {
   const resolveGeoSelection = useGeoSelectionResolver();
+  const { activeOrganization } = usePortalConfig();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [viewingRecord, setViewingRecord] = useState<Form5SprinklerActivity | null>(null);
 
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
+  const [costAllocation, setCostAllocation] =
+    useState<CostAllocationSelection>(EMPTY_COST_ALLOCATION);
 
   // Form Fields
   const [cluster, setCluster] = useState('');
@@ -194,6 +210,12 @@ export default function SprinklerActivities({
     setPhoto1(s.photo1 || '');
     setPhoto2(s.photo2 || '');
     setRelatedDocuments(s.relatedDocuments || '');
+    setCostAllocation({
+      costCategoryId: s.costCategoryId || '',
+      costCategoryName: s.costCategoryName || '',
+      costCentreId: s.costCentreId || '',
+      costCentreName: s.costCentreName || '',
+    });
     onShowEntryForm?.();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -210,6 +232,7 @@ export default function SprinklerActivities({
     setEditId(null);
     setFormError(null);
     setProjectGeo(EMPTY_PROJECT_GEO);
+    setCostAllocation(EMPTY_COST_ALLOCATION);
     setCluster('');
     setGramPanchayat('');
     setVillage('');
@@ -289,6 +312,10 @@ export default function SprinklerActivities({
       photo1,
       photo2,
       relatedDocuments: relatedDocuments.trim() || undefined,
+      costCategoryId: costAllocation.costCategoryId || undefined,
+      costCategoryName: costAllocation.costCategoryName || undefined,
+      costCentreId: costAllocation.costCentreId || undefined,
+      costCentreName: costAllocation.costCentreName || undefined,
       createdAt:
         isEditing && editId
           ? sprinklers.find((sp) => sp.id === editId)?.createdAt || new Date().toISOString()
@@ -309,7 +336,9 @@ export default function SprinklerActivities({
       s.uniqueId.toLowerCase().includes(searchTerm.toLowerCase()) ||
       s.activity.toLowerCase().includes(searchTerm.toLowerCase()) ||
       s.receiptNo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      s.village.toLowerCase().includes(searchTerm.toLowerCase())
+      s.village.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (s.costCategoryName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (s.costCentreName || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   return (
@@ -601,6 +630,16 @@ export default function SprinklerActivities({
               />
             </div>
 
+            <CostAllocationFields
+              compact
+              moduleScope={['Projects & Activities', 'Beneficiary & Inputs']}
+              organizationId={projectGeo.organizationId || activeOrganization?.id}
+              value={costAllocation}
+              onChange={setCostAllocation}
+              costCategories={costCategories}
+              costCentres={costCentres}
+            />
+
             <div className="pt-4 flex gap-3">
               {isEditing && (
                 <button
@@ -706,6 +745,14 @@ export default function SprinklerActivities({
                         {s.khasraNo && (
                           <div className="text-[10px] text-gray-400 font-mono">
                             Khasra: {s.khasraNo}
+                          </div>
+                        )}
+                        {(s.costCategoryName || s.costCentreName) && (
+                          <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200/80 text-[10px] font-semibold">
+                            <span>Cost:</span>
+                            <span>
+                              {[s.costCategoryName, s.costCentreName].filter(Boolean).join(' → ')}
+                            </span>
                           </div>
                         )}
                       </td>

@@ -6,6 +6,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Beneficiary,
+  CostAllocationSelection,
+  CostCategoryRecord,
+  CostCentreRecord,
   CropRotationFormData,
   Form1CRAActivity,
   LandRecord,
@@ -15,6 +18,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { sameGeo } from '../lib/geoHierarchy';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
+import CostAllocationFields, { EMPTY_COST_ALLOCATION } from './CostAllocationFields';
 import {
   buildScopedDropdownFieldKey,
   EMPTY_PROJECT_GEO,
@@ -81,6 +85,8 @@ interface CropRotationPracticesFormProps {
   onShowEntryForm?: () => void;
   externalEditRecord?: Form1CRAActivity | null;
   onClearExternalEdit?: () => void;
+  costCategories?: CostCategoryRecord[];
+  costCentres?: CostCentreRecord[];
 }
 
 function getDefaultCurrentYear(): string {
@@ -119,6 +125,8 @@ export default function CropRotationPracticesForm({
   onShowEntryForm,
   externalEditRecord,
   onClearExternalEdit,
+  costCategories = [],
+  costCentres = [],
 }: CropRotationPracticesFormProps) {
   const { permissions } = useAuth();
   const { activeOrganization, activeProject, getOptions } = usePortalConfig();
@@ -162,6 +170,8 @@ export default function CropRotationPracticesForm({
   const [seedVariety, setSeedVariety] = useState('');
   const [bioInputPractices, setBioInputPractices] = useState<string[]>([]);
   const [primaryObjective, setPrimaryObjective] = useState<string>('');
+  const [costAllocation, setCostAllocation] =
+    useState<CostAllocationSelection>(EMPTY_COST_ALLOCATION);
   const [remarks, setRemarks] = useState('');
 
   // Field Photo & Geo-tag
@@ -346,6 +356,7 @@ export default function CropRotationPracticesForm({
     setSeedVariety('');
     setBioInputPractices([]);
     setPrimaryObjective('');
+    setCostAllocation(EMPTY_COST_ALLOCATION);
     setRemarks('');
     setFieldPhoto(null);
     setPhotoError(null);
@@ -420,6 +431,12 @@ export default function CropRotationPracticesForm({
     setSeedVariety(fd.seedVariety || '');
     setBioInputPractices(Array.isArray(fd.bioInputPractices) ? fd.bioInputPractices : []);
     setPrimaryObjective(fd.primaryObjective || '');
+    setCostAllocation({
+      costCategoryId: rec.costCategoryId || '',
+      costCategoryName: rec.costCategoryName || '',
+      costCentreId: rec.costCentreId || '',
+      costCentreName: rec.costCentreName || '',
+    });
     setRemarks(fd.remarks || rec.remark || '');
     setFieldPhoto(parseTempFormAttachment(fd.fieldPhoto));
     setPhotoError(null);
@@ -605,6 +622,10 @@ export default function CropRotationPracticesForm({
       activityName: CROP_ROTATION_FORM_LABEL,
       unit1Name: 'Area Under Crop Rotation (ha)',
       unit1Value: parsedArea,
+      costCategoryId: costAllocation.costCategoryId || '',
+      costCategoryName: costAllocation.costCategoryName || '',
+      costCentreId: costAllocation.costCentreId || '',
+      costCentreName: costAllocation.costCentreName || '',
       remark: remarks.trim(),
       formData,
     };
@@ -666,6 +687,8 @@ export default function CropRotationPracticesForm({
         fd.irrigationSource,
         fd.seedVariety,
         fd.primaryObjective,
+        r.costCategoryName,
+        r.costCentreName,
       ]
         .filter(Boolean)
         .join(' ')
@@ -730,6 +753,8 @@ export default function CropRotationPracticesForm({
           ? fd.bioInputPractices.join(', ')
           : '',
         'Primary Objective of Rotation': fd.primaryObjective || '',
+        'Cost Category': r.costCategoryName || '',
+        'Cost Centre': r.costCentreName || '',
         'Remarks / Field Notes': fd.remarks || r.remark || '',
         'Geo-tag': fd.geoTag || '',
         'Field Photo': parseTempFormAttachment(fd.fieldPhoto)?.name || '',
@@ -1353,6 +1378,16 @@ export default function CropRotationPracticesForm({
                   )}
                 </div>
               </div>
+
+              <CostAllocationFields
+                compact
+                moduleScope={['Projects & Activities', 'Beneficiary & Inputs']}
+                organizationId={geo.organizationId || activeOrganization?.id}
+                value={costAllocation}
+                onChange={setCostAllocation}
+                costCategories={costCategories}
+                costCentres={costCentres}
+              />
             </div>
 
             <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
@@ -1621,6 +1656,12 @@ export default function CropRotationPracticesForm({
                                   ))}
                                 </div>
                               )}
+                            {(r.costCategoryName || r.costCentreName) && (
+                              <div className="mt-1 inline-flex flex-wrap items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-100 text-[10px] font-medium text-indigo-800">
+                                <span>{r.costCategoryName || 'Cost'}</span>
+                                {r.costCentreName && <span>→ {r.costCentreName}</span>}
+                              </div>
+                            )}
                             {photo && (
                               <button
                                 type="button"
@@ -1728,6 +1769,8 @@ export default function CropRotationPracticesForm({
                       ['Irrigation Availability', fd.irrigationAvailability || '—'],
                       ['Seed Variety', fd.seedVariety || '—'],
                       ['Primary Objective', fd.primaryObjective || '—'],
+                      ['Cost Category', viewingRecord.costCategoryName || '—'],
+                      ['Cost Centre', viewingRecord.costCentreName || '—'],
                       ['Geo-Tag', fd.geoTag || '—'],
                     ].map(([k, v]) => (
                       <div key={k} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">

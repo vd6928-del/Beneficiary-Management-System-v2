@@ -24,6 +24,8 @@ import {
   FinanceMasterRecord,
   FinanceBeneficiaryAccountRecord,
   FinanceVendorAccountRecord,
+  CostCategoryRecord,
+  CostCentreRecord,
   type CustomForm,
   type ModuleKey,
   type ProjectLocation,
@@ -132,6 +134,7 @@ import FinanceManagementModule from './components/FinanceManagementModule';
 import FinanceHeadActivityMaster from './components/FinanceHeadActivityMaster';
 import FinanceBeneficiaryAccountForm from './components/FinanceBeneficiaryAccountForm';
 import FinanceVendorAccountForm from './components/FinanceVendorAccountForm';
+import CostCategoryCentreMaster from './components/CostCategoryCentreMaster';
 import LoginScreen from './components/LoginScreen';
 import SecurityAccessPanel from './components/SecurityAccessPanel';
 import ProjectManagement from './components/ProjectManagement';
@@ -189,6 +192,7 @@ import {
   CreditCard,
   Store,
   BarChart3,
+  GitBranch,
 } from 'lucide-react';
 
 type ActiveTab =
@@ -217,6 +221,7 @@ type ActiveTab =
   | 'financeExpenses'
   | 'financeBeneficiaryAccounts'
   | 'financeVendorAccounts'
+  | 'financeCostCentres'
   | 'security'
   | 'userDirectory';
 
@@ -350,6 +355,8 @@ export default function App() {
   const [financeVendorAccounts, setFinanceVendorAccounts] = useState<
     FinanceVendorAccountRecord[]
   >([]);
+  const [costCategories, setCostCategories] = useState<CostCategoryRecord[]>([]);
+  const [costCentres, setCostCentres] = useState<CostCentreRecord[]>([]);
 
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -566,6 +573,8 @@ export default function App() {
     setFinanceVendorAccounts(
       Array.isArray(data?.financeVendorAccounts) ? data.financeVendorAccounts : []
     );
+    setCostCategories(Array.isArray(data?.costCategories) ? data.costCategories : []);
+    setCostCentres(Array.isArray(data?.costCentres) ? data.costCentres : []);
   }, []);
 
   const loadBeneficiariesFromBackend = useCallback(async () => {
@@ -765,6 +774,12 @@ export default function App() {
           break;
         case 'financeVendorAccounts':
           setFinanceVendorAccounts(records);
+          break;
+        case 'costCategories':
+          setCostCategories(records);
+          break;
+        case 'costCentres':
+          setCostCentres(records);
           break;
       }
     };
@@ -996,6 +1011,34 @@ export default function App() {
     [financeVendorAccounts, recordMatchesWorkspace]
   );
 
+  const recordMatchesCostMasterScope = useCallback(
+    (r: any): boolean => {
+      if (!recordMatchesOrganization(r, orgMatchCtx)) return false;
+      const recOrgId = typeof r?.organizationId === 'string' ? r.organizationId.trim() : '';
+      if (
+        userAssignedOrganizationIds &&
+        userAssignedOrganizationIds.length > 0 &&
+        recOrgId &&
+        !userAssignedOrganizationIds.includes(recOrgId)
+      ) {
+        return false;
+      }
+      const recProjId = typeof r?.projectId === 'string' ? r.projectId.trim() : '';
+      if (!recProjId || recProjId === 'ALL_PROJECTS') return true;
+      return recordMatchesWorkspace(r);
+    },
+    [orgMatchCtx, userAssignedOrganizationIds, recordMatchesWorkspace]
+  );
+
+  const orgScopedCostCategories = useMemo(
+    () => costCategories.filter(recordMatchesCostMasterScope),
+    [costCategories, recordMatchesCostMasterScope]
+  );
+  const orgScopedCostCentres = useMemo(
+    () => costCentres.filter(recordMatchesCostMasterScope),
+    [costCentres, recordMatchesCostMasterScope]
+  );
+
   // Shared Domain Analytics & Cascading Filter Options (Organization -> State -> District -> Project -> Village)
   const domainData = useMemo(
     () => ({
@@ -1079,6 +1122,7 @@ export default function App() {
         'financeExpenses',
         'financeBeneficiaryAccounts',
         'financeVendorAccounts',
+        'financeCostCentres',
       ];
       if (formGatedTabs.includes(tabId as ActiveTab) && !canAccessForm(profile, tabId)) {
         showNotice(
@@ -1260,6 +1304,7 @@ export default function App() {
       'financeExpenses',
       'financeBeneficiaryAccounts',
       'financeVendorAccounts',
+      'financeCostCentres',
     ];
     if (profile && formGatedTabs.includes(activeTab) && !canAccessForm(profile, activeTab)) {
       setActiveTab('dashboard');
@@ -1728,6 +1773,8 @@ export default function App() {
         financeMasters,
         financeBeneficiaryAccounts,
         financeVendorAccounts,
+        costCategories,
+        costCentres,
       });
       const remaining = detectUnsyncedLocalStorageEntries();
       setLocalScan(remaining.totalRecords > 0 ? remaining : null);
@@ -1788,6 +1835,8 @@ export default function App() {
           financeMasters: orgScopedFinanceMasters,
           financeBeneficiaryAccounts: orgScopedFinanceBeneficiaryAccounts,
           financeVendorAccounts: orgScopedFinanceVendorAccounts,
+          costCategories: orgScopedCostCategories,
+          costCentres: orgScopedCostCentres,
         },
         profile
       );
@@ -2066,6 +2115,7 @@ export default function App() {
     'financeExpenses',
     'financeBeneficiaryAccounts',
     'financeVendorAccounts',
+    'financeCostCentres',
     'tempForms',
   ];
   const activeFormPermissionKey =
@@ -2089,9 +2139,11 @@ export default function App() {
     'financeBeneficiaryAccounts'
   );
   const canOpenFinanceVendorAccounts = canAccessForm(profile, 'financeVendorAccounts');
+  const canOpenFinanceCostCentres = canAccessForm(profile, 'financeCostCentres');
   const financeModuleCount =
     (canOpenFinanceGrants ? 1 : 0) +
     (canOpenFinanceMasters ? 1 : 0) +
+    (canOpenFinanceCostCentres ? 1 : 0) +
     (canOpenFinanceBudgets ? 1 : 0) +
     (canOpenFinanceExpenses ? 1 : 0) +
     (canOpenFinanceBeneficiaryAccounts ? 1 : 0) +
@@ -2614,6 +2666,7 @@ export default function App() {
                       ? 'bg-blue-600 text-white'
                       : activeTab === 'financeGrants' ||
                           activeTab === 'financeMasters' ||
+                          activeTab === 'financeCostCentres' ||
                           activeTab === 'financeBudgets' ||
                           activeTab === 'financeExpenses' ||
                           activeTab === 'financeBeneficiaryAccounts' ||
@@ -2939,6 +2992,34 @@ export default function App() {
                   </button>
                 )}
 
+                {canOpenFinanceCostCentres && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('financeCostCentres')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'financeCostCentres'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <GitBranch className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">
+                        Cost Categories &amp; Centres
+                      </span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'financeCostCentres'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {orgScopedCostCategories.length}/{orgScopedCostCentres.length}
+                    </span>
+                  </button>
+                )}
+
                 {canOpenFinanceBudgets && (
                   <button
                     type="button"
@@ -3209,9 +3290,11 @@ export default function App() {
                                           ? 'FIN-ACC'
                                           : activeTab === 'financeVendorAccounts'
                                             ? 'FIN-VND'
-                                            : activeTab === 'cra'
-                                              ? 'CRA'
-                                              : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
+                                            : activeTab === 'financeCostCentres'
+                                              ? 'FIN-CST'
+                                              : activeTab === 'cra'
+                                                ? 'CRA'
+                                                : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
             </span>
             <h2 className="text-base font-bold text-slate-900 truncate">
               {activeTab === 'myDashboard' && 'My Dashboard — Self-Service Analytics & Report Builder'}
@@ -3256,6 +3339,8 @@ export default function App() {
               {activeTab === 'financeGrants' && 'Finance Management — Grants & Fund Receipts'}
               {activeTab === 'financeMasters' &&
                 'Finance Management — Budget Head, Sub-Head & Activity Master'}
+              {activeTab === 'financeCostCentres' &&
+                'Finance Management — Cost Category & Cost Centre Master (Tally Style)'}
               {activeTab === 'financeBudgets' && 'Finance Management — Budget Master'}
               {activeTab === 'financeExpenses' && 'Finance Management — Expense Entry'}
               {activeTab === 'financeBeneficiaryAccounts' &&
@@ -3494,6 +3579,7 @@ export default function App() {
                 financeExpenses: 'financeExpenses',
                 financeBeneficiaryAccounts: 'financeBeneficiaryAccounts',
                 financeVendorAccounts: 'financeVendorAccounts',
+                financeCostCentres: 'costCategories',
               };
               const activeModule = tabToModule[activeTab];
               const scopedError =
@@ -3711,6 +3797,8 @@ export default function App() {
                 requestedThemeSelection={craRequestedSelection}
                 onActiveSelectionChange={setActiveCraSelection}
                 allowedFormKeys={allowedCraFormKeys}
+                costCategories={orgScopedCostCategories}
+                costCentres={orgScopedCostCentres}
               />
             )}
 
@@ -3718,6 +3806,8 @@ export default function App() {
               <TrainingsMeetings
                 trainings={orgScopedTrainings}
                 beneficiaries={orgScopedBeneficiaries}
+                costCategories={orgScopedCostCategories}
+                costCentres={orgScopedCostCentres}
                 onAdd={(t) => handleCreateRecord('trainings', t, setTrainings)}
                 onUpdate={(updated) => handleUpdateRecord('trainings', updated, setTrainings)}
                 onDelete={(id) => handleDeleteRecord('trainings', id, setTrainings)}
@@ -3741,12 +3831,23 @@ export default function App() {
               <HealthNutrition
                 nutritionLogs={orgScopedNutritionLogs}
                 beneficiaries={orgScopedBeneficiaries}
+                costCategories={orgScopedCostCategories}
+                costCentres={orgScopedCostCentres}
                 onAdd={(n) => handleCreateRecord('nutritionLogs', n, setNutritionLogs)}
                 onUpdate={(updated) =>
                   handleUpdateRecord('nutritionLogs', updated, setNutritionLogs)
                 }
                 onDelete={(id) => handleDeleteRecord('nutritionLogs', id, setNutritionLogs)}
-                onExportCSV={() => handleExportCSV(orgScopedNutritionLogs, 'Health_Nutrition_Form3')}
+                onExportCSV={() =>
+                  handleExportCSV(
+                    orgScopedNutritionLogs.map(({ costCategoryId, costCentreId, ...rest }) => ({
+                      ...rest,
+                      'Cost Category': rest.costCategoryName || '',
+                      'Cost Centre': rest.costCentreName || '',
+                    })),
+                    'Health_Nutrition_Form3'
+                  )
+                }
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
                 onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
@@ -3759,10 +3860,21 @@ export default function App() {
               <Convergence
                 convergences={orgScopedConvergences}
                 beneficiaries={orgScopedBeneficiaries}
+                costCategories={orgScopedCostCategories}
+                costCentres={orgScopedCostCentres}
                 onAdd={(c) => handleCreateRecord('convergences', c, setConvergences)}
                 onUpdate={(updated) => handleUpdateRecord('convergences', updated, setConvergences)}
                 onDelete={(id) => handleDeleteRecord('convergences', id, setConvergences)}
-                onExportCSV={() => handleExportCSV(orgScopedConvergences, 'Convergences_Form4')}
+                onExportCSV={() =>
+                  handleExportCSV(
+                    orgScopedConvergences.map(({ costCategoryId, costCentreId, ...rest }) => ({
+                      ...rest,
+                      'Cost Category': rest.costCategoryName || '',
+                      'Cost Centre': rest.costCentreName || '',
+                    })),
+                    'Convergences_Form4'
+                  )
+                }
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
                 onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
@@ -3775,11 +3887,20 @@ export default function App() {
               <SprinklerActivities
                 sprinklers={orgScopedSprinklers}
                 beneficiaries={orgScopedBeneficiaries}
+                costCategories={orgScopedCostCategories}
+                costCentres={orgScopedCostCentres}
                 onAdd={(s) => handleCreateRecord('sprinklers', s, setSprinklers)}
                 onUpdate={(updated) => handleUpdateRecord('sprinklers', updated, setSprinklers)}
                 onDelete={(id) => handleDeleteRecord('sprinklers', id, setSprinklers)}
                 onExportCSV={() =>
-                  handleExportCSV(orgScopedSprinklers, 'Sprinkler_Interventions_Form5')
+                  handleExportCSV(
+                    orgScopedSprinklers.map(({ costCategoryId, costCentreId, ...rest }) => ({
+                      ...rest,
+                      'Cost Category': rest.costCategoryName || '',
+                      'Cost Centre': rest.costCentreName || '',
+                    })),
+                    'Sprinkler_Interventions_Form5'
+                  )
                 }
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
@@ -3793,6 +3914,8 @@ export default function App() {
               <CropDemoRegister
                 records={orgScopedCropDemoRecords}
                 beneficiaries={orgScopedBeneficiaries}
+                costCategories={orgScopedCostCategories}
+                costCentres={orgScopedCostCentres}
                 onAdd={(r) => handleCreateRecord('cropDemoRecords', r, setCropDemoRecords)}
                 onUpdate={(updated) =>
                   handleUpdateRecord('cropDemoRecords', updated, setCropDemoRecords)
@@ -4000,6 +4123,43 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'financeCostCentres' && (
+              <CostCategoryCentreMaster
+                costCategories={orgScopedCostCategories}
+                costCentres={orgScopedCostCentres}
+                onAddCategory={async (c) => {
+                  await handleCreateRecord('costCategories', c, setCostCategories, {
+                    throwOnError: true,
+                  });
+                }}
+                onUpdateCategory={async (updated) => {
+                  await handleUpdateRecord('costCategories', updated, setCostCategories, {
+                    throwOnError: true,
+                  });
+                }}
+                onDeleteCategory={(id) =>
+                  handleDeleteRecord('costCategories', id, setCostCategories)
+                }
+                onAddCentre={async (c) => {
+                  await handleCreateRecord('costCentres', c, setCostCentres, {
+                    throwOnError: true,
+                  });
+                }}
+                onUpdateCentre={async (updated) => {
+                  await handleUpdateRecord('costCentres', updated, setCostCentres, {
+                    throwOnError: true,
+                  });
+                }}
+                onDeleteCentre={(id) =>
+                  handleDeleteRecord('costCentres', id, setCostCentres)
+                }
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+              />
+            )}
+
             {(activeTab === 'financeGrants' ||
               activeTab === 'financeBudgets' ||
               activeTab === 'financeExpenses') && (
@@ -4017,6 +4177,8 @@ export default function App() {
                 masters={orgScopedFinanceMasters}
                 beneficiaryAccounts={orgScopedFinanceBeneficiaryAccounts}
                 vendorAccounts={orgScopedFinanceVendorAccounts}
+                costCategories={orgScopedCostCategories}
+                costCentres={orgScopedCostCentres}
                 onAddGrant={async (g) => {
                   await handleCreateRecord('financeGrants', g, setFinanceGrants, {
                     throwOnError: true,

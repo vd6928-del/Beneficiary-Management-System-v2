@@ -6,6 +6,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Beneficiary,
+  CostAllocationSelection,
+  CostCategoryRecord,
+  CostCentreRecord,
   Form2TrainingMeeting,
   TrainingParticipant,
   VillageType,
@@ -20,6 +23,7 @@ import {
 } from '../lib/trainingMeetingUtils';
 import { sameGeo } from '../lib/geoHierarchy';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
+import CostAllocationFields, { EMPTY_COST_ALLOCATION } from './CostAllocationFields';
 import {
   DatePeriodPicker,
   DropdownManagerButton,
@@ -63,6 +67,8 @@ import {
 interface TrainingsMeetingsProps {
   trainings: Form2TrainingMeeting[];
   beneficiaries: Beneficiary[];
+  costCategories?: CostCategoryRecord[];
+  costCentres?: CostCentreRecord[];
   onAdd: (t: Form2TrainingMeeting) => void;
   onUpdate: (t: Form2TrainingMeeting) => void;
   onDelete: (id: string) => void;
@@ -163,6 +169,8 @@ function generateDeleteMathCaptcha(): { expression: string; answer: number } {
 export default function TrainingsMeetings({
   trainings,
   beneficiaries,
+  costCategories = [],
+  costCentres = [],
   onAdd,
   onUpdate,
   onDelete,
@@ -174,7 +182,7 @@ export default function TrainingsMeetings({
   onClearExternalEdit,
 }: TrainingsMeetingsProps) {
   const resolveGeoSelection = useGeoSelectionResolver();
-  const { dropdownOptions, getOptions } = usePortalConfig();
+  const { activeOrganization, dropdownOptions, getOptions } = usePortalConfig();
 
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -219,6 +227,8 @@ export default function TrainingsMeetings({
   };
 
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
+  const [costAllocation, setCostAllocation] =
+    useState<CostAllocationSelection>(EMPTY_COST_ALLOCATION);
 
   // Meeting-level Form Fields
   const [meetingId, setMeetingId] = useState<string>(() =>
@@ -563,6 +573,12 @@ export default function TrainingsMeetings({
     setSelectedBeneficiaryUniqueId('');
     setShowMultiPicker(false);
     setMultiCheckedIds([]);
+    setCostAllocation({
+      costCategoryId: t.costCategoryId || '',
+      costCategoryName: t.costCategoryName || '',
+      costCentreId: t.costCentreId || '',
+      costCentreName: t.costCentreName || '',
+    });
     onShowEntryForm?.();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -579,6 +595,7 @@ export default function TrainingsMeetings({
     setEditId(null);
     setFormError(null);
     setProjectGeo(EMPTY_PROJECT_GEO);
+    setCostAllocation(EMPTY_COST_ALLOCATION);
     setMeetingId(generateUniqueMeetingId(existingMeetingIds));
     setCluster('');
     setGramPanchayat('');
@@ -680,6 +697,10 @@ export default function TrainingsMeetings({
       beneficiaryType,
       agenda: agenda.trim(),
       remarks: remarks.trim() || undefined,
+      costCategoryId: costAllocation.costCategoryId || undefined,
+      costCategoryName: costAllocation.costCategoryName || undefined,
+      costCentreId: costAllocation.costCentreId || undefined,
+      costCentreName: costAllocation.costCentreName || undefined,
       createdAt:
         isEditing && editId
           ? trainings.find((tr) => tr.id === editId)?.createdAt || new Date().toISOString()
@@ -772,6 +793,8 @@ export default function TrainingsMeetings({
         t.activityName,
         t.agenda,
         t.remarks || '',
+        t.costCategoryName || '',
+        t.costCentreName || '',
         fy,
         ...list.flatMap((p) => [
           p.uniqueId,
@@ -890,6 +913,8 @@ export default function TrainingsMeetings({
           'Mobile No': '',
           'User Group Type': m.beneficiaryType,
           Remarks: m.remarks || '',
+          'Cost Category': m.costCategoryName || '',
+          'Cost Centre': m.costCentreName || '',
         });
       } else {
         list.forEach((p, idx) => {
@@ -917,6 +942,8 @@ export default function TrainingsMeetings({
             'Mobile No': p.mobileNo || '',
             'User Group Type': p.beneficiaryType || m.beneficiaryType,
             Remarks: m.remarks || '',
+            'Cost Category': m.costCategoryName || '',
+            'Cost Centre': m.costCentreName || '',
           });
         });
       }
@@ -1550,6 +1577,16 @@ export default function TrainingsMeetings({
               />
             </div>
 
+            <CostAllocationFields
+              compact
+              moduleScope={['Projects & Activities', 'Beneficiary & Inputs']}
+              organizationId={projectGeo.organizationId || activeOrganization?.id}
+              value={costAllocation}
+              onChange={setCostAllocation}
+              costCategories={costCategories}
+              costCentres={costCentres}
+            />
+
             <div className="pt-2 flex gap-3">
               {isEditing && (
                 <button
@@ -1966,6 +2003,16 @@ export default function TrainingsMeetings({
                               Remarks: {meeting.remarks}
                             </p>
                           )}
+                          {(meeting.costCategoryName || meeting.costCentreName) && (
+                            <div className="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200/80 text-[11px] font-semibold">
+                              <span>Cost Allocation:</span>
+                              <span>
+                                {[meeting.costCategoryName, meeting.costCentreName]
+                                  .filter(Boolean)
+                                  .join(' → ')}
+                              </span>
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -2090,6 +2137,14 @@ export default function TrainingsMeetings({
                         <td className="px-3 py-2.5">
                           <div className="font-semibold text-indigo-900">{t.activityName}</div>
                           <div className="text-[11px] text-slate-500">{t.theme || '—'}</div>
+                          {(t.costCategoryName || t.costCentreName) && (
+                            <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200/80 text-[10px] font-semibold">
+                              <span>Cost:</span>
+                              <span>
+                                {[t.costCategoryName, t.costCentreName].filter(Boolean).join(' → ')}
+                              </span>
+                            </div>
+                          )}
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="font-mono tabular-nums font-bold text-emerald-800">
@@ -2325,6 +2380,14 @@ export default function TrainingsMeetings({
                   <p className="text-slate-800 mt-1 whitespace-pre-wrap leading-relaxed">
                     {viewingRecord.remarks || '—'}
                   </p>
+                  {(viewingRecord.costCategoryName || viewingRecord.costCentreName) && (
+                    <div className="mt-2 pt-2 border-t border-slate-200/70 text-[11px] font-semibold text-indigo-800">
+                      Cost Allocation:{' '}
+                      {[viewingRecord.costCategoryName, viewingRecord.costCentreName]
+                        .filter(Boolean)
+                        .join(' → ')}
+                    </div>
+                  )}
                 </div>
               </div>
 

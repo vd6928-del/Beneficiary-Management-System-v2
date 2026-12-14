@@ -4,9 +4,18 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Form4Convergence, Beneficiary, VillageType } from '../types';
+import {
+  Beneficiary,
+  CostAllocationSelection,
+  CostCategoryRecord,
+  CostCentreRecord,
+  Form4Convergence,
+  VillageType,
+} from '../types';
 import { generateId } from '../utils';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
+import CostAllocationFields, { EMPTY_COST_ALLOCATION } from './CostAllocationFields';
 import {
   DatePeriodPicker,
   DropdownManagerButton,
@@ -35,6 +44,8 @@ import {
 interface ConvergenceProps {
   convergences: Form4Convergence[];
   beneficiaries: Beneficiary[];
+  costCategories?: CostCategoryRecord[];
+  costCentres?: CostCentreRecord[];
   onAdd: (c: Form4Convergence) => void;
   onUpdate: (c: Form4Convergence) => void;
   onDelete: (id: string) => void;
@@ -109,6 +120,8 @@ const DROPDOWN_MANAGER_FIELDS = [
 export default function Convergence({
   convergences,
   beneficiaries,
+  costCategories = [],
+  costCentres = [],
   onAdd,
   onUpdate,
   onDelete,
@@ -120,6 +133,7 @@ export default function Convergence({
   onClearExternalEdit,
 }: ConvergenceProps) {
   const resolveGeoSelection = useGeoSelectionResolver();
+  const { activeOrganization } = usePortalConfig();
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -127,6 +141,8 @@ export default function Convergence({
   const [selectedMasterUniqueId, setSelectedMasterUniqueId] = useState('');
 
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
+  const [costAllocation, setCostAllocation] =
+    useState<CostAllocationSelection>(EMPTY_COST_ALLOCATION);
 
   // Form Fields
   const [cluster, setCluster] = useState('');
@@ -302,6 +318,12 @@ export default function Convergence({
     setHasPhoto(c.evidencePhoto === 'Yes');
     setHasProceedings(c.evidenceProceedings === 'Yes');
     setHasLetter(c.evidenceLetter === 'Yes');
+    setCostAllocation({
+      costCategoryId: c.costCategoryId || '',
+      costCategoryName: c.costCategoryName || '',
+      costCentreId: c.costCentreId || '',
+      costCentreName: c.costCentreName || '',
+    });
 
     onShowEntryForm?.();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -320,6 +342,7 @@ export default function Convergence({
     setFormError(null);
     setSelectedMasterUniqueId('');
     setProjectGeo(EMPTY_PROJECT_GEO);
+    setCostAllocation(EMPTY_COST_ALLOCATION);
     setCluster('');
     setVillage('');
     setSamagraId('');
@@ -442,6 +465,10 @@ export default function Convergence({
       evidencePhoto: hasPhoto ? 'Yes' : 'No',
       evidenceProceedings: hasProceedings ? 'Yes' : 'No',
       evidenceLetter: hasLetter ? 'Yes' : 'No',
+      costCategoryId: costAllocation.costCategoryId || undefined,
+      costCategoryName: costAllocation.costCategoryName || undefined,
+      costCentreId: costAllocation.costCentreId || undefined,
+      costCentreName: costAllocation.costCentreName || undefined,
 
       createdAt:
         isEditing && editId
@@ -463,7 +490,9 @@ export default function Convergence({
       c.samagraId.toLowerCase().includes(searchTerm.toLowerCase()) ||
       c.activityName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       c.nameOfDepartment.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.village.toLowerCase().includes(searchTerm.toLowerCase())
+      c.village.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (c.costCategoryName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (c.costCentreName || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   return (
@@ -1021,6 +1050,16 @@ export default function Convergence({
               </div>
             </div>
 
+            <CostAllocationFields
+              compact
+              moduleScope={['Projects & Activities', 'Beneficiary & Inputs']}
+              organizationId={projectGeo.organizationId || activeOrganization?.id}
+              value={costAllocation}
+              onChange={setCostAllocation}
+              costCategories={costCategories}
+              costCentres={costCentres}
+            />
+
             <div className="pt-4 flex gap-3">
               {isEditing && (
                 <button
@@ -1117,6 +1156,14 @@ export default function Convergence({
                         <div className="text-[10px] text-gray-400">
                           Scheme: {c.scheme} • Khasra: {c.khasraNo}
                         </div>
+                        {(c.costCategoryName || c.costCentreName) && (
+                          <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200/80 text-[10px] font-semibold">
+                            <span>Cost:</span>
+                            <span>
+                              {[c.costCategoryName, c.costCentreName].filter(Boolean).join(' → ')}
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td className="p-3">
                         <span

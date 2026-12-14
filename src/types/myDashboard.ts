@@ -34,6 +34,8 @@ export interface DashboardScopeFilters {
   village: string;
   status: string;
   category: string;
+  costCategory: string;
+  costCentre: string;
   dateFrom: string;
   dateTo: string;
   periodDays: 7 | 30 | 90;
@@ -48,6 +50,8 @@ export const EMPTY_MY_DASHBOARD_FILTERS: DashboardScopeFilters = {
   village: 'ALL',
   status: 'ALL',
   category: 'ALL',
+  costCategory: 'ALL',
+  costCentre: 'ALL',
   dateFrom: '',
   dateTo: '',
   periodDays: 30,
@@ -80,6 +84,9 @@ export interface DashboardFilterOptions {
   villages: string[];
   statuses: string[];
   categories: string[];
+  costCategories: string[];
+  costCentres: string[];
+  costCategoryCentres: Record<string, string[]>;
 }
 
 export interface DashboardOverviewResponse {

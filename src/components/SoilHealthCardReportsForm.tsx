@@ -6,6 +6,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Beneficiary,
+  CostAllocationSelection,
+  CostCategoryRecord,
+  CostCentreRecord,
   Form1CRAActivity,
   LandRecord,
   SoilHealthCardFormData,
@@ -15,6 +18,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { sameGeo } from '../lib/geoHierarchy';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
+import CostAllocationFields, { EMPTY_COST_ALLOCATION } from './CostAllocationFields';
 import {
   deriveYearMonthFromDate,
   EMPTY_PROJECT_GEO,
@@ -86,6 +90,8 @@ interface SoilHealthCardReportsFormProps {
   onShowEntryForm?: () => void;
   externalEditRecord?: Form1CRAActivity | null;
   onClearExternalEdit?: () => void;
+  costCategories?: CostCategoryRecord[];
+  costCentres?: CostCentreRecord[];
 }
 
 interface KhasraChoiceItem {
@@ -187,6 +193,8 @@ export default function SoilHealthCardReportsForm({
   onShowEntryForm,
   externalEditRecord,
   onClearExternalEdit,
+  costCategories = [],
+  costCentres = [],
 }: SoilHealthCardReportsFormProps) {
   const { permissions } = useAuth();
   const { activeOrganization, activeProject } = usePortalConfig();
@@ -250,6 +258,8 @@ export default function SoilHealthCardReportsForm({
   const [attachmentUploading, setAttachmentUploading] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
+  const [costAllocation, setCostAllocation] =
+    useState<CostAllocationSelection>(EMPTY_COST_ALLOCATION);
   const [remarks, setRemarks] = useState('');
 
   // Register filters & Modals
@@ -538,6 +548,7 @@ export default function SoilHealthCardReportsForm({
     setRecommendedAmendments([]);
     setShcAttachment(null);
     setAttachmentError(null);
+    setCostAllocation(EMPTY_COST_ALLOCATION);
     setRemarks('');
     setFormError(null);
     if (!keepGeo) {
@@ -651,6 +662,12 @@ export default function SoilHealthCardReportsForm({
     );
     setShcAttachment(parseTempFormAttachment(fd.soilHealthCardAttachment));
     setAttachmentError(null);
+    setCostAllocation({
+      costCategoryId: rec.costCategoryId || '',
+      costCategoryName: rec.costCategoryName || '',
+      costCentreId: rec.costCentreId || '',
+      costCentreName: rec.costCentreName || '',
+    });
     setRemarks(fd.remarks || rec.remark || '');
 
     if (hideEntryForm && onShowEntryForm) onShowEntryForm();
@@ -834,6 +851,10 @@ export default function SoilHealthCardReportsForm({
       activityName: SOIL_HEALTH_CARD_FORM_LABEL,
       unit1Name: 'Total Rakba (ha)',
       unit1Value: Number(parsedRakba.toFixed(4)),
+      costCategoryId: costAllocation.costCategoryId || '',
+      costCategoryName: costAllocation.costCategoryName || '',
+      costCentreId: costAllocation.costCentreId || '',
+      costCentreName: costAllocation.costCentreName || '',
       remark: remarks.trim(),
       formData,
     };
@@ -892,6 +913,8 @@ export default function SoilHealthCardReportsForm({
         fd.testingLabSource,
         fd.testingLabSourceOther,
         fd.testingStatus,
+        r.costCategoryName,
+        r.costCentreName,
         ...(fd.soilTypes || []),
         ...(fd.recommendedAmendments || []),
       ]
@@ -968,6 +991,8 @@ export default function SoilHealthCardReportsForm({
           ? fd.recommendedAmendments.join(', ')
           : '',
         'Soil Health Card Attachment': parseTempFormAttachment(fd.soilHealthCardAttachment)?.name || '',
+        'Cost Category': r.costCategoryName || '',
+        'Cost Centre': r.costCentreName || '',
         Remarks: fd.remarks || r.remark || '',
       };
     });
@@ -1790,6 +1815,16 @@ export default function SoilHealthCardReportsForm({
                   />
                 </div>
               </div>
+
+              <CostAllocationFields
+                compact
+                moduleScope={['Projects & Activities', 'Beneficiary & Inputs']}
+                organizationId={geo.organizationId || activeOrganization?.id}
+                value={costAllocation}
+                onChange={setCostAllocation}
+                costCategories={costCategories}
+                costCentres={costCentres}
+              />
             </div>
 
             <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
@@ -2053,6 +2088,12 @@ export default function SoilHealthCardReportsForm({
                             ) : (
                               <span className="text-slate-400 text-[11px]">—</span>
                             )}
+                            {(r.costCategoryName || r.costCentreName) && (
+                              <div className="mt-1 inline-flex flex-wrap items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-100 text-[10px] font-medium text-indigo-800">
+                                <span>{r.costCategoryName || 'Cost'}</span>
+                                {r.costCentreName && <span>→ {r.costCentreName}</span>}
+                              </div>
+                            )}
                             {cardFile && (
                               <button
                                 type="button"
@@ -2174,6 +2215,8 @@ export default function SoilHealthCardReportsForm({
                       ['Available Potassium (K)', fd.availablePotassium || '—'],
                       ['Sulphur (S)', fd.sulphur || '—'],
                       ['Micronutrients', fd.micronutrients || '—'],
+                      ['Cost Category', viewingRecord.costCategoryName || '—'],
+                      ['Cost Centre', viewingRecord.costCentreName || '—'],
                     ].map(([k, v]) => (
                       <div key={k} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
                         <div className="text-[10px] font-bold uppercase text-slate-500">{k}</div>

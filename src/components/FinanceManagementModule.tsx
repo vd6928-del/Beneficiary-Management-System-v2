@@ -17,6 +17,8 @@ import {
   FinanceGrantStatus,
   FinanceMasterRecord,
   FinanceVendorAccountRecord,
+  CostCategoryRecord,
+  CostCentreRecord,
 } from '../types';
 import { generateId } from '../utils';
 import { useAuth } from '../contexts/AuthContext';
@@ -28,6 +30,7 @@ import {
   ProjectGeoSelection,
   useGeoSelectionResolver,
 } from './FormFieldControls';
+import CostAllocationFields from './CostAllocationFields';
 import ArithmeticCaptchaDeleteModal from './ArithmeticCaptchaDeleteModal';
 import {
   AlertTriangle,
@@ -64,6 +67,8 @@ interface FinanceManagementModuleProps {
   masters?: FinanceMasterRecord[];
   beneficiaryAccounts?: FinanceBeneficiaryAccountRecord[];
   vendorAccounts?: FinanceVendorAccountRecord[];
+  costCategories?: CostCategoryRecord[];
+  costCentres?: CostCentreRecord[];
   onAddGrant: (record: FinanceGrantRecord) => void | Promise<void>;
   onUpdateGrant: (record: FinanceGrantRecord) => void | Promise<void>;
   onDeleteGrant: (id: string) => void | Promise<void>;
@@ -394,6 +399,8 @@ export default function FinanceManagementModule({
   masters = [],
   beneficiaryAccounts = [],
   vendorAccounts = [],
+  costCategories = [],
+  costCentres = [],
   onAddGrant,
   onUpdateGrant,
   onDeleteGrant,
@@ -432,6 +439,8 @@ export default function FinanceManagementModule({
   const [fyFilter, setFyFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [secondaryFilter, setSecondaryFilter] = useState('ALL');
+  const [costCategoryFilter, setCostCategoryFilter] = useState('ALL');
+  const [costCentreFilter, setCostCentreFilter] = useState('ALL');
   const [payeeTypeFilter, setPayeeTypeFilter] = useState<'ALL' | FinanceExpensePayeeType>('ALL');
   const [payeePickerSearch, setPayeePickerSearch] = useState('');
   const [benHierarchyFilter, setBenHierarchyFilter] = useState({
@@ -476,6 +485,10 @@ export default function FinanceManagementModule({
     bankAccount: '',
     utilizationDeadline: '',
     status: 'Sanctioned' as FinanceGrantStatus,
+    costCategoryId: '',
+    costCategoryName: '',
+    costCentreId: '',
+    costCentreName: '',
     remarks: '',
   });
 
@@ -496,6 +509,10 @@ export default function FinanceManagementModule({
     q3Allocation: '',
     q4Allocation: '',
     status: 'Approved' as FinanceBudgetStatus,
+    costCategoryId: '',
+    costCategoryName: '',
+    costCentreId: '',
+    costCentreName: '',
     remarks: '',
   });
 
@@ -512,6 +529,10 @@ export default function FinanceManagementModule({
     linkedGrantId: '',
     linkedGrantTitle: '',
     activityTheme: '',
+    costCategoryId: '',
+    costCategoryName: '',
+    costCentreId: '',
+    costCentreName: '',
     payeeType: 'beneficiary' as FinanceExpensePayeeType,
     payeeAccountId: '',
     selectedBeneficiaryAccountIds: [] as string[],
@@ -536,6 +557,8 @@ export default function FinanceManagementModule({
     setFyFilter('ALL');
     setStatusFilter('ALL');
     setSecondaryFilter('ALL');
+    setCostCategoryFilter('ALL');
+    setCostCentreFilter('ALL');
     setPayeeTypeFilter('ALL');
     setPayeePickerSearch('');
     setBenHierarchyFilter({
@@ -713,6 +736,10 @@ export default function FinanceManagementModule({
       bankAccount: '',
       utilizationDeadline: '',
       status: 'Sanctioned',
+      costCategoryId: '',
+      costCategoryName: '',
+      costCentreId: '',
+      costCentreName: '',
       remarks: '',
     });
   };
@@ -735,6 +762,10 @@ export default function FinanceManagementModule({
       q3Allocation: '',
       q4Allocation: '',
       status: 'Approved',
+      costCategoryId: '',
+      costCategoryName: '',
+      costCentreId: '',
+      costCentreName: '',
       remarks: '',
     });
   };
@@ -766,6 +797,10 @@ export default function FinanceManagementModule({
       linkedGrantId: '',
       linkedGrantTitle: '',
       activityTheme: '',
+      costCategoryId: '',
+      costCategoryName: '',
+      costCentreId: '',
+      costCentreName: '',
       payeeType: 'beneficiary',
       payeeAccountId: '',
       selectedBeneficiaryAccountIds: [],
@@ -843,6 +878,10 @@ export default function FinanceManagementModule({
       bankAccount: grantForm.bankAccount.trim(),
       utilizationDeadline: grantForm.utilizationDeadline,
       status: grantForm.status,
+      costCategoryId: grantForm.costCategoryId,
+      costCategoryName: grantForm.costCategoryName,
+      costCentreId: grantForm.costCentreId,
+      costCentreName: grantForm.costCentreName,
       remarks: grantForm.remarks.trim(),
     };
 
@@ -905,6 +944,10 @@ export default function FinanceManagementModule({
       q3Allocation: parseAmount(budgetForm.q3Allocation),
       q4Allocation: parseAmount(budgetForm.q4Allocation),
       status: budgetForm.status,
+      costCategoryId: budgetForm.costCategoryId,
+      costCategoryName: budgetForm.costCategoryName,
+      costCentreId: budgetForm.costCentreId,
+      costCentreName: budgetForm.costCentreName,
       remarks: budgetForm.remarks.trim(),
     };
 
@@ -1028,6 +1071,10 @@ export default function FinanceManagementModule({
       linkedGrantId: expenseForm.linkedGrantId,
       linkedGrantTitle: resolvedGrantTitle,
       activityTheme: expenseForm.activityTheme.trim(),
+      costCategoryId: expenseForm.costCategoryId,
+      costCategoryName: expenseForm.costCategoryName,
+      costCentreId: expenseForm.costCentreId,
+      costCentreName: expenseForm.costCentreName,
       payeeType: expenseForm.payeeType,
       payeeAccountId: expenseForm.payeeType === 'other' ? '' : resolvedPayeeAccountId,
       payeeUniqueId: expenseForm.payeeType === 'other' ? '' : resolvedPayeeUniqueId,
@@ -1093,6 +1140,10 @@ export default function FinanceManagementModule({
       bankAccount: rec.bankAccount || '',
       utilizationDeadline: rec.utilizationDeadline || '',
       status: rec.status || 'Sanctioned',
+      costCategoryId: rec.costCategoryId || '',
+      costCategoryName: rec.costCategoryName || '',
+      costCentreId: rec.costCentreId || '',
+      costCentreName: rec.costCentreName || '',
       remarks: rec.remarks || '',
     });
     if (hideEntryForm && onShowEntryForm) onShowEntryForm();
@@ -1130,6 +1181,10 @@ export default function FinanceManagementModule({
       q3Allocation: rec.q3Allocation ? String(rec.q3Allocation) : '',
       q4Allocation: rec.q4Allocation ? String(rec.q4Allocation) : '',
       status: rec.status || 'Approved',
+      costCategoryId: rec.costCategoryId || '',
+      costCategoryName: rec.costCategoryName || '',
+      costCentreId: rec.costCentreId || '',
+      costCentreName: rec.costCentreName || '',
       remarks: rec.remarks || '',
     });
     if (hideEntryForm && onShowEntryForm) onShowEntryForm();
@@ -1192,6 +1247,10 @@ export default function FinanceManagementModule({
       linkedGrantId: rec.linkedGrantId || '',
       linkedGrantTitle: rec.linkedGrantTitle || '',
       activityTheme: rec.activityTheme || '',
+      costCategoryId: rec.costCategoryId || '',
+      costCategoryName: rec.costCategoryName || '',
+      costCentreId: rec.costCentreId || '',
+      costCentreName: rec.costCentreName || '',
       payeeType: editPayeeType,
       payeeAccountId: rec.payeeAccountId || '',
       selectedBeneficiaryAccountIds: restoredBenIds,
@@ -1251,11 +1310,33 @@ export default function FinanceManagementModule({
     return Array.from(set).sort();
   }, [grants, budgets, expenses]);
 
+  const matchesCostFilters = (rec: {
+    costCategoryId?: string;
+    costCategoryName?: string;
+    costCentreId?: string;
+    costCentreName?: string;
+  }) => {
+    if (costCategoryFilter !== 'ALL') {
+      const catMatch =
+        rec.costCategoryId === costCategoryFilter ||
+        (rec.costCategoryName && rec.costCategoryName === costCategoryFilter);
+      if (!catMatch) return false;
+    }
+    if (costCentreFilter !== 'ALL') {
+      const cenMatch =
+        rec.costCentreId === costCentreFilter ||
+        (rec.costCentreName && rec.costCentreName === costCentreFilter);
+      if (!cenMatch) return false;
+    }
+    return true;
+  };
+
   const filteredGrants = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return grants.filter((g) => {
       if (fyFilter !== 'ALL' && g.financialYear !== fyFilter) return false;
       if (statusFilter !== 'ALL' && g.status !== statusFilter) return false;
+      if (!matchesCostFilters(g)) return false;
       if (!q) return true;
       return [
         g.grantCode,
@@ -1265,13 +1346,15 @@ export default function FinanceManagementModule({
         g.referenceNo,
         g.bankAccount,
         g.projectName,
+        g.costCategoryName,
+        g.costCentreName,
       ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
         .includes(q);
     });
-  }, [grants, fyFilter, statusFilter, searchQuery]);
+  }, [grants, fyFilter, statusFilter, costCategoryFilter, costCentreFilter, searchQuery]);
 
   const filteredBudgets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1279,6 +1362,7 @@ export default function FinanceManagementModule({
       if (fyFilter !== 'ALL' && b.financialYear !== fyFilter) return false;
       if (statusFilter !== 'ALL' && b.status !== statusFilter) return false;
       if (secondaryFilter !== 'ALL' && b.linkedGrantId !== secondaryFilter) return false;
+      if (!matchesCostFilters(b)) return false;
       if (!q) return true;
       return [
         b.budgetCode,
@@ -1286,6 +1370,8 @@ export default function FinanceManagementModule({
         b.subHead,
         b.linkedGrantTitle,
         b.projectName,
+        b.costCategoryName,
+        b.costCentreName,
         b.remarks,
       ]
         .filter(Boolean)
@@ -1293,7 +1379,15 @@ export default function FinanceManagementModule({
         .toLowerCase()
         .includes(q);
     });
-  }, [budgets, fyFilter, statusFilter, secondaryFilter, searchQuery]);
+  }, [
+    budgets,
+    fyFilter,
+    statusFilter,
+    secondaryFilter,
+    costCategoryFilter,
+    costCentreFilter,
+    searchQuery,
+  ]);
 
   const filteredExpenses = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1301,6 +1395,7 @@ export default function FinanceManagementModule({
       if (fyFilter !== 'ALL' && e.financialYear !== fyFilter) return false;
       if (statusFilter !== 'ALL' && e.approvalStatus !== statusFilter) return false;
       if (secondaryFilter !== 'ALL' && e.budgetHead !== secondaryFilter) return false;
+      if (!matchesCostFilters(e)) return false;
       const effectivePayeeType: FinanceExpensePayeeType =
         e.payeeType === 'beneficiary' || e.payeeType === 'vendor' ? e.payeeType : 'other';
       if (payeeTypeFilter !== 'ALL' && effectivePayeeType !== payeeTypeFilter) return false;
@@ -1343,6 +1438,8 @@ export default function FinanceManagementModule({
         e.referenceNo,
         e.description,
         e.activityTheme,
+        e.costCategoryName,
+        e.costCentreName,
         e.projectName,
       ]
         .filter(Boolean)
@@ -1350,7 +1447,16 @@ export default function FinanceManagementModule({
         .toLowerCase()
         .includes(q);
     });
-  }, [expenses, fyFilter, statusFilter, secondaryFilter, payeeTypeFilter, searchQuery]);
+  }, [
+    expenses,
+    fyFilter,
+    statusFilter,
+    secondaryFilter,
+    costCategoryFilter,
+    costCentreFilter,
+    payeeTypeFilter,
+    searchQuery,
+  ]);
 
   // Cascading Registered Organization, Project & Geographic Hierarchy options for Beneficiary Payment picker
   const normFilterVal = (val?: string | null) => String(val || '').trim().toLowerCase();
@@ -1904,6 +2010,8 @@ export default function FinanceManagementModule({
         'Bank Account / Ledger': g.bankAccount,
         'Utilization Deadline': g.utilizationDeadline,
         Status: g.status,
+        'Cost Category': g.costCategoryName || '',
+        'Cost Centre': g.costCentreName || '',
         Organization: g.organizationName || '',
         Project: g.projectName || '',
         State: g.stateName || '',
@@ -1929,6 +2037,8 @@ export default function FinanceManagementModule({
         'Budget Head': b.budgetHead,
         'Sub-Head / Line Item': b.subHead,
         'Linked Grant': b.linkedGrantTitle,
+        'Cost Category': b.costCategoryName || '',
+        'Cost Centre': b.costCentreName || '',
         'Allocated Amount (INR)': b.allocatedAmount,
         'Revised Amount (INR)': b.revisedAmount,
         'Q1 Apr-Jun (INR)': b.q1Allocation,
@@ -2022,6 +2132,8 @@ export default function FinanceManagementModule({
         'Sub-Head': e.subHead,
         'Linked Grant': e.linkedGrantTitle,
         'Activity / Theme': e.activityTheme,
+        'Cost Category': e.costCategoryName || '',
+        'Cost Centre': e.costCentreName || '',
         'Bill / Invoice No': e.billInvoiceNo,
         'Payment Mode': e.paymentMode,
         'UTR / Cheque / Reference No': e.referenceNo,
@@ -2070,6 +2182,21 @@ export default function FinanceManagementModule({
       ).sort((a, b) => a.localeCompare(b)),
     [expenses]
   );
+
+  const filterCostCategories = useMemo(
+    () =>
+      [...costCategories]
+        .filter((c) => c.status !== 'Inactive' || c.id === costCategoryFilter)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [costCategories, costCategoryFilter]
+  );
+
+  const filterCostCentres = useMemo(() => {
+    if (costCategoryFilter === 'ALL') return [];
+    return [...costCentres]
+      .filter((c) => c.costCategoryId === costCategoryFilter)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [costCentres, costCategoryFilter]);
 
   // =========================================================================
   // RENDER
@@ -2549,6 +2676,28 @@ export default function FinanceManagementModule({
                 </div>
 
                 <div className="md:col-span-2 lg:col-span-4">
+                  <CostAllocationFields
+                    value={{
+                      costCategoryId: grantForm.costCategoryId,
+                      costCategoryName: grantForm.costCategoryName,
+                      costCentreId: grantForm.costCentreId,
+                      costCentreName: grantForm.costCentreName,
+                    }}
+                    onChange={(next) =>
+                      setGrantForm((p) => ({
+                        ...p,
+                        ...next,
+                      }))
+                    }
+                    costCategories={costCategories}
+                    costCentres={costCentres}
+                    organizationId={geo.organizationId || activeOrganization?.id}
+                    moduleScope="Finance Only"
+                    compact
+                  />
+                </div>
+
+                <div className="md:col-span-2 lg:col-span-4">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Remarks / Sanction Letter Details
                   </label>
@@ -2831,6 +2980,26 @@ export default function FinanceManagementModule({
                   </div>
                 </div>
 
+                <CostAllocationFields
+                  value={{
+                    costCategoryId: budgetForm.costCategoryId,
+                    costCategoryName: budgetForm.costCategoryName,
+                    costCentreId: budgetForm.costCentreId,
+                    costCentreName: budgetForm.costCentreName,
+                  }}
+                  onChange={(next) =>
+                    setBudgetForm((p) => ({
+                      ...p,
+                      ...next,
+                    }))
+                  }
+                  costCategories={costCategories}
+                  costCentres={costCentres}
+                  organizationId={geo.organizationId || activeOrganization?.id}
+                  moduleScope="Finance Only"
+                  compact
+                />
+
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2965,6 +3134,18 @@ export default function FinanceManagementModule({
                             linkedGrantId: found.linkedGrantId || p.linkedGrantId,
                             linkedGrantTitle: found.linkedGrantTitle || p.linkedGrantTitle,
                             financialYear: found.financialYear || p.financialYear,
+                            costCategoryId: !p.costCategoryId
+                              ? found.costCategoryId || ''
+                              : p.costCategoryId,
+                            costCategoryName: !p.costCategoryId
+                              ? found.costCategoryName || ''
+                              : p.costCategoryName,
+                            costCentreId: !p.costCategoryId
+                              ? found.costCentreId || ''
+                              : p.costCentreId,
+                            costCentreName: !p.costCategoryId
+                              ? found.costCentreName || ''
+                              : p.costCentreName,
                           }));
                         } else {
                           setExpenseForm((p) => ({ ...p, linkedBudgetId: '' }));
@@ -3084,6 +3265,27 @@ export default function FinanceManagementModule({
                     </div>
                   </div>
                 )}
+
+                {/* Tally-style Cost Category & Cost Centre Allocation (Optional) */}
+                <CostAllocationFields
+                  value={{
+                    costCategoryId: expenseForm.costCategoryId,
+                    costCategoryName: expenseForm.costCategoryName,
+                    costCentreId: expenseForm.costCentreId,
+                    costCentreName: expenseForm.costCentreName,
+                  }}
+                  onChange={(next) =>
+                    setExpenseForm((p) => ({
+                      ...p,
+                      ...next,
+                    }))
+                  }
+                  costCategories={costCategories}
+                  costCentres={costCentres}
+                  organizationId={geo.organizationId || activeOrganization?.id}
+                  moduleScope="Finance Only"
+                  compact
+                />
 
                 {/* =============================================================== */}
                 {/* INTEGRATED PAYEE SELECTION: BENEFICIARY / VENDOR / DIRECT       */}
@@ -4463,6 +4665,41 @@ export default function FinanceManagementModule({
                 ))}
               </select>
             )}
+
+            {filterCostCategories.length > 0 && (
+              <>
+                <select
+                  value={costCategoryFilter}
+                  onChange={(e) => {
+                    setCostCategoryFilter(e.target.value);
+                    setCostCentreFilter('ALL');
+                  }}
+                  className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 max-w-[210px]"
+                >
+                  <option value="ALL">All Cost Categories</option>
+                  {filterCostCategories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+
+                {costCategoryFilter !== 'ALL' && (
+                  <select
+                    value={costCentreFilter}
+                    onChange={(e) => setCostCentreFilter(e.target.value)}
+                    className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 max-w-[210px]"
+                  >
+                    <option value="ALL">All Cost Centres</option>
+                    {filterCostCentres.map((cc) => (
+                      <option key={cc.id} value={cc.id}>
+                        {cc.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </>
+            )}
           </div>
 
           {/* =============================================================== */}
@@ -4510,6 +4747,12 @@ export default function FinanceManagementModule({
                               Donor: <span className="font-medium">{g.donorName}</span>
                               {g.projectName ? ` • ${g.projectName}` : ''}
                             </div>
+                            {(g.costCategoryName || g.costCentreName) && (
+                              <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-semibold text-indigo-800">
+                                <span>{g.costCategoryName || 'Cost'}</span>
+                                {g.costCentreName ? <span>→ {g.costCentreName}</span> : null}
+                              </div>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 align-top">
                             <div className="font-medium text-slate-800">{g.trancheNo || '—'}</div>
@@ -4664,6 +4907,12 @@ export default function FinanceManagementModule({
                             {b.projectName && (
                               <div className="text-[10px] text-slate-500">{b.projectName}</div>
                             )}
+                            {(b.costCategoryName || b.costCentreName) && (
+                              <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-semibold text-indigo-800">
+                                <span>{b.costCategoryName || 'Cost'}</span>
+                                {b.costCentreName ? <span>→ {b.costCentreName}</span> : null}
+                              </div>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 align-top max-w-[180px]">
                             <div className="text-slate-700 truncate" title={b.linkedGrantTitle}>
@@ -4803,6 +5052,12 @@ export default function FinanceManagementModule({
                           {e.description && (
                             <div className="text-[11px] text-slate-600 truncate" title={e.description}>
                               {e.description}
+                            </div>
+                          )}
+                          {(e.costCategoryName || e.costCentreName) && (
+                            <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-semibold text-indigo-800">
+                              <span>{e.costCategoryName || 'Cost'}</span>
+                              {e.costCentreName ? <span>→ {e.costCentreName}</span> : null}
                             </div>
                           )}
                         </td>
@@ -4997,6 +5252,8 @@ export default function FinanceManagementModule({
                         'projectId',
                         'linkedGrantId',
                         'linkedBudgetId',
+                        'costCategoryId',
+                        'costCentreId',
                         'payeeAccountId',
                         'payeeDetails',
                         'role',

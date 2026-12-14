@@ -5,12 +5,17 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Form8CropDemoRecord,
   Beneficiary,
+  CostAllocationSelection,
+  CostCategoryRecord,
+  CostCentreRecord,
+  Form8CropDemoRecord,
   VillageType,
 } from '../types';
 import { generateId } from '../utils';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
+import CostAllocationFields, { EMPTY_COST_ALLOCATION } from './CostAllocationFields';
 import {
   ProjectGeoLinkSelector,
   DatePeriodPicker,
@@ -40,6 +45,8 @@ import {
 interface CropDemoRegisterProps {
   records: Form8CropDemoRecord[];
   beneficiaries: Beneficiary[];
+  costCategories?: CostCategoryRecord[];
+  costCentres?: CostCentreRecord[];
   onAdd: (r: Form8CropDemoRecord) => void;
   onUpdate: (r: Form8CropDemoRecord) => void;
   onDelete: (id: string) => void;
@@ -299,6 +306,8 @@ function numToStr(val?: number): string {
 export default function CropDemoRegister({
   records,
   beneficiaries,
+  costCategories = [],
+  costCentres = [],
   onAdd,
   onUpdate,
   onDelete,
@@ -310,8 +319,11 @@ export default function CropDemoRegister({
   onClearExternalEdit,
 }: CropDemoRegisterProps) {
   const resolveGeoSelection = useGeoSelectionResolver();
+  const { activeOrganization } = usePortalConfig();
   const [form, setForm] = useState<FormState>(INITIAL_FORM_STATE);
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
+  const [costAllocation, setCostAllocation] =
+    useState<CostAllocationSelection>(EMPTY_COST_ALLOCATION);
   const [month, setMonth] = useState<string>('');
   const [selectedMasterUniqueId, setSelectedMasterUniqueId] = useState<string>('');
   const [isEditing, setIsEditing] = useState(false);
@@ -403,6 +415,7 @@ export default function CropDemoRegister({
   const resetForm = () => {
     setForm(INITIAL_FORM_STATE);
     setProjectGeo(EMPTY_PROJECT_GEO);
+    setCostAllocation(EMPTY_COST_ALLOCATION);
     setMonth('');
     setSelectedMasterUniqueId('');
     setIsEditing(false);
@@ -429,6 +442,12 @@ export default function CropDemoRegister({
       villageName: r.village || '',
     });
     setProjectGeo(resolvedGeo);
+    setCostAllocation({
+      costCategoryId: r.costCategoryId || '',
+      costCategoryName: r.costCategoryName || '',
+      costCentreId: r.costCentreId || '',
+      costCentreName: r.costCentreName || '',
+    });
     setMonth(r.month || deriveYearMonthFromDate(r.sowingTransplantingDate || r.entryDate || '').month || '');
     const matched = beneficiaries.find(
       (b) =>
@@ -688,6 +707,10 @@ export default function CropDemoRegister({
       photo1: form.photo1.trim() || undefined,
       photo2: form.photo2.trim() || undefined,
       relatedDocuments: form.relatedDocuments.trim() || undefined,
+      costCategoryId: costAllocation.costCategoryId || undefined,
+      costCategoryName: costAllocation.costCategoryName || undefined,
+      costCentreId: costAllocation.costCentreId || undefined,
+      costCentreName: costAllocation.costCentreName || undefined,
 
       createdAt:
         isEditing && editId
@@ -793,6 +816,8 @@ export default function CropDemoRegister({
       'Photo-1': r.photo1 ?? '',
       'Photo-2': r.photo2 ?? '',
       'Related documents': r.relatedDocuments ?? '',
+      'Cost Category': r.costCategoryName ?? '',
+      'Cost Centre': r.costCentreName ?? '',
     }));
     onExportCSV(flatRows, 'Form8_Crop_Demo_Farmer_Progress');
   };
@@ -808,7 +833,9 @@ export default function CropDemoRegister({
         r.nameOfProject.toLowerCase().includes(q) ||
         r.mainCrop.toLowerCase().includes(q) ||
         r.demoCrop.toLowerCase().includes(q) ||
-        r.season.toLowerCase().includes(q)
+        r.season.toLowerCase().includes(q) ||
+        (r.costCategoryName || '').toLowerCase().includes(q) ||
+        (r.costCentreName || '').toLowerCase().includes(q)
     );
   }, [records, searchTerm]);
 
@@ -1430,6 +1457,16 @@ export default function CropDemoRegister({
             </section>
           )}
 
+          <CostAllocationFields
+            compact
+            moduleScope={['Projects & Activities', 'Beneficiary & Inputs']}
+            organizationId={projectGeo.organizationId || activeOrganization?.id}
+            value={costAllocation}
+            onChange={setCostAllocation}
+            costCategories={costCategories}
+            costCentres={costCentres}
+          />
+
           {/* Footer Navigation & Submit Bar */}
           <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -1550,6 +1587,14 @@ export default function CropDemoRegister({
                           ? ` · ${formatYearFY(r.year, r.sowingTransplantingDate || r.entryDate)} (${r.season})`
                           : ''}
                       </div>
+                      {(r.costCategoryName || r.costCentreName) && (
+                        <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200/80 text-[10px] font-semibold">
+                          <span>Cost:</span>
+                          <span>
+                            {[r.costCategoryName, r.costCentreName].filter(Boolean).join(' → ')}
+                          </span>
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4">
                       <div className="font-semibold text-slate-900">{r.nameOfFarmer}</div>
@@ -1689,6 +1734,12 @@ export default function CropDemoRegister({
                 <div>
                   Docs: Photo-1 ({viewingRecord.photo1 || '—'}) · Photo-2 ({viewingRecord.photo2 || '—'}) · Related ({viewingRecord.relatedDocuments || '—'})
                 </div>
+                {(viewingRecord.costCategoryName || viewingRecord.costCentreName) && (
+                  <div className="pt-1 text-indigo-800 font-semibold">
+                    Cost Allocation: {viewingRecord.costCategoryName || '—'}
+                    {viewingRecord.costCentreName ? ` → ${viewingRecord.costCentreName}` : ''}
+                  </div>
+                )}
               </div>
             </div>
 

@@ -606,6 +606,8 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
     filters.village !== 'ALL' ||
     filters.status !== 'ALL' ||
     filters.category !== 'ALL' ||
+    filters.costCategory !== 'ALL' ||
+    filters.costCentre !== 'ALL' ||
     Boolean(filters.dateFrom) ||
     Boolean(filters.dateTo) ||
     Boolean(filters.search);
@@ -615,6 +617,23 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
     if (filters.organizationId === 'ALL') return all;
     return all.filter((p) => p.organizationId === filters.organizationId);
   }, [overview?.filterOptions.projects, filters.organizationId]);
+
+  const visibleCostCentresForDropdown = useMemo(() => {
+    const allCentres = overview?.filterOptions.costCentres || [];
+    const mapped =
+      filters.costCategory === 'ALL'
+        ? allCentres
+        : overview?.filterOptions.costCategoryCentres?.[filters.costCategory] || [];
+    if (filters.costCentre !== 'ALL' && !mapped.includes(filters.costCentre)) {
+      return [...mapped, filters.costCentre].sort();
+    }
+    return mapped;
+  }, [
+    overview?.filterOptions.costCentres,
+    overview?.filterOptions.costCategoryCentres,
+    filters.costCategory,
+    filters.costCentre,
+  ]);
 
   const totalQualityFlags =
     (insights?.alerts.missingKycGstFlags.length || 0) +
@@ -1005,7 +1024,7 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
           </form>
         )}
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9 gap-2 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
           <select
             value={filters.organizationId}
             disabled={isOrganizationLocked}
@@ -1107,7 +1126,48 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
             ))}
           </select>
 
-          <div className="flex items-center gap-1 col-span-2 sm:col-span-2 lg:col-span-2 xl:col-span-2">
+          <select
+            value={filters.costCategory}
+            onChange={(e) =>
+              setFilters((prev) => ({
+                ...prev,
+                costCategory: e.target.value,
+                costCentre: 'ALL',
+              }))
+            }
+            className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg"
+            title="Cost Category (Tally-style Allocation)"
+          >
+            <option value="ALL">All Cost Categories</option>
+            {(overview?.filterOptions.costCategories || []).map((cc) => (
+              <option key={cc} value={cc}>
+                {cc}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filters.costCentre}
+            disabled={
+              filters.costCategory !== 'ALL' && visibleCostCentresForDropdown.length === 0
+            }
+            onChange={(e) => setFilters((prev) => ({ ...prev, costCentre: e.target.value }))}
+            className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg disabled:bg-slate-100"
+            title="Cost Centre (Dependent on Cost Category)"
+          >
+            <option value="ALL">
+              {filters.costCategory !== 'ALL'
+                ? 'All Centres in Category'
+                : 'All Cost Centres'}
+            </option>
+            {visibleCostCentresForDropdown.map((ctr) => (
+              <option key={ctr} value={ctr}>
+                {ctr}
+              </option>
+            ))}
+          </select>
+
+          <div className="flex items-center gap-1 col-span-2 sm:col-span-3 lg:col-span-3">
             <input
               type="date"
               value={filters.dateFrom}
@@ -1124,13 +1184,13 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
             />
           </div>
 
-          <div className="col-span-2 sm:col-span-3 lg:col-span-5 xl:col-span-9 relative">
+          <div className="col-span-full relative">
             <Filter className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
               value={searchDraft}
               onChange={(e) => setSearchDraft(e.target.value)}
-              placeholder="Instant search by Farmer, Unique ID, Khasra, Voucher, PAN, Village, or Activity..."
+              placeholder="Instant search by Farmer, Unique ID, Khasra, Voucher, PAN, Village, Activity, or Cost Category/Centre..."
               className="w-full pl-8 pr-3 py-1.5 bg-slate-50 focus:bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>

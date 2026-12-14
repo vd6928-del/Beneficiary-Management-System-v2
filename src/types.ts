@@ -55,7 +55,9 @@ export type ModuleKey =
   | 'financeExpenses'
   | 'financeMasters'
   | 'financeBeneficiaryAccounts'
-  | 'financeVendorAccounts';
+  | 'financeVendorAccounts'
+  | 'costCategories'
+  | 'costCentres';
 
 export type AccountMode = 'own_admin' | 'assigned_role';
 
@@ -450,6 +452,10 @@ export interface Form1CRAActivity extends RecordAuditGeoMetadata {
   unit3Name?: string;
   unit3Value?: number;
   remark?: string;
+  costCategoryId?: string;
+  costCategoryName?: string;
+  costCentreId?: string;
+  costCentreName?: string;
   formData?:
     | CropRotationFormData
     | SoilHealthCardFormData
@@ -491,6 +497,10 @@ export interface Form2TrainingMeeting extends RecordAuditGeoMetadata {
   beneficiaryType: 'Direct' | 'Indirect';
   agenda: string;
   remarks?: string;
+  costCategoryId?: string;
+  costCategoryName?: string;
+  costCentreId?: string;
+  costCentreName?: string;
 }
 
 export interface Form3HealthNutrition extends RecordAuditGeoMetadata {
@@ -508,6 +518,10 @@ export interface Form3HealthNutrition extends RecordAuditGeoMetadata {
   activityName: string;
   areaHa: number;
   remark?: string;
+  costCategoryId?: string;
+  costCategoryName?: string;
+  costCentreId?: string;
+  costCentreName?: string;
 }
 
 export interface Form4Convergence extends RecordAuditGeoMetadata {
@@ -547,6 +561,10 @@ export interface Form4Convergence extends RecordAuditGeoMetadata {
   evidencePhoto?: 'Yes' | 'No';
   evidenceProceedings?: 'Yes' | 'No';
   evidenceLetter?: 'Yes' | 'No';
+  costCategoryId?: string;
+  costCategoryName?: string;
+  costCentreId?: string;
+  costCentreName?: string;
 }
 
 export interface Form5SprinklerActivity extends RecordAuditGeoMetadata {
@@ -570,6 +588,10 @@ export interface Form5SprinklerActivity extends RecordAuditGeoMetadata {
   photo1?: string;
   photo2?: string;
   relatedDocuments?: string;
+  costCategoryId?: string;
+  costCategoryName?: string;
+  costCentreId?: string;
+  costCentreName?: string;
 }
 
 export interface Form8CropDemoRecord extends RecordAuditGeoMetadata {
@@ -687,6 +709,10 @@ export interface Form8CropDemoRecord extends RecordAuditGeoMetadata {
   photo1?: string;
   photo2?: string;
   relatedDocuments?: string;
+  costCategoryId?: string;
+  costCategoryName?: string;
+  costCentreId?: string;
+  costCentreName?: string;
 }
 
 export interface WaterStructureRow {
@@ -1093,6 +1119,10 @@ export interface FinanceGrantRecord extends RecordAuditGeoMetadata {
   utilizationDeadline: string;
   status: FinanceGrantStatus;
   remarks: string;
+  costCategoryId?: string;
+  costCategoryName?: string;
+  costCentreId?: string;
+  costCentreName?: string;
 }
 
 export type FinanceBudgetStatus = 'Draft' | 'Approved' | 'Revised' | 'Frozen';
@@ -1114,6 +1144,10 @@ export interface FinanceBudgetRecord extends RecordAuditGeoMetadata {
   q4Allocation: number;
   status: FinanceBudgetStatus;
   remarks: string;
+  costCategoryId?: string;
+  costCategoryName?: string;
+  costCentreId?: string;
+  costCentreName?: string;
 }
 
 export type FinanceExpenseApprovalStatus = 'Pending' | 'Approved' | 'Paid' | 'Rejected';
@@ -1230,6 +1264,10 @@ export interface FinanceExpenseRecord extends RecordAuditGeoMetadata {
   approvalStatus: FinanceExpenseApprovalStatus;
   description: string;
   remarks: string;
+  costCategoryId?: string;
+  costCategoryName?: string;
+  costCentreId?: string;
+  costCentreName?: string;
 }
 
 export type FinanceMasterItemType = 'budget_head' | 'sub_head' | 'activity';
@@ -1316,4 +1354,55 @@ export interface FinanceVendorAccountRecord extends RecordAuditGeoMetadata {
   status: 'Active' | 'Inactive' | 'Blacklisted';
   remarks: string;
   bankProofAttachment: string;
+}
+
+export type CostAllocationStatus = 'Active' | 'Inactive';
+
+export type CostAllocationScope =
+  | 'All Modules'
+  | 'Finance Only'
+  | 'Projects & Activities'
+  | 'Beneficiary & Inputs';
+
+export type CostCentreType =
+  | 'Project'
+  | 'Activity / Program'
+  | 'Beneficiary / Group'
+  | 'Department / Unit'
+  | 'Village / Cluster'
+  | 'General';
+
+export interface CostAllocationSelection {
+  costCategoryId: string;
+  costCategoryName: string;
+  costCentreId: string;
+  costCentreName: string;
+}
+
+export interface CostCategoryRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  code: string;
+  name: string;
+  allocationScope: CostAllocationScope;
+  allowRevenueItems: boolean;
+  allowNonRevenueItems: boolean;
+  description: string;
+  status: CostAllocationStatus;
+  remarks: string;
+}
+
+export interface CostCentreRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  costCategoryId: string;
+  costCategoryName: string;
+  code: string;
+  name: string;
+  centreType: CostCentreType;
+  linkedProjectId?: string;
+  linkedProjectName?: string;
+  description: string;
+  status: CostAllocationStatus;
+  remarks: string;
 }

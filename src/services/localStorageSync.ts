@@ -73,6 +73,10 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
   financeBeneficiaryAccounts: 'financeBeneficiaryAccounts',
   finance_vendor_accounts: 'financeVendorAccounts',
   financeVendorAccounts: 'financeVendorAccounts',
+  cost_categories: 'costCategories',
+  costCategories: 'costCategories',
+  cost_centres: 'costCentres',
+  costCentres: 'costCentres',
 };
 
 export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
@@ -95,6 +99,8 @@ export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   financeMasters: 'Finance: Budget Head, Sub-Head & Activity Master',
   financeBeneficiaryAccounts: 'Finance: Beneficiary Account',
   financeVendorAccounts: 'Finance: Vendor Accounts',
+  costCategories: 'Finance: Cost Category Master',
+  costCentres: 'Finance: Cost Centre Master',
 };
 
 export interface LocalStorageSyncCandidate {
@@ -277,6 +283,10 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
       return `${String(row.panNumber || '').trim().toUpperCase()}|${String(row.accountNumber || '').trim()}|${String(row.ifscCode || '').trim().toUpperCase()}`;
     case 'financeVendorAccounts':
       return `${String(row.uniqueId || '').trim().toUpperCase()}|${String(row.bankAccountNumber || '').trim()}|${String(row.ifscCode || '').trim().toUpperCase()}`;
+    case 'costCategories':
+      return `${String(row.organizationId || '').trim()}|${String(row.code || '').trim().toLowerCase()}|${String(row.name || '').trim().toLowerCase()}`;
+    case 'costCentres':
+      return `${String(row.organizationId || '').trim()}|${String(row.costCategoryId || '').trim()}|${String(row.name || '').trim().toLowerCase()}`;
   }
 }
 
@@ -383,6 +393,8 @@ export async function buildFullFirestoreBackup(
     financeMasters?: unknown[];
     financeBeneficiaryAccounts?: unknown[];
     financeVendorAccounts?: unknown[];
+    costCategories?: unknown[];
+    costCentres?: unknown[];
   },
   actor: UserProfile
 ): Promise<Record<string, unknown>> {
@@ -461,6 +473,8 @@ export async function buildFullFirestoreBackup(
     finance_masters: domainData.financeMasters || [],
     finance_beneficiary_accounts: domainData.financeBeneficiaryAccounts || [],
     finance_vendor_accounts: domainData.financeVendorAccounts || [],
+    cost_categories: domainData.costCategories || [],
+    cost_centres: domainData.costCentres || [],
     projects: projectsBundle.projects,
     projects_locations: projectsBundle.locations,
     projects_team: projectsBundle.teamMembers,

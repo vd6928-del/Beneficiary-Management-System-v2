@@ -4,7 +4,14 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Form1CRAActivity, Beneficiary, CustomForm, LandRecord } from '../types';
+import {
+  Beneficiary,
+  CostCategoryRecord,
+  CostCentreRecord,
+  CustomForm,
+  Form1CRAActivity,
+  LandRecord,
+} from '../types';
 import {
   CRA_THEME_LABEL,
   CROP_ROTATION_FORM_KEY,
@@ -37,6 +44,8 @@ interface CRAActivitiesProps {
   requestedThemeSelection?: { theme: string; formKey: string; token: number } | null;
   onActiveSelectionChange?: (selection: { theme: string; formKey: string } | null) => void;
   allowedFormKeys?: string[];
+  costCategories?: CostCategoryRecord[];
+  costCentres?: CostCentreRecord[];
 }
 
 export default function CRAActivities({
@@ -55,6 +64,8 @@ export default function CRAActivities({
   requestedThemeSelection,
   onActiveSelectionChange,
   allowedFormKeys,
+  costCategories = [],
+  costCentres = [],
 }: CRAActivitiesProps) {
   const defaultFormKey =
     (allowedFormKeys && allowedFormKeys.length > 0 ? allowedFormKeys[0] : undefined) ||
@@ -132,6 +143,8 @@ export default function CRAActivities({
           onShowEntryForm={onShowEntryForm}
           externalEditRecord={externalEditRecord}
           onClearExternalEdit={onClearExternalEdit}
+          costCategories={costCategories}
+          costCentres={costCentres}
         />
       )}
 
@@ -149,6 +162,8 @@ export default function CRAActivities({
           onShowEntryForm={onShowEntryForm}
           externalEditRecord={externalEditRecord}
           onClearExternalEdit={onClearExternalEdit}
+          costCategories={costCategories}
+          costCentres={costCentres}
         />
       )}
 
@@ -166,6 +181,8 @@ export default function CRAActivities({
           onShowEntryForm={onShowEntryForm}
           externalEditRecord={externalEditRecord}
           onClearExternalEdit={onClearExternalEdit}
+          costCategories={costCategories}
+          costCentres={costCentres}
         />
       )}
     </div>

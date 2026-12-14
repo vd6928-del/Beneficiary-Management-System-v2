@@ -62,6 +62,8 @@ interface MyDashboardExplorerProps {
 
 const GROUP_BY_OPTIONS = [
   { value: '', label: 'None (Flat Big Table)' },
+  { value: 'costCategoryName', label: 'Cost Category' },
+  { value: 'costCentreName', label: 'Cost Centre' },
   { value: 'village', label: 'Village' },
   { value: 'blockName', label: 'Block' },
   { value: 'districtName', label: 'District' },
@@ -72,6 +74,11 @@ const GROUP_BY_OPTIONS = [
   { value: 'status', label: 'Status' },
   { value: 'month', label: 'Month (YYYY-MM)' },
 ];
+
+function isCurrencyMetric(m: ExplorerMetricSpec): boolean {
+  if (m.op === 'COUNT' || m.op === 'DISTINCT_COUNT') return false;
+  return /(amount|profit|expense|budget|funding|contribution)/i.test(m.field);
+}
 
 const AGG_OPS: Array<{ value: ExplorerAggregationOp; label: string }> = [
   { value: 'COUNT', label: 'COUNT' },
@@ -319,6 +326,7 @@ export default function MyDashboardExplorer({
       });
 
       const exportPivot = Boolean(groupBy && res.groupedRows.length > 0);
+      const groupLabel = GROUP_BY_OPTIONS.find((o) => o.value === groupBy)?.label || groupBy;
       const stamp = new Date().toISOString().slice(0, 10);
       const fileSlug = `${dataset}${exportPivot ? `_grouped_by_${groupBy}` : ''}_${stamp}`;
 
@@ -327,7 +335,7 @@ export default function MyDashboardExplorer({
         if (exportPivot) {
           const metricHeaders = metrics.map((m) => m.label || `${m.op} ${m.field}`);
           lines.push(
-            [sanitizeForCsvCell(groupBy), sanitizeForCsvCell('Record Count'), ...metricHeaders.map((h) => sanitizeForCsvCell(h))].join(',')
+            [sanitizeForCsvCell(groupLabel), sanitizeForCsvCell('Record Count'), ...metricHeaders.map((h) => sanitizeForCsvCell(h))].join(',')
           );
           for (const g of res.groupedRows) {
             lines.push(
@@ -369,7 +377,7 @@ export default function MyDashboardExplorer({
         const aoa: Array<Array<XLSX.CellObject>> = [];
         if (exportPivot) {
           const headers = [
-            groupBy,
+            groupLabel,
             'Record Count',
             ...metrics.map((m) => m.label || `${m.op} ${m.field}`),
           ];
@@ -764,7 +772,7 @@ export default function MyDashboardExplorer({
                     {m.op}({m.field}):
                   </span>
                   <span className="font-mono tabular-nums font-bold text-slate-900">
-                    {m.field.toLowerCase().includes('amount')
+                    {isCurrencyMetric(m)
                       ? `₹${Math.round(val).toLocaleString('en-IN')}`
                       : val.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                   </span>
@@ -900,7 +908,7 @@ export default function MyDashboardExplorer({
                             key={`${m.op}:${m.field}`}
                             className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-700"
                           >
-                            {m.field.toLowerCase().includes('amount')
+                            {isCurrencyMetric(m)
                               ? `₹${Math.round(v).toLocaleString('en-IN')}`
                               : v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                           </td>
