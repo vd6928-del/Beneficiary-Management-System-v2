@@ -141,7 +141,7 @@ function sanitizeForCsvCell(raw: unknown, forceText = false): string {
 
 export default function MyDashboardExplorer({
   filters,
-  initialDataset = 'all_forms',
+  initialDataset = '',
   initialGroupBy = '',
   compact = false,
   canExportData,
@@ -184,9 +184,11 @@ export default function MyDashboardExplorer({
   const [exporting, setExporting] = useState<boolean>(false);
 
   useEffect(() => {
-    setDataset(initialDataset);
-    setVisibleColumns([]);
-    setPage(1);
+    if (initialDataset && initialDataset !== 'all_forms') {
+      setDataset(initialDataset);
+      setVisibleColumns([]);
+      setPage(1);
+    }
   }, [initialDataset]);
 
   useEffect(() => {
@@ -266,7 +268,7 @@ export default function MyDashboardExplorer({
 
   const applySavedTemplate = (tpl: DashboardSavedConfig) => {
     const p = tpl.payload as Partial<SavedReportTemplatePayload>;
-    if (p.dataset) setDataset(p.dataset);
+    if (p.dataset && p.dataset !== 'all_forms') setDataset(p.dataset);
     if (Array.isArray(p.visibleColumns) && p.visibleColumns.length > 0) {
       setVisibleColumns(p.visibleColumns);
     }
@@ -287,8 +289,9 @@ export default function MyDashboardExplorer({
     }
     setSavingTemplate(true);
     try {
+      const effectiveDataset = dataset || data?.dataset || '';
       const payload: SavedReportTemplatePayload = {
-        dataset,
+        dataset: effectiveDataset,
         visibleColumns,
         filters,
         groupBy,
@@ -333,8 +336,9 @@ export default function MyDashboardExplorer({
     }
     setExporting(true);
     try {
+      const effectiveDataset = dataset || data?.dataset || '';
       const res = await queryMyDashboardExplorer({
-        dataset,
+        dataset: effectiveDataset,
         filters,
         groupBy,
         metrics,
@@ -346,7 +350,7 @@ export default function MyDashboardExplorer({
       const exportPivot = Boolean(groupBy && res.groupedRows.length > 0);
       const groupLabel = GROUP_BY_OPTIONS.find((o) => o.value === groupBy)?.label || groupBy;
       const stamp = new Date().toISOString().slice(0, 10);
-      const fileSlug = `${dataset}${exportPivot ? `_grouped_by_${groupBy}` : ''}_${stamp}`;
+      const fileSlug = `${effectiveDataset || 'report'}${exportPivot ? `_grouped_by_${groupBy}` : ''}_${stamp}`;
 
       if (format === 'csv') {
         const lines: string[] = [];
@@ -682,7 +686,7 @@ export default function MyDashboardExplorer({
               Dataset / Form
             </label>
             <select
-              value={dataset}
+              value={dataset || data?.dataset || ''}
               onChange={(e) => {
                 setDataset(e.target.value);
                 setVisibleColumns([]);
@@ -690,8 +694,17 @@ export default function MyDashboardExplorer({
               }}
               className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg font-medium text-slate-900"
             >
-              {(data?.availableDatasets || [{ key: 'all_forms', label: 'All Permitted Modules (Combined)', category: 'All' }]).map((ds) => (
-                <option key={ds.key} value={ds.key}>
+              {(data?.availableDatasets && data.availableDatasets.length > 0
+                ? data.availableDatasets
+                : [
+                    {
+                      key: dataset || '',
+                      label: loading ? 'Loading modules...' : 'No permitted modules available',
+                      category: 'Module',
+                    },
+                  ]
+              ).map((ds) => (
+                <option key={ds.key || 'loading'} value={ds.key}>
                   {ds.label}
                 </option>
               ))}

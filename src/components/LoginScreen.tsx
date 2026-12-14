@@ -282,7 +282,7 @@ export default function LoginScreen({
               </div>
               <div>
                 <h1 className="text-xl font-bold tracking-tight text-white">
-                  Beneficiary Master Portal
+                  Integrated MIS Portal
                 </h1>
                 <p className="text-xs text-slate-400">
                   Climate Resilient Agriculture · Role-Based Access System

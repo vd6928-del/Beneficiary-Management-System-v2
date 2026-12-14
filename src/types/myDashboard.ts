@@ -14,7 +14,6 @@ export type DashboardLayoutMode =
 export type DashboardWidgetId =
   | 'kpi_strip'
   | 'comparison_strip'
-  | 'pinned_shortcuts'
   | 'tasks_panel'
   | 'budget_alerts'
   | 'kyc_gst_flags'
@@ -340,7 +339,7 @@ export interface SavedReportTemplatePayload {
 export interface SavedLayoutPayload {
   layoutMode: DashboardLayoutMode;
   visibleWidgets: DashboardWidgetId[];
-  pinnedShortcuts: PinnedShortcut[];
+  pinnedShortcuts?: PinnedShortcut[];
   defaultChartType?: 'bar' | 'line' | 'pie';
 }
 

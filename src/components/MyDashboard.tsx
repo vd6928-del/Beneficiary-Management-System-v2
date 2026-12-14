@@ -13,10 +13,8 @@ import {
   CheckSquare,
   Clock,
   CopyCheck,
-  ExternalLink,
   Filter,
   FolderKanban,
-  Pin,
   Printer,
   RefreshCw,
   RotateCcw,
@@ -50,7 +48,6 @@ import {
   type DashboardSavedConfig,
   type DashboardScopeFilters,
   type DashboardWidgetId,
-  type PinnedShortcut,
   type SavedLayoutPayload,
 } from '../types/myDashboard';
 
@@ -66,7 +63,6 @@ const ALL_WIDGET_META: Array<{
 }> = [
   { id: 'kpi_strip', label: 'Top KPI Summary', audience: 'all' },
   { id: 'comparison_strip', label: 'Period-over-Period Strip', audience: 'all' },
-  { id: 'pinned_shortcuts', label: 'Pinned Shortcuts', audience: 'all' },
   { id: 'tasks_panel', label: 'My Tasks & Pending Items', audience: 'all' },
   { id: 'budget_alerts', label: 'Budget & Grant Utilisation Alerts', audience: 'manager' },
   { id: 'kyc_gst_flags', label: 'Missing Bank / KYC / GST Flags', audience: 'all' },
@@ -84,7 +80,6 @@ const DEFAULT_WIDGETS_BY_ROLE = (isManagerOrAdmin: boolean): DashboardWidgetId[]
     ? [
         'kpi_strip',
         'comparison_strip',
-        'pinned_shortcuts',
         'tasks_panel',
         'budget_alerts',
         'kyc_gst_flags',
@@ -98,7 +93,6 @@ const DEFAULT_WIDGETS_BY_ROLE = (isManagerOrAdmin: boolean): DashboardWidgetId[]
       ]
     : [
         'kpi_strip',
-        'pinned_shortcuts',
         'tasks_panel',
         'kyc_gst_flags',
         'duplicate_checks',
@@ -172,7 +166,6 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
   const [visibleWidgets, setVisibleWidgets] = useState<DashboardWidgetId[]>(
     ALL_WIDGET_META.map((w) => w.id)
   );
-  const [pinnedShortcuts, setPinnedShortcuts] = useState<PinnedShortcut[]>([]);
   const [customizerOpen, setCustomizerOpen] = useState<boolean>(false);
   const [saveLayoutName, setSaveLayoutName] = useState<string>('');
   const [saveLayoutVisibility, setSaveLayoutVisibility] = useState<'private' | 'workspace'>(
@@ -184,14 +177,11 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
   const [presetSaveOpen, setPresetSaveOpen] = useState<boolean>(false);
   const [presetName, setPresetName] = useState<string>('');
 
-  // Pinned Shortcut Add Picker
-  const [shortcutPickerOpen, setShortcutPickerOpen] = useState<boolean>(false);
-
   // Shareable Snapshot Modal
   const [snapshotOpen, setSnapshotOpen] = useState<boolean>(false);
 
   // Drill-down target for Explorer
-  const [explorerDataset, setExplorerDataset] = useState<string>('all_forms');
+  const [explorerDataset, setExplorerDataset] = useState<string>('');
   const [explorerGroupBy, setExplorerGroupBy] = useState<string>('');
   const explorerRef = useRef<HTMLDivElement | null>(null);
 
@@ -202,7 +192,7 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
 
   const isManagerOrAdmin = Boolean(overview?.roleCapabilities.isManagerOrAdmin);
 
-  // Apply role-based widget & shortcut defaults once overview arrives if no saved user layout applied yet
+  // Apply role-based widget defaults once overview arrives if no saved user layout applied yet
   const [appliedInitialLayout, setAppliedInitialLayout] = useState<boolean>(false);
 
   const loadSavedConfigs = useCallback(async () => {
@@ -231,22 +221,12 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
       const payload = preferred.payload as Partial<SavedLayoutPayload>;
       if (payload.layoutMode) setLayoutMode(payload.layoutMode);
       if (Array.isArray(payload.visibleWidgets) && payload.visibleWidgets.length > 0) {
-        setVisibleWidgets(payload.visibleWidgets);
-      }
-      if (Array.isArray(payload.pinnedShortcuts)) {
-        setPinnedShortcuts(payload.pinnedShortcuts);
+        setVisibleWidgets(
+          payload.visibleWidgets.filter((w) => (w as string) !== 'pinned_shortcuts')
+        );
       }
     } else {
       setVisibleWidgets(DEFAULT_WIDGETS_BY_ROLE(overview.roleCapabilities.isManagerOrAdmin));
-      const defaultPins: PinnedShortcut[] = overview.permittedModules
-        .slice(0, 6)
-        .map((m) => ({
-          id: `pin_${m.key}`,
-          label: m.label,
-          tabId: m.tabId,
-          explorerDataset: m.key,
-        }));
-      setPinnedShortcuts(defaultPins);
     }
     setAppliedInitialLayout(true);
   }, [appliedInitialLayout, overview, configsLoaded, savedConfigs, profile?.uid]);
@@ -354,13 +334,11 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
     (item: DashboardGeoBarItem) => {
       if (item.filterType === 'block') {
         drillToExplorer({
-          dataset: 'all_forms',
           groupBy: 'village',
           patchFilters: { blockName: item.label },
         });
       } else {
         drillToExplorer({
-          dataset: 'all_forms',
           groupBy: '',
           patchFilters: { village: item.label },
         });
@@ -378,7 +356,6 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
       if (!year || !month) return;
       const lastDay = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
       drillToExplorer({
-        dataset: 'all_forms',
         patchFilters: {
           dateFrom: `${monthKey}-01`,
           dateTo: lastDay,
@@ -416,7 +393,6 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
       const payload: SavedLayoutPayload = {
         layoutMode,
         visibleWidgets,
-        pinnedShortcuts,
       };
       await saveMyDashboardConfig({
         scopeType: 'user_layout',
@@ -439,8 +415,9 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
   const handleApplySavedLayout = (cfg: DashboardSavedConfig) => {
     const p = cfg.payload as Partial<SavedLayoutPayload>;
     if (p.layoutMode) setLayoutMode(p.layoutMode);
-    if (Array.isArray(p.visibleWidgets)) setVisibleWidgets(p.visibleWidgets);
-    if (Array.isArray(p.pinnedShortcuts)) setPinnedShortcuts(p.pinnedShortcuts);
+    if (Array.isArray(p.visibleWidgets)) {
+      setVisibleWidgets(p.visibleWidgets.filter((w) => (w as string) !== 'pinned_shortcuts'));
+    }
     showToast('success', `Applied layout "${cfg.name}".`);
   };
 
@@ -491,24 +468,6 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'Unable to remove configuration.');
     }
-  };
-
-  const handleTogglePinShortcut = (mod: { key: string; label: string; tabId: string }) => {
-    setPinnedShortcuts((prev) => {
-      const exists = prev.some((p) => p.tabId === mod.tabId && p.explorerDataset === mod.key);
-      if (exists) {
-        return prev.filter((p) => !(p.tabId === mod.tabId && p.explorerDataset === mod.key));
-      }
-      return [
-        ...prev,
-        {
-          id: `pin_${mod.key}`,
-          label: mod.label,
-          tabId: mod.tabId,
-          explorerDataset: mod.key,
-        },
-      ];
-    });
   };
 
   const handleExportSnapshotWorkbook = () => {
@@ -578,7 +537,6 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
       role: overview?.roleCapabilities.role || profile?.role,
       layoutMode,
       visibleWidgets,
-      pinnedShortcuts,
       filters,
       overview,
       insights,
@@ -851,80 +809,6 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
               </button>
             </div>
           </form>
-        </div>
-      )}
-
-      {/* Pinned / Favorite Shortcuts Strip */}
-      {isWidgetVisible('pinned_shortcuts') && (
-        <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="font-semibold text-slate-600 inline-flex items-center gap-1.5 mr-1">
-              <Pin className="w-3.5 h-3.5 text-blue-600" />
-              <span>Pinned Shortcuts:</span>
-            </span>
-            {pinnedShortcuts.length === 0 ? (
-              <span className="text-slate-400">No pinned shortcuts yet.</span>
-            ) : (
-              pinnedShortcuts.map((pin) => (
-                <button
-                  key={pin.id}
-                  type="button"
-                  onClick={() => onOpenFormTab(pin.tabId)}
-                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-200 text-slate-800 hover:text-blue-800 font-medium inline-flex items-center gap-1.5 transition"
-                >
-                  <span>{pin.label}</span>
-                  <ExternalLink className="w-3 h-3 text-slate-400" />
-                </button>
-              ))
-            )}
-          </div>
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setShortcutPickerOpen((prev) => !prev)}
-              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
-            >
-              + Pin Forms
-            </button>
-            {shortcutPickerOpen && overview && (
-              <div className="absolute right-0 mt-1.5 z-30 w-72 bg-white border border-slate-200 rounded-xl shadow-lg p-3 space-y-2">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-1.5 text-xs font-bold text-slate-900">
-                  <span>Pin / Unpin Permitted Modules</span>
-                  <button
-                    type="button"
-                    onClick={() => setShortcutPickerOpen(false)}
-                    className="text-slate-400 hover:text-slate-700"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div className="max-h-60 overflow-y-auto space-y-1">
-                  {overview.permittedModules.map((mod) => {
-                    const pinned = pinnedShortcuts.some(
-                      (p) => p.tabId === mod.tabId && p.explorerDataset === mod.key
-                    );
-                    return (
-                      <label
-                        key={mod.key}
-                        className="flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-slate-50 text-xs cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2 truncate">
-                          <input
-                            type="checkbox"
-                            checked={pinned}
-                            onChange={() => handleTogglePinShortcut(mod)}
-                            className="rounded border-slate-300 text-blue-600"
-                          />
-                          <span className="truncate text-slate-800">{mod.label}</span>
-                        </span>
-                        <span className="font-mono text-[10px] text-slate-400">{mod.count}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       )}
 
@@ -1292,7 +1176,15 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
 
                   <button
                     type="button"
-                    onClick={() => drillToExplorer({ dataset: 'all_forms', groupBy: 'moduleLabel' })}
+                    onClick={() =>
+                      drillToExplorer({
+                        dataset:
+                          overview.permittedModules.find((m) => m.key === 'activities')?.key ||
+                          overview.permittedModules[0]?.key ||
+                          '',
+                        groupBy: '',
+                      })
+                    }
                     className="bg-white border border-slate-200 hover:border-blue-300 rounded-xl p-4 text-left transition space-y-1.5"
                   >
                     <div className="text-xs font-semibold text-slate-500">Total Entries</div>
@@ -1838,7 +1730,6 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
                               key={v.village}
                               onClick={() =>
                                 drillToExplorer({
-                                  dataset: 'all_forms',
                                   patchFilters: { village: v.village },
                                 })
                               }

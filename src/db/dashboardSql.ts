@@ -2130,16 +2130,21 @@ export async function runMyDashboardExplorerSql(
 
   const canTempForms = canAccessForm(actor, 'tempForms');
   const availableDatasets = [
-    { key: 'all_forms', label: 'All Permitted Modules (Combined)', category: 'All' },
     ...permittedModules.map((m) => ({ key: m.key, label: m.label, category: m.category })),
     ...(canTempForms
       ? [{ key: 'custom_submissions', label: 'Create Own Forms (Submissions)', category: 'Dynamic' }]
       : []),
   ];
 
-  const requestedDataset = cleanStr(reqBody.dataset, 64, 'all_forms') || 'all_forms';
+  const rawRequestedDataset = cleanStr(reqBody.dataset, 64, '');
+  const defaultDatasetKey = availableDatasets[0]?.key || '';
+  const requestedDataset =
+    !rawRequestedDataset || rawRequestedDataset === 'all_forms'
+      ? defaultDatasetKey
+      : rawRequestedDataset;
+
   if (
-    requestedDataset !== 'all_forms' &&
+    requestedDataset &&
     requestedDataset !== 'custom_submissions' &&
     !isValidAnyModule(requestedDataset)
   ) {
@@ -2148,7 +2153,7 @@ export async function runMyDashboardExplorerSql(
   if (requestedDataset === 'custom_submissions' && !canTempForms) {
     throw new HttpStatusError(403, 'Access denied: Temporary forms are not assigned to your role.');
   }
-  if (requestedDataset !== 'all_forms' && requestedDataset !== 'custom_submissions') {
+  if (requestedDataset && requestedDataset !== 'custom_submissions') {
     const fk = MODULE_TO_FORM_KEY[requestedDataset];
     if (fk && !canAccessForm(actor, fk)) {
       throw new HttpStatusError(403, 'Access denied: Dataset is not assigned to your role.');
@@ -2156,7 +2161,7 @@ export async function runMyDashboardExplorerSql(
   }
 
   let normalizedRows: Array<Record<string, unknown>> = [];
-  let datasetLabel = 'All Permitted Modules (Combined)';
+  let datasetLabel = availableDatasets[0]?.label || 'No Permitted Modules';
   let columns: ExplorerColumnDef[] = [...COMMON_EXPLORER_COLUMNS];
 
   if (requestedDataset === 'custom_submissions') {
@@ -2241,11 +2246,10 @@ export async function runMyDashboardExplorerSql(
       { key: 'createdByEmail', label: 'Submitted By', type: 'text', defaultVisible: true },
     ];
   } else {
-    const targetModules =
-      requestedDataset === 'all_forms'
-        ? permittedModules
-        : permittedModules.filter((m) => m.key === requestedDataset);
-    if (requestedDataset !== 'all_forms' && targetModules[0]) {
+    const targetModules = requestedDataset
+      ? permittedModules.filter((m) => m.key === requestedDataset)
+      : [];
+    if (targetModules[0]) {
       datasetLabel = targetModules[0].label;
       const explicitCols = MODULE_EXPLORER_COLUMNS[targetModules[0].key];
       if (explicitCols && explicitCols.length > 0) {
@@ -2263,7 +2267,6 @@ export async function runMyDashboardExplorerSql(
 
     // Fallback only if a module has no explicit schema entry (never truncate or mutate explicit schemas)
     if (
-      requestedDataset !== 'all_forms' &&
       targetModules[0] &&
       !MODULE_EXPLORER_COLUMNS[targetModules[0].key] &&
       normalizedRows.length > 0

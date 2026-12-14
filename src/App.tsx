@@ -2420,7 +2420,7 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-base font-bold tracking-tight text-slate-900">
-                Beneficiary Master
+                Integrated MIS Portal
               </h1>
               <p className="text-[10px] text-slate-700 font-semibold tracking-widest uppercase mt-0.5">
                 RBAC Portal v3.0
