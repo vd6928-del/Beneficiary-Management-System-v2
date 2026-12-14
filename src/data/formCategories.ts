@@ -86,6 +86,11 @@ export const DEFAULT_FORM_CATEGORY_MAP: Record<string, FormCategoryId> = {
   financeBeneficiaryAccounts: 'finance_grants_management',
   financeVendorAccounts: 'finance_grants_management',
   financeCostCentres: 'finance_grants_management',
+  inventoryGodowns: 'inventory_stock_management',
+  inventoryCatalog: 'inventory_stock_management',
+  inventoryTransfers: 'inventory_stock_management',
+  inventoryAllocations: 'inventory_stock_management',
+  inventoryReports: 'inventory_stock_management',
 };
 
 const STORAGE_KEY = 'cra_portal_form_category_assignments_v1';

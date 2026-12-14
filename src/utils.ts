@@ -367,7 +367,10 @@ const numberToPlainString = (val: number): string => {
   return /[eE]/.test(raw) ? expandExponentialString(raw) : raw;
 };
 
-const escapeCsvCell = (val: unknown): string => {
+const SENSITIVE_CSV_HEADER_RE =
+  /(samagra|aadhaar|mobile|phone|account|ifsc|gstin|pan\b|pin\s*code|pincode|unique\s*id|khasra|voucher|receipt|station|village\s*code|meeting.*id|grant\s*code|budget\s*code|ts\/as|tsas|cert\s*no)/i;
+
+const escapeCsvCell = (val: unknown, headerName = ''): string => {
   if (val === undefined || val === null) return '""';
   let strVal: string;
   if (typeof val === 'number') {
@@ -380,12 +383,42 @@ const escapeCsvCell = (val: unknown): string => {
     strVal = String(val);
   }
 
-  return `"${strVal.replace(/"/g, '""')}"`;
+  const trimmed = strVal.replace(/\r?\n/g, ' ').trim();
+  if (trimmed === '' || trimmed === '—') return '""';
+
+  const safeText = /^[=+\-@\t\r]/.test(trimmed) ? `'${trimmed}` : trimmed;
+
+  // Preserve leading zeros, long numeric IDs (>=10 digits), and sensitive ID/account fields verbatim in Excel
+  const forceExcelText =
+    /^0\d+$/.test(safeText) ||
+    /^\d{10,}$/.test(safeText) ||
+    (SENSITIVE_CSV_HEADER_RE.test(headerName) && /^[\w\-/]+$/.test(safeText));
+
+  if (forceExcelText) {
+    return `"=""${safeText.replace(/"/g, '""')}"""`;
+  }
+
+  return `"${safeText.replace(/"/g, '""')}"`;
 };
 
+export interface CsvColumnDef {
+  key: string;
+  label: string;
+}
+
 // Export to CSV helper
-export const convertToCSV = (data: any[]): string => {
+export const convertToCSV = (data: any[], columns?: CsvColumnDef[]): string => {
   if (!Array.isArray(data) || data.length === 0) return '';
+  if (Array.isArray(columns) && columns.length > 0) {
+    const headerLine = columns
+      .map((c) => `"${String(c.label).replace(/"/g, '""')}"`)
+      .join(',');
+    const rows = data.map((row) =>
+      columns.map((c) => escapeCsvCell(row?.[c.key], c.label || c.key)).join(',')
+    );
+    return [headerLine, ...rows].join('\n');
+  }
+
   const headerSet = new Set<string>();
   data.forEach((row) => {
     if (row && typeof row === 'object') {
@@ -397,19 +430,20 @@ export const convertToCSV = (data: any[]): string => {
     .map((h) => `"${String(h).replace(/"/g, '""')}"`)
     .join(',');
   const rows = data.map((row) =>
-    headers.map((header) => escapeCsvCell(row?.[header])).join(',')
+    headers.map((header) => escapeCsvCell(row?.[header], header)).join(',')
   );
   return [headerLine, ...rows].join('\n');
 };
 
-export const downloadCSV = (data: any[], filename: string) => {
-  const csvContent = convertToCSV(data);
+export const downloadCSV = (data: any[], filename: string, columns?: CsvColumnDef[]) => {
+  const csvContent = convertToCSV(data, columns);
+  const safeBaseName = String(filename || 'export').replace(/\.csv$/i, '');
   // Prepend UTF-8 BOM so Excel preserves Unicode / Hindi headers and text cleanly
   const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.setAttribute('href', url);
-  link.setAttribute('download', `${filename}.csv`);
+  link.setAttribute('download', `${safeBaseName}.csv`);
   link.style.visibility = 'hidden';
   document.body.appendChild(link);
   link.click();

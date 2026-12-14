@@ -2162,6 +2162,11 @@ export default function BeneficiaryMaster({
                           <span className="inline-block bg-emerald-100 text-emerald-900 font-mono text-[11px] px-2 py-0.5 rounded font-bold">
                             {b.uniqueId}
                           </span>
+                          {b.samagraId && b.samagraId.trim() && (
+                            <div className="text-[10px] font-mono text-slate-600 mt-0.5">
+                              Samagra: {b.samagraId.trim()}
+                            </div>
+                          )}
                           {b.projectName && (
                             <div
                               className="text-[10px] text-blue-700 font-medium mt-0.5 truncate max-w-[165px]"
@@ -2172,7 +2177,7 @@ export default function BeneficiaryMaster({
                           )}
                         </td>
                         <td className="py-2.5 px-3">
-                          <div className="font-bold text-gray-900">{b.name}</div>
+                          <div className="font-bold text-gray-900">{b.name?.trim() || '—'}</div>
                           {b.headOfHH && (
                             <span
                               className={`inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded ${
@@ -2186,7 +2191,7 @@ export default function BeneficiaryMaster({
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-slate-700">
-                          {b.fatherHusbandName || '—'}
+                          {b.fatherHusbandName?.trim() || '—'}
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <span
@@ -2198,64 +2203,64 @@ export default function BeneficiaryMaster({
                                   : 'bg-slate-100 text-slate-700 border border-slate-200'
                             }`}
                           >
-                            {b.gender}
+                            {b.gender?.trim() || '—'}
                           </span>
                         </td>
                         <td className="py-2.5 px-3 text-slate-700">
                           <span className="line-clamp-2" title={b.category || ''}>
-                            {b.category || '—'}
+                            {b.category?.trim() || '—'}
                           </span>
                         </td>
                         <td className="py-2.5 px-3">
                           <div className="font-medium text-slate-800">
-                            {b.districtName || '—'}
+                            {b.districtName?.trim() || '—'}
                           </div>
-                          {b.stateName && (
-                            <div className="text-[10px] text-slate-500">{b.stateName}</div>
+                          {b.stateName?.trim() && (
+                            <div className="text-[10px] text-slate-500">{b.stateName.trim()}</div>
                           )}
                         </td>
                         <td className="py-2.5 px-3">
                           <div className="font-medium text-slate-800">
-                            {b.blockName || '—'}
+                            {b.blockName?.trim() || '—'}
                           </div>
-                          {b.tehsilName && (
+                          {b.tehsilName?.trim() && (
                             <div className="text-[10px] text-slate-500">
-                              Teh: {b.tehsilName}
+                              Teh: {b.tehsilName.trim()}
                             </div>
                           )}
                         </td>
                         <td className="py-2.5 px-3">
-                          <div className="text-slate-800">{rowCluster || '—'}</div>
-                          {b.gramPanchayat && (
+                          <div className="text-slate-800">{rowCluster.trim() || '—'}</div>
+                          {b.gramPanchayat?.trim() && (
                             <div className="text-[10px] text-slate-500">
-                              GP: {b.gramPanchayat}
+                              GP: {b.gramPanchayat.trim()}
                             </div>
                           )}
                         </td>
                         <td className="py-2.5 px-3">
                           <div className="font-semibold text-slate-900 flex items-center gap-1">
                             <MapPin className="w-3 h-3 text-emerald-600 shrink-0" />
-                            <span>{rowVillage}</span>
+                            <span>{rowVillage.trim() || '—'}</span>
                           </div>
-                          {b.hamletTola && (
+                          {b.hamletTola?.trim() && (
                             <div className="text-[10px] text-slate-500 pl-4">
-                              Tola: {b.hamletTola}
+                              Tola: {b.hamletTola.trim()}
                             </div>
                           )}
                         </td>
                         <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700 whitespace-nowrap">
-                          {b.mobileNo ? (
+                          {b.mobileNo?.trim() ? (
                             <div className="flex items-center gap-1">
                               <Phone className="w-3 h-3 text-slate-400 shrink-0" />
-                              <span>{b.mobileNo}</span>
+                              <span>{b.mobileNo.trim()}</span>
                             </div>
                           ) : (
                             <div className="text-slate-400">—</div>
                           )}
-                          {b.aadhaarNo && (
+                          {b.aadhaarNo?.trim() && (
                             <div className="flex items-center gap-1 text-[10px] text-slate-500 mt-0.5">
                               <FileText className="w-3 h-3 text-slate-400 shrink-0" />
-                              <span>{b.aadhaarNo}</span>
+                              <span>{b.aadhaarNo.trim()}</span>
                             </div>
                           )}
                         </td>

@@ -91,6 +91,11 @@ const MODULE_META_LIST: ModuleMeta[] = [
   { key: 'financeExpenses', label: 'Finance: Expense Entry', tabId: 'financeExpenses', category: 'Finance Management', formKey: 'financeExpenses' },
   { key: 'financeBeneficiaryAccounts', label: 'Finance: Beneficiary Accounts', tabId: 'financeBeneficiaryAccounts', category: 'Finance Management', formKey: 'financeBeneficiaryAccounts' },
   { key: 'financeVendorAccounts', label: 'Finance: Vendor Accounts', tabId: 'financeVendorAccounts', category: 'Finance Management', formKey: 'financeVendorAccounts' },
+  { key: 'inventoryGodowns', label: 'Inventory: Godown & Store Master', tabId: 'inventoryGodowns', category: 'Inventory & Stock Management', formKey: 'inventoryGodowns' },
+  { key: 'inventoryItems', label: 'Inventory: Item & Asset Catalog', tabId: 'inventoryCatalog', category: 'Inventory & Stock Management', formKey: 'inventoryCatalog' },
+  { key: 'inventoryStockEntries', label: 'Inventory: Opening & Stock Inward', tabId: 'inventoryCatalog', category: 'Inventory & Stock Management', formKey: 'inventoryCatalog' },
+  { key: 'inventoryTransfers', label: 'Inventory: Stock & Asset Transfers', tabId: 'inventoryTransfers', category: 'Inventory & Stock Management', formKey: 'inventoryTransfers' },
+  { key: 'inventoryAllocations', label: 'Inventory: Village & Beneficiary Allocations', tabId: 'inventoryAllocations', category: 'Inventory & Stock Management', formKey: 'inventoryAllocations' },
 ];
 
 const MODULE_META_MAP = new Map<ModuleKey, ModuleMeta>(
@@ -103,13 +108,21 @@ const SENSITIVE_ID_KEYS = new Set([
   'aadhaarNo',
   'mobileNo',
   'alternateMobileNo',
+  'observerMobile',
   'samagraId',
+  'samagraIdNo',
+  'farmerIdSamagra',
+  'pinCode',
+  'pincode',
   'panNumber',
   'accountNumber',
+  'accountNo',
   'bankAccountNumber',
+  'bankAccount',
   'ifscCode',
   'gstinUin',
   'msmeUdyamNo',
+  'lowerNilTdsCertNo',
   'khasraNumber',
   'khasraNo',
   'voucherNo',
@@ -118,6 +131,14 @@ const SENSITIVE_ID_KEYS = new Set([
   'budgetCode',
   'referenceNo',
   'meetingId',
+  'receiptNo',
+  'sampleIdShcNo',
+  'sampleId',
+  'villageCode',
+  'stationId',
+  'tsAs',
+  'sn',
+  'code',
 ]);
 
 function cleanStr(val: unknown, maxLen = 200, fallback = ''): string {
@@ -213,24 +234,29 @@ function extractRecordDate(row: Record<string, any>): string {
 }
 
 function extractStatus(module: ModuleKey, row: Record<string, any>): string {
-  if (module === 'financeExpenses') return cleanStr(row.approvalStatus, 80, 'Pending');
+  if (module === 'financeExpenses') return cleanStr(row.approvalStatus || row.status, 80, '');
   if (module === 'financeBeneficiaryAccounts') {
     const ver = Array.isArray(row.panVerificationStatus) ? row.panVerificationStatus : [];
-    return ver.length > 0 ? ver.join(', ') : 'Pending Verification';
+    return ver.length > 0 ? ver.join(', ') : '';
   }
   if (module === 'activities') {
     const fd = row.formData && typeof row.formData === 'object' ? row.formData : {};
     if (typeof fd.testingStatus === 'string' && fd.testingStatus.trim()) {
       return fd.testingStatus.trim();
     }
-    return cleanStr(row.theme || row.season, 100, 'Recorded');
+    return cleanStr(row.status, 100, '');
   }
-  if (module === 'convergences') return cleanStr(row.workStatus, 80, 'Planned');
-  if (module === 'waterBudgets') return cleanStr(row.status, 80, 'Safe');
-  if (module === 'financeGrants' || module === 'financeBudgets' || module === 'financeMasters' || module === 'financeVendorAccounts') {
-    return cleanStr(row.status, 80, 'Active');
+  if (module === 'convergences') return cleanStr(row.workStatus || row.status, 80, '');
+  if (module === 'waterBudgets') return cleanStr(row.status, 80, '');
+  if (
+    module === 'financeGrants' ||
+    module === 'financeBudgets' ||
+    module === 'financeMasters' ||
+    module === 'financeVendorAccounts'
+  ) {
+    return cleanStr(row.status, 80, '');
   }
-  return cleanStr(row.status || row.workStatus || row.category || row.gender, 80, 'Active');
+  return cleanStr(row.status || row.workStatus, 80, '');
 }
 
 function extractCategory(meta: ModuleMeta, row: Record<string, any>): string {
@@ -248,6 +274,8 @@ function extractEntityName(meta: ModuleMeta, row: Record<string, any>): string {
   return (
     cleanStr(
       row.name ||
+        row.itemName ||
+        row.recipientName ||
         row.farmerName ||
         row.nameOfFarmer ||
         row.nameOfParticipant ||
@@ -266,14 +294,20 @@ function extractEntityName(meta: ModuleMeta, row: Record<string, any>): string {
 
 function extractAreaHa(module: ModuleKey, row: Record<string, any>): number {
   if (module === 'landRecords') return asNum(row.cultivableAreaHa ?? row.totalLandHoldingHa, 0);
-  if (module === 'sprinklers') return asNum(row.totalAreaSprinklerHa, 0);
-  if (module === 'cropDemoRecords') return asNum(row.demoAreaHa, 0);
+  if (module === 'nutritionLogs') return asNum(row.areaHa, 0);
+  if (module === 'convergences') return asNum(row.areaCoveredHa ?? row.areaPlannedHa, 0);
+  if (module === 'sprinklers') return asNum(row.areaCoveredHac ?? row.totalAreaSprinklerHa, 0);
+  if (module === 'cropDemoRecords') return asNum(row.demoAreaHa ?? row.totalAreaHa, 0);
+  if (module === 'waterBudgets') return asNum(row.villageAreaHa, 0);
   if (module === 'netPlans') return asNum(row.totalAreaHa, 0);
   if (module === 'activities') {
     const fd = row.formData && typeof row.formData === 'object' ? row.formData : {};
+    if (fd.areaUnderCropRotationHa !== undefined) return asNum(fd.areaUnderCropRotationHa, 0);
+    if (fd.areaUnderMixedCroppingHa !== undefined) return asNum(fd.areaUnderMixedCroppingHa, 0);
     if (fd.areaUnderMixedIntercroppingHa !== undefined) {
       return asNum(fd.areaUnderMixedIntercroppingHa, 0);
     }
+    if (fd.totalRakbaHa !== undefined) return asNum(fd.totalRakbaHa, 0);
     if (String(row.unit1Name || '').toLowerCase().includes('ha')) {
       return asNum(row.unit1Value, 0);
     }
@@ -285,9 +319,13 @@ function extractAmountRs(module: ModuleKey, row: Record<string, any>): number {
   if (module === 'financeGrants') return asNum(row.sanctionedAmount, 0);
   if (module === 'financeBudgets') return asNum(row.revisedAmount || row.allocatedAmount, 0);
   if (module === 'financeExpenses') return asNum(row.netAmount || row.grossAmount, 0);
-  if (module === 'convergences') return asNum(row.beneficiaryContributionRs, 0);
-  if (module === 'sprinklers') return asNum(row.totalAmount, 0);
-  if (module === 'cropDemoRecords') return asNum(row.netProfitRs, 0);
+  if (module === 'convergences') {
+    return asNum(row.actualExpenses || row.estimatedAmount || row.beneficiaryContributionRs, 0);
+  }
+  if (module === 'sprinklers') return asNum(row.contributionAmount || row.totalAmount, 0);
+  if (module === 'cropDemoRecords') return asNum(row.netProfit ?? row.netProfitRs ?? row.totalExp, 0);
+  if (module === 'inventoryItems') return asNum(row.purchaseValue, 0);
+  if (module === 'inventoryStockEntries') return asNum(row.totalValue, 0);
   return 0;
 }
 
@@ -1387,9 +1425,16 @@ const COMMON_EXPLORER_COLUMNS: ExplorerColumnDef[] = [
   { key: 'uniqueId', label: 'Unique ID / Code', type: 'sensitive_id', defaultVisible: true },
   { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: false },
   { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+  { key: 'stateName', label: 'State', type: 'text', defaultVisible: false },
   { key: 'districtName', label: 'District', type: 'text', defaultVisible: false },
+  { key: 'tehsilName', label: 'Tehsil', type: 'text', defaultVisible: false },
   { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+  { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+  { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
   { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+  { key: 'samagraId', label: 'Samagra ID', type: 'sensitive_id', defaultVisible: false },
+  { key: 'aadhaarNo', label: 'Aadhaar No', type: 'sensitive_id', defaultVisible: false },
+  { key: 'mobileNo', label: 'Mobile No', type: 'sensitive_id', defaultVisible: false },
   { key: 'category', label: 'Category / Theme', type: 'text', defaultVisible: true },
   { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
   { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
@@ -1401,10 +1446,496 @@ const COMMON_EXPLORER_COLUMNS: ExplorerColumnDef[] = [
   { key: 'createdByEmail', label: 'Entered By', type: 'text', defaultVisible: false },
 ];
 
+const MODULE_EXPLORER_COLUMNS: Partial<Record<ModuleKey, ExplorerColumnDef[]>> = {
+  beneficiaries: [
+    { key: 'uniqueId', label: 'Unique ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'name', label: 'Beneficiary Name', type: 'text', defaultVisible: true },
+    { key: 'fatherHusbandName', label: 'Father / Husband Name', type: 'text', defaultVisible: true },
+    { key: 'gender', label: 'Gender', type: 'text', defaultVisible: true },
+    { key: 'socialCategory', label: 'Category', type: 'text', defaultVisible: true },
+    { key: 'headOfHH', label: 'Head of HH', type: 'text', defaultVisible: true },
+    { key: 'samagraId', label: 'Samagra ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'aadhaarNo', label: 'Aadhaar No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'mobileNo', label: 'Mobile No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'hamletTola', label: 'Hamlet / Tola', type: 'text', defaultVisible: false },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: true },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: true },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'tehsilName', label: 'Tehsil', type: 'text', defaultVisible: false },
+    { key: 'districtName', label: 'District', type: 'text', defaultVisible: true },
+    { key: 'stateName', label: 'State', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: false },
+    { key: 'recordDate', label: 'Entry Date', type: 'date', defaultVisible: true },
+    { key: 'createdByEmail', label: 'Entered By', type: 'text', defaultVisible: false },
+  ],
+  landRecords: [
+    { key: 'khasraNumber', label: 'Khasra / Survey No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'uniqueId', label: 'Unique ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'farmerName', label: 'Beneficiary Name', type: 'text', defaultVisible: true },
+    { key: 'fatherHusbandName', label: 'Father / Husband Name', type: 'text', defaultVisible: true },
+    { key: 'gender', label: 'Gender', type: 'text', defaultVisible: true },
+    { key: 'socialCategory', label: 'Category', type: 'text', defaultVisible: true },
+    { key: 'ownershipType', label: 'Ownership Type', type: 'text', defaultVisible: true },
+    { key: 'landType', label: 'Land Type', type: 'text', defaultVisible: true },
+    { key: 'totalLandHoldingHa', label: 'Total Holding (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'cultivableAreaHa', label: 'Cultivable Area (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'netSownAreaHa', label: 'Net Sown Area (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'kharifSownAreaHa', label: 'Kharif Sown (Ha)', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'rabiSownAreaHa', label: 'Rabi Sown (Ha)', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'zayadSownAreaHa', label: 'Zayad Sown (Ha)', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'irrigationStatus', label: 'Irrigation Status', type: 'text', defaultVisible: true },
+    { key: 'soilTypes', label: 'Soil Types', type: 'text', defaultVisible: false },
+    { key: 'existingTreesCount', label: 'Existing Trees', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'districtName', label: 'District', type: 'text', defaultVisible: true },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: false },
+    { key: 'recordDate', label: 'Entry Date', type: 'date', defaultVisible: true },
+  ],
+  activities: [
+    { key: 'uniqueId', label: 'Unique ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'nameOfFarmer', label: 'Farmer Name', type: 'text', defaultVisible: true },
+    { key: 'fatherHusbandName', label: 'Father / Husband Name', type: 'text', defaultVisible: false },
+    { key: 'gender', label: 'Gender', type: 'text', defaultVisible: true },
+    { key: 'beneficiaryType', label: 'Beneficiary Type', type: 'text', defaultVisible: true },
+    { key: 'year', label: 'Year', type: 'text', defaultVisible: true },
+    { key: 'season', label: 'Season', type: 'text', defaultVisible: true },
+    { key: 'theme', label: 'Theme', type: 'text', defaultVisible: true },
+    { key: 'activityName', label: 'Activity / Practice', type: 'text', defaultVisible: true },
+    { key: 'khasraNumber', label: 'Khasra No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'aadhaarNo', label: 'Aadhaar No', type: 'sensitive_id', defaultVisible: false },
+    { key: 'mobileNo', label: 'Mobile No', type: 'sensitive_id', defaultVisible: false },
+    { key: 'sampleIdShcNo', label: 'Sample / SHC ID', type: 'sensitive_id', defaultVisible: false },
+    { key: 'testingStatus', label: 'Testing Status', type: 'text', defaultVisible: true },
+    { key: 'areaHa', label: 'Area (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'unit1Name', label: 'Unit 1 Name', type: 'text', defaultVisible: false },
+    { key: 'unit1Value', label: 'Unit 1 Value', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'unit2Name', label: 'Unit 2 Name', type: 'text', defaultVisible: false },
+    { key: 'unit2Value', label: 'Unit 2 Value', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'districtName', label: 'District', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'remark', label: 'Remark', type: 'text', defaultVisible: false },
+    { key: 'recordDate', label: 'Record Date', type: 'date', defaultVisible: true },
+  ],
+  trainings: [
+    { key: 'meetingId', label: 'Meeting ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'dateOfTrainingMeeting', label: 'Meeting Date', type: 'date', defaultVisible: true },
+    { key: 'year', label: 'Year', type: 'text', defaultVisible: true },
+    { key: 'theme', label: 'Theme', type: 'text', defaultVisible: true },
+    { key: 'activityName', label: 'Training / Meeting', type: 'text', defaultVisible: true },
+    { key: 'participantCount', label: 'Participants Count', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'nameOfParticipant', label: 'Lead Participant', type: 'text', defaultVisible: true },
+    { key: 'uniqueId', label: 'Participant Unique ID', type: 'sensitive_id', defaultVisible: false },
+    { key: 'mobileNo', label: 'Mobile No', type: 'sensitive_id', defaultVisible: false },
+    { key: 'aadhaarNo', label: 'Aadhaar No', type: 'sensitive_id', defaultVisible: false },
+    { key: 'beneficiaryType', label: 'Beneficiary Type', type: 'text', defaultVisible: true },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
+    { key: 'agenda', label: 'Agenda', type: 'text', defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: true },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'remarks', label: 'Remarks', type: 'text', defaultVisible: false },
+  ],
+  nutritionLogs: [
+    { key: 'uniqueId', label: 'Unique ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'nameOfFarmer', label: 'Farmer Name', type: 'text', defaultVisible: true },
+    { key: 'fatherHusbandName', label: 'Father / Husband Name', type: 'text', defaultVisible: false },
+    { key: 'gender', label: 'Gender', type: 'text', defaultVisible: true },
+    { key: 'beneficiaryType', label: 'Beneficiary Type', type: 'text', defaultVisible: true },
+    { key: 'year', label: 'Year', type: 'text', defaultVisible: true },
+    { key: 'season', label: 'Season', type: 'text', defaultVisible: true },
+    { key: 'theme', label: 'Theme', type: 'text', defaultVisible: true },
+    { key: 'activityName', label: 'Activity', type: 'text', defaultVisible: true },
+    { key: 'areaHa', label: 'Area (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'remark', label: 'Remark', type: 'text', defaultVisible: false },
+    { key: 'recordDate', label: 'Record Date', type: 'date', defaultVisible: true },
+  ],
+  convergences: [
+    { key: 'samagraId', label: 'Samagra ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'nameOfBeneficiary', label: 'Beneficiary Name', type: 'text', defaultVisible: true },
+    { key: 'fatherHusbandName', label: 'Father / Husband Name', type: 'text', defaultVisible: false },
+    { key: 'gender', label: 'Gender', type: 'text', defaultVisible: true },
+    { key: 'khasraNo', label: 'Khasra No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'nameOfDepartment', label: 'Department', type: 'text', defaultVisible: true },
+    { key: 'scheme', label: 'Scheme', type: 'text', defaultVisible: true },
+    { key: 'activityName', label: 'Work / Activity', type: 'text', defaultVisible: true },
+    { key: 'areaPlannedHa', label: 'Planned Area (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'areaCoveredHa', label: 'Covered Area (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'estimatedAmount', label: 'Est. Amount (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'actualExpenses', label: 'Actual Expenses (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'workStatus', label: 'Work Status', type: 'text', defaultVisible: true },
+    { key: 'tsAs', label: 'TS / AS Ref', type: 'sensitive_id', defaultVisible: false },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'recordDate', label: 'Record Date', type: 'date', defaultVisible: true },
+  ],
+  sprinklers: [
+    { key: 'uniqueId', label: 'Unique ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'nameOfFarmer', label: 'Farmer Name', type: 'text', defaultVisible: true },
+    { key: 'fatherHusbandName', label: 'Father / Husband Name', type: 'text', defaultVisible: false },
+    { key: 'gender', label: 'Gender', type: 'text', defaultVisible: true },
+    { key: 'mobileNo', label: 'Mobile No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'khasraNo', label: 'Khasra No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'year', label: 'Year', type: 'text', defaultVisible: true },
+    { key: 'theme', label: 'Theme', type: 'text', defaultVisible: true },
+    { key: 'activity', label: 'Activity', type: 'text', defaultVisible: true },
+    { key: 'receiptNo', label: 'Receipt No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'areaCoveredHac', label: 'Area Covered (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'contributionAmount', label: 'Contribution (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'recordDate', label: 'Record Date', type: 'date', defaultVisible: true },
+  ],
+  cropDemoRecords: [
+    { key: 'farmerIdSamagra', label: 'Samagra / Farmer ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'nameOfFarmer', label: 'Farmer Name', type: 'text', defaultVisible: true },
+    { key: 'fatherHusbandName', label: 'Father / Husband Name', type: 'text', defaultVisible: false },
+    { key: 'gender', label: 'Gender', type: 'text', defaultVisible: true },
+    { key: 'mobileNo', label: 'Mobile No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'year', label: 'Year', type: 'text', defaultVisible: true },
+    { key: 'season', label: 'Season', type: 'text', defaultVisible: true },
+    { key: 'mainCrop', label: 'Main Crop', type: 'text', defaultVisible: true },
+    { key: 'demoCrop', label: 'Demo Crop', type: 'text', defaultVisible: true },
+    { key: 'totalAreaHa', label: 'Total Area (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'demoAreaHa', label: 'Demo Area (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'totalExp', label: 'Total Expense (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'totalProductionKg', label: 'Production (Kg)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'sellValue', label: 'Sell Value (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'netProfit', label: 'Net Profit (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'districtName', label: 'District', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'recordDate', label: 'Record Date', type: 'date', defaultVisible: true },
+  ],
+  waterBudgets: [
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'monthYear', label: 'Month / Year', type: 'text', defaultVisible: true },
+    { key: 'villageAreaHa', label: 'Village Area (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'rainfallMm', label: 'Rainfall (mm)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'totalAvailableWater', label: 'Available Water (Cr.L)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'waterLeftForCrops', label: 'Water For Crops (Cr.L)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'kharifTotalWater', label: 'Kharif Need (Cr.L)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'rabiSummerTotalWater', label: 'Rabi/Summer Need (Cr.L)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'finalWaterBalance', label: 'Final Balance (Cr.L)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'status', label: 'Status', type: 'text', defaultVisible: true },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'districtName', label: 'District', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'recordDate', label: 'Entry Date', type: 'date', defaultVisible: true },
+  ],
+  netPlans: [
+    { key: 'planDate', label: 'Plan Date', type: 'date', defaultVisible: true },
+    { key: 'uniqueId', label: 'Unique ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'farmerName', label: 'Farmer Name', type: 'text', defaultVisible: true },
+    { key: 'khasraNo', label: 'Khasra No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'totalAreaHa', label: 'Total Area (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'irrigatedLandHa', label: 'Irrigated (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'unirrigatedLandHa', label: 'Unirrigated (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'wastelandHa', label: 'Wasteland (Ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'districtName', label: 'District', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+  ],
+  rainfallLogs: [
+    { key: 'monthYear', label: 'Month & Year', type: 'text', defaultVisible: true },
+    { key: 'stationId', label: 'Station ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'villageCode', label: 'Village Code', type: 'sensitive_id', defaultVisible: false },
+    { key: 'gaugeType', label: 'Gauge Type', type: 'text', defaultVisible: true },
+    { key: 'observerName', label: 'Observer', type: 'text', defaultVisible: true },
+    { key: 'observerMobile', label: 'Observer Mobile', type: 'sensitive_id', defaultVisible: false },
+    { key: 'totalMonthlyRainfallMm', label: 'Total Rain (mm)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'totalRainyDays', label: 'Rainy Days', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'totalDryDays', label: 'Dry/Tr Days', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'highest24HrRainfallMm', label: 'Peak 24-Hr (mm)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'highest24HrDate', label: 'Peak Date', type: 'date', defaultVisible: false },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'recordDate', label: 'Entry Date', type: 'date', defaultVisible: true },
+  ],
+  dugwellLogs: [
+    { key: 'hydrologicalYear', label: 'Hydrological Year', type: 'text', defaultVisible: true },
+    { key: 'monitoringFrequency', label: 'Frequency', type: 'text', defaultVisible: true },
+    { key: 'watershedName', label: 'Watershed', type: 'text', defaultVisible: true },
+    { key: 'villageCode', label: 'Village Code', type: 'sensitive_id', defaultVisible: false },
+    { key: 'totalObservationWells', label: 'Wells Logged', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'totalMeasurementsLogged', label: 'Readings Logged', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'preMonsoonAvgBglM', label: 'Pre-Monsoon Avg (m bgl)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'postMonsoonAvgBglM', label: 'Post-Monsoon Avg (m bgl)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'netSeasonalRiseM', label: 'Net Rise (m)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'totalDrySiltedWells', label: 'Dry / Silted Wells', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'observerName', label: 'Observer', type: 'text', defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'districtName', label: 'District', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'recordDate', label: 'Entry Date', type: 'date', defaultVisible: true },
+  ],
+  cropCuttingLogs: [
+    { key: 'year', label: 'Year', type: 'text', defaultVisible: true },
+    { key: 'season', label: 'Season', type: 'text', defaultVisible: true },
+    { key: 'crop', label: 'Crop', type: 'text', defaultVisible: true },
+    { key: 'totalFarmerRows', label: 'Farmer Plots', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'avgDemoProductivityKgHa', label: 'Demo Avg (kg/ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'avgControlProductivityKgHa', label: 'Control Avg (kg/ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'productivityGainPct', label: 'Productivity Gain (%)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'observerName', label: 'Observer', type: 'text', defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'districtName', label: 'District', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'recordDate', label: 'Entry Date', type: 'date', defaultVisible: true },
+  ],
+  financeMasters: [
+    { key: 'code', label: 'Master Code', type: 'sensitive_id', defaultVisible: true },
+    { key: 'itemType', label: 'Item Type', type: 'text', defaultVisible: true },
+    { key: 'name', label: 'Head / Activity Name', type: 'text', defaultVisible: true },
+    { key: 'categoryType', label: 'Category Type', type: 'text', defaultVisible: true },
+    { key: 'parentHeadName', label: 'Parent Head', type: 'text', defaultVisible: true },
+    { key: 'parentSubHeadName', label: 'Parent Sub-Head', type: 'text', defaultVisible: true },
+    { key: 'unitOfMeasure', label: 'Unit', type: 'text', defaultVisible: true },
+    { key: 'status', label: 'Status', type: 'text', defaultVisible: true },
+    { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: true },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'remarks', label: 'Remarks', type: 'text', defaultVisible: false },
+  ],
+  financeGrants: [
+    { key: 'grantCode', label: 'Grant Code', type: 'sensitive_id', defaultVisible: true },
+    { key: 'financialYear', label: 'Financial Year', type: 'text', defaultVisible: true },
+    { key: 'receiptDate', label: 'Receipt Date', type: 'date', defaultVisible: true },
+    { key: 'donorName', label: 'Donor / Agency', type: 'text', defaultVisible: true },
+    { key: 'grantTitle', label: 'Grant Title', type: 'text', defaultVisible: true },
+    { key: 'trancheNo', label: 'Tranche No', type: 'text', defaultVisible: true },
+    { key: 'sanctionedAmount', label: 'Sanctioned (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'receivedAmount', label: 'Received (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'paymentMode', label: 'Payment Mode', type: 'text', defaultVisible: true },
+    { key: 'referenceNo', label: 'Reference No', type: 'sensitive_id', defaultVisible: false },
+    { key: 'bankAccount', label: 'Bank Account', type: 'sensitive_id', defaultVisible: false },
+    { key: 'utilizationDeadline', label: 'Deadline', type: 'date', defaultVisible: true },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
+    { key: 'status', label: 'Status', type: 'text', defaultVisible: true },
+    { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+  ],
+  financeBudgets: [
+    { key: 'budgetCode', label: 'Budget Code', type: 'sensitive_id', defaultVisible: true },
+    { key: 'financialYear', label: 'Financial Year', type: 'text', defaultVisible: true },
+    { key: 'budgetHead', label: 'Budget Head', type: 'text', defaultVisible: true },
+    { key: 'subHead', label: 'Sub-Head', type: 'text', defaultVisible: true },
+    { key: 'linkedGrantTitle', label: 'Linked Grant', type: 'text', defaultVisible: true },
+    { key: 'allocatedAmount', label: 'Allocated (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'revisedAmount', label: 'Revised (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'q1Allocation', label: 'Q1 (₹)', type: 'currency', aggregatable: true, defaultVisible: false },
+    { key: 'q2Allocation', label: 'Q2 (₹)', type: 'currency', aggregatable: true, defaultVisible: false },
+    { key: 'q3Allocation', label: 'Q3 (₹)', type: 'currency', aggregatable: true, defaultVisible: false },
+    { key: 'q4Allocation', label: 'Q4 (₹)', type: 'currency', aggregatable: true, defaultVisible: false },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
+    { key: 'status', label: 'Status', type: 'text', defaultVisible: true },
+    { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+  ],
+  financeExpenses: [
+    { key: 'voucherNo', label: 'Voucher No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'expenseDate', label: 'Expense Date', type: 'date', defaultVisible: true },
+    { key: 'financialYear', label: 'Financial Year', type: 'text', defaultVisible: true },
+    { key: 'budgetHead', label: 'Budget Head', type: 'text', defaultVisible: true },
+    { key: 'subHead', label: 'Sub-Head', type: 'text', defaultVisible: true },
+    { key: 'activityTheme', label: 'Activity Theme', type: 'text', defaultVisible: false },
+    { key: 'vendorPayeeName', label: 'Payee / Vendor', type: 'text', defaultVisible: true },
+    { key: 'payeeType', label: 'Payee Type', type: 'text', defaultVisible: true },
+    { key: 'payeeUniqueId', label: 'Payee Unique ID', type: 'sensitive_id', defaultVisible: false },
+    { key: 'paymentMode', label: 'Payment Mode', type: 'text', defaultVisible: true },
+    { key: 'referenceNo', label: 'Reference / UTR No', type: 'sensitive_id', defaultVisible: false },
+    { key: 'billInvoiceNo', label: 'Bill / Invoice No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'grossAmount', label: 'Gross Amount (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'tdsDeduction', label: 'TDS Deduction (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'netAmount', label: 'Net Amount (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
+    { key: 'approvalStatus', label: 'Approval Status', type: 'text', defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: false },
+  ],
+  financeBeneficiaryAccounts: [
+    { key: 'beneficiaryUniqueId', label: 'Beneficiary Unique ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'beneficiaryName', label: 'Beneficiary Name', type: 'text', defaultVisible: true },
+    { key: 'fatherHusbandName', label: 'Father / Husband Name', type: 'text', defaultVisible: true },
+    { key: 'aadhaarNo', label: 'Aadhaar No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'mobileNo', label: 'Mobile No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'panNumber', label: 'PAN Number', type: 'sensitive_id', defaultVisible: true },
+    { key: 'panVerificationStatus', label: 'PAN Verification', type: 'text', defaultVisible: true },
+    { key: 'bankName', label: 'Bank Name', type: 'text', defaultVisible: true },
+    { key: 'branchName', label: 'Branch Name', type: 'text', defaultVisible: false },
+    { key: 'accountNumber', label: 'Bank Account No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'ifscCode', label: 'IFSC Code', type: 'sensitive_id', defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: false },
+  ],
+  financeVendorAccounts: [
+    { key: 'uniqueId', label: 'Vendor Code', type: 'sensitive_id', defaultVisible: true },
+    { key: 'legalName', label: 'Legal Name', type: 'text', defaultVisible: true },
+    { key: 'tradeName', label: 'Trade Name', type: 'text', defaultVisible: true },
+    { key: 'vendorType', label: 'Vendor Type', type: 'text', defaultVisible: true },
+    { key: 'constitutionType', label: 'Constitution', type: 'text', defaultVisible: false },
+    { key: 'contactPersonName', label: 'Contact Person', type: 'text', defaultVisible: true },
+    { key: 'mobileNo', label: 'Mobile No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'alternateMobileNo', label: 'Alt. Mobile No', type: 'sensitive_id', defaultVisible: false },
+    { key: 'emailId', label: 'Email', type: 'text', defaultVisible: false },
+    { key: 'vendorState', label: 'State', type: 'text', defaultVisible: false },
+    { key: 'vendorDistrict', label: 'District', type: 'text', defaultVisible: false },
+    { key: 'city', label: 'City', type: 'text', defaultVisible: false },
+    { key: 'pinCode', label: 'PIN Code', type: 'sensitive_id', defaultVisible: true },
+    { key: 'panNumber', label: 'PAN Number', type: 'sensitive_id', defaultVisible: true },
+    { key: 'gstRegistrationStatus', label: 'GST Status', type: 'text', defaultVisible: true },
+    { key: 'gstinUin', label: 'GSTIN / UIN', type: 'sensitive_id', defaultVisible: true },
+    { key: 'aadhaarNo', label: 'Aadhaar No', type: 'sensitive_id', defaultVisible: false },
+    { key: 'msmeUdyamNo', label: 'MSME / Udyam No', type: 'sensitive_id', defaultVisible: false },
+    { key: 'tdsApplicable', label: 'TDS Applicable', type: 'text', defaultVisible: false },
+    { key: 'bankName', label: 'Bank Name', type: 'text', defaultVisible: true },
+    { key: 'accountNumber', label: 'Account No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'ifscCode', label: 'IFSC Code', type: 'sensitive_id', defaultVisible: true },
+    { key: 'status', label: 'Status', type: 'text', defaultVisible: true },
+    { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+  ],
+  inventoryGodowns: [
+    { key: 'code', label: 'Godown Code', type: 'sensitive_id', defaultVisible: true },
+    { key: 'name', label: 'Godown / Store Name', type: 'text', defaultVisible: true },
+    { key: 'godownType', label: 'Store Type', type: 'text', defaultVisible: true },
+    { key: 'storeInchargeName', label: 'Store In-charge', type: 'text', defaultVisible: true },
+    { key: 'storeInchargePhone', label: 'In-charge Phone', type: 'sensitive_id', defaultVisible: true },
+    { key: 'status', label: 'Status', type: 'text', defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: true },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: false },
+  ],
+  inventoryItems: [
+    { key: 'itemCode', label: 'Item Code', type: 'sensitive_id', defaultVisible: true },
+    { key: 'itemName', label: 'Item / Asset Name', type: 'text', defaultVisible: true },
+    { key: 'itemCategory', label: 'Item Category', type: 'text', defaultVisible: true },
+    { key: 'unit', label: 'Unit', type: 'text', defaultVisible: true },
+    { key: 'assetTagSerialNo', label: 'Asset Tag / Serial No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'purchaseValue', label: 'Purchase Value (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'purchaseDate', label: 'Purchase Date', type: 'date', defaultVisible: true },
+    { key: 'assetCondition', label: 'Condition', type: 'text', defaultVisible: true },
+    { key: 'assignedCustodian', label: 'Assigned Custodian', type: 'text', defaultVisible: true },
+    { key: 'currentGodownName', label: 'Current Godown / Location', type: 'text', defaultVisible: true },
+    { key: 'currentProjectName', label: 'Current Project', type: 'text', defaultVisible: true },
+    { key: 'status', label: 'Status', type: 'text', defaultVisible: true },
+  ],
+  inventoryStockEntries: [
+    { key: 'entryDate', label: 'Entry Date', type: 'date', defaultVisible: true },
+    { key: 'entryType', label: 'Entry Type', type: 'text', defaultVisible: true },
+    { key: 'voucherInvoiceNo', label: 'Voucher / Invoice No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'godownName', label: 'Godown / Store', type: 'text', defaultVisible: true },
+    { key: 'itemName', label: 'Item / Asset', type: 'text', defaultVisible: true },
+    { key: 'itemCategory', label: 'Category', type: 'text', defaultVisible: true },
+    { key: 'unit', label: 'Unit', type: 'text', defaultVisible: true },
+    { key: 'quantity', label: 'Quantity', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'unitRate', label: 'Unit Rate (₹)', type: 'currency', defaultVisible: true },
+    { key: 'totalValue', label: 'Total Value (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'vendorName', label: 'Vendor', type: 'text', defaultVisible: true },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+  ],
+  inventoryTransfers: [
+    { key: 'transferDate', label: 'Transfer Date', type: 'date', defaultVisible: true },
+    { key: 'challanRefNo', label: 'Challan / Ref No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'transferType', label: 'Transfer Type', type: 'text', defaultVisible: true },
+    { key: 'fromProjectName', label: 'From Project', type: 'text', defaultVisible: true },
+    { key: 'fromGodownName', label: 'From Godown', type: 'text', defaultVisible: true },
+    { key: 'toProjectName', label: 'To Project', type: 'text', defaultVisible: true },
+    { key: 'toGodownName', label: 'To Godown', type: 'text', defaultVisible: true },
+    { key: 'itemName', label: 'Item / Asset', type: 'text', defaultVisible: true },
+    { key: 'assetTagSerialNo', label: 'Asset Tag', type: 'sensitive_id', defaultVisible: true },
+    { key: 'quantity', label: 'Quantity', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'unit', label: 'Unit', type: 'text', defaultVisible: true },
+    { key: 'newCustodian', label: 'New Custodian', type: 'text', defaultVisible: true },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
+  ],
+  inventoryAllocations: [
+    { key: 'handoverDate', label: 'Handover Date', type: 'date', defaultVisible: true },
+    { key: 'allocationRefNo', label: 'Allocation Ref No', type: 'sensitive_id', defaultVisible: true },
+    { key: 'godownName', label: 'Source Godown', type: 'text', defaultVisible: true },
+    { key: 'itemName', label: 'Item / Asset', type: 'text', defaultVisible: true },
+    { key: 'quantity', label: 'Quantity', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'unit', label: 'Unit', type: 'text', defaultVisible: true },
+    { key: 'recipientType', label: 'Recipient Type', type: 'text', defaultVisible: true },
+    { key: 'recipientName', label: 'Recipient / Beneficiary', type: 'text', defaultVisible: true },
+    { key: 'beneficiaryUniqueId', label: 'Beneficiary Unique ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+  ],
+};
+
 function inferColumnType(key: string): ExplorerColumnDef['type'] {
-  if (SENSITIVE_ID_KEYS.has(key)) return 'sensitive_id';
-  if (/(amount|cost|profit|funding|deduction|contribution|budget)/i.test(key)) return 'currency';
-  if (/(ha|area|count|participants|rainfall|level|yield|value|earthwork|plants|q1|q2|q3|q4)/i.test(key)) {
+  if (
+    SENSITIVE_ID_KEYS.has(key) ||
+    /(pincode|pin_code|samagra|aadhaar|mobile|accountno|accountnumber|ifsc|gstin|pan_?number|khasra|voucher|receipt|unique_?id|stationid|villagecode)/i.test(
+      key
+    )
+  ) {
+    return 'sensitive_id';
+  }
+  if (/(amount|cost|profit|funding|deduction|contribution|budget|sellvalue)/i.test(key)) {
+    return 'currency';
+  }
+  if (/(ha|area|count|participants|rainfall|level|yield|value|earthwork|plants|q1|q2|q3|q4|production)/i.test(key)) {
     return 'number';
   }
   if (/(date|createdAt|deadline)/i.test(key)) return 'date';
@@ -1423,6 +1954,14 @@ function humanizeFieldKey(key: string): string {
 
 function normalizeRowForExplorer(meta: ModuleMeta, raw: Record<string, any>): Record<string, unknown> {
   const dateStr = extractRecordDate(raw);
+  const fd = raw.formData && typeof raw.formData === 'object' ? raw.formData : {};
+  const participantCount =
+    meta.key === 'trainings'
+      ? Array.isArray(raw.participants) && raw.participants.length > 0
+        ? raw.participants.length
+        : asNum(raw.participantCount, 1)
+      : undefined;
+
   const base: Record<string, unknown> = {
     id: String(raw.id || ''),
     moduleKey: meta.key,
@@ -1430,18 +1969,35 @@ function normalizeRowForExplorer(meta: ModuleMeta, raw: Record<string, any>): Re
     tabId: meta.tabId,
     entityName: extractEntityName(meta, raw),
     uniqueId: cleanStr(
-      raw.uniqueId || raw.beneficiaryUniqueId || raw.voucherNo || raw.grantCode || raw.budgetCode || raw.meetingId,
+      raw.uniqueId ||
+        raw.beneficiaryUniqueId ||
+        raw.farmerIdSamagra ||
+        raw.voucherNo ||
+        raw.grantCode ||
+        raw.budgetCode ||
+        raw.meetingId,
       100
     ),
     organizationName: cleanStr(raw.organizationName, 160),
-    projectName: cleanStr(raw.projectName, 160),
-    districtName: cleanStr(raw.districtName, 120),
-    blockName: cleanStr(raw.blockName, 120),
+    projectName: cleanStr(raw.projectName || raw.nameOfProject, 160),
+    stateName: cleanStr(raw.stateName, 120),
+    districtName: cleanStr(raw.districtName || raw.dist, 120),
+    tehsilName: cleanStr(raw.tehsilName || raw.tehsil, 120),
+    blockName: cleanStr(raw.blockName || raw.block, 120),
+    cluster: cleanStr(raw.cluster || raw.clusterName, 120),
+    gramPanchayat: cleanStr(raw.gramPanchayat, 120),
     village: cleanStr(raw.village || raw.villageName, 120),
+    samagraId: cleanStr(raw.samagraId || raw.samagraIdNo || raw.farmerIdSamagra, 64),
+    aadhaarNo: cleanStr(raw.aadhaarNo || fd.aadhaarNo, 64),
+    mobileNo: cleanStr(raw.mobileNo || raw.observerMobile || fd.mobileNo, 64),
+    pinCode: cleanStr(raw.pinCode, 32),
+    socialCategory: cleanStr(raw.category, 100),
     category: extractCategory(meta, raw),
     costCategoryName: cleanStr(raw.costCategoryName, 240),
     costCentreName: cleanStr(raw.costCentreName, 240),
     status: extractStatus(meta.key, raw),
+    khasraNumber: cleanStr(raw.khasraNumber || raw.khasraNo || fd.khasraNumber, 100),
+    khasraNo: cleanStr(raw.khasraNo || raw.khasraNumber || fd.khasraNumber, 100),
     areaHa: Math.round(extractAreaHa(meta.key, raw) * 100) / 100,
     amountRs: Math.round(extractAmountRs(meta.key, raw) * 100) / 100,
     recordDate: dateStr,
@@ -1449,7 +2005,11 @@ function normalizeRowForExplorer(meta: ModuleMeta, raw: Record<string, any>): Re
     createdByEmail: cleanStr(raw.createdByEmail, 160),
   };
 
-  // Merge scalar dataset-specific fields for single-dataset mode
+  if (participantCount !== undefined) {
+    base.participantCount = participantCount;
+  }
+
+  // Merge scalar dataset-specific fields cleanly without overwriting explicit base fields
   const skip = new Set([
     'ownerUid',
     'ownerAdminUid',
@@ -1461,9 +2021,15 @@ function normalizeRowForExplorer(meta: ModuleMeta, raw: Record<string, any>): Re
     'formData',
     'participants',
     'payeeDetails',
+    'budgetData',
+    'netPlanData',
+    'rainfallData',
+    'dugwellData',
+    'cropCuttingData',
     'soilTypes',
     'irrigationSources',
     'panVerificationStatus',
+    'category',
   ]);
   for (const [k, v] of Object.entries(raw)) {
     if (skip.has(k) || k in base) continue;
@@ -1477,14 +2043,48 @@ function normalizeRowForExplorer(meta: ModuleMeta, raw: Record<string, any>): Re
   }
   if (Array.isArray(raw.soilTypes)) base.soilTypes = raw.soilTypes.join(', ');
   if (Array.isArray(raw.irrigationSources)) base.irrigationSources = raw.irrigationSources.join(', ');
-  if (raw.formData && typeof raw.formData === 'object') {
-    for (const [fk, fv] of Object.entries(raw.formData)) {
-      if (!(fk in base)) {
+  if (Array.isArray(raw.panVerificationStatus)) {
+    base.panVerificationStatus = raw.panVerificationStatus.join(', ');
+  }
+  if (fd && typeof fd === 'object') {
+    for (const [fk, fv] of Object.entries(fd)) {
+      if (fv && typeof fv === 'object' && !Array.isArray(fv)) continue;
+      if (!(fk in base) || isBlank(base[fk])) {
         base[fk] = Array.isArray(fv) ? fv.join(', ') : fv;
       }
     }
   }
   return base;
+}
+
+function formatCustomFieldExplorerValue(rawVal: unknown): unknown {
+  if (rawVal === undefined || rawVal === null || rawVal === '') return '';
+  if (typeof rawVal === 'boolean') return rawVal ? 'Yes' : 'No';
+  if (typeof rawVal === 'string') {
+    const trimmed = rawVal.trim();
+    if (trimmed.startsWith('{') && trimmed.includes('"name"')) {
+      try {
+        const parsed = JSON.parse(trimmed) as { name?: string };
+        if (parsed && typeof parsed.name === 'string' && parsed.name.trim()) {
+          return parsed.name.trim();
+        }
+      } catch {
+        // fall through to raw string
+      }
+    }
+    return trimmed;
+  }
+  return rawVal;
+}
+
+function mapCustomFieldTypeToExplorerType(fieldType: string): ExplorerColumnDef['type'] {
+  if (fieldType === 'mobile' || fieldType === 'unique_id') return 'sensitive_id';
+  if (fieldType === 'amount') return 'currency';
+  if (fieldType === 'number' || fieldType === 'area_hectare' || fieldType === 'area_acre') {
+    return 'number';
+  }
+  if (fieldType === 'date' || fieldType === 'datetime') return 'date';
+  return 'text';
 }
 
 function computeAggregationValue(
@@ -1562,10 +2162,30 @@ export async function runMyDashboardExplorerSql(
   if (requestedDataset === 'custom_submissions') {
     datasetLabel = 'Create Own Forms (Submissions)';
     const customForms = await listCustomFormsWithCountsSql(actor, { includeInactive: false });
+    const scopedForms = customForms.filter((cf) => {
+      if (filters.organizationId !== 'ALL' && cf.organizationId !== filters.organizationId) return false;
+      if (filters.projectId !== 'ALL' && cf.projectId !== filters.projectId) return false;
+      return true;
+    });
+    const customFieldCols: ExplorerColumnDef[] = [];
+    const seenFieldKeys = new Set<string>();
+    const multipleForms = scopedForms.length > 1;
     const allSubs: Array<Record<string, unknown>> = [];
-    for (const cf of customForms) {
-      if (filters.organizationId !== 'ALL' && cf.organizationId !== filters.organizationId) continue;
-      if (filters.projectId !== 'ALL' && cf.projectId !== filters.projectId) continue;
+    for (const cf of scopedForms) {
+      for (const field of cf.fields || []) {
+        const colKey = `field_${field.id}`;
+        if (!seenFieldKeys.has(colKey)) {
+          seenFieldKeys.add(colKey);
+          const fType = mapCustomFieldTypeToExplorerType(field.type);
+          customFieldCols.push({
+            key: colKey,
+            label: multipleForms ? `${cf.title}: ${field.label}` : field.label,
+            type: fType,
+            aggregatable: fType === 'number' || fType === 'currency',
+            defaultVisible: customFieldCols.length < 10,
+          });
+        }
+      }
       const subs = await listCustomFormSubmissionsSql(actor, cf.id);
       for (const s of subs) {
         if (filters.costCategory !== 'ALL' || filters.costCentre !== 'ALL') continue;
@@ -1573,6 +2193,8 @@ export async function runMyDashboardExplorerSql(
         const d = parseDateIso(s.createdAt);
         if (filters.dateFrom && (!d || d < filters.dateFrom)) continue;
         if (filters.dateTo && (!d || d > filters.dateTo)) continue;
+        const subMeta = s as unknown as Record<string, unknown>;
+        const cfMeta = cf as unknown as Record<string, unknown>;
         const rowObj: Record<string, unknown> = {
           id: s.id,
           moduleKey: 'tempForms',
@@ -1582,8 +2204,12 @@ export async function runMyDashboardExplorerSql(
           uniqueId: s.id.slice(0, 8),
           organizationName: s.organizationName || cf.organizationName || '',
           projectName: cf.projectName || '',
-          districtName: '',
-          blockName: '',
+          stateName: String(subMeta.stateName || cfMeta.stateName || ''),
+          districtName: String(subMeta.districtName || cfMeta.districtName || ''),
+          tehsilName: String(subMeta.tehsilName || cfMeta.tehsilName || ''),
+          blockName: String(subMeta.blockName || cfMeta.blockName || ''),
+          cluster: String(subMeta.clusterName || cfMeta.clusterName || ''),
+          gramPanchayat: String(subMeta.gramPanchayat || cfMeta.gramPanchayat || ''),
           village: s.village || '',
           category: 'Temporary Form',
           costCategoryName: '',
@@ -1597,13 +2223,23 @@ export async function runMyDashboardExplorerSql(
         };
         if (s.responses && typeof s.responses === 'object') {
           for (const field of cf.fields || []) {
-            rowObj[`field_${field.id}`] = s.responses[field.id] ?? '';
+            rowObj[`field_${field.id}`] = formatCustomFieldExplorerValue(s.responses[field.id]);
           }
         }
         allSubs.push(rowObj);
       }
     }
     normalizedRows = allSubs;
+    columns = [
+      { key: 'moduleLabel', label: 'Custom Form', type: 'text', defaultVisible: true },
+      { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+      { key: 'blockName', label: 'Block', type: 'text', defaultVisible: false },
+      { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+      { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: false },
+      ...customFieldCols,
+      { key: 'recordDate', label: 'Submitted Date', type: 'date', defaultVisible: true },
+      { key: 'createdByEmail', label: 'Submitted By', type: 'text', defaultVisible: true },
+    ];
   } else {
     const targetModules =
       requestedDataset === 'all_forms'
@@ -1611,6 +2247,10 @@ export async function runMyDashboardExplorerSql(
         : permittedModules.filter((m) => m.key === requestedDataset);
     if (requestedDataset !== 'all_forms' && targetModules[0]) {
       datasetLabel = targetModules[0].label;
+      const explicitCols = MODULE_EXPLORER_COLUMNS[targetModules[0].key];
+      if (explicitCols && explicitCols.length > 0) {
+        columns = explicitCols;
+      }
     }
 
     const bundle = await loadPermittedDataBundle(actor, targetModules);
@@ -1621,11 +2261,16 @@ export async function runMyDashboardExplorerSql(
       }
     }
 
-    // For single dataset, expose extra dataset-specific columns discovered on rows
-    if (requestedDataset !== 'all_forms' && normalizedRows.length > 0) {
+    // Fallback only if a module has no explicit schema entry (never truncate or mutate explicit schemas)
+    if (
+      requestedDataset !== 'all_forms' &&
+      targetModules[0] &&
+      !MODULE_EXPLORER_COLUMNS[targetModules[0].key] &&
+      normalizedRows.length > 0
+    ) {
       const baseKeys = new Set(COMMON_EXPLORER_COLUMNS.map((c) => c.key));
       const extraKeys = new Set<string>();
-      for (const r of normalizedRows.slice(0, 40)) {
+      for (const r of normalizedRows) {
         for (const k of Object.keys(r)) {
           if (!baseKeys.has(k) && k !== 'id' && k !== 'moduleKey' && k !== 'tabId') {
             extraKeys.add(k);
@@ -1633,7 +2278,7 @@ export async function runMyDashboardExplorerSql(
         }
       }
       const extras: ExplorerColumnDef[] = Array.from(extraKeys)
-        .slice(0, 28)
+        .sort()
         .map((k) => {
           const type = inferColumnType(k);
           return {

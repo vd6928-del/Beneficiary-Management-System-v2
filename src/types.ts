@@ -57,7 +57,12 @@ export type ModuleKey =
   | 'financeBeneficiaryAccounts'
   | 'financeVendorAccounts'
   | 'costCategories'
-  | 'costCentres';
+  | 'costCentres'
+  | 'inventoryGodowns'
+  | 'inventoryItems'
+  | 'inventoryStockEntries'
+  | 'inventoryTransfers'
+  | 'inventoryAllocations';
 
 export type AccountMode = 'own_admin' | 'assigned_role';
 
@@ -1406,3 +1411,148 @@ export interface CostCentreRecord extends RecordAuditGeoMetadata {
   status: CostAllocationStatus;
   remarks: string;
 }
+
+export type InventoryGodownType =
+  | 'Project Office Main Store'
+  | 'Block Store'
+  | 'Cluster Sub-Store'
+  | 'Village Storage Point';
+
+export type InventoryGodownStatus = 'Active' | 'Inactive';
+
+export interface InventoryGodownRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  code: string;
+  name: string;
+  godownType: InventoryGodownType;
+  locationAddress: string;
+  storeInchargeName: string;
+  storeInchargePhone: string;
+  capacityNote: string;
+  status: InventoryGodownStatus;
+  remarks: string;
+}
+
+export type InventoryItemCategory = 'Consumable Material' | 'Fixed Asset';
+
+export type InventoryUnit = 'Kg' | 'Litre' | 'Piece' | 'Packet' | 'Set' | 'Meter';
+
+export type AssetCondition = 'Working' | 'Under Repair' | 'Damaged';
+
+export interface InventoryItemRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  itemCode: string;
+  itemName: string;
+  itemCategory: InventoryItemCategory;
+  subCategory: string;
+  unit: InventoryUnit;
+  assetTagSerialNo: string;
+  purchaseValue: number;
+  purchaseDate: string;
+  assetCondition: AssetCondition;
+  assignedCustodian: string;
+  currentProjectId: string;
+  currentProjectName: string;
+  currentGodownId: string;
+  currentGodownName: string;
+  reorderLevel: number;
+  status: 'Active' | 'Inactive';
+  description: string;
+  remarks: string;
+}
+
+export type InventoryStockEntryType = 'Opening Stock' | 'Purchase / Inward';
+
+export interface InventoryStockEntryRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  entryType: InventoryStockEntryType;
+  entryDate: string;
+  voucherInvoiceNo: string;
+  godownId: string;
+  godownName: string;
+  itemId: string;
+  itemCode: string;
+  itemName: string;
+  itemCategory: InventoryItemCategory;
+  unit: InventoryUnit;
+  assetTagSerialNo: string;
+  quantity: number;
+  unitRate: number;
+  totalValue: number;
+  vendorId: string;
+  vendorName: string;
+  remarks: string;
+  costCategoryId?: string;
+  costCategoryName?: string;
+  costCentreId?: string;
+  costCentreName?: string;
+}
+
+export type InventoryTransferType =
+  | 'Office to Village / Store'
+  | 'Project to Project'
+  | 'Store to Store';
+
+export interface InventoryTransferRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  transferDate: string;
+  challanRefNo: string;
+  transferType: InventoryTransferType;
+  fromProjectId: string;
+  fromProjectName: string;
+  fromGodownId: string;
+  fromGodownName: string;
+  toProjectId: string;
+  toProjectName: string;
+  toGodownId: string;
+  toGodownName: string;
+  toVillage?: string;
+  itemId: string;
+  itemCode: string;
+  itemName: string;
+  itemCategory: InventoryItemCategory;
+  unit: InventoryUnit;
+  assetTagSerialNo: string;
+  quantity: number;
+  newCustodian: string;
+  assetCondition: AssetCondition;
+  remarks: string;
+  costCategoryId?: string;
+  costCategoryName?: string;
+  costCentreId?: string;
+  costCentreName?: string;
+}
+
+export type InventoryAllocationTargetType = 'Village' | 'VDC / SHG' | 'Beneficiary';
+
+export interface InventoryAllocationRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  handoverDate: string;
+  allocationRefNo: string;
+  godownId: string;
+  godownName: string;
+  itemId: string;
+  itemCode: string;
+  itemName: string;
+  itemCategory: InventoryItemCategory;
+  unit: InventoryUnit;
+  assetTagSerialNo: string;
+  quantity: number;
+  recipientType: InventoryAllocationTargetType;
+  beneficiaryId: string;
+  beneficiaryUniqueId: string;
+  recipientName: string;
+  vdcShgName: string;
+  handoverBy: string;
+  remarks: string;
+  costCategoryId?: string;
+  costCategoryName?: string;
+  costCentreId?: string;
+  costCentreName?: string;
+}
+

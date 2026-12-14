@@ -1266,6 +1266,171 @@ export const costCentres = pgTable(
   ]
 );
 
+// Inventory & Assets: 1. Godown & Store Master
+export const inventoryGodowns = pgTable(
+  'inventory_godowns',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    code: text('code').notNull().default(''),
+    name: text('name').notNull().default(''),
+    godownType: text('godown_type').notNull().default('Project Office Main Store'),
+    locationAddress: text('location_address').notNull().default(''),
+    storeInchargeName: text('store_incharge_name').notNull().default(''),
+    storeInchargePhone: text('store_incharge_phone').notNull().default(''),
+    capacityNote: text('capacity_note').notNull().default(''),
+    status: text('status').notNull().default('Active'),
+    remarks: text('remarks').notNull().default(''),
+  },
+  (table) => [
+    index('idx_inv_godowns_owner_uid').on(table.ownerUid),
+    index('idx_inv_godowns_org_id').on(table.organizationId),
+    index('idx_inv_godowns_project_id').on(table.projectId),
+  ]
+);
+
+// Inventory & Assets: 2A. Item & Fixed Asset Catalog Master
+export const inventoryItems = pgTable(
+  'inventory_items',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    itemCode: text('item_code').notNull().default(''),
+    itemName: text('item_name').notNull().default(''),
+    itemCategory: text('item_category').notNull().default('Consumable Material'),
+    subCategory: text('sub_category').notNull().default(''),
+    unit: text('unit').notNull().default('Piece'),
+    assetTagSerialNo: text('asset_tag_serial_no').notNull().default(''),
+    purchaseValue: doublePrecision('purchase_value').notNull().default(0),
+    purchaseDate: text('purchase_date').notNull().default(''),
+    assetCondition: text('asset_condition').notNull().default('Working'),
+    assignedCustodian: text('assigned_custodian').notNull().default(''),
+    currentProjectId: text('current_project_id').notNull().default(''),
+    currentProjectName: text('current_project_name').notNull().default(''),
+    currentGodownId: text('current_godown_id').notNull().default(''),
+    currentGodownName: text('current_godown_name').notNull().default(''),
+    reorderLevel: doublePrecision('reorder_level').notNull().default(0),
+    status: text('status').notNull().default('Active'),
+    description: text('description').notNull().default(''),
+    remarks: text('remarks').notNull().default(''),
+  },
+  (table) => [
+    index('idx_inv_items_owner_uid').on(table.ownerUid),
+    index('idx_inv_items_org_id').on(table.organizationId),
+    index('idx_inv_items_project_id').on(table.projectId),
+    index('idx_inv_items_asset_tag').on(table.assetTagSerialNo),
+  ]
+);
+
+// Inventory & Assets: 2B. Opening Stock & Purchase Inward Entries
+export const inventoryStockEntries = pgTable(
+  'inventory_stock_entries',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    entryType: text('entry_type').notNull().default('Purchase / Inward'),
+    entryDate: text('entry_date').notNull().default(''),
+    voucherInvoiceNo: text('voucher_invoice_no').notNull().default(''),
+    godownId: text('godown_id').notNull().default(''),
+    godownName: text('godown_name').notNull().default(''),
+    itemId: text('item_id').notNull().default(''),
+    itemCode: text('item_code').notNull().default(''),
+    itemName: text('item_name').notNull().default(''),
+    itemCategory: text('item_category').notNull().default('Consumable Material'),
+    unit: text('unit').notNull().default('Piece'),
+    assetTagSerialNo: text('asset_tag_serial_no').notNull().default(''),
+    quantity: doublePrecision('quantity').notNull().default(0),
+    unitRate: doublePrecision('unit_rate').notNull().default(0),
+    totalValue: doublePrecision('total_value').notNull().default(0),
+    vendorId: text('vendor_id').notNull().default(''),
+    vendorName: text('vendor_name').notNull().default(''),
+    remarks: text('remarks').notNull().default(''),
+    ...costAllocationColumns(),
+  },
+  (table) => [
+    index('idx_inv_stock_owner_uid').on(table.ownerUid),
+    index('idx_inv_stock_godown_item').on(table.godownId, table.itemId),
+    index('idx_inv_stock_project_id').on(table.projectId),
+  ]
+);
+
+// Inventory & Assets: 3. Stock & Asset Transfers / Shifting
+export const inventoryTransfers = pgTable(
+  'inventory_transfers',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    transferDate: text('transfer_date').notNull().default(''),
+    challanRefNo: text('challan_ref_no').notNull().default(''),
+    transferType: text('transfer_type').notNull().default('Office to Village / Store'),
+    fromProjectId: text('from_project_id').notNull().default(''),
+    fromProjectName: text('from_project_name').notNull().default(''),
+    fromGodownId: text('from_godown_id').notNull().default(''),
+    fromGodownName: text('from_godown_name').notNull().default(''),
+    toProjectId: text('to_project_id').notNull().default(''),
+    toProjectName: text('to_project_name').notNull().default(''),
+    toGodownId: text('to_godown_id').notNull().default(''),
+    toGodownName: text('to_godown_name').notNull().default(''),
+    toVillage: text('to_village').notNull().default(''),
+    itemId: text('item_id').notNull().default(''),
+    itemCode: text('item_code').notNull().default(''),
+    itemName: text('item_name').notNull().default(''),
+    itemCategory: text('item_category').notNull().default('Consumable Material'),
+    unit: text('unit').notNull().default('Piece'),
+    assetTagSerialNo: text('asset_tag_serial_no').notNull().default(''),
+    quantity: doublePrecision('quantity').notNull().default(0),
+    newCustodian: text('new_custodian').notNull().default(''),
+    assetCondition: text('asset_condition').notNull().default('Working'),
+    remarks: text('remarks').notNull().default(''),
+    ...costAllocationColumns(),
+  },
+  (table) => [
+    index('idx_inv_transfers_owner_uid').on(table.ownerUid),
+    index('idx_inv_transfers_from_godown').on(table.fromGodownId, table.itemId),
+    index('idx_inv_transfers_to_godown').on(table.toGodownId, table.itemId),
+    index('idx_inv_transfers_project_id').on(table.projectId),
+  ]
+);
+
+// Inventory & Assets: 4. Village, VDC/SHG & Beneficiary Allocations
+export const inventoryAllocations = pgTable(
+  'inventory_allocations',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    handoverDate: text('handover_date').notNull().default(''),
+    allocationRefNo: text('allocation_ref_no').notNull().default(''),
+    godownId: text('godown_id').notNull().default(''),
+    godownName: text('godown_name').notNull().default(''),
+    itemId: text('item_id').notNull().default(''),
+    itemCode: text('item_code').notNull().default(''),
+    itemName: text('item_name').notNull().default(''),
+    itemCategory: text('item_category').notNull().default('Consumable Material'),
+    unit: text('unit').notNull().default('Piece'),
+    assetTagSerialNo: text('asset_tag_serial_no').notNull().default(''),
+    quantity: doublePrecision('quantity').notNull().default(0),
+    recipientType: text('recipient_type').notNull().default('Beneficiary'),
+    beneficiaryId: text('beneficiary_id').notNull().default(''),
+    beneficiaryUniqueId: text('beneficiary_unique_id').notNull().default(''),
+    recipientName: text('recipient_name').notNull().default(''),
+    vdcShgName: text('vdc_shg_name').notNull().default(''),
+    handoverBy: text('handover_by').notNull().default(''),
+    remarks: text('remarks').notNull().default(''),
+    ...costAllocationColumns(),
+  },
+  (table) => [
+    index('idx_inv_alloc_owner_uid').on(table.ownerUid),
+    index('idx_inv_alloc_godown_item').on(table.godownId, table.itemId),
+    index('idx_inv_alloc_project_id').on(table.projectId),
+    index('idx_inv_alloc_beneficiary_id').on(table.beneficiaryId),
+  ]
+);
+
 export type SqlUserRow = typeof users.$inferSelect;
 export type SqlRoleInvitationRow = typeof roleInvitations.$inferSelect;
 export type SqlOrganizationRow = typeof organizations.$inferSelect;

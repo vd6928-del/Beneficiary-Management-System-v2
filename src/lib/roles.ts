@@ -87,6 +87,11 @@ export const ASSIGNABLE_FORMS: readonly AssignableFormOption[] = [
   { key: 'financeBeneficiaryAccounts', label: 'Finance: Beneficiary Account', shortLabel: 'Beneficiary Account', categoryId: 'finance_grants_management' },
   { key: 'financeVendorAccounts', label: 'Finance: Vendor Accounts', shortLabel: 'Vendor Accounts', categoryId: 'finance_grants_management' },
   { key: 'financeCostCentres', label: 'Finance: Cost Categories & Centres', shortLabel: 'Cost Categories & Centres', categoryId: 'finance_grants_management' },
+  { key: 'inventoryGodowns', label: 'Inventory: Godown & Store Master', shortLabel: 'Godown & Store Master', categoryId: 'inventory_stock_management' },
+  { key: 'inventoryCatalog', label: 'Inventory: Item & Asset Catalog (Stock Inward)', shortLabel: 'Item & Stock Inward', categoryId: 'inventory_stock_management' },
+  { key: 'inventoryTransfers', label: 'Inventory: Stock & Asset Transfer (Shifting)', shortLabel: 'Stock & Asset Transfer', categoryId: 'inventory_stock_management' },
+  { key: 'inventoryAllocations', label: 'Inventory: Village & Beneficiary Allocation', shortLabel: 'Village & Beneficiary Allocation', categoryId: 'inventory_stock_management' },
+  { key: 'inventoryReports', label: 'Inventory: Stock & Asset Ledger Reports', shortLabel: 'Stock & Asset Reports', categoryId: 'inventory_stock_management' },
   { key: 'tempForms', label: 'Create Own Forms', shortLabel: 'Create Own Forms', categoryId: null },
 ] as const;
 
@@ -112,6 +117,11 @@ export const MODULE_TO_FORM_KEY: Record<string, string> = {
   financeVendorAccounts: 'financeVendorAccounts',
   costCategories: 'financeCostCentres',
   costCentres: 'financeCostCentres',
+  inventoryGodowns: 'inventoryGodowns',
+  inventoryItems: 'inventoryCatalog',
+  inventoryStockEntries: 'inventoryCatalog',
+  inventoryTransfers: 'inventoryTransfers',
+  inventoryAllocations: 'inventoryAllocations',
 };
 
 export interface TeamWorkAssignmentRow {

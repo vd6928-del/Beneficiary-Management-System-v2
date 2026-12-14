@@ -71,6 +71,12 @@ const toNum = (v: unknown): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
+const cleanText = (v: unknown): string => {
+  if (v === undefined || v === null) return '—';
+  const s = String(v).trim();
+  return s === '' ? '—' : s;
+};
+
 const formatDateShort = (val?: string | null): string => {
   if (!val) return '—';
   const d = new Date(val);
@@ -181,8 +187,9 @@ export default function AllFormsTableView({
             { key: 'village', label: 'Village' },
             { key: 'cluster', label: 'Cluster' },
             { key: 'gramPanchayat', label: 'Gram Panchayat' },
+            { key: 'samagraId', label: 'Samagra ID' },
             { key: 'aadhaarNo', label: 'Aadhaar Number' },
-            { key: 'mobileNo', label: 'Mobile' },
+            { key: 'mobileNo', label: 'Mobile No' },
             { key: 'headOfHH', label: 'Head of HH' },
             { key: 'districtName', label: 'District' },
             { key: 'stateName', label: 'State' },
@@ -191,20 +198,21 @@ export default function AllFormsTableView({
             _rawRecord: b,
             _tabId: 'directory',
             _title: `Beneficiary #${b.uniqueId} — ${b.name}`,
-            _subtitle: `${b.village} · ${b.cluster || ''}`,
-            uniqueId: b.uniqueId,
-            name: b.name,
-            fatherHusbandName: b.fatherHusbandName,
-            gender: b.gender,
-            category: b.category || '—',
-            village: b.village,
-            cluster: b.cluster,
-            gramPanchayat: b.gramPanchayat,
-            aadhaarNo: b.aadhaarNo || '—',
-            mobileNo: b.mobileNo || '—',
-            headOfHH: b.headOfHH || '—',
-            districtName: b.districtName || 'Mandla',
-            stateName: b.stateName || 'Madhya Pradesh',
+            _subtitle: `${cleanText(b.village)} · ${cleanText(b.cluster)}`,
+            uniqueId: cleanText(b.uniqueId),
+            name: cleanText(b.name),
+            fatherHusbandName: cleanText(b.fatherHusbandName),
+            gender: cleanText(b.gender),
+            category: cleanText(b.category),
+            village: cleanText(b.village),
+            cluster: cleanText(b.cluster || b.clusterName),
+            gramPanchayat: cleanText(b.gramPanchayat),
+            samagraId: cleanText(b.samagraId),
+            aadhaarNo: cleanText(b.aadhaarNo),
+            mobileNo: cleanText(b.mobileNo),
+            headOfHH: cleanText(b.headOfHH),
+            districtName: cleanText(b.districtName),
+            stateName: cleanText(b.stateName),
           })),
         };
 
@@ -887,37 +895,55 @@ export default function AllFormsTableView({
 
         // Combined "All Forms" Unified Table
         const unifiedRows: Record<string, any>[] = [
-          ...filtered.activities.map((a) => ({
-            _rawRecord: a,
-            _tabId: 'cra',
-            _title: `${a.activityName || 'Climate-Resilient Agriculture (CRA)'} — ${a.nameOfFarmer}`,
-            _subtitle: `${a.village} · ${a.activityName}`,
-            formName: a.activityName || 'Climate-Resilient Agriculture (CRA)',
-            village: a.village,
-            district: a.districtName || 'Mandla',
-            state: a.stateName || 'Madhya Pradesh',
-            entityName: a.nameOfFarmer,
-            detail: `${a.activityName} (${a.season})`,
-            keyMetric: `${toNum(a.unit1Value)} ${a.unit1Name || ''}`.trim(),
-            areaHa: 0,
-            amountRs: 0,
-            date: formatDateShort(a.createdAt),
-          })),
+          ...filtered.activities.map((a) => {
+            const fd = (a.formData || {}) as Record<string, unknown>;
+            const craAreaHa =
+              toNum(fd.areaUnderCropRotationHa) ||
+              toNum(fd.areaUnderMixedCroppingHa) ||
+              toNum(fd.areaUnderMixedIntercroppingHa) ||
+              toNum(fd.totalRakbaHa) ||
+              (/\bha\b|hectare/i.test(a.unit1Name || '') ? toNum(a.unit1Value) : 0);
+            return {
+              _rawRecord: a,
+              _tabId: 'cra',
+              _title: `${a.activityName || 'Climate-Resilient Agriculture (CRA)'} — ${cleanText(a.nameOfFarmer)}`,
+              _subtitle: `${cleanText(a.village)} · ${cleanText(a.activityName)}`,
+              formName: a.activityName || 'Climate-Resilient Agriculture (CRA)',
+              village: cleanText(a.village),
+              district: cleanText(a.districtName),
+              state: cleanText(a.stateName),
+              entityName: cleanText(a.nameOfFarmer),
+              detail: a.season ? `${cleanText(a.activityName)} (${a.season})` : cleanText(a.activityName),
+              keyMetric:
+                toNum(a.unit1Value) > 0
+                  ? `${toNum(a.unit1Value)} ${a.unit1Name || ''}`.trim()
+                  : craAreaHa > 0
+                    ? `${craAreaHa.toFixed(2)} Ha`
+                    : '—',
+              costCategoryName: cleanText(a.costCategoryName),
+              costCentreName: cleanText(a.costCentreName),
+              areaHa: craAreaHa,
+              amountRs: 0,
+              date: a.entryDate || formatDateShort(a.createdAt),
+            };
+          }),
           ...filtered.trainings.map((t) => {
             const mId = getDisplayMeetingId(t);
             const summary = getMeetingParticipantSummary(t);
             return {
               _rawRecord: t,
               _tabId: 'trainings',
-              _title: `Form 2: Meeting #${mId} — ${t.activityName}`,
-              _subtitle: `${t.village} · ${t.dateOfTrainingMeeting || ''}`,
+              _title: `Form 2: Meeting #${mId} — ${cleanText(t.activityName)}`,
+              _subtitle: `${cleanText(t.village)} · ${t.dateOfTrainingMeeting || ''}`,
               formName: 'Form 2: Trainings & Meetings',
-              village: t.village,
-              district: t.districtName || 'Mandla',
-              state: t.stateName || 'Madhya Pradesh',
+              village: cleanText(t.village),
+              district: cleanText(t.districtName),
+              state: cleanText(t.stateName),
               entityName: `Meeting #${mId} · ${summary.namesPreview}`,
-              detail: t.activityName || t.agenda,
-              keyMetric: `${summary.count} ${summary.count === 1 ? 'beneficiary' : 'beneficiaries'} · ${t.beneficiaryType}`,
+              detail: cleanText(t.activityName || t.agenda),
+              keyMetric: `${summary.count} ${summary.count === 1 ? 'beneficiary' : 'beneficiaries'} · ${cleanText(t.beneficiaryType)}`,
+              costCategoryName: cleanText(t.costCategoryName),
+              costCentreName: cleanText(t.costCentreName),
               areaHa: 0,
               amountRs: 0,
               date: t.dateOfTrainingMeeting || formatDateShort(t.createdAt),
@@ -926,31 +952,35 @@ export default function AllFormsTableView({
           ...filtered.nutritionLogs.map((n) => ({
             _rawRecord: n,
             _tabId: 'nutrition',
-            _title: `Form 3: Health & Nutrition — ${n.nameOfFarmer}`,
-            _subtitle: `${n.village} · ${n.activityName}`,
+            _title: `Form 3: Health & Nutrition — ${cleanText(n.nameOfFarmer)}`,
+            _subtitle: `${cleanText(n.village)} · ${cleanText(n.activityName)}`,
             formName: 'Form 3: Health & Nutrition',
-            village: n.village,
-            district: n.districtName || 'Mandla',
-            state: n.stateName || 'Madhya Pradesh',
-            entityName: n.nameOfFarmer,
-            detail: n.activityName,
+            village: cleanText(n.village),
+            district: cleanText(n.districtName),
+            state: cleanText(n.stateName),
+            entityName: cleanText(n.nameOfFarmer),
+            detail: cleanText(n.activityName),
             keyMetric: `${toNum(n.areaHa).toFixed(2)} Ha`,
+            costCategoryName: cleanText(n.costCategoryName),
+            costCentreName: cleanText(n.costCentreName),
             areaHa: toNum(n.areaHa),
             amountRs: 0,
-            date: formatDateShort(n.createdAt),
+            date: n.entryDate || formatDateShort(n.createdAt),
           })),
           ...filtered.convergences.map((c) => ({
             _rawRecord: c,
             _tabId: 'convergence',
-            _title: `Form 4: Convergence — ${c.nameOfBeneficiary}`,
-            _subtitle: `${c.village} · ${c.scheme}`,
+            _title: `Form 4: Convergence — ${cleanText(c.nameOfBeneficiary)}`,
+            _subtitle: `${cleanText(c.village)} · ${cleanText(c.scheme)}`,
             formName: 'Form 4: Convergence',
-            village: c.village,
-            district: c.districtName || 'Mandla',
-            state: c.stateName || 'Madhya Pradesh',
-            entityName: c.nameOfBeneficiary,
-            detail: `${c.activityName} (${c.workStatus})`,
+            village: cleanText(c.village),
+            district: cleanText(c.districtName),
+            state: cleanText(c.stateName),
+            entityName: cleanText(c.nameOfBeneficiary),
+            detail: c.workStatus ? `${cleanText(c.activityName)} (${c.workStatus})` : cleanText(c.activityName),
             keyMetric: `₹${Math.round(toNum(c.estimatedAmount)).toLocaleString('en-IN')}`,
+            costCategoryName: cleanText(c.costCategoryName),
+            costCentreName: cleanText(c.costCentreName),
             areaHa: toNum(c.areaCoveredHa) || toNum(c.areaPlannedHa),
             amountRs: toNum(c.estimatedAmount),
             date: c.sanctionDate || formatDateShort(c.createdAt),
@@ -958,33 +988,37 @@ export default function AllFormsTableView({
           ...filtered.sprinklers.map((s) => ({
             _rawRecord: s,
             _tabId: 'sprinkler',
-            _title: `Form 5: Sprinkler — ${s.nameOfFarmer}`,
-            _subtitle: `${s.village} · ${s.activity}`,
+            _title: `Form 5: Sprinkler — ${cleanText(s.nameOfFarmer)}`,
+            _subtitle: `${cleanText(s.village)} · ${cleanText(s.activity)}`,
             formName: 'Form 5: Sprinklers',
-            village: s.village,
-            district: s.districtName || 'Mandla',
-            state: s.stateName || 'Madhya Pradesh',
-            entityName: s.nameOfFarmer,
-            detail: `${s.activity} (Khasra ${s.khasraNo || '—'})`,
+            village: cleanText(s.village),
+            district: cleanText(s.districtName),
+            state: cleanText(s.stateName),
+            entityName: cleanText(s.nameOfFarmer),
+            detail: `${cleanText(s.activity)} (Khasra ${cleanText(s.khasraNo)})`,
             keyMetric: `${toNum(s.areaCoveredHac).toFixed(2)} Ha · ₹${Math.round(
               toNum(s.contributionAmount)
             ).toLocaleString('en-IN')}`,
+            costCategoryName: cleanText(s.costCategoryName),
+            costCentreName: cleanText(s.costCentreName),
             areaHa: toNum(s.areaCoveredHac),
             amountRs: toNum(s.contributionAmount),
-            date: formatDateShort(s.createdAt),
+            date: s.entryDate || formatDateShort(s.createdAt),
           })),
           ...filtered.cropDemoRecords.map((c) => ({
             _rawRecord: c,
             _tabId: 'cropDemo',
-            _title: `Form 8: Crop Demo — ${c.nameOfFarmer}`,
-            _subtitle: `${c.village} · ${c.nameOfProject || ''}`,
+            _title: `Form 8: Crop Demo — ${cleanText(c.nameOfFarmer)}`,
+            _subtitle: `${cleanText(c.village)} · ${cleanText(c.nameOfProject)}`,
             formName: 'Form 8: Crop Demo Sheet',
-            village: c.village,
-            district: c.dist || c.districtName || 'Mandla',
-            state: c.stateName || 'Madhya Pradesh',
-            entityName: c.nameOfFarmer,
-            detail: `${c.mainCrop} → ${c.demoCrop}`,
+            village: cleanText(c.village),
+            district: cleanText(c.dist || c.districtName),
+            state: cleanText(c.stateName),
+            entityName: cleanText(c.nameOfFarmer),
+            detail: `${cleanText(c.mainCrop)} → ${cleanText(c.demoCrop)}`,
             keyMetric: `Net Profit ₹${Math.round(toNum(c.netProfit)).toLocaleString('en-IN')}`,
+            costCategoryName: cleanText(c.costCategoryName),
+            costCentreName: cleanText(c.costCentreName),
             areaHa: toNum(c.totalAreaHa),
             amountRs: toNum(c.netProfit),
             date: c.sowingTransplantingDate || formatDateShort(c.createdAt),
@@ -994,15 +1028,17 @@ export default function AllFormsTableView({
             return {
               _rawRecord: w,
               _tabId: 'waterBudget',
-              _title: `Form 9: Water Budget — ${w.village}`,
-              _subtitle: `${formattedMonthYear} · ${w.status}`,
+              _title: `Form 9: Water Budget — ${cleanText(w.village)}`,
+              _subtitle: `${formattedMonthYear} · ${cleanText(w.status)}`,
               formName: 'Form 9: Water Budget',
-              village: w.village,
-              district: w.districtName || 'Mandla',
-              state: w.stateName || 'Madhya Pradesh',
-              entityName: `${w.village} (${formattedMonthYear})`,
-              detail: `Status: ${w.status} · Rain ${toNum(w.rainfallMm)} mm`,
+              village: cleanText(w.village),
+              district: cleanText(w.districtName),
+              state: cleanText(w.stateName),
+              entityName: `${cleanText(w.village)} (${formattedMonthYear})`,
+              detail: `Status: ${cleanText(w.status)} · Rain ${toNum(w.rainfallMm)} mm`,
               keyMetric: `Bal ${toNum(w.finalWaterBalance).toFixed(2)} Cr.L`,
+              costCategoryName: '—',
+              costCentreName: '—',
               areaHa: toNum(w.villageAreaHa),
               amountRs: 0,
               date: formatDateShort(w.createdAt),
@@ -1011,15 +1047,17 @@ export default function AllFormsTableView({
           ...filtered.netPlans.map((n) => ({
             _rawRecord: n,
             _tabId: 'netPlan',
-            _title: `Form 10: भूमि नियोजन पत्रिका — ${n.farmerName}`,
-            _subtitle: `${n.village} · Khasra ${n.khasraNo || '—'}`,
+            _title: `Form 10: भूमि नियोजन पत्रिका — ${cleanText(n.farmerName)}`,
+            _subtitle: `${cleanText(n.village)} · Khasra ${cleanText(n.khasraNo)}`,
             formName: 'Form 10: भूमि नियोजन पत्रिका',
-            village: n.village,
-            district: n.districtName || 'Mandla',
-            state: n.stateName || 'Madhya Pradesh',
-            entityName: n.farmerName,
-            detail: `Khasra ${n.khasraNo || '—'} · Irrig ${toNum(n.irrigatedLandHa)} Ha`,
+            village: cleanText(n.village),
+            district: cleanText(n.districtName),
+            state: cleanText(n.stateName),
+            entityName: cleanText(n.farmerName),
+            detail: `Khasra ${cleanText(n.khasraNo)} · Irrig ${toNum(n.irrigatedLandHa)} Ha`,
             keyMetric: `${toNum(n.totalAreaHa).toFixed(2)} Ha`,
+            costCategoryName: '—',
+            costCentreName: '—',
             areaHa: toNum(n.totalAreaHa),
             amountRs: 0,
             date: n.planDate || formatDateShort(n.createdAt),
@@ -1029,17 +1067,19 @@ export default function AllFormsTableView({
             return {
               _rawRecord: r,
               _tabId: 'rainfall',
-              _title: `Form 11: Daily Rainfall — ${r.village}`,
-              _subtitle: `${formattedMonthYear} · Station ${r.stationId || '—'}`,
+              _title: `Form 11: Daily Rainfall — ${cleanText(r.village)}`,
+              _subtitle: `${formattedMonthYear} · Station ${cleanText(r.stationId)}`,
               formName: 'Form 11: Daily Rainfall Log',
-              village: r.village,
-              district: r.districtName || 'Mandla',
-              state: r.stateName || 'Madhya Pradesh',
-              entityName: `${r.village} (${formattedMonthYear})`,
-              detail: `Station ${r.stationId || '—'} · ${r.gaugeType}`,
+              village: cleanText(r.village),
+              district: cleanText(r.districtName),
+              state: cleanText(r.stateName),
+              entityName: `${cleanText(r.village)} (${formattedMonthYear})`,
+              detail: `Station ${cleanText(r.stationId)} · ${cleanText(r.gaugeType)}`,
               keyMetric: `${toNum(r.totalMonthlyRainfallMm).toFixed(1)} mm (${toNum(
                 r.totalRainyDays
               )} rainy d)`,
+              costCategoryName: '—',
+              costCentreName: '—',
               areaHa: 0,
               amountRs: 0,
               date: r.entryDate || formatDateShort(r.createdAt),
@@ -1050,18 +1090,20 @@ export default function AllFormsTableView({
             return {
               _rawRecord: d,
               _tabId: 'dugwell',
-              _title: `Form 12: Dugwell Monitoring — ${d.village}`,
-              _subtitle: `${formattedHydroYear} · ${d.monitoringFrequency}`,
+              _title: `Form 12: Dugwell Monitoring — ${cleanText(d.village)}`,
+              _subtitle: `${formattedHydroYear} · ${cleanText(d.monitoringFrequency)}`,
               formName: 'Form 12: Dugwell Groundwater',
-              village: d.village,
-              district: d.districtName || 'Mandla',
-              state: d.stateName || 'Madhya Pradesh',
-              entityName: `${d.village} (${formattedHydroYear})`,
-              detail: `${d.totalObservationWells} wells · ${d.monitoringFrequency}${d.watershedName ? ` · ${d.watershedName}` : ''}`,
+              village: cleanText(d.village),
+              district: cleanText(d.districtName),
+              state: cleanText(d.stateName),
+              entityName: `${cleanText(d.village)} (${formattedHydroYear})`,
+              detail: `${d.totalObservationWells} wells · ${cleanText(d.monitoringFrequency)}${d.watershedName ? ` · ${d.watershedName}` : ''}`,
               keyMetric:
                 typeof d.netSeasonalRiseM === 'number'
                   ? `${d.netSeasonalRiseM >= 0 ? '+' : ''}${d.netSeasonalRiseM.toFixed(2)} m rise (${d.totalMeasurementsLogged} logs)`
                   : `${toNum(d.totalMeasurementsLogged)} readings`,
+              costCategoryName: '—',
+              costCentreName: '—',
               areaHa: 0,
               amountRs: 0,
               date: d.entryDate || formatDateShort(d.createdAt),
@@ -1072,13 +1114,13 @@ export default function AllFormsTableView({
             return {
               _rawRecord: c,
               _tabId: 'cropCutting',
-              _title: `Form 13: Crop Cutting Data — ${c.village}`,
+              _title: `Form 13: Crop Cutting Data — ${cleanText(c.village)}`,
               _subtitle: `${c.crop || 'Crop'} · ${c.season || ''} ${formattedYear}`.trim(),
               formName: 'Form 13: Crop Cutting Data',
-              village: c.village,
-              district: c.districtName || 'Mandla',
-              state: c.stateName || 'Madhya Pradesh',
-              entityName: `${c.village} (${c.crop || 'Sheet'})`,
+              village: cleanText(c.village),
+              district: cleanText(c.districtName),
+              state: cleanText(c.stateName),
+              entityName: `${cleanText(c.village)} (${c.crop || 'Sheet'})`,
               detail: `${c.totalFarmerRows} farmer plots · ${c.season || '—'} ${formattedYear}`.trim(),
               keyMetric:
                 typeof c.avgDemoProductivityKgHa === 'number'
@@ -1088,6 +1130,8 @@ export default function AllFormsTableView({
                         : ''
                     }`
                   : `${toNum(c.totalFarmerRows)} farmers`,
+              costCategoryName: '—',
+              costCentreName: '—',
               areaHa: 0,
               amountRs: 0,
               date: c.entryDate || formatDateShort(c.createdAt),
@@ -1096,15 +1140,17 @@ export default function AllFormsTableView({
           ...(filtered.landRecords || []).map((l) => ({
             _rawRecord: l,
             _tabId: 'landRecords',
-            _title: `Land Records Detail — Khasra ${l.khasraNumber || '—'}`,
-            _subtitle: `${l.village} · ${l.ownershipType}`,
+            _title: `Land Records Detail — Khasra ${cleanText(l.khasraNumber)}`,
+            _subtitle: `${cleanText(l.village)} · ${cleanText(l.ownershipType)}`,
             formName: 'Land Records Detail',
-            village: l.village,
-            district: l.districtName || '—',
-            state: l.stateName || '—',
-            entityName: l.farmerName || `Khasra ${l.khasraNumber || '—'}`,
-            detail: `${l.ownershipType} · ${l.landType} · ${l.irrigationStatus}`,
+            village: cleanText(l.village),
+            district: cleanText(l.districtName),
+            state: cleanText(l.stateName),
+            entityName: l.farmerName || `Khasra ${cleanText(l.khasraNumber)}`,
+            detail: `${cleanText(l.ownershipType)} · ${cleanText(l.landType)} · ${cleanText(l.irrigationStatus)}`,
             keyMetric: `Cultivable ${toNum(l.cultivableAreaHa).toFixed(2)} ha · Net Sown ${toNum(l.netSownAreaHa).toFixed(2)} ha`,
+            costCategoryName: '—',
+            costCentreName: '—',
             areaHa: toNum(l.cultivableAreaHa),
             amountRs: 0,
             date: l.entryDate || formatDateShort(l.createdAt),
@@ -1120,9 +1166,12 @@ export default function AllFormsTableView({
             { key: 'date', label: 'Date' },
             { key: 'village', label: 'Village' },
             { key: 'district', label: 'District' },
+            { key: 'state', label: 'State' },
             { key: 'entityName', label: 'Farmer / Participant / Village' },
             { key: 'detail', label: 'Activity / Plan Detail' },
             { key: 'keyMetric', label: 'Primary Metric' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
             { key: 'areaHa', label: 'Area (Ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
             { key: 'amountRs', label: 'Value / Fund', align: 'right', numeric: true, sumPrefix: '₹' },
           ],
@@ -1137,9 +1186,11 @@ export default function AllFormsTableView({
     const q = searchQuery.trim().toLowerCase();
     let list = q
       ? rows.filter((row) =>
-          Object.entries(row)
-            .filter(([k]) => !k.startsWith('_'))
-            .some(([, val]) => String(val ?? '').toLowerCase().includes(q))
+          columns.some((col) =>
+            String(row[col.key] ?? '')
+              .toLowerCase()
+              .includes(q)
+          )
         )
       : rows;
 
@@ -1212,9 +1263,17 @@ export default function AllFormsTableView({
             <button
               type="button"
               onClick={() => {
-                const exportableRows = visibleRows.map((row) =>
-                  Object.fromEntries(Object.entries(row).filter(([k]) => !k.startsWith('_')))
-                );
+                const exportableRows = visibleRows.map((row) => {
+                  const ordered: Record<string, any> = {};
+                  for (const col of columns) {
+                    const raw = row[col.key];
+                    ordered[col.label] =
+                      raw === undefined || raw === null || String(raw).trim() === '—'
+                        ? ''
+                        : raw;
+                  }
+                  return ordered;
+                });
                 onExportCSV(exportableRows, exportFileName);
               }}
               disabled={visibleRows.length === 0}
@@ -1448,11 +1507,18 @@ export default function AllFormsTableView({
                     </td>
                     {columns.map((col) => {
                       const rawVal = row[col.key];
+                      const isMissing =
+                        rawVal === undefined ||
+                        rawVal === null ||
+                        String(rawVal).trim() === '' ||
+                        String(rawVal).trim() === '—';
                       const displayVal = col.numeric
-                        ? `${col.sumPrefix || ''}${toNum(rawVal).toLocaleString('en-IN', {
-                            maximumFractionDigits: 2,
-                          })}`
-                        : String(rawVal ?? '—');
+                        ? isMissing
+                          ? '—'
+                          : `${col.sumPrefix || ''}${toNum(rawVal).toLocaleString('en-IN', {
+                              maximumFractionDigits: 2,
+                            })}`
+                        : cleanText(rawVal);
                       return (
                         <td
                           key={col.key}

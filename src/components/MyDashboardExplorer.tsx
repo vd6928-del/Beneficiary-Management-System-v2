@@ -89,34 +89,51 @@ const AGG_OPS: Array<{ value: ExplorerAggregationOp; label: string }> = [
 
 const PIVOT_COLORS = ['#2563eb', '#0d9488', '#4f46e5', '#d97706', '#0f172a', '#0284c7'];
 
+const SENSITIVE_EXPORT_FIELD_RE =
+  /(samagra|aadhaar|mobile|phone|account|ifsc|gstin|pan|pin\s*code|pincode|unique\s*id|khasra|voucher|receipt|station|village\s*code|meeting\s*id|grant\s*code|budget\s*code|tsas|cert\s*no)/i;
+
+function isSensitiveExportColumn(col: ExplorerColumnDef): boolean {
+  return (
+    col.type === 'sensitive_id' ||
+    SENSITIVE_EXPORT_FIELD_RE.test(col.key) ||
+    SENSITIVE_EXPORT_FIELD_RE.test(col.label)
+  );
+}
+
 function formatCellValue(val: unknown, col: ExplorerColumnDef): string {
-  if (val === undefined || val === null || val === '') return '—';
+  if (val === undefined || val === null) return '—';
+  const trimmed = String(val).trim();
+  if (trimmed === '') return '—';
+  if (col.type === 'sensitive_id') {
+    return trimmed;
+  }
   if (col.type === 'currency') {
-    const n = Number(val);
-    return Number.isFinite(n) ? `₹${Math.round(n).toLocaleString('en-IN')}` : String(val);
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? `₹${Math.round(n).toLocaleString('en-IN')}` : trimmed;
   }
   if (col.type === 'number') {
-    const n = Number(val);
+    const n = Number(trimmed);
     return Number.isFinite(n)
       ? n.toLocaleString('en-IN', { maximumFractionDigits: 2 })
-      : String(val);
+      : trimmed;
   }
-  return String(val);
+  return trimmed;
 }
 
 /**
- * Protects long numeric IDs (Aadhaar, PAN, Bank Account, Mobile, Unique ID) and prevents
- * spreadsheet formula injection when exporting CSV or Excel.
+ * Protects numeric/ID strings (Samagra, Aadhaar, PAN, Bank Account, Mobile, PIN, Unique ID)
+ * with leading zeros intact and prevents spreadsheet formula injection on CSV/Excel export.
  */
 function sanitizeForCsvCell(raw: unknown, forceText = false): string {
-  if (raw === undefined || raw === null) return '';
+  if (raw === undefined || raw === null) return '""';
   let str = String(raw).replace(/\r?\n/g, ' ').trim();
+  if (str === '' || str === '—') return '""';
   if (/^[=+\-@\t\r]/.test(str)) {
     str = `'${str}`;
   }
-  const looksLikeLongDigitsOrLeadingZero =
-    /^\d{10,}$/.test(str) || /^0\d{3,}$/.test(str);
-  if ((forceText || looksLikeLongDigitsOrLeadingZero) && str !== '') {
+  const looksLikeProtectedNumericId =
+    /^\d{10,}$/.test(str) || /^0\d+$/.test(str);
+  if (forceText || looksLikeProtectedNumericId) {
     return `"=""${str.replace(/"/g, '""')}"""`;
   }
   return `"${str.replace(/"/g, '""')}"`;
@@ -168,6 +185,7 @@ export default function MyDashboardExplorer({
 
   useEffect(() => {
     setDataset(initialDataset);
+    setVisibleColumns([]);
     setPage(1);
   }, [initialDataset]);
 
@@ -348,15 +366,16 @@ export default function MyDashboardExplorer({
           }
         } else {
           const cols = res.columns.filter((c) => visibleColumns.includes(c.key));
-          const exportCols = cols.length > 0 ? cols : activeColumns;
-          lines.push(exportCols.map((c) => sanitizeForCsvCell(c.label)).join(','));
+          const exportCols = cols.length > 0 ? cols : res.columns.filter((c) => c.defaultVisible !== false);
+          const finalExportCols = exportCols.length > 0 ? exportCols : res.columns.slice(0, 8);
+          lines.push(finalExportCols.map((c) => sanitizeForCsvCell(c.label)).join(','));
           for (const row of res.rows) {
             lines.push(
-              exportCols
+              finalExportCols
                 .map((c) =>
                   sanitizeForCsvCell(
                     row[c.key] ?? '',
-                    c.type === 'sensitive_id'
+                    isSensitiveExportColumn(c)
                   )
                 )
                 .join(',')
@@ -394,27 +413,29 @@ export default function MyDashboardExplorer({
           }
         } else {
           const cols = res.columns.filter((c) => visibleColumns.includes(c.key));
-          const exportCols = cols.length > 0 ? cols : activeColumns;
-          aoa.push(exportCols.map((c) => ({ t: 's', v: c.label })));
+          const exportCols = cols.length > 0 ? cols : res.columns.filter((c) => c.defaultVisible !== false);
+          const finalExportCols = exportCols.length > 0 ? exportCols : res.columns.slice(0, 8);
+          aoa.push(finalExportCols.map((c) => ({ t: 's', v: c.label })));
           for (const row of res.rows) {
             aoa.push(
-              exportCols.map((c) => {
+              finalExportCols.map((c) => {
                 const raw = row[c.key];
-                if (raw === undefined || raw === null || raw === '') {
+                const strVal = raw === undefined || raw === null ? '' : String(raw).trim();
+                if (strVal === '' || strVal === '—') {
                   return { t: 's', v: '' };
                 }
                 if (
-                  c.type === 'sensitive_id' ||
-                  /^\d{10,}$/.test(String(raw).trim()) ||
-                  /^0\d+$/.test(String(raw).trim())
+                  isSensitiveExportColumn(c) ||
+                  /^\d{10,}$/.test(strVal) ||
+                  /^0\d+$/.test(strVal)
                 ) {
-                  return { t: 's', v: String(raw), z: '@' };
+                  return { t: 's', v: strVal, z: '@' };
                 }
                 if (c.type === 'number' || c.type === 'currency') {
-                  const num = Number(raw);
+                  const num = Number(strVal);
                   if (Number.isFinite(num)) return { t: 'n', v: num };
                 }
-                return { t: 's', v: String(raw) };
+                return { t: 's', v: strVal };
               })
             );
           }

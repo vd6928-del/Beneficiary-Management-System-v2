@@ -26,6 +26,11 @@ import {
   FinanceVendorAccountRecord,
   CostCategoryRecord,
   CostCentreRecord,
+  InventoryGodownRecord,
+  InventoryItemRecord,
+  InventoryStockEntryRecord,
+  InventoryTransferRecord,
+  InventoryAllocationRecord,
   type CustomForm,
   type ModuleKey,
   type ProjectLocation,
@@ -135,6 +140,11 @@ import FinanceHeadActivityMaster from './components/FinanceHeadActivityMaster';
 import FinanceBeneficiaryAccountForm from './components/FinanceBeneficiaryAccountForm';
 import FinanceVendorAccountForm from './components/FinanceVendorAccountForm';
 import CostCategoryCentreMaster from './components/CostCategoryCentreMaster';
+import InventoryGodownMaster from './components/inventory/InventoryGodownMaster';
+import InventoryItemStockInward from './components/inventory/InventoryItemStockInward';
+import InventoryTransferShifting from './components/inventory/InventoryTransferShifting';
+import InventoryAllocationForm from './components/inventory/InventoryAllocationForm';
+import InventoryLedgerReports from './components/inventory/InventoryLedgerReports';
 import LoginScreen from './components/LoginScreen';
 import SecurityAccessPanel from './components/SecurityAccessPanel';
 import ProjectManagement from './components/ProjectManagement';
@@ -193,6 +203,9 @@ import {
   Store,
   BarChart3,
   GitBranch,
+  Warehouse,
+  Package,
+  HandHeart,
 } from 'lucide-react';
 
 type ActiveTab =
@@ -222,6 +235,11 @@ type ActiveTab =
   | 'financeBeneficiaryAccounts'
   | 'financeVendorAccounts'
   | 'financeCostCentres'
+  | 'inventoryGodowns'
+  | 'inventoryCatalog'
+  | 'inventoryTransfers'
+  | 'inventoryAllocations'
+  | 'inventoryReports'
   | 'security'
   | 'userDirectory';
 
@@ -357,6 +375,17 @@ export default function App() {
   >([]);
   const [costCategories, setCostCategories] = useState<CostCategoryRecord[]>([]);
   const [costCentres, setCostCentres] = useState<CostCentreRecord[]>([]);
+  const [inventoryGodowns, setInventoryGodowns] = useState<InventoryGodownRecord[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<InventoryItemRecord[]>([]);
+  const [inventoryStockEntries, setInventoryStockEntries] = useState<
+    InventoryStockEntryRecord[]
+  >([]);
+  const [inventoryTransfers, setInventoryTransfers] = useState<
+    InventoryTransferRecord[]
+  >([]);
+  const [inventoryAllocations, setInventoryAllocations] = useState<
+    InventoryAllocationRecord[]
+  >([]);
 
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -372,7 +401,13 @@ export default function App() {
   const [ownAdminStateName, setOwnAdminStateName] = useState('');
 
   // Sidebar Navigation Right-Side Flyout State
-  type SidebarFlyoutKey = 'baseline' | 'core' | 'predefined' | 'finance' | 'temporary';
+  type SidebarFlyoutKey =
+    | 'baseline'
+    | 'core'
+    | 'predefined'
+    | 'finance'
+    | 'inventory'
+    | 'temporary';
   const [activeSidebarFlyout, setActiveSidebarFlyout] = useState<SidebarFlyoutKey | null>(null);
   const [sidebarFlyoutPos, setSidebarFlyoutPos] = useState<{ top: number; left: number }>({
     top: 80,
@@ -386,6 +421,7 @@ export default function App() {
     core: null,
     predefined: null,
     finance: null,
+    inventory: null,
     temporary: null,
   });
   const [sidebarTempForms, setSidebarTempForms] = useState<CustomForm[]>([]);
@@ -575,6 +611,17 @@ export default function App() {
     );
     setCostCategories(Array.isArray(data?.costCategories) ? data.costCategories : []);
     setCostCentres(Array.isArray(data?.costCentres) ? data.costCentres : []);
+    setInventoryGodowns(Array.isArray(data?.inventoryGodowns) ? data.inventoryGodowns : []);
+    setInventoryItems(Array.isArray(data?.inventoryItems) ? data.inventoryItems : []);
+    setInventoryStockEntries(
+      Array.isArray(data?.inventoryStockEntries) ? data.inventoryStockEntries : []
+    );
+    setInventoryTransfers(
+      Array.isArray(data?.inventoryTransfers) ? data.inventoryTransfers : []
+    );
+    setInventoryAllocations(
+      Array.isArray(data?.inventoryAllocations) ? data.inventoryAllocations : []
+    );
   }, []);
 
   const loadBeneficiariesFromBackend = useCallback(async () => {
@@ -780,6 +827,21 @@ export default function App() {
           break;
         case 'costCentres':
           setCostCentres(records);
+          break;
+        case 'inventoryGodowns':
+          setInventoryGodowns(records);
+          break;
+        case 'inventoryItems':
+          setInventoryItems(records);
+          break;
+        case 'inventoryStockEntries':
+          setInventoryStockEntries(records);
+          break;
+        case 'inventoryTransfers':
+          setInventoryTransfers(records);
+          break;
+        case 'inventoryAllocations':
+          setInventoryAllocations(records);
           break;
       }
     };
@@ -1039,6 +1101,55 @@ export default function App() {
     [costCentres, recordMatchesCostMasterScope]
   );
 
+  const orgOnlyInventoryGodowns = useMemo(
+    () =>
+      inventoryGodowns.filter((r) => {
+        if (!recordMatchesOrganization(r, orgMatchCtx)) return false;
+        const recOrgId = typeof r?.organizationId === 'string' ? r.organizationId.trim() : '';
+        if (
+          userAssignedOrganizationIds &&
+          userAssignedOrganizationIds.length > 0 &&
+          recOrgId &&
+          !userAssignedOrganizationIds.includes(recOrgId)
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [inventoryGodowns, orgMatchCtx, userAssignedOrganizationIds]
+  );
+  const orgScopedInventoryGodowns = useMemo(
+    () => inventoryGodowns.filter(recordMatchesCostMasterScope),
+    [inventoryGodowns, recordMatchesCostMasterScope]
+  );
+  const orgScopedInventoryItems = useMemo(
+    () => inventoryItems.filter(recordMatchesCostMasterScope),
+    [inventoryItems, recordMatchesCostMasterScope]
+  );
+  const orgScopedInventoryStockEntries = useMemo(
+    () => inventoryStockEntries.filter(recordMatchesWorkspace),
+    [inventoryStockEntries, recordMatchesWorkspace]
+  );
+  const orgScopedInventoryTransfers = useMemo(
+    () =>
+      inventoryTransfers.filter(
+        (r) =>
+          recordMatchesWorkspace(r) ||
+          (r.toProjectId
+            ? recordMatchesWorkspace({
+                ...r,
+                projectId: r.toProjectId,
+                projectName: r.toProjectName,
+              })
+            : false)
+      ),
+    [inventoryTransfers, recordMatchesWorkspace]
+  );
+  const orgScopedInventoryAllocations = useMemo(
+    () => inventoryAllocations.filter(recordMatchesWorkspace),
+    [inventoryAllocations, recordMatchesWorkspace]
+  );
+
   // Shared Domain Analytics & Cascading Filter Options (Organization -> State -> District -> Project -> Village)
   const domainData = useMemo(
     () => ({
@@ -1123,6 +1234,11 @@ export default function App() {
         'financeBeneficiaryAccounts',
         'financeVendorAccounts',
         'financeCostCentres',
+        'inventoryGodowns',
+        'inventoryCatalog',
+        'inventoryTransfers',
+        'inventoryAllocations',
+        'inventoryReports',
       ];
       if (formGatedTabs.includes(tabId as ActiveTab) && !canAccessForm(profile, tabId)) {
         showNotice(
@@ -1305,6 +1421,11 @@ export default function App() {
       'financeBeneficiaryAccounts',
       'financeVendorAccounts',
       'financeCostCentres',
+      'inventoryGodowns',
+      'inventoryCatalog',
+      'inventoryTransfers',
+      'inventoryAllocations',
+      'inventoryReports',
     ];
     if (profile && formGatedTabs.includes(activeTab) && !canAccessForm(profile, activeTab)) {
       setActiveTab('dashboard');
@@ -1621,16 +1742,17 @@ export default function App() {
   const handleDeleteRecord = async <T extends { id: string }>(
     module: ModuleKey,
     id: string,
-    setter: React.Dispatch<React.SetStateAction<T[]>>
+    setter: React.Dispatch<React.SetStateAction<T[]>>,
+    options?: { throwOnError?: boolean }
   ) => {
+    const throwOnError = Boolean(options?.throwOnError);
     if (!profile) return;
     if (isViewOnlyProfile(profile) || !permissions?.canDeleteRecords) {
-      showNotice(
-        'error',
-        isViewOnlyProfile(profile)
-          ? 'View-Only access: Your account cannot delete records.'
-          : 'Access denied: You do not have permission to delete records.'
-      );
+      const msg = isViewOnlyProfile(profile)
+        ? 'View-Only access: Your account cannot delete records.'
+        : 'Access denied: You do not have permission to delete records.';
+      showNotice('error', msg);
+      if (throwOnError) throw new Error(msg);
       return;
     }
     setSavingRecord(true);
@@ -1641,7 +1763,9 @@ export default function App() {
       } else {
         const deleted = await deleteModuleRecord(module, id, profile);
         if (!deleted) {
-          showNotice('error', 'Record not found.');
+          const msg = 'Record not found.';
+          showNotice('error', msg);
+          if (throwOnError) throw new Error(msg);
           return;
         }
       }
@@ -1673,6 +1797,9 @@ export default function App() {
               'You do not have permission to delete this entry.'
             );
       showNotice('error', userMsg);
+      if (throwOnError) {
+        throw new Error(userMsg);
+      }
     } finally {
       setSavingRecord(false);
     }
@@ -1775,6 +1902,11 @@ export default function App() {
         financeVendorAccounts,
         costCategories,
         costCentres,
+        inventoryGodowns,
+        inventoryItems,
+        inventoryStockEntries,
+        inventoryTransfers,
+        inventoryAllocations,
       });
       const remaining = detectUnsyncedLocalStorageEntries();
       setLocalScan(remaining.totalRecords > 0 ? remaining : null);
@@ -1837,6 +1969,11 @@ export default function App() {
           financeVendorAccounts: orgScopedFinanceVendorAccounts,
           costCategories: orgScopedCostCategories,
           costCentres: orgScopedCostCentres,
+          inventoryGodowns: orgScopedInventoryGodowns,
+          inventoryItems: orgScopedInventoryItems,
+          inventoryStockEntries: orgScopedInventoryStockEntries,
+          inventoryTransfers: orgScopedInventoryTransfers,
+          inventoryAllocations: orgScopedInventoryAllocations,
         },
         profile
       );
@@ -2116,6 +2253,11 @@ export default function App() {
     'financeBeneficiaryAccounts',
     'financeVendorAccounts',
     'financeCostCentres',
+    'inventoryGodowns',
+    'inventoryCatalog',
+    'inventoryTransfers',
+    'inventoryAllocations',
+    'inventoryReports',
     'tempForms',
   ];
   const activeFormPermissionKey =
@@ -2148,6 +2290,18 @@ export default function App() {
     (canOpenFinanceExpenses ? 1 : 0) +
     (canOpenFinanceBeneficiaryAccounts ? 1 : 0) +
     (canOpenFinanceVendorAccounts ? 1 : 0);
+
+  const canOpenInventoryGodowns = canAccessForm(profile, 'inventoryGodowns');
+  const canOpenInventoryCatalog = canAccessForm(profile, 'inventoryCatalog');
+  const canOpenInventoryTransfers = canAccessForm(profile, 'inventoryTransfers');
+  const canOpenInventoryAllocations = canAccessForm(profile, 'inventoryAllocations');
+  const canOpenInventoryReports = canAccessForm(profile, 'inventoryReports');
+  const inventoryModuleCount =
+    (canOpenInventoryGodowns ? 1 : 0) +
+    (canOpenInventoryCatalog ? 1 : 0) +
+    (canOpenInventoryTransfers ? 1 : 0) +
+    (canOpenInventoryAllocations ? 1 : 0) +
+    (canOpenInventoryReports ? 1 : 0);
   const visiblePredefinedTabs = tabs
     .slice(2)
     .map((tab) => ({ tab, formNumber: tab.formNumber ?? 0 }))
@@ -2705,6 +2859,63 @@ export default function App() {
               </div>
             </div>
           )}
+          {/* CATEGORY 6: Inventory & Assets (Below Finance Management, opens on right side) */}
+          {inventoryModuleCount > 0 && (
+            <div className="px-3">
+              <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
+                <button
+                  ref={(el) => {
+                    sidebarCategoryTriggerRefs.current.inventory = el;
+                  }}
+                  type="button"
+                  onClick={() =>
+                    setActiveSidebarFlyout((prev) =>
+                      prev === 'inventory' ? null : 'inventory'
+                    )
+                  }
+                  aria-expanded={activeSidebarFlyout === 'inventory'}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                    activeSidebarFlyout === 'inventory'
+                      ? 'bg-blue-600 text-white'
+                      : activeTab === 'inventoryGodowns' ||
+                          activeTab === 'inventoryCatalog' ||
+                          activeTab === 'inventoryTransfers' ||
+                          activeTab === 'inventoryAllocations' ||
+                          activeTab === 'inventoryReports'
+                        ? 'bg-blue-600/15 text-slate-950'
+                        : 'text-slate-900 hover:bg-white/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Warehouse
+                      className={`w-4 h-4 shrink-0 ${
+                        activeSidebarFlyout === 'inventory' ? 'text-white' : 'text-blue-800'
+                      }`}
+                    />
+                    <span className="text-xs font-bold truncate">Inventory &amp; Assets</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                        activeSidebarFlyout === 'inventory'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-blue-900/10 text-slate-800'
+                      }`}
+                    >
+                      {inventoryModuleCount}
+                    </span>
+                    <ChevronRight
+                      className={`w-3.5 h-3.5 transition-transform ${
+                        activeSidebarFlyout === 'inventory'
+                          ? 'text-white translate-x-0.5'
+                          : 'text-slate-600'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
         </nav>
 
         {/* Sidebar Footer */}
@@ -2733,6 +2944,7 @@ export default function App() {
                 {activeSidebarFlyout === 'core' && 'Core Systems'}
                 {activeSidebarFlyout === 'predefined' && 'Pre-defined Forms'}
                 {activeSidebarFlyout === 'finance' && 'Finance Management'}
+                {activeSidebarFlyout === 'inventory' && 'Inventory & Assets'}
                 {activeSidebarFlyout === 'temporary' && 'Create Own Forms'}
               </div>
               <div className="text-[11px] text-slate-700">
@@ -2743,6 +2955,8 @@ export default function App() {
                   `${visiblePredefinedTabs.length} forms available`}
                 {activeSidebarFlyout === 'finance' &&
                   `${financeModuleCount} finance modules available`}
+                {activeSidebarFlyout === 'inventory' &&
+                  `${inventoryModuleCount} inventory & asset modules`}
                 {activeSidebarFlyout === 'temporary' &&
                   `${activeScopedTempForms.length} active ${
                     activeScopedTempForms.length === 1 ? 'form' : 'forms'
@@ -3126,6 +3340,150 @@ export default function App() {
               </>
             )}
 
+            {activeSidebarFlyout === 'inventory' && (
+              <>
+                {canOpenInventoryGodowns && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('inventoryGodowns')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'inventoryGodowns'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Warehouse className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">
+                        1. Godown &amp; Store Master
+                      </span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'inventoryGodowns'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {orgScopedInventoryGodowns.length}
+                    </span>
+                  </button>
+                )}
+
+                {canOpenInventoryCatalog && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('inventoryCatalog')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'inventoryCatalog'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Package className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">
+                        2. Item &amp; Asset Catalog (Inward)
+                      </span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'inventoryCatalog'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {orgScopedInventoryItems.length}
+                    </span>
+                  </button>
+                )}
+
+                {canOpenInventoryTransfers && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('inventoryTransfers')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'inventoryTransfers'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">
+                        3. Stock &amp; Asset Transfer
+                      </span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'inventoryTransfers'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {orgScopedInventoryTransfers.length}
+                    </span>
+                  </button>
+                )}
+
+                {canOpenInventoryAllocations && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('inventoryAllocations')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'inventoryAllocations'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <HandHeart className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">
+                        4. Village &amp; Beneficiary Allocation
+                      </span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'inventoryAllocations'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {orgScopedInventoryAllocations.length}
+                    </span>
+                  </button>
+                )}
+
+                {canOpenInventoryReports && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('inventoryReports')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'inventoryReports'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">
+                        5. Stock &amp; Asset Ledger Reports
+                      </span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'inventoryReports'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      3
+                    </span>
+                  </button>
+                )}
+              </>
+            )}
+
             {activeSidebarFlyout === 'temporary' && (
               <>
                 <button
@@ -3292,9 +3650,19 @@ export default function App() {
                                             ? 'FIN-VND'
                                             : activeTab === 'financeCostCentres'
                                               ? 'FIN-CST'
-                                              : activeTab === 'cra'
-                                                ? 'CRA'
-                                                : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
+                                              : activeTab === 'inventoryGodowns'
+                                                ? 'INV-GDW'
+                                                : activeTab === 'inventoryCatalog'
+                                                  ? 'INV-CAT'
+                                                  : activeTab === 'inventoryTransfers'
+                                                    ? 'INV-TRN'
+                                                    : activeTab === 'inventoryAllocations'
+                                                      ? 'INV-ALC'
+                                                      : activeTab === 'inventoryReports'
+                                                        ? 'INV-RPT'
+                                                        : activeTab === 'cra'
+                                                          ? 'CRA'
+                                                          : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
             </span>
             <h2 className="text-base font-bold text-slate-900 truncate">
               {activeTab === 'myDashboard' && 'My Dashboard — Self-Service Analytics & Report Builder'}
@@ -3346,6 +3714,16 @@ export default function App() {
               {activeTab === 'financeBeneficiaryAccounts' &&
                 'Finance Management — Beneficiary Account'}
               {activeTab === 'financeVendorAccounts' && 'Finance Management — Vendor Accounts'}
+              {activeTab === 'inventoryGodowns' &&
+                'Inventory & Assets — Godown & Store Master'}
+              {activeTab === 'inventoryCatalog' &&
+                'Inventory & Assets — Item & Asset Catalog (Stock Inward)'}
+              {activeTab === 'inventoryTransfers' &&
+                'Inventory & Assets — Stock & Asset Transfer (Shifting)'}
+              {activeTab === 'inventoryAllocations' &&
+                'Inventory & Assets — Village & Beneficiary Allocation'}
+              {activeTab === 'inventoryReports' &&
+                'Inventory & Assets — Stock & Asset Ledger Reports'}
             </h2>
             {activeOrganization && (
               <span
@@ -3419,7 +3797,8 @@ export default function App() {
             )}
 
             {!effectiveIsViewOnly &&
-              allFormTabIds.includes(activeTab) && (
+              allFormTabIds.includes(activeTab) &&
+              activeTab !== 'inventoryReports' && (
                 <>
                   <span className="h-4 w-px bg-blue-900/20" />
                   <button
@@ -3580,6 +3959,11 @@ export default function App() {
                 financeBeneficiaryAccounts: 'financeBeneficiaryAccounts',
                 financeVendorAccounts: 'financeVendorAccounts',
                 financeCostCentres: 'costCategories',
+                inventoryGodowns: 'inventoryGodowns',
+                inventoryCatalog: 'inventoryItems',
+                inventoryTransfers: 'inventoryTransfers',
+                inventoryAllocations: 'inventoryAllocations',
+                inventoryReports: 'inventoryStockEntries',
               };
               const activeModule = tabToModule[activeTab];
               const scopedError =
@@ -3725,7 +4109,31 @@ export default function App() {
                 }
                 onDelete={(id) => handleDeleteRecord('beneficiaries', id, setBeneficiaries)}
                 onExportCSV={() =>
-                  handleExportCSV(orgScopedBeneficiaries, 'Beneficiary_Master_Directory')
+                  handleExportCSV(
+                    orgScopedBeneficiaries.map((b) => ({
+                      'Unique ID': b.uniqueId || '',
+                      'Beneficiary Name': b.name || '',
+                      'Father / Husband Name': b.fatherHusbandName || '',
+                      Gender: b.gender || '',
+                      Category: b.category || '',
+                      'Head of HH': b.headOfHH || '',
+                      'Samagra ID': b.samagraId || '',
+                      'Aadhaar Number': b.aadhaarNo || '',
+                      'Mobile Number': b.mobileNo || '',
+                      'Hamlet / Tola': b.hamletTola || '',
+                      Village: b.village || b.villageName || '',
+                      'Gram Panchayat': b.gramPanchayat || '',
+                      Cluster: b.cluster || b.clusterName || '',
+                      Block: b.blockName || '',
+                      Tehsil: b.tehsilName || '',
+                      District: b.districtName || '',
+                      State: b.stateName || '',
+                      Project: b.projectName || '',
+                      Organization: b.organizationName || '',
+                      'Entry Date': b.entryDate || '',
+                    })),
+                    'Beneficiary_Master_Directory'
+                  )
                 }
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
@@ -3775,7 +4183,31 @@ export default function App() {
                 onDelete={(id) => handleDeleteRecord('activities', id, setActivities)}
                 onExportCSV={(rows, filename) =>
                   handleExportCSV(
-                    Array.isArray(rows) && rows.length > 0 ? rows : orgScopedActivities,
+                    Array.isArray(rows) && rows.length > 0
+                      ? rows
+                      : orgScopedActivities.map((a) => ({
+                          'Entry Date': a.entryDate || '',
+                          Year: a.year || '',
+                          Season: a.season || '',
+                          Cluster: a.cluster || '',
+                          Village: a.village || '',
+                          'Unique ID': a.uniqueId || '',
+                          'Farmer Name': a.nameOfFarmer || '',
+                          'Father / Husband Name': a.fatherHusbandName || '',
+                          Gender: a.gender || '',
+                          'Beneficiary Type': a.beneficiaryType || '',
+                          Theme: a.theme || '',
+                          'Activity Name': a.activityName || '',
+                          'Unit 1': a.unit1Name || '',
+                          'Unit 1 Value': a.unit1Value ?? '',
+                          'Unit 2': a.unit2Name || '',
+                          'Unit 2 Value': a.unit2Value ?? '',
+                          'Unit 3': a.unit3Name || '',
+                          'Unit 3 Value': a.unit3Value ?? '',
+                          'Cost Category': a.costCategoryName || '',
+                          'Cost Centre': a.costCentreName || '',
+                          Remark: a.remark || '',
+                        })),
                     filename || 'Climate_Resilient_Agriculture_CRA'
                   )
                 }
@@ -3840,10 +4272,26 @@ export default function App() {
                 onDelete={(id) => handleDeleteRecord('nutritionLogs', id, setNutritionLogs)}
                 onExportCSV={() =>
                   handleExportCSV(
-                    orgScopedNutritionLogs.map(({ costCategoryId, costCentreId, ...rest }) => ({
-                      ...rest,
-                      'Cost Category': rest.costCategoryName || '',
-                      'Cost Centre': rest.costCentreName || '',
+                    orgScopedNutritionLogs.map((n) => ({
+                      'Entry Date': n.entryDate || '',
+                      Year: n.year || '',
+                      Season: n.season || '',
+                      District: n.districtName || '',
+                      Block: n.blockName || '',
+                      Cluster: n.cluster || '',
+                      'Gram Panchayat': n.gramPanchayat || '',
+                      Village: n.village || '',
+                      'Unique ID': n.uniqueId || '',
+                      'Farmer Name': n.nameOfFarmer || '',
+                      'Father / Husband Name': n.fatherHusbandName || '',
+                      Gender: n.gender || '',
+                      'Beneficiary Type': n.beneficiaryType || '',
+                      Theme: n.theme || '',
+                      'Activity Name': n.activityName || '',
+                      'Area (Ha)': n.areaHa ?? '',
+                      'Cost Category': n.costCategoryName || '',
+                      'Cost Centre': n.costCentreName || '',
+                      Remark: n.remark || '',
                     })),
                     'Health_Nutrition_Form3'
                   )
@@ -3867,10 +4315,32 @@ export default function App() {
                 onDelete={(id) => handleDeleteRecord('convergences', id, setConvergences)}
                 onExportCSV={() =>
                   handleExportCSV(
-                    orgScopedConvergences.map(({ costCategoryId, costCentreId, ...rest }) => ({
-                      ...rest,
-                      'Cost Category': rest.costCategoryName || '',
-                      'Cost Centre': rest.costCentreName || '',
+                    orgScopedConvergences.map((c) => ({
+                      'Plan Submitted Date': c.planSubmittedDate || '',
+                      'Sanction Date': c.sanctionDate || '',
+                      'Completion Year': c.completionYear || '',
+                      District: c.districtName || '',
+                      Block: c.blockName || '',
+                      Cluster: c.cluster || '',
+                      Village: c.village || '',
+                      'Samagra ID': c.samagraId || '',
+                      'Beneficiary Name': c.nameOfBeneficiary || '',
+                      'Father / Husband Name': c.fatherHusbandName || '',
+                      Gender: c.gender || '',
+                      'Beneficiary Type': c.beneficiaryType || '',
+                      Theme: c.theme || '',
+                      'Khasra No': c.khasraNo || '',
+                      Department: c.nameOfDepartment || '',
+                      Scheme: c.scheme || '',
+                      'Activity / Work': c.activityName || '',
+                      'Area Planned (Ha)': c.areaPlannedHa ?? '',
+                      'Area Covered (Ha)': c.areaCoveredHa ?? '',
+                      'Estimated Amount (Rs)': c.estimatedAmount ?? '',
+                      'Actual Expenses (Rs)': c.actualExpenses ?? '',
+                      'Work Status': c.workStatus || '',
+                      'TS / AS No': c.tsAs || '',
+                      'Cost Category': c.costCategoryName || '',
+                      'Cost Centre': c.costCentreName || '',
                     })),
                     'Convergences_Form4'
                   )
@@ -3894,10 +4364,29 @@ export default function App() {
                 onDelete={(id) => handleDeleteRecord('sprinklers', id, setSprinklers)}
                 onExportCSV={() =>
                   handleExportCSV(
-                    orgScopedSprinklers.map(({ costCategoryId, costCentreId, ...rest }) => ({
-                      ...rest,
-                      'Cost Category': rest.costCategoryName || '',
-                      'Cost Centre': rest.costCentreName || '',
+                    orgScopedSprinklers.map((s) => ({
+                      'Entry Date': s.entryDate || '',
+                      Year: s.year || '',
+                      District: s.districtName || '',
+                      Block: s.blockName || '',
+                      Cluster: s.cluster || '',
+                      'Gram Panchayat': s.gramPanchayat || '',
+                      Village: s.village || '',
+                      'Unique ID': s.uniqueId || '',
+                      'Farmer Name': s.nameOfFarmer || '',
+                      'Father / Husband Name': s.fatherHusbandName || '',
+                      Gender: s.gender || '',
+                      'Beneficiary Type': s.beneficiaryType || '',
+                      Theme: s.theme || '',
+                      Activity: s.activity || '',
+                      'Khasra No': s.khasraNo || '',
+                      'Receipt No': s.receiptNo || '',
+                      'Area Covered (Ha)': s.areaCoveredHac ?? '',
+                      'Contribution Amount (Rs)': s.contributionAmount ?? '',
+                      'Mobile No': s.mobileNo || '',
+                      'Cost Category': s.costCategoryName || '',
+                      'Cost Centre': s.costCentreName || '',
+                      'Related Documents': s.relatedDocuments || '',
                     })),
                     'Sprinkler_Interventions_Form5'
                   )
@@ -4222,6 +4711,184 @@ export default function App() {
                 hideSummaryTable={hideFormSummaryTable}
                 hideEntryForm={effectiveHideEntryForm}
                 onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+              />
+            )}
+
+            {activeTab === 'inventoryGodowns' && (
+              <InventoryGodownMaster
+                godowns={orgScopedInventoryGodowns}
+                items={orgScopedInventoryItems}
+                stockEntries={orgScopedInventoryStockEntries}
+                transfers={orgScopedInventoryTransfers}
+                allocations={orgScopedInventoryAllocations}
+                onAdd={async (g) => {
+                  await handleCreateRecord('inventoryGodowns', g, setInventoryGodowns, {
+                    throwOnError: true,
+                  });
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord('inventoryGodowns', updated, setInventoryGodowns, {
+                    throwOnError: true,
+                  });
+                }}
+                onDelete={(id) =>
+                  handleDeleteRecord('inventoryGodowns', id, setInventoryGodowns, {
+                    throwOnError: true,
+                  })
+                }
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+              />
+            )}
+
+            {activeTab === 'inventoryCatalog' && (
+              <InventoryItemStockInward
+                items={orgScopedInventoryItems}
+                stockEntries={orgScopedInventoryStockEntries}
+                godowns={orgScopedInventoryGodowns}
+                transfers={orgScopedInventoryTransfers}
+                allocations={orgScopedInventoryAllocations}
+                vendors={orgScopedFinanceVendorAccounts}
+                costCategories={orgScopedCostCategories}
+                costCentres={orgScopedCostCentres}
+                onAddItem={async (it) => {
+                  await handleCreateRecord('inventoryItems', it, setInventoryItems, {
+                    throwOnError: true,
+                  });
+                }}
+                onUpdateItem={async (updated) => {
+                  await handleUpdateRecord('inventoryItems', updated, setInventoryItems, {
+                    throwOnError: true,
+                  });
+                }}
+                onDeleteItem={(id) =>
+                  handleDeleteRecord('inventoryItems', id, setInventoryItems, {
+                    throwOnError: true,
+                  })
+                }
+                onAddStockEntry={async (entry) => {
+                  await handleCreateRecord(
+                    'inventoryStockEntries',
+                    entry,
+                    setInventoryStockEntries,
+                    { throwOnError: true }
+                  );
+                  void refreshSingleModule('inventoryItems', setInventoryItems);
+                }}
+                onUpdateStockEntry={async (updated) => {
+                  await handleUpdateRecord(
+                    'inventoryStockEntries',
+                    updated,
+                    setInventoryStockEntries,
+                    { throwOnError: true }
+                  );
+                  void refreshSingleModule('inventoryItems', setInventoryItems);
+                }}
+                onDeleteStockEntry={async (id) => {
+                  await handleDeleteRecord(
+                    'inventoryStockEntries',
+                    id,
+                    setInventoryStockEntries,
+                    { throwOnError: true }
+                  );
+                  void refreshSingleModule('inventoryItems', setInventoryItems);
+                }}
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+              />
+            )}
+
+            {activeTab === 'inventoryTransfers' && (
+              <InventoryTransferShifting
+                transfers={orgScopedInventoryTransfers}
+                godowns={orgScopedInventoryGodowns}
+                orgGodowns={orgOnlyInventoryGodowns}
+                items={orgScopedInventoryItems}
+                stockEntries={orgScopedInventoryStockEntries}
+                allocations={orgScopedInventoryAllocations}
+                costCategories={orgScopedCostCategories}
+                costCentres={orgScopedCostCentres}
+                onAdd={async (tr) => {
+                  await handleCreateRecord('inventoryTransfers', tr, setInventoryTransfers, {
+                    throwOnError: true,
+                  });
+                  void refreshSingleModule('inventoryItems', setInventoryItems);
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord('inventoryTransfers', updated, setInventoryTransfers, {
+                    throwOnError: true,
+                  });
+                  void refreshSingleModule('inventoryItems', setInventoryItems);
+                }}
+                onDelete={async (id) => {
+                  await handleDeleteRecord('inventoryTransfers', id, setInventoryTransfers, {
+                    throwOnError: true,
+                  });
+                  void refreshSingleModule('inventoryItems', setInventoryItems);
+                }}
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+              />
+            )}
+
+            {activeTab === 'inventoryAllocations' && (
+              <InventoryAllocationForm
+                allocations={orgScopedInventoryAllocations}
+                godowns={orgScopedInventoryGodowns}
+                items={orgScopedInventoryItems}
+                stockEntries={orgScopedInventoryStockEntries}
+                transfers={orgScopedInventoryTransfers}
+                beneficiaries={orgScopedBeneficiaries}
+                costCategories={orgScopedCostCategories}
+                costCentres={orgScopedCostCentres}
+                onAdd={async (al) => {
+                  await handleCreateRecord('inventoryAllocations', al, setInventoryAllocations, {
+                    throwOnError: true,
+                  });
+                  void refreshSingleModule('inventoryItems', setInventoryItems);
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord(
+                    'inventoryAllocations',
+                    updated,
+                    setInventoryAllocations,
+                    { throwOnError: true }
+                  );
+                  void refreshSingleModule('inventoryItems', setInventoryItems);
+                }}
+                onDelete={async (id) => {
+                  await handleDeleteRecord(
+                    'inventoryAllocations',
+                    id,
+                    setInventoryAllocations,
+                    { throwOnError: true }
+                  );
+                  void refreshSingleModule('inventoryItems', setInventoryItems);
+                }}
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+              />
+            )}
+
+            {activeTab === 'inventoryReports' && (
+              <InventoryLedgerReports
+                godowns={orgScopedInventoryGodowns}
+                orgGodowns={orgOnlyInventoryGodowns}
+                items={orgScopedInventoryItems}
+                stockEntries={orgScopedInventoryStockEntries}
+                transfers={orgScopedInventoryTransfers}
+                allocations={orgScopedInventoryAllocations}
+                costCategories={orgScopedCostCategories}
+                costCentres={orgScopedCostCentres}
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
               />
             )}
             </div>

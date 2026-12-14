@@ -1003,6 +1003,285 @@ export async function ensureCostAllocationSchemaOnDemand(): Promise<boolean> {
   return costAllocationSchemaEnsureInFlight;
 }
 
+const INVENTORY_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "inventory_godowns" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "code" text DEFAULT '' NOT NULL,
+  "name" text DEFAULT '' NOT NULL,
+  "godown_type" text DEFAULT 'Project Office Main Store' NOT NULL,
+  "location_address" text DEFAULT '' NOT NULL,
+  "store_incharge_name" text DEFAULT '' NOT NULL,
+  "store_incharge_phone" text DEFAULT '' NOT NULL,
+  "capacity_note" text DEFAULT '' NOT NULL,
+  "status" text DEFAULT 'Active' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_inv_godowns_owner_uid" ON "inventory_godowns" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_inv_godowns_org_id" ON "inventory_godowns" ("organization_id");
+CREATE INDEX IF NOT EXISTS "idx_inv_godowns_project_id" ON "inventory_godowns" ("project_id");
+
+CREATE TABLE IF NOT EXISTS "inventory_items" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "item_code" text DEFAULT '' NOT NULL,
+  "item_name" text DEFAULT '' NOT NULL,
+  "item_category" text DEFAULT 'Consumable Material' NOT NULL,
+  "sub_category" text DEFAULT '' NOT NULL,
+  "unit" text DEFAULT 'Piece' NOT NULL,
+  "asset_tag_serial_no" text DEFAULT '' NOT NULL,
+  "purchase_value" double precision DEFAULT 0 NOT NULL,
+  "purchase_date" text DEFAULT '' NOT NULL,
+  "asset_condition" text DEFAULT 'Working' NOT NULL,
+  "assigned_custodian" text DEFAULT '' NOT NULL,
+  "current_project_id" text DEFAULT '' NOT NULL,
+  "current_project_name" text DEFAULT '' NOT NULL,
+  "current_godown_id" text DEFAULT '' NOT NULL,
+  "current_godown_name" text DEFAULT '' NOT NULL,
+  "reorder_level" double precision DEFAULT 0 NOT NULL,
+  "status" text DEFAULT 'Active' NOT NULL,
+  "description" text DEFAULT '' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_inv_items_owner_uid" ON "inventory_items" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_inv_items_org_id" ON "inventory_items" ("organization_id");
+CREATE INDEX IF NOT EXISTS "idx_inv_items_project_id" ON "inventory_items" ("project_id");
+CREATE INDEX IF NOT EXISTS "idx_inv_items_asset_tag" ON "inventory_items" ("asset_tag_serial_no");
+
+CREATE TABLE IF NOT EXISTS "inventory_stock_entries" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text DEFAULT '' NOT NULL,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "entry_type" text DEFAULT 'Purchase / Inward' NOT NULL,
+  "voucher_invoice_no" text DEFAULT '' NOT NULL,
+  "godown_id" text DEFAULT '' NOT NULL,
+  "godown_name" text DEFAULT '' NOT NULL,
+  "item_id" text DEFAULT '' NOT NULL,
+  "item_code" text DEFAULT '' NOT NULL,
+  "item_name" text DEFAULT '' NOT NULL,
+  "item_category" text DEFAULT 'Consumable Material' NOT NULL,
+  "unit" text DEFAULT 'Piece' NOT NULL,
+  "asset_tag_serial_no" text DEFAULT '' NOT NULL,
+  "quantity" double precision DEFAULT 0 NOT NULL,
+  "unit_rate" double precision DEFAULT 0 NOT NULL,
+  "total_value" double precision DEFAULT 0 NOT NULL,
+  "vendor_id" text DEFAULT '' NOT NULL,
+  "vendor_name" text DEFAULT '' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL,
+  "cost_category_id" text DEFAULT '' NOT NULL,
+  "cost_category_name" text DEFAULT '' NOT NULL,
+  "cost_centre_id" text DEFAULT '' NOT NULL,
+  "cost_centre_name" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_inv_stock_owner_uid" ON "inventory_stock_entries" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_inv_stock_godown_item" ON "inventory_stock_entries" ("godown_id", "item_id");
+CREATE INDEX IF NOT EXISTS "idx_inv_stock_project_id" ON "inventory_stock_entries" ("project_id");
+
+CREATE TABLE IF NOT EXISTS "inventory_transfers" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "transfer_date" text DEFAULT '' NOT NULL,
+  "challan_ref_no" text DEFAULT '' NOT NULL,
+  "transfer_type" text DEFAULT 'Office to Village / Store' NOT NULL,
+  "from_project_id" text DEFAULT '' NOT NULL,
+  "from_project_name" text DEFAULT '' NOT NULL,
+  "from_godown_id" text DEFAULT '' NOT NULL,
+  "from_godown_name" text DEFAULT '' NOT NULL,
+  "to_project_id" text DEFAULT '' NOT NULL,
+  "to_project_name" text DEFAULT '' NOT NULL,
+  "to_godown_id" text DEFAULT '' NOT NULL,
+  "to_godown_name" text DEFAULT '' NOT NULL,
+  "to_village" text DEFAULT '' NOT NULL,
+  "item_id" text DEFAULT '' NOT NULL,
+  "item_code" text DEFAULT '' NOT NULL,
+  "item_name" text DEFAULT '' NOT NULL,
+  "item_category" text DEFAULT 'Consumable Material' NOT NULL,
+  "unit" text DEFAULT 'Piece' NOT NULL,
+  "asset_tag_serial_no" text DEFAULT '' NOT NULL,
+  "quantity" double precision DEFAULT 0 NOT NULL,
+  "new_custodian" text DEFAULT '' NOT NULL,
+  "asset_condition" text DEFAULT 'Working' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL,
+  "cost_category_id" text DEFAULT '' NOT NULL,
+  "cost_category_name" text DEFAULT '' NOT NULL,
+  "cost_centre_id" text DEFAULT '' NOT NULL,
+  "cost_centre_name" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_inv_transfers_owner_uid" ON "inventory_transfers" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_inv_transfers_from_godown" ON "inventory_transfers" ("from_godown_id", "item_id");
+CREATE INDEX IF NOT EXISTS "idx_inv_transfers_to_godown" ON "inventory_transfers" ("to_godown_id", "item_id");
+CREATE INDEX IF NOT EXISTS "idx_inv_transfers_project_id" ON "inventory_transfers" ("project_id");
+
+CREATE TABLE IF NOT EXISTS "inventory_allocations" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "handover_date" text DEFAULT '' NOT NULL,
+  "allocation_ref_no" text DEFAULT '' NOT NULL,
+  "godown_id" text DEFAULT '' NOT NULL,
+  "godown_name" text DEFAULT '' NOT NULL,
+  "item_id" text DEFAULT '' NOT NULL,
+  "item_code" text DEFAULT '' NOT NULL,
+  "item_name" text DEFAULT '' NOT NULL,
+  "item_category" text DEFAULT 'Consumable Material' NOT NULL,
+  "unit" text DEFAULT 'Piece' NOT NULL,
+  "asset_tag_serial_no" text DEFAULT '' NOT NULL,
+  "quantity" double precision DEFAULT 0 NOT NULL,
+  "recipient_type" text DEFAULT 'Beneficiary' NOT NULL,
+  "beneficiary_id" text DEFAULT '' NOT NULL,
+  "beneficiary_unique_id" text DEFAULT '' NOT NULL,
+  "recipient_name" text DEFAULT '' NOT NULL,
+  "vdc_shg_name" text DEFAULT '' NOT NULL,
+  "handover_by" text DEFAULT '' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL,
+  "cost_category_id" text DEFAULT '' NOT NULL,
+  "cost_category_name" text DEFAULT '' NOT NULL,
+  "cost_centre_id" text DEFAULT '' NOT NULL,
+  "cost_centre_name" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_inv_alloc_owner_uid" ON "inventory_allocations" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_inv_alloc_godown_item" ON "inventory_allocations" ("godown_id", "item_id");
+CREATE INDEX IF NOT EXISTS "idx_inv_alloc_project_id" ON "inventory_allocations" ("project_id");
+CREATE INDEX IF NOT EXISTS "idx_inv_alloc_beneficiary_id" ON "inventory_allocations" ("beneficiary_id");
+`;
+
+let inventorySchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureInventorySchemaOnDemand(): Promise<boolean> {
+  if (inventorySchemaEnsureInFlight) {
+    return inventorySchemaEnsureInFlight;
+  }
+
+  inventorySchemaEnsureInFlight = (async () => {
+    try {
+      await pool.query(INVENTORY_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(INVENTORY_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "inventory_godowns", "inventory_items", "inventory_stock_entries", "inventory_transfers", "inventory_allocations" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand inventory admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand inventory schema ensure failed:', err);
+      return false;
+    } finally {
+      inventorySchemaEnsureInFlight = null;
+    }
+  })();
+
+  return inventorySchemaEnsureInFlight;
+}
+
 export async function closeDatabasePool(): Promise<void> {
   if (global._postgresPool) {
     const p = global._postgresPool;

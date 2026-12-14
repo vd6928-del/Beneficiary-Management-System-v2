@@ -66,6 +66,13 @@ export default defineConfig({
     'finance_beneficiary_accounts',
     'finance_vendor_accounts',
     'dashboard_configs',
+    'cost_categories',
+    'cost_centres',
+    'inventory_godowns',
+    'inventory_items',
+    'inventory_stock_entries',
+    'inventory_transfers',
+    'inventory_allocations',
   ],
   dbCredentials: {
     host: sqlHost,

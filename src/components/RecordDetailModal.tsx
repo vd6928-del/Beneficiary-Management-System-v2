@@ -140,14 +140,21 @@ function formatLabel(key: string): string {
     .trim();
 }
 
+const VERBATIM_ID_KEY_RE =
+  /(samagra|aadhaar|mobile|phone|account|ifsc|gstin|pan|pinCode|pincode|uniqueId|khasra|voucher|receipt|stationId|villageCode|meetingId|grantCode|budgetCode)/i;
+
 function formatValue(val: unknown, key?: string): string {
-  if (val === null || val === undefined || val === '') return '—';
+  if (val === null || val === undefined) return '—';
+  if (typeof val === 'string' && val.trim() === '') return '—';
   if (typeof val === 'boolean') return val ? 'Yes' : 'No';
   if (key === 'year' || key === 'completionYear' || key === 'hydrologicalYear') {
     return formatYearFY(String(val)) || String(val);
   }
   if (key === 'monthYear') {
     return formatMonthYearFY(String(val)) || String(val);
+  }
+  if (key && VERBATIM_ID_KEY_RE.test(key)) {
+    return String(val).trim() || '—';
   }
   if (typeof val === 'number') {
     return Number.isFinite(val) ? val.toLocaleString('en-IN', { maximumFractionDigits: 4 }) : '—';

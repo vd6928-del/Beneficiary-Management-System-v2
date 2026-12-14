@@ -10,6 +10,7 @@ import {
   ensureCostAllocationSchemaOnDemand,
   ensureCraActivitiesSchemaOnDemand,
   ensureFinanceSchemaOnDemand,
+  ensureInventorySchemaOnDemand,
   ensureLandRecordsSchemaOnDemand,
   ensureTrainingsMeetingsSchemaOnDemand,
   extractSqlErrorCode,
@@ -60,6 +61,11 @@ import {
   financeMasters,
   financeVendorAccounts,
   healthNutrition,
+  inventoryAllocations,
+  inventoryGodowns,
+  inventoryItems,
+  inventoryStockEntries,
+  inventoryTransfers,
   landRecords,
   netPlans,
   rainfallLogs,
@@ -111,6 +117,11 @@ export const FORM_MODULE_TABLES = {
   financeVendorAccounts: financeVendorAccounts,
   costCategories: costCategories,
   costCentres: costCentres,
+  inventoryGodowns: inventoryGodowns,
+  inventoryItems: inventoryItems,
+  inventoryStockEntries: inventoryStockEntries,
+  inventoryTransfers: inventoryTransfers,
+  inventoryAllocations: inventoryAllocations,
 } as const;
 
 export const ALL_MODULE_KEYS: ModuleKey[] = [
@@ -135,6 +146,11 @@ export const ALL_MODULE_KEYS: ModuleKey[] = [
   'financeVendorAccounts',
   'costCategories',
   'costCentres',
+  'inventoryGodowns',
+  'inventoryItems',
+  'inventoryStockEntries',
+  'inventoryTransfers',
+  'inventoryAllocations',
 ];
 
 function isFinanceModule(module: ModuleKey): boolean {
@@ -147,6 +163,16 @@ function isFinanceModule(module: ModuleKey): boolean {
     module === 'financeVendorAccounts' ||
     module === 'costCategories' ||
     module === 'costCentres'
+  );
+}
+
+function isInventoryModule(module: ModuleKey): boolean {
+  return (
+    module === 'inventoryGodowns' ||
+    module === 'inventoryItems' ||
+    module === 'inventoryStockEntries' ||
+    module === 'inventoryTransfers' ||
+    module === 'inventoryAllocations'
   );
 }
 
@@ -164,7 +190,10 @@ function isCostAllocationModule(module: ModuleKey): boolean {
     module === 'cropDemoRecords' ||
     module === 'financeGrants' ||
     module === 'financeBudgets' ||
-    module === 'financeExpenses'
+    module === 'financeExpenses' ||
+    module === 'inventoryStockEntries' ||
+    module === 'inventoryTransfers' ||
+    module === 'inventoryAllocations'
   );
 }
 
@@ -341,12 +370,18 @@ function canReadFormRow(
   if (
     !isVendorAllProjectsRow(module, row.projectId) &&
     !isOrgWideCostMasterRow(module, row.projectId) &&
-    !projectAllowedForActor(actor, row.projectId)
+    !projectAllowedForActor(actor, row.projectId) &&
+    !(
+      module === 'inventoryTransfers' &&
+      row.toProjectId &&
+      projectAllowedForActor(actor, row.toProjectId)
+    )
   ) {
     return false;
   }
   if (
     !isFinanceModule(module) &&
+    !isInventoryModule(module) &&
     !isManagerOrAbove(actor) &&
     actor.assignedProjectIds.length === 0 &&
     getEffectiveAssignedOrgIds(actor).length === 0 &&
@@ -1999,6 +2034,259 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         remarks: asString(body.remarks, '', 2000),
       };
     }
+
+    case 'inventoryGodowns': {
+      const name = asString(body.name, '', 200);
+      if (!name) {
+        throw new HttpStatusError(400, 'Godown / Store Name is required.');
+      }
+      const allowedTypes = new Set([
+        'Project Office Main Store',
+        'Block Store',
+        'Cluster Sub-Store',
+        'Village Storage Point',
+      ]);
+      const rawType = asString(body.godownType, 'Project Office Main Store', 80);
+      const godownType = allowedTypes.has(rawType) ? rawType : 'Project Office Main Store';
+      const status = asString(body.status, 'Active', 30) === 'Inactive' ? 'Inactive' : 'Active';
+      const rawPhone = asString(body.storeInchargePhone, '', 30).replace(/[\s-]/g, '');
+      const normalizedPhone =
+        rawPhone.startsWith('+91') && rawPhone.length === 13
+          ? rawPhone.slice(3)
+          : rawPhone.startsWith('91') && rawPhone.length === 12
+            ? rawPhone.slice(2)
+            : rawPhone;
+      if (normalizedPhone && !/^\d{10}$/.test(normalizedPhone)) {
+        throw new HttpStatusError(400, 'Store In-charge Phone must be 10 digits.');
+      }
+      return {
+        village: asString(body.village, '', 120),
+        code: asString(body.code, '', 60).toUpperCase(),
+        name,
+        godownType,
+        locationAddress: asString(body.locationAddress, '', 400),
+        storeInchargeName: asString(body.storeInchargeName, '', 160),
+        storeInchargePhone: normalizedPhone,
+        capacityNote: asString(body.capacityNote, '', 200),
+        status,
+        remarks: asString(body.remarks, '', 2000),
+      };
+    }
+
+    case 'inventoryItems': {
+      const itemName = asString(body.itemName, '', 200);
+      if (!itemName) {
+        throw new HttpStatusError(400, 'Item / Asset Name is required.');
+      }
+      const itemCategory =
+        asString(body.itemCategory, 'Consumable Material', 40) === 'Fixed Asset'
+          ? 'Fixed Asset'
+          : 'Consumable Material';
+      const allowedUnits = new Set(['Kg', 'Litre', 'Piece', 'Packet', 'Set', 'Meter']);
+      const rawUnit = asString(body.unit, 'Piece', 30);
+      const unit = allowedUnits.has(rawUnit) ? rawUnit : 'Piece';
+      const assetTagSerialNo = asString(body.assetTagSerialNo, '', 120).toUpperCase();
+      if (itemCategory === 'Fixed Asset' && !assetTagSerialNo) {
+        throw new HttpStatusError(400, 'Asset Tag / Serial No. is required for Fixed Assets.');
+      }
+      const allowedConditions = new Set(['Working', 'Under Repair', 'Damaged']);
+      const rawCond = asString(body.assetCondition, 'Working', 40);
+      const assetCondition = allowedConditions.has(rawCond) ? rawCond : 'Working';
+      const status = asString(body.status, 'Active', 30) === 'Inactive' ? 'Inactive' : 'Active';
+      const purchaseValue = Math.max(0, asNumber(body.purchaseValue, 0));
+      const reorderLevel = Math.max(0, asNumber(body.reorderLevel, 0));
+      return {
+        village: asString(body.village, '', 120),
+        itemCode: asString(body.itemCode, '', 60).toUpperCase(),
+        itemName,
+        itemCategory,
+        subCategory: asString(body.subCategory, '', 120),
+        unit,
+        assetTagSerialNo,
+        purchaseValue,
+        purchaseDate: asString(body.purchaseDate, '', 40),
+        assetCondition,
+        assignedCustodian: asString(body.assignedCustodian, '', 160),
+        currentProjectId: asString(body.currentProjectId ?? body.projectId, '', 128),
+        currentProjectName: asString(body.currentProjectName ?? body.projectName, '', 200),
+        currentGodownId: asString(body.currentGodownId, '', 128),
+        currentGodownName: asString(body.currentGodownName, '', 200),
+        reorderLevel,
+        status,
+        description: asString(body.description, '', 1000),
+        remarks: asString(body.remarks, '', 2000),
+      };
+    }
+
+    case 'inventoryStockEntries': {
+      const godownId = asString(body.godownId, '', 128);
+      if (!godownId) {
+        throw new HttpStatusError(400, 'Please select a Godown / Store.');
+      }
+      const itemId = asString(body.itemId, '', 128);
+      if (!itemId) {
+        throw new HttpStatusError(400, 'Please select an Item / Fixed Asset.');
+      }
+      const entryDate = asString(body.entryDate, '', 40);
+      if (!entryDate) {
+        throw new HttpStatusError(400, 'Inward / Opening Stock Date is required.');
+      }
+      const quantity = asNumber(body.quantity, 0);
+      if (quantity <= 0) {
+        throw new HttpStatusError(400, 'Quantity must be greater than zero.');
+      }
+      const unitRate = Math.max(0, asNumber(body.unitRate, 0));
+      const computedTotal = Math.round(quantity * unitRate * 100) / 100;
+      const totalValue = Math.max(0, asNumber(body.totalValue, computedTotal) || computedTotal);
+      const entryType =
+        asString(body.entryType, 'Purchase / Inward', 40) === 'Opening Stock'
+          ? 'Opening Stock'
+          : 'Purchase / Inward';
+      return {
+        village: asString(body.village, '', 120),
+        entryType,
+        entryDate,
+        voucherInvoiceNo: asString(body.voucherInvoiceNo, '', 100),
+        godownId,
+        godownName: asString(body.godownName, '', 200),
+        itemId,
+        itemCode: asString(body.itemCode, '', 60),
+        itemName: asString(body.itemName, '', 200),
+        itemCategory:
+          asString(body.itemCategory, 'Consumable Material', 40) === 'Fixed Asset'
+            ? 'Fixed Asset'
+            : 'Consumable Material',
+        unit: asString(body.unit, 'Piece', 30),
+        assetTagSerialNo: asString(body.assetTagSerialNo, '', 120).toUpperCase(),
+        quantity,
+        unitRate,
+        totalValue,
+        vendorId: asString(body.vendorId, '', 128),
+        vendorName: asString(body.vendorName, '', 240),
+        remarks: asString(body.remarks, '', 2000),
+        ...extractOptionalCostAllocationInputs(body),
+      };
+    }
+
+    case 'inventoryTransfers': {
+      const fromGodownId = asString(body.fromGodownId, '', 128);
+      const toGodownId = asString(body.toGodownId, '', 128);
+      if (!fromGodownId || !toGodownId) {
+        throw new HttpStatusError(400, 'Both Source Godown and Destination Godown are required.');
+      }
+      if (fromGodownId === toGodownId) {
+        throw new HttpStatusError(400, 'Source Godown and Destination Godown cannot be the same.');
+      }
+      const itemId = asString(body.itemId, '', 128);
+      if (!itemId) {
+        throw new HttpStatusError(400, 'Please select an Item or Fixed Asset to transfer.');
+      }
+      const transferDate = asString(body.transferDate, '', 40);
+      if (!transferDate) {
+        throw new HttpStatusError(400, 'Transfer Date is required.');
+      }
+      const quantity = asNumber(body.quantity, 0);
+      if (quantity <= 0) {
+        throw new HttpStatusError(400, 'Transfer Quantity must be greater than zero.');
+      }
+      const allowedTransferTypes = new Set([
+        'Office to Village / Store',
+        'Project to Project',
+        'Store to Store',
+      ]);
+      const rawTransferType = asString(body.transferType, 'Office to Village / Store', 60);
+      const transferType = allowedTransferTypes.has(rawTransferType)
+        ? rawTransferType
+        : 'Office to Village / Store';
+      const allowedConditions = new Set(['Working', 'Under Repair', 'Damaged']);
+      const rawCond = asString(body.assetCondition, 'Working', 40);
+      const assetCondition = allowedConditions.has(rawCond) ? rawCond : 'Working';
+      return {
+        village: asString(body.village, '', 120),
+        transferDate,
+        challanRefNo: asString(body.challanRefNo, '', 100),
+        transferType,
+        fromProjectId: asString(body.fromProjectId, '', 128),
+        fromProjectName: asString(body.fromProjectName, '', 200),
+        fromGodownId,
+        fromGodownName: asString(body.fromGodownName, '', 200),
+        toProjectId: asString(body.toProjectId, '', 128),
+        toProjectName: asString(body.toProjectName, '', 200),
+        toGodownId,
+        toGodownName: asString(body.toGodownName, '', 200),
+        toVillage: asString(body.toVillage, '', 120),
+        itemId,
+        itemCode: asString(body.itemCode, '', 60),
+        itemName: asString(body.itemName, '', 200),
+        itemCategory:
+          asString(body.itemCategory, 'Consumable Material', 40) === 'Fixed Asset'
+            ? 'Fixed Asset'
+            : 'Consumable Material',
+        unit: asString(body.unit, 'Piece', 30),
+        assetTagSerialNo: asString(body.assetTagSerialNo, '', 120).toUpperCase(),
+        quantity,
+        newCustodian: asString(body.newCustodian, '', 160),
+        assetCondition,
+        remarks: asString(body.remarks, '', 2000),
+        ...extractOptionalCostAllocationInputs(body),
+      };
+    }
+
+    case 'inventoryAllocations': {
+      const godownId = asString(body.godownId, '', 128);
+      if (!godownId) {
+        throw new HttpStatusError(400, 'Please select a Source Godown / Store.');
+      }
+      const itemId = asString(body.itemId, '', 128);
+      if (!itemId) {
+        throw new HttpStatusError(400, 'Please select an Item / Asset to allocate.');
+      }
+      const handoverDate = asString(body.handoverDate, '', 40);
+      if (!handoverDate) {
+        throw new HttpStatusError(400, 'Handover Date is required.');
+      }
+      const quantity = asNumber(body.quantity, 0);
+      if (quantity <= 0) {
+        throw new HttpStatusError(400, 'Allocation Quantity must be greater than zero.');
+      }
+      const allowedRecipients = new Set(['Village', 'VDC / SHG', 'Beneficiary']);
+      const rawRecipientType = asString(body.recipientType, 'Beneficiary', 40);
+      const recipientType = allowedRecipients.has(rawRecipientType) ? rawRecipientType : 'Beneficiary';
+      const recipientName = asString(body.recipientName, '', 200);
+      const vdcShgName = asString(body.vdcShgName, '', 200);
+      const village = asString(body.village, '', 120);
+      if (!recipientName && !vdcShgName && !village) {
+        throw new HttpStatusError(
+          400,
+          'Please select or enter a Village, VDC/SHG, or Beneficiary recipient.'
+        );
+      }
+      return {
+        village,
+        handoverDate,
+        allocationRefNo: asString(body.allocationRefNo, '', 100),
+        godownId,
+        godownName: asString(body.godownName, '', 200),
+        itemId,
+        itemCode: asString(body.itemCode, '', 60),
+        itemName: asString(body.itemName, '', 200),
+        itemCategory:
+          asString(body.itemCategory, 'Consumable Material', 40) === 'Fixed Asset'
+            ? 'Fixed Asset'
+            : 'Consumable Material',
+        unit: asString(body.unit, 'Piece', 30),
+        assetTagSerialNo: asString(body.assetTagSerialNo, '', 120).toUpperCase(),
+        quantity,
+        recipientType,
+        beneficiaryId: asString(body.beneficiaryId, '', 128),
+        beneficiaryUniqueId: asString(body.beneficiaryUniqueId, '', 120),
+        recipientName: recipientName || vdcShgName || village,
+        vdcShgName,
+        handoverBy: asString(body.handoverBy, '', 160),
+        remarks: asString(body.remarks, '', 2000),
+        ...extractOptionalCostAllocationInputs(body),
+      };
+    }
   }
 }
 
@@ -2084,9 +2372,23 @@ async function withLandRecordsSchemaRecovery<T>(
         { cause: err }
       );
     }
+    if (isInventoryModule(module) && (code === '42P01' || code === '42703')) {
+      const healedInv = await ensureInventorySchemaOnDemand();
+      if (healedInv) {
+        return await operation();
+      }
+      throw new HttpStatusError(
+        503,
+        'Inventory & Assets database tables are not initialized yet. Please retry after schema update.',
+        { cause: err }
+      );
+    }
     if ((isFinanceModule(module) || isCostAllocationModule(module)) && (code === '42P01' || code === '42703')) {
-      const healedFinance = isFinanceModule(module) ? await ensureFinanceSchemaOnDemand() : true;
-      const healedCost = await ensureCostAllocationSchemaOnDemand();
+      const healedFinance = isFinanceModule(module) ? await ensureFinanceSchemaOnDemand() : false;
+      const healedCost =
+        isCostAllocationModule(module) || isCostMasterModule(module)
+          ? await ensureCostAllocationSchemaOnDemand()
+          : false;
       if (healedFinance || healedCost) {
         return await operation();
       }
@@ -2205,6 +2507,11 @@ export async function listAllModulesForActorSql(
     financeVendorAccounts: [],
     costCategories: [],
     costCentres: [],
+    inventoryGodowns: [],
+    inventoryItems: [],
+    inventoryStockEntries: [],
+    inventoryTransfers: [],
+    inventoryAllocations: [],
   };
   const errors: Partial<Record<ModuleKey, string>> = {};
 
@@ -2530,9 +2837,9 @@ export async function createModuleRecordSql(
     );
   }
 
-  const financeMod = isFinanceModule(module);
+  const skipMandatoryVillage = isFinanceModule(module) || isInventoryModule(module);
   const village = asString(body.village ?? body.villageName, '', 120);
-  if (!financeMod && !village) {
+  if (!skipMandatoryVillage && !village) {
     throw new HttpStatusError(400, 'A valid village must be selected.');
   }
 
@@ -2562,7 +2869,7 @@ export async function createModuleRecordSql(
     );
   }
 
-  if (!financeMod && !villageAllowedForActor(actor, village)) {
+  if (!skipMandatoryVillage && !villageAllowedForActor(actor, village)) {
     throw new HttpStatusError(
       403,
       actor.role === 'field_worker'
@@ -2612,6 +2919,8 @@ export async function createModuleRecordSql(
       targetOrgId,
       mutableCols
     );
+  } else if (isInventoryModule(module)) {
+    await validateInventoryMutationSql(actor, actor.ownerUid, module, targetOrgId, mutableCols);
   }
 
   if (isCostAllocationModule(module)) {
@@ -2623,16 +2932,31 @@ export async function createModuleRecordSql(
     );
   }
 
+  const effectiveResolvedBody =
+    module === 'inventoryTransfers' && mutableCols.fromProjectId
+      ? {
+          ...resolvedBody,
+          projectId: mutableCols.fromProjectId,
+          projectName: mutableCols.fromProjectName || resolvedBody.projectName,
+        }
+      : resolvedBody;
+
   const values = {
     id: cleanId,
-    ...buildAuditGeoCreateColumns(actor, resolvedBody, village),
+    ...buildAuditGeoCreateColumns(actor, effectiveResolvedBody, village),
     ...mutableCols,
   };
 
   const insertedRows = (await withLandRecordsSchemaRecovery(module, () =>
     sqlDb.insert(table).values(values).returning()
   )) as Record<string, any>[];
-  return serializeFormRow(insertedRows[0]);
+  const savedRow = insertedRows[0];
+
+  if (savedRow && isInventoryModule(module)) {
+    await syncFixedAssetLocationAfterInventoryWriteSql(actor.ownerUid, module, savedRow);
+  }
+
+  return serializeFormRow(savedRow);
 }
 
 async function assertNoDuplicateCostCategorySql(
@@ -3058,9 +3382,9 @@ export async function updateModuleRecordSql(
     );
   }
 
-  const financeMod = isFinanceModule(module);
+  const skipMandatoryVillage = isFinanceModule(module) || isInventoryModule(module);
   if (
-    !financeMod &&
+    !skipMandatoryVillage &&
     !canModifyRecord(
       actor.role,
       actor.uid,
@@ -3085,7 +3409,7 @@ export async function updateModuleRecordSql(
     String(existing.village || ''),
     120
   );
-  if (!financeMod && (!targetVillage || !villageAllowedForActor(actor, targetVillage))) {
+  if (!skipMandatoryVillage && (!targetVillage || !villageAllowedForActor(actor, targetVillage))) {
     throw new HttpStatusError(
       403,
       actor.role === 'field_worker'
@@ -3180,6 +3504,15 @@ export async function updateModuleRecordSql(
       mutableCols,
       existing
     );
+  } else if (isInventoryModule(module)) {
+    await validateInventoryMutationSql(
+      actor,
+      effectiveOwnerUid,
+      module,
+      targetOrgId,
+      mutableCols,
+      existing
+    );
   }
 
   if (isCostAllocationModule(module)) {
@@ -3192,9 +3525,18 @@ export async function updateModuleRecordSql(
     );
   }
 
+  const effectiveResolvedBody =
+    module === 'inventoryTransfers' && mutableCols.fromProjectId
+      ? {
+          ...resolvedBody,
+          projectId: mutableCols.fromProjectId,
+          projectName: mutableCols.fromProjectName || resolvedBody.projectName,
+        }
+      : resolvedBody;
+
   const updateSet = {
     ...mutableCols,
-    ...buildAuditGeoUpdateColumns(existing, resolvedBody, targetVillage),
+    ...buildAuditGeoUpdateColumns(existing, effectiveResolvedBody, targetVillage),
     ownerUid: existing.ownerUid || actor.ownerUid,
   };
 
@@ -3225,6 +3567,10 @@ export async function updateModuleRecordSql(
           )
         )
     );
+  }
+
+  if (updated && isInventoryModule(module)) {
+    await syncFixedAssetLocationAfterInventoryWriteSql(effectiveOwnerUid, module, updated);
   }
 
   return serializeFormRow(updated);
@@ -3288,7 +3634,11 @@ export async function deleteModuleRecordSql(
   if (deleteFormKey && !canEditForm(actor, deleteFormKey)) {
     throw new HttpStatusError(403, 'Access denied. You do not have permission to delete records here.');
   }
-  if (!isFinanceModule(module) && !villageAllowedForActor(actor, String(existing.village || ''))) {
+  if (
+    !isFinanceModule(module) &&
+    !isInventoryModule(module) &&
+    !villageAllowedForActor(actor, String(existing.village || ''))
+  ) {
     throw new HttpStatusError(
       403,
       'Access denied. You cannot delete records outside your assigned villages.'
@@ -3308,6 +3658,11 @@ export async function deleteModuleRecordSql(
         `Cannot delete Cost Category "${existing.name}" because ${linkedCentres.length} Cost Centre(s) are linked to it. Delete or reassign linked Cost Centres first.`
       );
     }
+  }
+
+  const effectiveOwnerUid = String(existing.ownerUid || actor.ownerUid);
+  if (isInventoryModule(module)) {
+    await validateInventoryDeleteSql(effectiveOwnerUid, module, existing);
   }
 
   await sqlDb.delete(table).where(eq(table.id, existing.id));
@@ -3373,3 +3728,619 @@ export async function seedAllModulesSql(
 
   return { inserted };
 }
+
+async function computeGodownItemBalanceSql(
+  ownerUid: string,
+  godownId: string,
+  itemId: string,
+  exclude?: { module: FormModuleKey; id: string }
+): Promise<{
+  totalInward: number;
+  transfersIn: number;
+  transfersOut: number;
+  allocationsOut: number;
+  available: number;
+}> {
+  const ownerFilter = (table: any) =>
+    or(eq(table.ownerUid, ownerUid), isNull(table.ownerUid));
+
+  const [stockRows, transferInRows, transferOutRows, allocRows] = await Promise.all([
+    withLandRecordsSchemaRecovery('inventoryStockEntries', () =>
+      sqlDb
+        .select({ id: inventoryStockEntries.id, quantity: inventoryStockEntries.quantity })
+        .from(inventoryStockEntries)
+        .where(
+          and(
+            ownerFilter(inventoryStockEntries),
+            eq(inventoryStockEntries.godownId, godownId),
+            eq(inventoryStockEntries.itemId, itemId)
+          )
+        )
+    ) as Promise<Array<{ id: string; quantity: number }>>,
+    withLandRecordsSchemaRecovery('inventoryTransfers', () =>
+      sqlDb
+        .select({ id: inventoryTransfers.id, quantity: inventoryTransfers.quantity })
+        .from(inventoryTransfers)
+        .where(
+          and(
+            ownerFilter(inventoryTransfers),
+            eq(inventoryTransfers.toGodownId, godownId),
+            eq(inventoryTransfers.itemId, itemId)
+          )
+        )
+    ) as Promise<Array<{ id: string; quantity: number }>>,
+    withLandRecordsSchemaRecovery('inventoryTransfers', () =>
+      sqlDb
+        .select({ id: inventoryTransfers.id, quantity: inventoryTransfers.quantity })
+        .from(inventoryTransfers)
+        .where(
+          and(
+            ownerFilter(inventoryTransfers),
+            eq(inventoryTransfers.fromGodownId, godownId),
+            eq(inventoryTransfers.itemId, itemId)
+          )
+        )
+    ) as Promise<Array<{ id: string; quantity: number }>>,
+    withLandRecordsSchemaRecovery('inventoryAllocations', () =>
+      sqlDb
+        .select({ id: inventoryAllocations.id, quantity: inventoryAllocations.quantity })
+        .from(inventoryAllocations)
+        .where(
+          and(
+            ownerFilter(inventoryAllocations),
+            eq(inventoryAllocations.godownId, godownId),
+            eq(inventoryAllocations.itemId, itemId)
+          )
+        )
+    ) as Promise<Array<{ id: string; quantity: number }>>,
+  ]);
+
+  const round4 = (n: number) => Math.round(n * 10000) / 10000;
+  const totalInward = round4(
+    stockRows
+      .filter((r) => !(exclude?.module === 'inventoryStockEntries' && r.id === exclude.id))
+      .reduce((sum, r) => sum + (Number(r.quantity) || 0), 0)
+  );
+  const transfersIn = round4(
+    transferInRows
+      .filter((r) => !(exclude?.module === 'inventoryTransfers' && r.id === exclude.id))
+      .reduce((sum, r) => sum + (Number(r.quantity) || 0), 0)
+  );
+  const transfersOut = round4(
+    transferOutRows
+      .filter((r) => !(exclude?.module === 'inventoryTransfers' && r.id === exclude.id))
+      .reduce((sum, r) => sum + (Number(r.quantity) || 0), 0)
+  );
+  const allocationsOut = round4(
+    allocRows
+      .filter((r) => !(exclude?.module === 'inventoryAllocations' && r.id === exclude.id))
+      .reduce((sum, r) => sum + (Number(r.quantity) || 0), 0)
+  );
+  const available = round4(totalInward + transfersIn - transfersOut - allocationsOut);
+
+  return { totalInward, transfersIn, transfersOut, allocationsOut, available };
+}
+
+async function fetchInventoryGodownByIdSql(
+  actor: BackendActor,
+  godownId: string,
+  label: string
+): Promise<Record<string, any>> {
+  const rows = (await withLandRecordsSchemaRecovery('inventoryGodowns', () =>
+    sqlDb.select().from(inventoryGodowns).where(eq(inventoryGodowns.id, godownId)).limit(1)
+  )) as Record<string, any>[];
+  const row = rows[0];
+  if (!row) {
+    throw new HttpStatusError(400, `${label} does not exist.`);
+  }
+  if (!matchesOwnerScope(actor, row.ownerUid, row.createdByUid)) {
+    throw new HttpStatusError(403, `Access denied to ${label} workspace.`);
+  }
+  if (!orgAllowedForActor(actor, row.organizationId)) {
+    throw new HttpStatusError(403, `${label} belongs to another organization.`);
+  }
+  return row;
+}
+
+async function fetchInventoryItemByIdSql(
+  actor: BackendActor,
+  itemId: string
+): Promise<Record<string, any>> {
+  const rows = (await withLandRecordsSchemaRecovery('inventoryItems', () =>
+    sqlDb.select().from(inventoryItems).where(eq(inventoryItems.id, itemId)).limit(1)
+  )) as Record<string, any>[];
+  const row = rows[0];
+  if (!row) {
+    throw new HttpStatusError(400, 'Selected Item / Fixed Asset does not exist.');
+  }
+  if (!matchesOwnerScope(actor, row.ownerUid, row.createdByUid)) {
+    throw new HttpStatusError(403, 'Access denied to selected Item / Fixed Asset workspace.');
+  }
+  if (!orgAllowedForActor(actor, row.organizationId)) {
+    throw new HttpStatusError(403, 'Selected Item / Fixed Asset belongs to another organization.');
+  }
+  return row;
+}
+
+async function validateInventoryMutationSql(
+  actor: BackendActor,
+  ownerUid: string,
+  module: FormModuleKey,
+  targetOrgId: string | null,
+  mutableCols: Record<string, unknown>,
+  existingRow?: Record<string, any>
+): Promise<void> {
+  if (module === 'inventoryGodowns') {
+    const code = String(mutableCols.code || '').trim().toLowerCase();
+    if (!code) return;
+    const rows = (await withLandRecordsSchemaRecovery('inventoryGodowns', () =>
+      sqlDb
+        .select({
+          id: inventoryGodowns.id,
+          code: inventoryGodowns.code,
+          name: inventoryGodowns.name,
+          organizationId: inventoryGodowns.organizationId,
+        })
+        .from(inventoryGodowns)
+        .where(or(eq(inventoryGodowns.ownerUid, ownerUid), isNull(inventoryGodowns.ownerUid)))
+    )) as Array<{ id: string; code: string; name: string; organizationId: string | null }>;
+    const org = (targetOrgId || '').trim();
+    const conflict = rows.find((r) => {
+      if (existingRow && r.id === String(existingRow.id)) return false;
+      const rowOrg = (r.organizationId || '').trim();
+      if (org && rowOrg && org !== rowOrg) return false;
+      return r.code.trim().toLowerCase() === code;
+    });
+    if (conflict) {
+      throw new HttpStatusError(
+        409,
+        `Godown Code "${conflict.code}" is already used by "${conflict.name}".`
+      );
+    }
+    return;
+  }
+
+  if (module === 'inventoryItems') {
+    const itemCategory = String(mutableCols.itemCategory || '');
+    const tag = String(mutableCols.assetTagSerialNo || '').trim().toUpperCase();
+    if (itemCategory === 'Fixed Asset' && tag) {
+      const rows = (await withLandRecordsSchemaRecovery('inventoryItems', () =>
+        sqlDb
+          .select({
+            id: inventoryItems.id,
+            itemName: inventoryItems.itemName,
+            assetTagSerialNo: inventoryItems.assetTagSerialNo,
+          })
+          .from(inventoryItems)
+          .where(
+            and(
+              or(eq(inventoryItems.ownerUid, ownerUid), isNull(inventoryItems.ownerUid)),
+              eq(inventoryItems.assetTagSerialNo, tag)
+            )
+          )
+      )) as Array<{ id: string; itemName: string; assetTagSerialNo: string }>;
+      const dup = rows.find((r) => !existingRow || r.id !== String(existingRow.id));
+      if (dup) {
+        throw new HttpStatusError(
+          409,
+          `Asset Tag / Serial No. "${tag}" is already assigned to "${dup.itemName}".`
+        );
+      }
+    }
+    return;
+  }
+
+  if (module === 'inventoryStockEntries') {
+    const godownId = String(mutableCols.godownId || '').trim();
+    const itemId = String(mutableCols.itemId || '').trim();
+    const qty = Number(mutableCols.quantity || 0);
+    const godown = await fetchInventoryGodownByIdSql(actor, godownId, 'Selected Godown / Store');
+    const item = await fetchInventoryItemByIdSql(actor, itemId);
+
+    const gOrg = String(godown.organizationId || '').trim();
+    const rowOrg = String(targetOrgId || '').trim();
+    if (gOrg && rowOrg && gOrg !== rowOrg) {
+      throw new HttpStatusError(400, 'Selected Godown belongs to a different organization.');
+    }
+    if (
+      (!existingRow || String(existingRow.godownId) !== godown.id) &&
+      String(godown.status || 'Active') === 'Inactive'
+    ) {
+      throw new HttpStatusError(400, `Godown "${godown.name}" is Inactive.`);
+    }
+    if (
+      (!existingRow || String(existingRow.itemId) !== item.id) &&
+      String(item.status || 'Active') === 'Inactive'
+    ) {
+      throw new HttpStatusError(400, `Item "${item.itemName}" is Inactive.`);
+    }
+
+    if (String(item.itemCategory) === 'Fixed Asset') {
+      if (qty !== 1) {
+        throw new HttpStatusError(
+          400,
+          'Fixed Asset inward quantity must be 1 per unique Asset Tag / Serial No.'
+        );
+      }
+      const existingInwards = (await withLandRecordsSchemaRecovery('inventoryStockEntries', () =>
+        sqlDb
+          .select({ id: inventoryStockEntries.id })
+          .from(inventoryStockEntries)
+          .where(
+            and(
+              or(eq(inventoryStockEntries.ownerUid, ownerUid), isNull(inventoryStockEntries.ownerUid)),
+              eq(inventoryStockEntries.itemId, item.id)
+            )
+          )
+      )) as Array<{ id: string }>;
+      const other = existingInwards.find((r) => !existingRow || r.id !== String(existingRow.id));
+      if (other) {
+        throw new HttpStatusError(
+          409,
+          `Fixed Asset "${item.itemName}" (${item.assetTagSerialNo}) already has an Opening / Inward stock entry.`
+        );
+      }
+    }
+
+    if (existingRow) {
+      const oldG = String(existingRow.godownId || '');
+      const oldI = String(existingRow.itemId || '');
+      const bal = await computeGodownItemBalanceSql(ownerUid, oldG, oldI, {
+        module: 'inventoryStockEntries',
+        id: String(existingRow.id),
+      });
+      const newContribution = oldG === godown.id && oldI === item.id ? qty : 0;
+      if (bal.available + newContribution < 0) {
+        throw new HttpStatusError(
+          409,
+          `Cannot modify this stock inward entry because stock from "${godown.name}" has already been transferred or allocated.`
+        );
+      }
+    }
+
+    mutableCols.godownId = godown.id;
+    mutableCols.godownName = String(godown.name || '');
+    mutableCols.itemId = item.id;
+    mutableCols.itemCode = String(item.itemCode || '');
+    mutableCols.itemName = String(item.itemName || '');
+    mutableCols.itemCategory = String(item.itemCategory || 'Consumable Material');
+    mutableCols.unit = String(item.unit || 'Piece');
+    mutableCols.assetTagSerialNo = String(item.assetTagSerialNo || '');
+
+    const vendorId = String(mutableCols.vendorId || '').trim();
+    if (vendorId && !String(mutableCols.vendorName || '').trim()) {
+      const vRows = (await withLandRecordsSchemaRecovery('financeVendorAccounts', () =>
+        sqlDb
+          .select({
+            legalName: financeVendorAccounts.legalName,
+            tradeName: financeVendorAccounts.tradeName,
+          })
+          .from(financeVendorAccounts)
+          .where(eq(financeVendorAccounts.id, vendorId))
+          .limit(1)
+      )) as Array<{ legalName: string; tradeName: string }>;
+      if (vRows[0]) {
+        mutableCols.vendorName = vRows[0].tradeName || vRows[0].legalName || '';
+      }
+    }
+    return;
+  }
+
+  if (module === 'inventoryTransfers') {
+    const fromGodownId = String(mutableCols.fromGodownId || '').trim();
+    const toGodownId = String(mutableCols.toGodownId || '').trim();
+    const itemId = String(mutableCols.itemId || '').trim();
+    const qty = Number(mutableCols.quantity || 0);
+
+    const [fromGodown, toGodown, item] = await Promise.all([
+      fetchInventoryGodownByIdSql(actor, fromGodownId, 'Source Godown'),
+      fetchInventoryGodownByIdSql(actor, toGodownId, 'Destination Godown'),
+      fetchInventoryItemByIdSql(actor, itemId),
+    ]);
+
+    if (fromGodown.id === toGodown.id) {
+      throw new HttpStatusError(400, 'Source Godown and Destination Godown cannot be the same.');
+    }
+    const fromOrg = String(fromGodown.organizationId || '').trim();
+    const toOrg = String(toGodown.organizationId || '').trim();
+    if (fromOrg && toOrg && fromOrg !== toOrg) {
+      throw new HttpStatusError(
+        400,
+        'Source Godown and Destination Godown must belong to the same organization.'
+      );
+    }
+    if (
+      (!existingRow || String(existingRow.toGodownId) !== toGodown.id) &&
+      String(toGodown.status || 'Active') === 'Inactive'
+    ) {
+      throw new HttpStatusError(400, `Destination Godown "${toGodown.name}" is Inactive.`);
+    }
+
+    if (String(item.itemCategory) === 'Fixed Asset' && qty !== 1) {
+      throw new HttpStatusError(400, 'Fixed Asset transfer quantity must be 1.');
+    }
+
+    const sourceBalance = await computeGodownItemBalanceSql(
+      ownerUid,
+      fromGodown.id,
+      item.id,
+      existingRow ? { module: 'inventoryTransfers', id: String(existingRow.id) } : undefined
+    );
+    if (qty > sourceBalance.available) {
+      throw new HttpStatusError(
+        400,
+        `Insufficient stock in "${fromGodown.name}" for "${item.itemName}". Available: ${sourceBalance.available} ${item.unit}, Requested: ${qty} ${item.unit}.`
+      );
+    }
+
+    if (existingRow) {
+      const oldToG = String(existingRow.toGodownId || '');
+      const oldItem = String(existingRow.itemId || '');
+      const destBalanceWithoutOld = await computeGodownItemBalanceSql(ownerUid, oldToG, oldItem, {
+        module: 'inventoryTransfers',
+        id: String(existingRow.id),
+      });
+      const newContribution = oldToG === toGodown.id && oldItem === item.id ? qty : 0;
+      if (destBalanceWithoutOld.available + newContribution < 0) {
+        throw new HttpStatusError(
+          409,
+          `Cannot modify this transfer because stock at destination "${toGodown.name}" has already been shifted or allocated.`
+        );
+      }
+    }
+
+    mutableCols.fromGodownId = fromGodown.id;
+    mutableCols.fromGodownName = String(fromGodown.name || '');
+    mutableCols.fromProjectId = String(fromGodown.projectId || mutableCols.fromProjectId || '');
+    mutableCols.fromProjectName = String(
+      fromGodown.projectName || mutableCols.fromProjectName || ''
+    );
+    mutableCols.toGodownId = toGodown.id;
+    mutableCols.toGodownName = String(toGodown.name || '');
+    mutableCols.toProjectId = String(toGodown.projectId || mutableCols.toProjectId || '');
+    mutableCols.toProjectName = String(toGodown.projectName || mutableCols.toProjectName || '');
+    mutableCols.toVillage = String(toGodown.village || mutableCols.toVillage || '');
+    mutableCols.itemId = item.id;
+    mutableCols.itemCode = String(item.itemCode || '');
+    mutableCols.itemName = String(item.itemName || '');
+    mutableCols.itemCategory = String(item.itemCategory || 'Consumable Material');
+    mutableCols.unit = String(item.unit || 'Piece');
+    mutableCols.assetTagSerialNo = String(item.assetTagSerialNo || '');
+    return;
+  }
+
+  if (module === 'inventoryAllocations') {
+    const godownId = String(mutableCols.godownId || '').trim();
+    const itemId = String(mutableCols.itemId || '').trim();
+    const qty = Number(mutableCols.quantity || 0);
+
+    const [godown, item] = await Promise.all([
+      fetchInventoryGodownByIdSql(actor, godownId, 'Source Godown'),
+      fetchInventoryItemByIdSql(actor, itemId),
+    ]);
+
+    if (String(item.itemCategory) === 'Fixed Asset' && qty !== 1) {
+      throw new HttpStatusError(400, 'Fixed Asset allocation quantity must be 1.');
+    }
+
+    const balance = await computeGodownItemBalanceSql(
+      ownerUid,
+      godown.id,
+      item.id,
+      existingRow ? { module: 'inventoryAllocations', id: String(existingRow.id) } : undefined
+    );
+    if (qty > balance.available) {
+      throw new HttpStatusError(
+        400,
+        `Insufficient stock in "${godown.name}" for "${item.itemName}". Available: ${balance.available} ${item.unit}, Requested: ${qty} ${item.unit}.`
+      );
+    }
+
+    mutableCols.godownId = godown.id;
+    mutableCols.godownName = String(godown.name || '');
+    mutableCols.itemId = item.id;
+    mutableCols.itemCode = String(item.itemCode || '');
+    mutableCols.itemName = String(item.itemName || '');
+    mutableCols.itemCategory = String(item.itemCategory || 'Consumable Material');
+    mutableCols.unit = String(item.unit || 'Piece');
+    mutableCols.assetTagSerialNo = String(item.assetTagSerialNo || '');
+
+    const beneficiaryId = String(mutableCols.beneficiaryId || '').trim();
+    if (beneficiaryId) {
+      const bRows = await sqlDb
+        .select({
+          uniqueId: beneficiaries.uniqueId,
+          name: beneficiaries.name,
+          village: beneficiaries.village,
+        })
+        .from(beneficiaries)
+        .where(eq(beneficiaries.id, beneficiaryId))
+        .limit(1);
+      if (bRows[0]) {
+        if (!String(mutableCols.beneficiaryUniqueId || '').trim()) {
+          mutableCols.beneficiaryUniqueId = bRows[0].uniqueId || '';
+        }
+        if (!String(mutableCols.recipientName || '').trim()) {
+          mutableCols.recipientName = bRows[0].name || '';
+        }
+        if (!String(mutableCols.village || '').trim()) {
+          mutableCols.village = bRows[0].village || '';
+        }
+      }
+    }
+  }
+}
+
+async function validateInventoryDeleteSql(
+  ownerUid: string,
+  module: FormModuleKey,
+  existing: Record<string, any>
+): Promise<void> {
+  const id = String(existing.id || '');
+  const ownerFilter = (table: any) =>
+    or(eq(table.ownerUid, ownerUid), isNull(table.ownerUid));
+
+  if (module === 'inventoryGodowns') {
+    const [inwards, transfers, allocs] = await Promise.all([
+      sqlDb
+        .select({ id: inventoryStockEntries.id })
+        .from(inventoryStockEntries)
+        .where(and(ownerFilter(inventoryStockEntries), eq(inventoryStockEntries.godownId, id)))
+        .limit(1),
+      sqlDb
+        .select({ id: inventoryTransfers.id })
+        .from(inventoryTransfers)
+        .where(
+          and(
+            ownerFilter(inventoryTransfers),
+            or(eq(inventoryTransfers.fromGodownId, id), eq(inventoryTransfers.toGodownId, id))
+          )
+        )
+        .limit(1),
+      sqlDb
+        .select({ id: inventoryAllocations.id })
+        .from(inventoryAllocations)
+        .where(and(ownerFilter(inventoryAllocations), eq(inventoryAllocations.godownId, id)))
+        .limit(1),
+    ]);
+    if (inwards.length > 0 || transfers.length > 0 || allocs.length > 0) {
+      throw new HttpStatusError(
+        409,
+        `Cannot delete Godown "${existing.name}" because it has stock inward, transfer, or allocation history.`
+      );
+    }
+    return;
+  }
+
+  if (module === 'inventoryItems') {
+    const [inwards, transfers, allocs] = await Promise.all([
+      sqlDb
+        .select({ id: inventoryStockEntries.id })
+        .from(inventoryStockEntries)
+        .where(and(ownerFilter(inventoryStockEntries), eq(inventoryStockEntries.itemId, id)))
+        .limit(1),
+      sqlDb
+        .select({ id: inventoryTransfers.id })
+        .from(inventoryTransfers)
+        .where(and(ownerFilter(inventoryTransfers), eq(inventoryTransfers.itemId, id)))
+        .limit(1),
+      sqlDb
+        .select({ id: inventoryAllocations.id })
+        .from(inventoryAllocations)
+        .where(and(ownerFilter(inventoryAllocations), eq(inventoryAllocations.itemId, id)))
+        .limit(1),
+    ]);
+    if (inwards.length > 0 || transfers.length > 0 || allocs.length > 0) {
+      throw new HttpStatusError(
+        409,
+        `Cannot delete Item "${existing.itemName}" because it is referenced in stock or transfer entries.`
+      );
+    }
+    return;
+  }
+
+  if (module === 'inventoryStockEntries') {
+    const bal = await computeGodownItemBalanceSql(
+      ownerUid,
+      String(existing.godownId || ''),
+      String(existing.itemId || ''),
+      { module: 'inventoryStockEntries', id }
+    );
+    if (bal.available < 0) {
+      throw new HttpStatusError(
+        409,
+        `Cannot delete this Stock Inward entry because ${Math.abs(bal.available)} ${existing.unit || 'units'} have already been transferred or allocated from "${existing.godownName}".`
+      );
+    }
+    return;
+  }
+
+  if (module === 'inventoryTransfers') {
+    const bal = await computeGodownItemBalanceSql(
+      ownerUid,
+      String(existing.toGodownId || ''),
+      String(existing.itemId || ''),
+      { module: 'inventoryTransfers', id }
+    );
+    if (bal.available < 0) {
+      throw new HttpStatusError(
+        409,
+        `Cannot delete this Transfer because the stock at destination "${existing.toGodownName}" has already been shifted or allocated.`
+      );
+    }
+  }
+}
+
+async function syncFixedAssetLocationAfterInventoryWriteSql(
+  ownerUid: string,
+  module: FormModuleKey,
+  savedRow: Record<string, any>
+): Promise<void> {
+  if (
+    module !== 'inventoryStockEntries' &&
+    module !== 'inventoryTransfers' &&
+    module !== 'inventoryAllocations'
+  ) {
+    return;
+  }
+  const itemId = String(savedRow.itemId || '').trim();
+  if (!itemId) return;
+
+  const itemRows = (await withLandRecordsSchemaRecovery('inventoryItems', () =>
+    sqlDb.select().from(inventoryItems).where(eq(inventoryItems.id, itemId)).limit(1)
+  )) as Record<string, any>[];
+  const item = itemRows[0];
+  if (!item || String(item.itemCategory) !== 'Fixed Asset') return;
+
+  if (module === 'inventoryStockEntries') {
+    const updatePatch: Record<string, unknown> = {
+      currentGodownId: String(savedRow.godownId || ''),
+      currentGodownName: String(savedRow.godownName || ''),
+      currentProjectId: String(savedRow.projectId || item.currentProjectId || ''),
+      currentProjectName: String(savedRow.projectName || item.currentProjectName || ''),
+      village: String(savedRow.village || item.village || ''),
+      updatedAt: new Date(),
+    };
+    await sqlDb.update(inventoryItems).set(updatePatch).where(eq(inventoryItems.id, item.id));
+    return;
+  }
+
+  if (module === 'inventoryTransfers') {
+    const updatePatch: Record<string, unknown> = {
+      currentGodownId: String(savedRow.toGodownId || ''),
+      currentGodownName: String(savedRow.toGodownName || ''),
+      currentProjectId: String(savedRow.toProjectId || item.currentProjectId || ''),
+      currentProjectName: String(savedRow.toProjectName || item.currentProjectName || ''),
+      village: String(savedRow.toVillage || savedRow.village || item.village || ''),
+      assetCondition: String(savedRow.assetCondition || item.assetCondition || 'Working'),
+      updatedAt: new Date(),
+    };
+    if (String(savedRow.newCustodian || '').trim()) {
+      updatePatch.assignedCustodian = String(savedRow.newCustodian).trim();
+    }
+    await sqlDb.update(inventoryItems).set(updatePatch).where(eq(inventoryItems.id, item.id));
+    return;
+  }
+
+  if (module === 'inventoryAllocations') {
+    const recipientDisplay = String(
+      savedRow.recipientName || savedRow.vdcShgName || savedRow.village || 'Allocated'
+    ).trim();
+    await sqlDb
+      .update(inventoryItems)
+      .set({
+        currentGodownId: '',
+        currentGodownName: `Allocated: ${recipientDisplay}`,
+        assignedCustodian: recipientDisplay,
+        village: String(savedRow.village || item.village || ''),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(inventoryItems.id, item.id),
+          or(eq(inventoryItems.ownerUid, ownerUid), isNull(inventoryItems.ownerUid))
+        )
+      );
+  }
+}
+

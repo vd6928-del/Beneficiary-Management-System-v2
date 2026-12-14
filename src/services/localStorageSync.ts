@@ -77,6 +77,16 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
   costCategories: 'costCategories',
   cost_centres: 'costCentres',
   costCentres: 'costCentres',
+  inventory_godowns: 'inventoryGodowns',
+  inventoryGodowns: 'inventoryGodowns',
+  inventory_items: 'inventoryItems',
+  inventoryItems: 'inventoryItems',
+  inventory_stock_entries: 'inventoryStockEntries',
+  inventoryStockEntries: 'inventoryStockEntries',
+  inventory_transfers: 'inventoryTransfers',
+  inventoryTransfers: 'inventoryTransfers',
+  inventory_allocations: 'inventoryAllocations',
+  inventoryAllocations: 'inventoryAllocations',
 };
 
 export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
@@ -101,6 +111,11 @@ export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   financeVendorAccounts: 'Finance: Vendor Accounts',
   costCategories: 'Finance: Cost Category Master',
   costCentres: 'Finance: Cost Centre Master',
+  inventoryGodowns: 'Inventory: Godown & Store Master',
+  inventoryItems: 'Inventory: Item & Asset Catalog',
+  inventoryStockEntries: 'Inventory: Opening & Stock Inward',
+  inventoryTransfers: 'Inventory: Stock & Asset Transfers',
+  inventoryAllocations: 'Inventory: Village & Beneficiary Allocations',
 };
 
 export interface LocalStorageSyncCandidate {
@@ -287,6 +302,16 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
       return `${String(row.organizationId || '').trim()}|${String(row.code || '').trim().toLowerCase()}|${String(row.name || '').trim().toLowerCase()}`;
     case 'costCentres':
       return `${String(row.organizationId || '').trim()}|${String(row.costCategoryId || '').trim()}|${String(row.name || '').trim().toLowerCase()}`;
+    case 'inventoryGodowns':
+      return `${String(row.organizationId || '').trim()}|${String(row.code || '').trim().toLowerCase()}|${String(row.name || '').trim().toLowerCase()}`;
+    case 'inventoryItems':
+      return `${String(row.organizationId || '').trim()}|${String(row.assetTagSerialNo || row.itemCode || '').trim().toUpperCase()}|${String(row.itemName || '').trim().toLowerCase()}`;
+    case 'inventoryStockEntries':
+      return `${String(row.entryDate || '')}|${String(row.godownId || '')}|${String(row.itemId || '')}|${String(row.voucherInvoiceNo || '').trim().toLowerCase()}`;
+    case 'inventoryTransfers':
+      return `${String(row.transferDate || '')}|${String(row.fromGodownId || '')}|${String(row.toGodownId || '')}|${String(row.itemId || '')}|${String(row.challanRefNo || '').trim().toLowerCase()}`;
+    case 'inventoryAllocations':
+      return `${String(row.handoverDate || '')}|${String(row.godownId || '')}|${String(row.itemId || '')}|${String(row.recipientName || '').trim().toLowerCase()}`;
   }
 }
 
@@ -395,6 +420,11 @@ export async function buildFullFirestoreBackup(
     financeVendorAccounts?: unknown[];
     costCategories?: unknown[];
     costCentres?: unknown[];
+    inventoryGodowns?: unknown[];
+    inventoryItems?: unknown[];
+    inventoryStockEntries?: unknown[];
+    inventoryTransfers?: unknown[];
+    inventoryAllocations?: unknown[];
   },
   actor: UserProfile
 ): Promise<Record<string, unknown>> {
@@ -475,6 +505,11 @@ export async function buildFullFirestoreBackup(
     finance_vendor_accounts: domainData.financeVendorAccounts || [],
     cost_categories: domainData.costCategories || [],
     cost_centres: domainData.costCentres || [],
+    inventory_godowns: domainData.inventoryGodowns || [],
+    inventory_items: domainData.inventoryItems || [],
+    inventory_stock_entries: domainData.inventoryStockEntries || [],
+    inventory_transfers: domainData.inventoryTransfers || [],
+    inventory_allocations: domainData.inventoryAllocations || [],
     projects: projectsBundle.projects,
     projects_locations: projectsBundle.locations,
     projects_team: projectsBundle.teamMembers,

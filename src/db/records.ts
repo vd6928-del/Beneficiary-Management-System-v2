@@ -36,6 +36,11 @@ const ALL_MODULES: ModuleKey[] = [
   'financeVendorAccounts',
   'costCategories',
   'costCentres',
+  'inventoryGodowns',
+  'inventoryItems',
+  'inventoryStockEntries',
+  'inventoryTransfers',
+  'inventoryAllocations',
 ];
 
 export function isValidModuleKey(value: string): value is ModuleKey {
@@ -215,7 +220,7 @@ export async function createModuleRecord(
   body: Record<string, unknown>,
   _actor?: DbUser
 ) {
-  const isFinanceModule =
+  const isVillageOptionalModule =
     module === 'financeGrants' ||
     module === 'financeBudgets' ||
     module === 'financeExpenses' ||
@@ -223,9 +228,14 @@ export async function createModuleRecord(
     module === 'financeBeneficiaryAccounts' ||
     module === 'financeVendorAccounts' ||
     module === 'costCategories' ||
-    module === 'costCentres';
+    module === 'costCentres' ||
+    module === 'inventoryGodowns' ||
+    module === 'inventoryItems' ||
+    module === 'inventoryStockEntries' ||
+    module === 'inventoryTransfers' ||
+    module === 'inventoryAllocations';
   const village = typeof body.village === 'string' ? body.village.trim() : '';
-  if (!isFinanceModule && !village) {
+  if (!isVillageOptionalModule && !village) {
     throw new Error('A valid village must be selected.');
   }
 
