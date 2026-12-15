@@ -41,12 +41,18 @@ export function resolveTenantAdminUid(
 
 export function isAppOwnerUser(
   user:
-    | { email?: string | null; role?: SecurityRole | string | null; isActive?: boolean }
+    | {
+        email?: string | null;
+        role?: SecurityRole | string | null;
+        isActive?: boolean;
+        isPlatformOwner?: boolean;
+      }
     | null
     | undefined
 ): boolean {
   if (!user || !user.email) return false;
   if (user.isActive === false) return false;
+  if (user.isPlatformOwner === false) return false;
   return (
     user.role === 'admin' && user.email.trim().toLowerCase() === APP_OWNER_EMAIL
   );

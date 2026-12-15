@@ -42,6 +42,10 @@ import {
   type RolePermissions,
 } from '../lib/roles';
 import { syncBackendAuth } from '../services/beneficiaryApi';
+import {
+  recordAuthenticatedLoginEvent,
+  recordFailedLoginAttempt,
+} from '../services/ownerApi';
 import type { AccountMode, RoleInvitation, UserProfile } from '../types';
 
 export interface RegistrationInput {
@@ -167,6 +171,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (existingProfile && !existingProfile.isActive) {
         pendingRegDraftRef.current = null;
         freshAuthActionRef.current = null;
+        recordAuthenticatedLoginEvent(
+          'Failed',
+          'session',
+          'Account deactivated / suspended by Administrator'
+        );
         setProfile(null);
         setIsAppOwner(false);
         setPendingRoleChoice(null);
@@ -301,6 +310,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (err: any) {
       freshAuthActionRef.current = null;
       console.error('Email/Password Sign-In failed:', err);
+      recordFailedLoginAttempt(
+        cleanEmail,
+        'password',
+        String(err?.code || 'Invalid credentials')
+      );
       setAuthError(formatFirebaseAuthError(err, 'signin'));
     }
   }, []);

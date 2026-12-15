@@ -150,6 +150,7 @@ import InventoryAllocationForm from './components/inventory/InventoryAllocationF
 import InventoryLedgerReports from './components/inventory/InventoryLedgerReports';
 import LoginScreen from './components/LoginScreen';
 import SecurityAccessPanel from './components/SecurityAccessPanel';
+import OwnerPanel from './components/OwnerPanel';
 import ProjectManagement from './components/ProjectManagement';
 import TempFormBuilder from './components/TempFormBuilder';
 import PortalTopBanner from './components/PortalTopBanner';
@@ -212,6 +213,7 @@ import {
 } from 'lucide-react';
 
 type ActiveTab =
+  | 'ownerPanel'
   | 'myDashboard'
   | 'dashboard'
   | 'directory'
@@ -1405,6 +1407,10 @@ export default function App() {
 
   // Redirect away from restricted or unassigned tabs
   useEffect(() => {
+    if (activeTab === 'ownerPanel' && !isAppOwner) {
+      setActiveTab('dashboard');
+      return;
+    }
     if (
       (activeTab === 'security' || activeTab === 'userDirectory') &&
       permissions &&
@@ -1450,7 +1456,7 @@ export default function App() {
     if (profile && formGatedTabs.includes(activeTab) && !canAccessForm(profile, activeTab)) {
       setActiveTab('dashboard');
     }
-  }, [activeTab, permissions, profile]);
+  }, [activeTab, isAppOwner, permissions, profile]);
 
   const refreshSingleModule = useCallback(
     async <T,>(
@@ -2731,6 +2737,43 @@ export default function App() {
           onScroll={updateSidebarFlyoutPosition}
           className="flex-1 py-4 overflow-y-auto space-y-3"
         >
+          {/* Platform Owner Console — Strictly SUPER_ADMIN Only */}
+          {isAppOwner && (
+            <div className="px-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('ownerPanel');
+                  setActiveSidebarFlyout(null);
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-left transition-colors ${
+                  activeTab === 'ownerPanel'
+                    ? 'bg-slate-900 border-slate-950 text-white shadow-sm'
+                    : 'border-indigo-400 bg-indigo-50/90 text-slate-900 hover:bg-indigo-100/90'
+                }`}
+                title="Platform Owner Console — SUPER_ADMIN Exclusive"
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Shield
+                    className={`w-4 h-4 shrink-0 ${
+                      activeTab === 'ownerPanel' ? 'text-amber-300' : 'text-indigo-700'
+                    }`}
+                  />
+                  <span className="text-xs font-bold truncate">Owner Panel</span>
+                </span>
+                <span
+                  className={`text-[9px] font-mono px-1.5 py-0.5 rounded font-bold uppercase tracking-wider shrink-0 ${
+                    activeTab === 'ownerPanel'
+                      ? 'bg-amber-400/20 text-amber-200 border border-amber-300/40'
+                      : 'bg-slate-900 text-amber-300'
+                  }`}
+                >
+                  OWNER
+                </span>
+              </button>
+            </div>
+          )}
+
           {/* Standalone Entry: My Dashboard (Above Core Systems) */}
           <div className="px-3">
             <button
@@ -3790,7 +3833,9 @@ export default function App() {
         <header className="h-16 bg-[#99B1FF] text-slate-900 border-b border-[#7894F2] flex items-center justify-between px-6 lg:px-8 shrink-0">
           <div className="flex items-center space-x-3 min-w-0">
             <span className="bg-white/75 text-slate-900 border border-[#7894F2] px-2.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider shrink-0">
-              {activeTab === 'myDashboard'
+              {activeTab === 'ownerPanel'
+                ? 'SUPER_ADMIN'
+                : activeTab === 'myDashboard'
                 ? 'MY-DB'
                 : activeTab === 'dashboard'
                   ? 'SYS-DB'
@@ -3839,6 +3884,7 @@ export default function App() {
                                                           : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
             </span>
             <h2 className="text-base font-bold text-slate-900 truncate">
+              {activeTab === 'ownerPanel' && 'Owner Panel — Platform Owner Console'}
               {activeTab === 'myDashboard' && 'My Dashboard — Self-Service Analytics & Report Builder'}
               {activeTab === 'dashboard' && 'System Dashboard & All Forms Summary'}
               {activeTab === 'directory' && 'Beneficiary Register'}
@@ -4148,6 +4194,7 @@ export default function App() {
               if (
                 !scopedError ||
                 dataLoading ||
+                activeTab === 'ownerPanel' ||
                 activeTab === 'myDashboard' ||
                 activeTab === 'security' ||
                 activeTab === 'userDirectory' ||
@@ -4175,6 +4222,7 @@ export default function App() {
             })()}
 
             {dataLoading &&
+              activeTab !== 'ownerPanel' &&
               activeTab !== 'myDashboard' &&
               activeTab !== 'security' &&
               activeTab !== 'userDirectory' &&
@@ -4186,6 +4234,13 @@ export default function App() {
                   <span>Loading authorized records from Cloud Database...</span>
                 </div>
               )}
+
+            {activeTab === 'ownerPanel' && isAppOwner && (
+              <OwnerPanel
+                currentUserEmail={profile.email}
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+              />
+            )}
 
             {activeTab === 'myDashboard' && (
               <MyDashboard

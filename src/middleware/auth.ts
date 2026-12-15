@@ -59,6 +59,7 @@ export interface BackendActor {
   stateName: string;
   districtName: string;
   isActive: boolean;
+  isPlatformOwner: boolean;
   lastLoginAt: string;
   createdAt: string;
 }
@@ -175,6 +176,10 @@ export function serializeUserRow(row: SqlUserRow): BackendActor {
     stateName: row.stateName ?? '',
     districtName: row.districtName ?? '',
     isActive: row.isActive !== false,
+    isPlatformOwner:
+      safeRole === 'admin' &&
+      row.isActive !== false &&
+      (row.email || '').trim().toLowerCase() === getAppOwnerEmail(),
     lastLoginAt:
       row.lastLoginAt instanceof Date ? row.lastLoginAt.toISOString() : String(row.lastLoginAt || ''),
     createdAt:
@@ -408,4 +413,36 @@ export const requireAuth = async (
           : 500;
     res.status(status).json({ error: error?.message || 'Unable to authenticate user profile.' });
   }
+};
+
+export function isSuperAdminRequest(req: AuthRequest): boolean {
+  if (!req.user || !req.actor) return false;
+  if (req.user.email_verified !== true) return false;
+  if (!req.actor.isActive) return false;
+  if (req.actor.role !== 'admin') return false;
+  const tokenEmail = (req.user.email || '').trim().toLowerCase();
+  const actorEmail = (req.actor.email || '').trim().toLowerCase();
+  const ownerEmail = getAppOwnerEmail();
+  return Boolean(ownerEmail && tokenEmail === ownerEmail && actorEmail === ownerEmail);
+}
+
+/**
+ * Strict server-side SUPER_ADMIN (Platform Owner) authorization guard.
+ * Blocks all non-owner requests (including L4 Organization Admins and field users)
+ * with HTTP 403 Forbidden.
+ */
+export const requireSuperAdmin = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  await requireAuth(req, res, () => {
+    if (!isSuperAdminRequest(req)) {
+      res.status(403).json({
+        error: 'Forbidden: Platform Owner (SUPER_ADMIN) authorization required.',
+      });
+      return;
+    }
+    next();
+  });
 };

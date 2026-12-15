@@ -1480,6 +1480,33 @@ export const kharifCropSurveys = pgTable(
   ]
 );
 
+export const portalLoginHistory = pgTable(
+  'portal_login_history',
+  {
+    id: text('id').primaryKey(),
+    userUid: text('user_uid'),
+    email: text('email').notNull(),
+    displayName: text('display_name').notNull().default(''),
+    role: text('role').notNull().default(''),
+    ownerUid: text('owner_uid'),
+    organizationId: text('organization_id'),
+    organizationName: text('organization_name').notNull().default(''),
+    status: text('status').notNull().default('Success'),
+    authMethod: text('auth_method').notNull().default('password'),
+    failureReason: text('failure_reason').notNull().default(''),
+    ipAddress: text('ip_address').notNull().default(''),
+    userAgent: text('user_agent').notNull().default(''),
+    deviceSummary: text('device_summary').notNull().default(''),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_portal_login_history_created_at').on(table.createdAt),
+    index('idx_portal_login_history_email').on(table.email),
+    index('idx_portal_login_history_org_id').on(table.organizationId),
+    index('idx_portal_login_history_status').on(table.status),
+  ]
+);
+
 export type SqlUserRow = typeof users.$inferSelect;
 export type SqlRoleInvitationRow = typeof roleInvitations.$inferSelect;
 export type SqlOrganizationRow = typeof organizations.$inferSelect;
@@ -1491,6 +1518,7 @@ export type SqlDropdownOptionRow = typeof dropdownOptions.$inferSelect;
 export type SqlPortalCustomFormRow = typeof portalCustomForms.$inferSelect;
 export type SqlPortalCustomFormSubmissionRow = typeof portalCustomFormSubmissions.$inferSelect;
 export type SqlPortalAuditLogRow = typeof portalAuditLogs.$inferSelect;
+export type SqlPortalLoginHistoryRow = typeof portalLoginHistory.$inferSelect;
 export type SqlBeneficiaryRow = typeof beneficiaries.$inferSelect;
 export type SqlBeneficiaryDocumentRow = typeof beneficiaryDocuments.$inferSelect;
 export type SqlDashboardConfigRow = typeof dashboardConfigs.$inferSelect;

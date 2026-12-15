@@ -97,6 +97,7 @@ export interface UserProfile {
   activeAccountMode?: AccountMode;
   ownerAdminUid?: string;
   isActive: boolean;
+  isPlatformOwner?: boolean;
   lastLoginAt: string;
   createdAt: string;
 }

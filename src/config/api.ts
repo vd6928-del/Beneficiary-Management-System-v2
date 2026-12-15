@@ -65,6 +65,17 @@ export const API_ENDPOINTS = {
   authActivateOwnAdmin: '/api/auth/activate-own-admin',
   authActivateAssignedRole: '/api/auth/activate-assigned-role',
   authBackfillLegacy: '/api/auth/backfill-legacy',
+  authLoginEvent: '/api/auth/login-event',
+  authLoginFailure: '/api/auth/login-failure',
+
+  ownerOverview: '/api/owner/overview',
+  ownerUsers: '/api/owner/users',
+  ownerUserStatus: (uid: string) => `/api/owner/users/${encodeURIComponent(uid)}/status`,
+  ownerUserPasswordReset: (uid: string) =>
+    `/api/owner/users/${encodeURIComponent(uid)}/password-reset`,
+  ownerOrganizationStatus: (id: string) =>
+    `/api/owner/organizations/${encodeURIComponent(id)}/status`,
+  ownerLoginHistory: '/api/owner/login-history',
 
   users: '/api/users',
   userById: (uid: string) => `/api/users/${encodeURIComponent(uid)}`,

@@ -102,8 +102,18 @@ import {
   updateDashboardConfigSql,
 } from './src/db/dashboardSql.ts';
 import {
+  generateOwnerPasswordResetSql,
+  getOwnerOverviewSql,
+  listOwnerLoginHistoryAndAuditSql,
+  listOwnerUsersSql,
+  recordLoginEventSql,
+  setOwnerOrganizationStatusSql,
+  setOwnerUserStatusSql,
+} from './src/db/ownerSql.ts';
+import {
   requireAuth,
   requireFirebaseUser,
+  requireSuperAdmin,
   type AuthRequest,
 } from './src/middleware/auth.ts';
 import {
@@ -362,9 +372,52 @@ app.post('/api/auth/sync', requireAuth, (req: AuthRequest, res: Response) => {
   res.json({ actor: req.actor });
 });
 
+function extractClientIp(req: Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim().slice(0, 100);
+  }
+  return (req.ip || req.socket?.remoteAddress || '').slice(0, 100);
+}
+
+const failureLogRateBucket = new Map<string, { count: number; resetAt: number }>();
+function checkFailureLogRateLimit(ip: string): boolean {
+  const key = ip || 'unknown';
+  const now = Date.now();
+  const entry = failureLogRateBucket.get(key);
+  if (!entry || now > entry.resetAt) {
+    failureLogRateBucket.set(key, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (entry.count >= 25) return false;
+  entry.count += 1;
+  return true;
+}
+
 app.post('/api/auth/touch-login', requireFirebaseUser, async (req: AuthRequest, res: Response) => {
   try {
-    const profile = await touchUserLoginSql(req.user!, getBodyObject(req));
+    const body = getBodyObject(req);
+    const profile = await touchUserLoginSql(req.user!, body);
+    const signInProvider = req.user?.firebase?.sign_in_provider;
+    const authMethod =
+      signInProvider === 'google.com'
+        ? 'google'
+        : body.authMethod === 'session'
+          ? 'session'
+          : 'password';
+    void recordLoginEventSql({
+      userUid: profile.uid,
+      email: profile.email,
+      displayName: profile.displayName,
+      role: profile.role,
+      ownerUid: profile.ownerAdminUid || profile.uid,
+      organizationId: profile.organizationId || null,
+      organizationName: profile.organizationName || '',
+      status: 'Success',
+      authMethod,
+      ipAddress: extractClientIp(req),
+      userAgent: String(req.headers['user-agent'] || ''),
+    });
     res.json({ profile });
   } catch (error) {
     handleRouteError(res, error, 'Failed to update login session.');
@@ -377,6 +430,20 @@ app.post(
   async (req: AuthRequest, res: Response) => {
     try {
       const profile = await activateOwnAdminSql(req.user!, getBodyObject(req));
+      const signInProvider = req.user?.firebase?.sign_in_provider;
+      void recordLoginEventSql({
+        userUid: profile.uid,
+        email: profile.email,
+        displayName: profile.displayName,
+        role: profile.role,
+        ownerUid: profile.ownerAdminUid || profile.uid,
+        organizationId: profile.organizationId || null,
+        organizationName: profile.organizationName || '',
+        status: 'Success',
+        authMethod: signInProvider === 'google.com' ? 'google' : 'password',
+        ipAddress: extractClientIp(req),
+        userAgent: String(req.headers['user-agent'] || ''),
+      });
       res.json({ profile });
     } catch (error) {
       handleRouteError(res, error, 'Failed to activate own Admin account.');
@@ -390,12 +457,82 @@ app.post(
   async (req: AuthRequest, res: Response) => {
     try {
       const profile = await activateAssignedRoleSql(req.user!, getBodyObject(req));
+      const signInProvider = req.user?.firebase?.sign_in_provider;
+      void recordLoginEventSql({
+        userUid: profile.uid,
+        email: profile.email,
+        displayName: profile.displayName,
+        role: profile.role,
+        ownerUid: profile.ownerAdminUid || profile.uid,
+        organizationId: profile.organizationId || null,
+        organizationName: profile.organizationName || '',
+        status: 'Success',
+        authMethod: signInProvider === 'google.com' ? 'google' : 'password',
+        ipAddress: extractClientIp(req),
+        userAgent: String(req.headers['user-agent'] || ''),
+      });
       res.json({ profile });
     } catch (error) {
       handleRouteError(res, error, 'Failed to activate assigned role.');
     }
   }
 );
+
+app.post('/api/auth/login-event', requireFirebaseUser, async (req: AuthRequest, res: Response) => {
+  try {
+    const body = getBodyObject(req);
+    const email = (req.user?.email || '').trim().toLowerCase();
+    const status = body.status === 'Failed' ? 'Failed' : 'Success';
+    const authMethod =
+      body.authMethod === 'google' || body.authMethod === 'session' ? body.authMethod : 'password';
+    await recordLoginEventSql({
+      userUid: req.user?.uid || null,
+      email,
+      displayName: typeof req.user?.name === 'string' ? req.user.name : '',
+      status,
+      authMethod,
+      failureReason: typeof body.failureReason === 'string' ? body.failureReason : '',
+      ipAddress: extractClientIp(req),
+      userAgent: String(req.headers['user-agent'] || ''),
+    });
+    res.json({ ok: true });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to record login event.');
+  }
+});
+
+// Rate-limited endpoint to record failed sign-in attempts (never accepts or stores passwords)
+app.post('/api/auth/login-failure', async (req: Request, res: Response) => {
+  try {
+    const ip = extractClientIp(req);
+    if (!checkFailureLogRateLimit(ip)) {
+      res.status(429).json({ error: 'Too many requests.' });
+      return;
+    }
+    const body = getBodyObject(req);
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 200) : '';
+    if (!email || !email.includes('@')) {
+      res.status(200).json({ ok: true });
+      return;
+    }
+    const authMethod = body.authMethod === 'google' ? 'google' : 'password';
+    const reason =
+      typeof body.failureReason === 'string'
+        ? body.failureReason.trim().slice(0, 180)
+        : 'Invalid credentials';
+    await recordLoginEventSql({
+      email,
+      status: 'Failed',
+      authMethod,
+      failureReason: reason,
+      ipAddress: ip,
+      userAgent: String(req.headers['user-agent'] || ''),
+    });
+    res.json({ ok: true });
+  } catch {
+    res.status(200).json({ ok: false });
+  }
+});
 
 app.post('/api/auth/backfill-legacy', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
@@ -1365,6 +1502,108 @@ app.delete('/api/my-dashboard/configs/:id', requireAuth, async (req: AuthRequest
     res.json({ deleted });
   } catch (error) {
     handleRouteError(res, error, 'Failed to delete dashboard configuration.');
+  }
+});
+
+// ======================= PLATFORM OWNER (SUPER_ADMIN ONLY) ROUTES =======================
+
+app.get('/api/owner/overview', requireSuperAdmin, async (_req: AuthRequest, res: Response) => {
+  try {
+    const overview = await getOwnerOverviewSql();
+    res.json(overview);
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load Platform Owner overview.');
+  }
+});
+
+app.get('/api/owner/users', requireSuperAdmin, async (req: AuthRequest, res: Response) => {
+  try {
+    const search = typeof req.query.search === 'string' ? req.query.search : '';
+    const organizationId =
+      typeof req.query.organizationId === 'string' ? req.query.organizationId : 'ALL';
+    const role = typeof req.query.role === 'string' ? req.query.role : 'ALL';
+    const rawStatus = typeof req.query.status === 'string' ? req.query.status : 'ALL';
+    const status =
+      rawStatus === 'Active' || rawStatus === 'Inactive' ? rawStatus : 'ALL';
+    const result = await listOwnerUsersSql({ search, organizationId, role, status });
+    res.json(result);
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load Platform Owner users directory.');
+  }
+});
+
+app.patch(
+  '/api/owner/users/:uid/status',
+  requireSuperAdmin,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const body = getBodyObject(req);
+      if (typeof body.isActive !== 'boolean') {
+        res.status(400).json({ error: 'isActive boolean field is required.' });
+        return;
+      }
+      const updated = await setOwnerUserStatusSql(req.actor!, req.params.uid, body.isActive);
+      res.json({ user: updated });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to update user account status.');
+    }
+  }
+);
+
+app.post(
+  '/api/owner/users/:uid/password-reset',
+  requireSuperAdmin,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const result = await generateOwnerPasswordResetSql(req.actor!, req.params.uid);
+      res.json(result);
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to initiate password reset.');
+    }
+  }
+);
+
+app.patch(
+  '/api/owner/organizations/:id/status',
+  requireSuperAdmin,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const body = getBodyObject(req);
+      const status = body.status === 'Inactive' ? 'Inactive' : body.status === 'Active' ? 'Active' : null;
+      if (!status) {
+        res.status(400).json({ error: 'status must be "Active" or "Inactive".' });
+        return;
+      }
+      const updated = await setOwnerOrganizationStatusSql(req.actor!, req.params.id, status);
+      res.json({ organization: updated });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to update organization status.');
+    }
+  }
+);
+
+app.get('/api/owner/login-history', requireSuperAdmin, async (req: AuthRequest, res: Response) => {
+  try {
+    const search = typeof req.query.search === 'string' ? req.query.search : '';
+    const organizationId =
+      typeof req.query.organizationId === 'string' ? req.query.organizationId : 'ALL';
+    const rawStatus = typeof req.query.status === 'string' ? req.query.status : 'ALL';
+    const status =
+      rawStatus === 'Success' || rawStatus === 'Failed' ? rawStatus : 'ALL';
+    const dateFrom = typeof req.query.dateFrom === 'string' ? req.query.dateFrom : '';
+    const dateTo = typeof req.query.dateTo === 'string' ? req.query.dateTo : '';
+    const limit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 200;
+    const data = await listOwnerLoginHistoryAndAuditSql({
+      search,
+      organizationId,
+      status,
+      dateFrom,
+      dateTo,
+      limit,
+    });
+    res.json(data);
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load login history and audit logs.');
   }
 });
 

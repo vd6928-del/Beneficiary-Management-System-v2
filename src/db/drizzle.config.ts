@@ -74,6 +74,7 @@ export default defineConfig({
     'inventory_transfers',
     'inventory_allocations',
     'kharif_crop_surveys',
+    'portal_login_history',
   ],
   dbCredentials: {
     host: sqlHost,
