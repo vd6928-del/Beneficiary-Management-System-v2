@@ -450,7 +450,7 @@ export default function AnalyticsRightSidebar({
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-slate-700">Sprinkler Covered (Form 5)</dt>
+              <dt className="text-slate-700">Beneficiary Cash Contrib. Area (CRA-05)</dt>
               <dd className="font-semibold text-slate-900 font-mono tabular-nums">
                 {fmtNum(totals.sprinklerAreaHa)} Ha
               </dd>
@@ -490,7 +490,7 @@ export default function AnalyticsRightSidebar({
               </dd>
             </div>
             <div className="py-1.5 flex items-center justify-between gap-2">
-              <dt className="text-slate-700">Sprinkler Farmer Share</dt>
+              <dt className="text-slate-700">Beneficiary Cash Contribution</dt>
               <dd className="font-semibold text-slate-900 font-mono tabular-nums">
                 {fmtCurrency(totals.sprinklerContributionAmount)}
               </dd>

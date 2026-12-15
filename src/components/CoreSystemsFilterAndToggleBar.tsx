@@ -249,14 +249,14 @@ export default function CoreSystemsFilterAndToggleBar({
   };
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden mb-5">
+    <div className="bg-[#DCE5FC] rounded-xl border border-[#c0d0f8] shadow-xs overflow-hidden mb-5">
       {/* Row 1: Segmented View Switch + Filter Drawer Toggle */}
-      <div className="px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50/60">
+      <div className="px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-[#DCE5FC]">
         {/* Clean Toggle Button Group */}
         <div
           role="tablist"
           aria-label="Core Systems View Switch"
-          className="inline-flex flex-wrap sm:flex-nowrap items-center p-1 rounded-xl bg-slate-200/75 border border-slate-200 gap-1"
+          className="inline-flex flex-wrap sm:flex-nowrap items-center p-1 rounded-xl bg-white/80 border border-[#c0d0f8] gap-1"
         >
           <button
             type="button"
@@ -350,10 +350,10 @@ export default function CoreSystemsFilterAndToggleBar({
 
       {/* Row 2: Cascading 8-Level Organizations, Projects & Geographic Hierarchy Filters */}
       {filtersExpanded && (
-        <div className="px-4 py-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2.5 bg-white">
+        <div className="px-4 py-3 border-t border-[#c0d0f8] grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2.5 bg-[#DCE5FC]">
           {/* 1. Organization */}
           <div>
-            <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 mb-1 truncate">
+            <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-700 mb-1 truncate">
               <span>Organization</span>
               {isOrganizationLocked && <Lock className="w-3 h-3 text-slate-400 shrink-0" />}
             </label>
@@ -378,7 +378,7 @@ export default function CoreSystemsFilterAndToggleBar({
 
           {/* 2. Project */}
           <div>
-            <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 mb-1 truncate">
+            <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-700 mb-1 truncate">
               <span>Project</span>
               {isProjectLocked && <Lock className="w-3 h-3 text-slate-400 shrink-0" />}
             </label>
@@ -403,7 +403,7 @@ export default function CoreSystemsFilterAndToggleBar({
 
           {/* 3. State */}
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1 truncate">
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1 truncate">
               State
             </label>
             <select
@@ -422,7 +422,7 @@ export default function CoreSystemsFilterAndToggleBar({
 
           {/* 4. District */}
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1 truncate">
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1 truncate">
               District
             </label>
             <select
@@ -441,7 +441,7 @@ export default function CoreSystemsFilterAndToggleBar({
 
           {/* 5. Block */}
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1 truncate">
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1 truncate">
               Block
             </label>
             <select
@@ -460,7 +460,7 @@ export default function CoreSystemsFilterAndToggleBar({
 
           {/* 6. Working Clusters */}
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1 truncate">
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1 truncate">
               Working Clusters
             </label>
             <select
@@ -479,7 +479,7 @@ export default function CoreSystemsFilterAndToggleBar({
 
           {/* 7. Gram Panchayat */}
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1 truncate">
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1 truncate">
               Gram Panchayat
             </label>
             <select
@@ -500,7 +500,7 @@ export default function CoreSystemsFilterAndToggleBar({
 
           {/* 8. Working Villages */}
           <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1 truncate">
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1 truncate">
               Working Villages
             </label>
             <select
@@ -521,7 +521,7 @@ export default function CoreSystemsFilterAndToggleBar({
 
       {/* Row 3: Active Filter Chips & Summary */}
       {activeChips.length > 0 && (
-        <div className="px-4 py-2 border-t border-blue-100 bg-blue-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="px-4 py-2 border-t border-[#c0d0f8] bg-[#DCE5FC] flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-semibold text-blue-900 mr-1">
               Active Filters:

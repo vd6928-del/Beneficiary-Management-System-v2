@@ -2207,31 +2207,31 @@ export default function SecurityAccessPanel({
     return (
       <div className="space-y-6">
         {/* Top Banner */}
-        <div className="bg-[#666362] rounded-xl border border-[#555251] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+        <div className="bg-[#DCE5FC] rounded-xl border border-[#c0d0f8] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
           <div className="flex items-start gap-4">
-            <div className="w-11 h-11 rounded-xl bg-white/90 text-slate-900 flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-11 h-11 rounded-xl bg-white text-blue-700 border border-[#c0d0f8] flex items-center justify-center shrink-0 shadow-xs">
               <Users className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-white">User Directory</h2>
-              <p className="text-xs text-white/90 mt-1">
+              <h2 className="text-lg font-bold text-slate-900">User Directory</h2>
+              <p className="text-xs text-slate-700 mt-1">
                 Complete tabular record of all Registered Accounts and Pre-Authorized Role Invitations with Organization, Project, Location, Theme/Form permissions, and Unassign controls.
               </p>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-white/85 mt-2 font-mono tabular-nums">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700 mt-2 font-mono tabular-nums">
                 <span>
-                  Total: <strong className="text-white">{totalDirectoryCount}</strong>
+                  Total: <strong className="text-slate-900">{totalDirectoryCount}</strong>
                 </span>
-                <span aria-hidden="true" className="text-white/50">·</span>
+                <span aria-hidden="true" className="text-slate-400">·</span>
                 <span>
-                  Registered: <strong className="text-emerald-200">{users.length}</strong>
+                  Registered: <strong className="text-emerald-700">{users.length}</strong>
                 </span>
-                <span aria-hidden="true" className="text-white/50">·</span>
+                <span aria-hidden="true" className="text-slate-400">·</span>
                 <span>
-                  Active: <strong className="text-white">{activeUsersCount}</strong>
+                  Active: <strong className="text-slate-900">{activeUsersCount}</strong>
                 </span>
-                <span aria-hidden="true" className="text-white/50">·</span>
+                <span aria-hidden="true" className="text-slate-400">·</span>
                 <span>
-                  Pre-Authorized: <strong className="text-sky-200">{invitations.length}</strong>
+                  Pre-Authorized: <strong className="text-blue-700">{invitations.length}</strong>
                 </span>
               </div>
             </div>
@@ -2241,7 +2241,7 @@ export default function SecurityAccessPanel({
             <button
               type="button"
               onClick={() => void Promise.all([fetchSecurityData(), refreshConfig()])}
-              className="px-3 py-2 text-xs font-semibold text-slate-800 bg-white/90 hover:bg-white rounded-lg transition inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs"
+              className="px-3 py-2 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-[#c0d0f8] rounded-lg transition inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
@@ -2399,21 +2399,21 @@ export default function SecurityAccessPanel({
         {/* TABLE 1: REGISTERED ACCOUNTS */}
         {directoryViewTab !== 'invitations' && (
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-            <div className="px-5 py-3.5 bg-[#666362] border-b border-[#555251] flex flex-wrap items-center justify-between gap-2">
+            <div className="px-5 py-3.5 bg-[#DCE5FC] border-b border-[#c0d0f8] flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-bold text-white">
+                <h3 className="text-sm font-bold text-slate-900">
                   {isTeamMemberDelegatedMode
                     ? 'Registered Field Workers'
                     : isPmScopedMode
                       ? 'Registered Team Members (L2.1) & Field Workers'
                       : 'Registered Accounts'}
                 </h3>
-                <span className="text-xs text-white/85 font-mono tabular-nums">
+                <span className="text-xs text-slate-700 font-mono tabular-nums">
                   · {filteredUsers.length}
                   {hasActiveDirectoryFilter ? ` / ${users.length}` : ''} account(s)
                 </span>
               </div>
-              <span className="text-[11px] text-white/85">
+              <span className="text-[11px] text-slate-700">
                 {canAssignMembers
                   ? 'Click Edit Access to update roles/forms/villages, or Unassign to clear assignments'
                   : 'Assigned project team members (read-only directory)'}
@@ -3035,17 +3035,17 @@ export default function SecurityAccessPanel({
         {/* TABLE 2: PRE-AUTHORIZED ROLE INVITATIONS */}
         {directoryViewTab !== 'registered' && (
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-            <div className="px-5 py-3.5 bg-[#666362] border-b border-[#555251] flex flex-wrap items-center justify-between gap-2">
+            <div className="px-5 py-3.5 bg-[#DCE5FC] border-b border-[#c0d0f8] flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-bold text-white">
+                <h3 className="text-sm font-bold text-slate-900">
                   Pre-Authorized Role Invitations
                 </h3>
-                <span className="text-xs text-white/85 font-mono tabular-nums">
+                <span className="text-xs text-slate-700 font-mono tabular-nums">
                   · {filteredInvitations.length}
                   {hasActiveDirectoryFilter ? ` / ${invitations.length}` : ''} pending
                 </span>
               </div>
-              <span className="text-[11px] text-white/85">
+              <span className="text-[11px] text-slate-700">
                 Automatically applied on first sign-in and synced with assigned Project Teams
               </span>
             </div>

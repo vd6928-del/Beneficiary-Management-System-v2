@@ -413,7 +413,7 @@ export default function AllFormsTableView({
 
       case 'sprinklers':
         return {
-          formTitle: 'Form 5: Sprinkler Interventions',
+          formTitle: 'Beneficiary Cash Contribution Register',
           openTabId: 'sprinkler',
           exportFileName: 'Table_Form5_Sprinklers',
           columns: [
@@ -435,7 +435,7 @@ export default function AllFormsTableView({
             return {
               _rawRecord: s,
               _tabId: 'sprinkler',
-              _title: `Form 5: Sprinkler — ${s.nameOfFarmer}`,
+              _title: `Beneficiary Cash Contribution Register — ${s.nameOfFarmer}`,
               _subtitle: `${s.village} · ${s.activity} (${formattedYear})`,
               village: s.village,
               year: formattedYear,
@@ -1115,9 +1115,9 @@ export default function AllFormsTableView({
           ...filtered.sprinklers.map((s) => ({
             _rawRecord: s,
             _tabId: 'sprinkler',
-            _title: `Form 5: Sprinkler — ${cleanText(s.nameOfFarmer)}`,
+            _title: `Beneficiary Cash Contribution Register — ${cleanText(s.nameOfFarmer)}`,
             _subtitle: `${cleanText(s.village)} · ${cleanText(s.activity)}`,
-            formName: 'Form 5: Sprinklers',
+            formName: 'Beneficiary Cash Contribution Register',
             village: cleanText(s.village),
             district: cleanText(s.districtName),
             state: cleanText(s.stateName),
@@ -1383,7 +1383,7 @@ export default function AllFormsTableView({
   return (
     <div className="space-y-5">
       {/* Control Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+      <div className="bg-[#DCE5FC] rounded-xl border border-[#c0d0f8] p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -1392,7 +1392,7 @@ export default function AllFormsTableView({
                 All Forms Tabular Records
               </h3>
             </div>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-xs text-slate-700 mt-1">
               Select any form from the dropdown to inspect all submitted records in spreadsheet view with live totals and CSV export.
             </p>
           </div>
@@ -1434,9 +1434,9 @@ export default function AllFormsTableView({
         </div>
 
         {/* Form Selector Dropdown + Live Search */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2 border-t border-slate-100">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2 border-t border-[#c0d0f8]">
           <div className="md:col-span-6">
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
               Select Form Dataset
             </label>
             <select
@@ -1469,7 +1469,7 @@ export default function AllFormsTableView({
                   Form 4: Convergence Projects ({filtered.convergences.length})
                 </option>
                 <option value="sprinklers">
-                  Form 5: Sprinkler Interventions ({filtered.sprinklers.length})
+                  Beneficiary Cash Contribution Register ({filtered.sprinklers.length})
                 </option>
                 <option value="cropDemoRecords">
                   Form 8: Crop Demo Sheet ({filtered.cropDemoRecords.length})
@@ -1509,7 +1509,7 @@ export default function AllFormsTableView({
           </div>
 
           <div className="md:col-span-6">
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
               Search Within Table
             </label>
             <div className="relative">
@@ -1526,7 +1526,7 @@ export default function AllFormsTableView({
         </div>
 
         {/* Active Scope Summary */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 pt-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-slate-900">{formTitle}</span>
             <span aria-hidden="true">·</span>

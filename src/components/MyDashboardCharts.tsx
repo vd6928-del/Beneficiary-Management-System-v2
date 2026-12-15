@@ -79,19 +79,19 @@ export default function MyDashboardCharts({
         <div
           className={`${
             showModuleShareChart ? 'lg:col-span-7' : 'lg:col-span-12'
-          } bg-white border border-slate-200 rounded-xl p-5`}
+          } bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div className="bg-[#DCE5FC] border-b border-[#c0d0f8] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-slate-900">
                 Geographic &amp; Scope Breakdown
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-700">
                 Click any bar or slice to drill down directly into records for that{' '}
                 {geographicBreakdown[0]?.filterType === 'block' ? 'Block' : 'Village'}.
               </p>
             </div>
-            <div className="inline-flex items-center border border-slate-200 rounded-lg overflow-hidden text-xs">
+            <div className="inline-flex items-center border border-[#c0d0f8] rounded-lg overflow-hidden text-xs">
               <button
                 type="button"
                 onClick={() => setGeoChartMode('bar')}
@@ -119,6 +119,7 @@ export default function MyDashboardCharts({
             </div>
           </div>
 
+          <div className="p-5 flex-1">
           {loading ? (
             <div className={`${chartHeightClass} bg-slate-100 rounded-lg`} />
           ) : geographicBreakdown.length === 0 ? (
@@ -196,6 +197,7 @@ export default function MyDashboardCharts({
               </ResponsiveContainer>
             </div>
           )}
+          </div>
         </div>
       )}
 
@@ -203,15 +205,16 @@ export default function MyDashboardCharts({
         <div
           className={`${
             showGeoChart ? 'lg:col-span-5' : 'lg:col-span-12'
-          } bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between`}
+          } bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col`}
         >
-          <div className="mb-3">
+          <div className="bg-[#DCE5FC] border-b border-[#c0d0f8] px-5 py-3.5">
             <h3 className="text-sm font-bold text-slate-900">Module Activity Share</h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-700">
               Click any slice or row to explore records in Big Table.
             </p>
           </div>
 
+          <div className="p-5 flex-1 flex flex-col justify-center">
           {loading ? (
             <div className={`${chartHeightClass} bg-slate-100 rounded-lg`} />
           ) : moduleShare.length === 0 ? (
@@ -274,21 +277,22 @@ export default function MyDashboardCharts({
               </div>
             </div>
           )}
+          </div>
         </div>
       )}
 
       {showTrendChart && (
-        <div className="lg:col-span-12 bg-white border border-slate-200 rounded-xl p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="lg:col-span-12 bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="bg-[#DCE5FC] border-b border-[#c0d0f8] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-slate-900">
                 Trend Over Time (Monthly Entry &amp; Activity Velocity)
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-700">
                 Track seasonal entry spikes or drops across months. Click a point or bar to drill into that month.
               </p>
             </div>
-            <div className="inline-flex items-center border border-slate-200 rounded-lg overflow-hidden text-xs">
+            <div className="inline-flex items-center border border-[#c0d0f8] rounded-lg overflow-hidden text-xs">
               <button
                 type="button"
                 onClick={() => setTrendChartMode('line')}
@@ -316,6 +320,7 @@ export default function MyDashboardCharts({
             </div>
           </div>
 
+          <div className="p-5">
           {loading ? (
             <div className={`${chartHeightClass} bg-slate-100 rounded-lg`} />
           ) : trendOverTime.length === 0 ? (
@@ -399,6 +404,7 @@ export default function MyDashboardCharts({
               </ResponsiveContainer>
             </div>
           )}
+          </div>
         </div>
       )}
     </div>

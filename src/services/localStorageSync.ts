@@ -98,7 +98,7 @@ export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   trainings: 'Form 2: Trainings & Meetings',
   nutritionLogs: 'Form 3: Health & Nutrition',
   convergences: 'Form 4: Convergence',
-  sprinklers: 'Form 5: Sprinklers',
+  sprinklers: 'Beneficiary Cash Contribution Register',
   cropDemoRecords: 'Form 8: Crop Demo Sheet',
   waterBudgets: 'Form 9: Water Budget',
   netPlans: 'Form 10: भूमि नियोजन पत्रिका (Net Plan)',

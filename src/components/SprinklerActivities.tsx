@@ -357,15 +357,17 @@ export default function SprinklerActivities({
               </div>
               <div>
                 <h2 className="text-xl font-bold text-gray-900">
-                  {isEditing ? 'Edit Sprinkler Activity' : 'Record Sprinkler Activity'}
+                  {isEditing
+                    ? 'Edit Beneficiary Cash Contribution Register'
+                    : 'Beneficiary Cash Contribution Register'}
                 </h2>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Form 5: Micro irrigation, sprinkler sets, subsidies, and farmer shares.
+                  CRA-05: Micro irrigation, sprinkler sets, subsidies, and beneficiary cash contributions.
                 </p>
               </div>
             </div>
             <DropdownManagerButton
-              formTitle="Form 5: Sprinkler Activities"
+              formTitle="Beneficiary Cash Contribution Register"
               fields={DROPDOWN_MANAGER_FIELDS}
             />
           </div>
@@ -655,7 +657,7 @@ export default function SprinklerActivities({
                 className="flex-1 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
               >
                 <Check className="w-4 h-4" />
-                {isEditing ? 'Update Sprinkler Activity' : 'Add Sprinkler Record'}
+                {isEditing ? 'Update Entry' : 'Save Contribution Record'}
               </button>
             </div>
           </form>
@@ -672,7 +674,7 @@ export default function SprinklerActivities({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
             <div className="flex items-center gap-2">
               <Droplets className="w-5 h-5 text-sky-600" />
-              <h2 className="text-xl font-bold text-gray-900">Sprinkler Projects Directory</h2>
+              <h2 className="text-xl font-bold text-gray-900">Beneficiary Cash Contribution Register</h2>
               <span className="bg-sky-100 text-sky-800 text-xs font-semibold px-2 py-0.5 rounded-full">
                 {filtered.length} entries
               </span>
@@ -825,7 +827,7 @@ export default function SprinklerActivities({
 
       <RecordDetailModal
         isOpen={Boolean(viewingRecord)}
-        title={viewingRecord ? `Sprinkler Activity: ${viewingRecord.activity}` : ''}
+        title={viewingRecord ? `Beneficiary Cash Contribution Register: ${viewingRecord.activity}` : ''}
         subtitle={
           viewingRecord
             ? `Farmer: ${viewingRecord.nameOfFarmer} (#${viewingRecord.uniqueId}) · ${viewingRecord.village}`

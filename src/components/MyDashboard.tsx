@@ -600,17 +600,17 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
   return (
     <div className={compact ? 'space-y-4' : 'space-y-6'}>
       {/* Top Executive Header */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+      <div className="bg-[#DCE5FC] border border-[#c0d0f8] rounded-xl p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div className="space-y-1 min-w-0">
-          <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-semibold text-slate-700">Self-Service MIS &amp; Analytics</span>
+          <div className="text-xs text-slate-700 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-semibold text-slate-800">Self-Service MIS &amp; Analytics</span>
             <span>·</span>
             <span>{roleLabel || (isManagerOrAdmin ? 'Admin / Manager Workspace' : 'Field Workspace')}</span>
             {overview?.lastSyncAt && (
               <>
                 <span>·</span>
                 <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                  <Clock className="w-3 h-3 text-slate-400" />
+                  <Clock className="w-3 h-3 text-slate-600" />
                   Last Entry: {new Date(overview.lastSyncAt).toLocaleString('en-IN')}
                 </span>
               </>
@@ -620,7 +620,7 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
             My Dashboard
           </h1>
           {overview?.lastEntrySummary && (
-            <p className="text-xs text-slate-500 truncate">
+            <p className="text-xs text-slate-700 truncate">
               Latest activity: {overview.lastEntrySummary}
             </p>
           )}
@@ -628,7 +628,7 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {/* 4 Layout Style Switcher */}
-          <div className="inline-flex items-center border border-slate-200 rounded-lg overflow-hidden bg-slate-50 text-xs">
+          <div className="inline-flex items-center border border-[#c0d0f8] rounded-lg overflow-hidden bg-white text-xs">
             {(
               [
                 { id: 'card_grid', label: 'Card / Grid' },
@@ -1339,18 +1339,18 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
       {(showAllSections || activeSubTab === 'tasks_alerts') && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {isWidgetVisible('tasks_panel') && (
-            <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-5 flex flex-col">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
+              <div className="bg-[#DCE5FC] border-b border-[#c0d0f8] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 inline-flex items-center gap-1.5">
                     <CheckSquare className="w-4 h-4 text-blue-600" />
                     <span>My Tasks &amp; Pending Items</span>
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-700">
                     Click any item to open the corresponding module or fix missing records.
                   </p>
                 </div>
-                <div className="inline-flex border border-slate-200 rounded-lg overflow-hidden text-[11px]">
+                <div className="inline-flex border border-[#c0d0f8] rounded-lg overflow-hidden text-[11px]">
                   <button
                     type="button"
                     onClick={() => setActiveTaskBucket('incomplete')}
@@ -1387,6 +1387,7 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
                 </div>
               </div>
 
+              <div className="p-5 flex-1">
               {insightsLoading ? (
                 <div className="space-y-2">
                   {Array.from({ length: 4 }).map((_, i) => (
@@ -1490,6 +1491,7 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
                     ))}
                 </div>
               )}
+              </div>
             </div>
           )}
 
@@ -1500,23 +1502,24 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
             <div
               className={`${
                 isWidgetVisible('tasks_panel') ? 'lg:col-span-6' : 'lg:col-span-12'
-              } bg-white border border-slate-200 rounded-xl p-5 space-y-4`}
+              } bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col`}
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="bg-[#DCE5FC] border-b border-[#c0d0f8] px-5 py-3.5 flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 inline-flex items-center gap-1.5">
                     <ShieldAlert className="w-4 h-4 text-amber-600" />
                     <span>Compliance, Budget &amp; Data Quality Flags</span>
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-700">
                     Budget/grant thresholds, missing Bank/KYC/GST attachments, and duplicate IDs.
                   </p>
                 </div>
-                <span className="text-xs font-mono tabular-nums font-bold text-slate-700">
+                <span className="text-xs font-mono tabular-nums font-bold text-slate-800 shrink-0">
                   {totalQualityFlags} flags
                 </span>
               </div>
 
+              <div className="p-5 flex-1">
               {insightsLoading ? (
                 <div className="space-y-2">
                   {Array.from({ length: 4 }).map((_, i) => (
@@ -1655,6 +1658,7 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
                   )}
                 </div>
               )}
+              </div>
             </div>
           )}
         </div>
@@ -1687,13 +1691,13 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
                   isWidgetVisible('audit_log') ? 'lg:col-span-7' : 'lg:col-span-12'
                 } bg-white border border-slate-200 rounded-xl overflow-hidden`}
               >
-                <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+                <div className="px-5 py-3.5 border-b border-[#c0d0f8] bg-[#DCE5FC] flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 inline-flex items-center gap-1.5">
                       <FolderKanban className="w-4 h-4 text-blue-600" />
                       <span>Project &amp; Village Progress Snapshot</span>
                     </h3>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-700">
                       Click any village row to drill directly into its Big Table records.
                     </p>
                   </div>
@@ -1764,11 +1768,11 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
                   isWidgetVisible('project_village_snapshot') ? 'lg:col-span-5' : 'lg:col-span-12'
                 } bg-white border border-slate-200 rounded-xl overflow-hidden`}
               >
-                <div className="px-5 py-3.5 border-b border-slate-200">
+                <div className="px-5 py-3.5 border-b border-[#c0d0f8] bg-[#DCE5FC]">
                   <h3 className="text-sm font-bold text-slate-900">
                     Recent Activity &amp; Audit Log
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-700">
                     Scoped strictly to your role &amp; project permissions.
                   </p>
                 </div>

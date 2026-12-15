@@ -212,7 +212,7 @@ export default function DashboardOverview({
       ...filtered.sprinklers.map((s) => ({
         formKey: 'sprinklers' as FormSelectionKey,
         code: 'Form 5',
-        type: 'Sprinkler Setup',
+        type: 'Beneficiary Cash Contribution Register',
         name: s.nameOfFarmer,
         detail: s.activity,
         village: s.village,
@@ -255,9 +255,9 @@ export default function DashboardOverview({
   return (
     <div className="space-y-6">
       {/* Executive Overview Header */}
-      <div className="bg-white rounded-xl border border-slate-200 p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-[#C6D9FC] rounded-xl border border-[#a8c2f8] p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="text-xs font-medium text-slate-500">
+          <div className="text-xs font-semibold text-slate-700">
             Rural Development & CRA Monitoring
             {activeOrganization ? ` · ${activeOrganization.name}` : ''}
             {roleLabel ? ` · ${roleLabel}` : ''}
@@ -266,7 +266,7 @@ export default function DashboardOverview({
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             All Forms Summary & Field Monitoring Dashboard
           </h1>
-          <p className="text-xs text-slate-500 max-w-2xl">
+          <p className="text-xs text-slate-700 max-w-2xl">
             Live overview of Master Beneficiary Catalog, Pre-defined Forms 1–13, and Temporary Forms. Filter by Organization, Project, State, District, Block, Working Cluster, Gram Panchayat, or Working Village above.
           </p>
         </div>

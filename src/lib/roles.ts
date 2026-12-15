@@ -73,7 +73,7 @@ export const ASSIGNABLE_FORMS: readonly AssignableFormOption[] = [
   { key: 'trainings', label: 'Form 2: Trainings & Meetings', shortLabel: 'Form 2: Trainings', categoryId: 'trainings_capacity_building' },
   { key: 'nutrition', label: 'Form 3: Health & Nutrition', shortLabel: 'Form 3: Nutrition', categoryId: 'healthcare_nutrition' },
   { key: 'convergence', label: 'Form 4: Convergence', shortLabel: 'Form 4: Convergence', categoryId: 'convergence_govt_schemes' },
-  { key: 'sprinkler', label: 'Form 5: Sprinklers', shortLabel: 'Form 5: Sprinklers', categoryId: 'sustainable_agriculture' },
+  { key: 'sprinkler', label: 'Beneficiary Cash Contribution Register', shortLabel: 'Beneficiary Cash Contribution Register', categoryId: 'sustainable_agriculture' },
   { key: 'cropDemo', label: 'Form 8: Crop Demo Sheet', shortLabel: 'Form 8: Crop Demo', categoryId: 'sustainable_agriculture' },
   { key: 'waterBudget', label: 'Form 9: Water Budget', shortLabel: 'Form 9: Water Budget', categoryId: 'watershed_development' },
   { key: 'netPlan', label: 'Form 10: भूमि नियोजन पत्रिका (Net Plan)', shortLabel: 'Form 10: Net Plan', categoryId: 'watershed_development' },

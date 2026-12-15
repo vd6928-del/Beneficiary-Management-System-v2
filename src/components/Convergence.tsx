@@ -15,7 +15,7 @@ import {
 import { generateId } from '../utils';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
-import CostAllocationFields, { EMPTY_COST_ALLOCATION } from './CostAllocationFields';
+import { EMPTY_COST_ALLOCATION } from './CostAllocationFields';
 import {
   DatePeriodPicker,
   DropdownManagerButton,
@@ -1049,16 +1049,6 @@ export default function Convergence({
                 </label>
               </div>
             </div>
-
-            <CostAllocationFields
-              compact
-              moduleScope={['Projects & Activities', 'Beneficiary & Inputs']}
-              organizationId={projectGeo.organizationId || activeOrganization?.id}
-              value={costAllocation}
-              onChange={setCostAllocation}
-              costCategories={costCategories}
-              costCentres={costCentres}
-            />
 
             <div className="pt-4 flex gap-3">
               {isEditing && (

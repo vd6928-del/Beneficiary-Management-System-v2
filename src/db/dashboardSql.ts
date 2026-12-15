@@ -78,7 +78,7 @@ const MODULE_META_LIST: ModuleMeta[] = [
   { key: 'trainings', label: 'Trainings & Meetings (Form 2)', tabId: 'trainings', category: 'Trainings & Capacity Building', formKey: 'trainings' },
   { key: 'nutritionLogs', label: 'Health & Nutrition (Form 3)', tabId: 'nutrition', category: 'Healthcare & Nutrition', formKey: 'nutrition' },
   { key: 'convergences', label: 'Convergence (Form 4)', tabId: 'convergence', category: 'Convergence & Govt Schemes', formKey: 'convergence' },
-  { key: 'sprinklers', label: 'Sprinklers (Form 5)', tabId: 'sprinkler', category: 'Climate-Resilient Agriculture', formKey: 'sprinkler' },
+  { key: 'sprinklers', label: 'Beneficiary Cash Contribution Register', tabId: 'sprinkler', category: 'Climate-Resilient Agriculture', formKey: 'sprinkler' },
   { key: 'cropDemoRecords', label: 'Crop Demo Sheet (Form 8)', tabId: 'cropDemo', category: 'Climate-Resilient Agriculture', formKey: 'cropDemo' },
   { key: 'waterBudgets', label: 'Water Budget (Form 9)', tabId: 'waterBudget', category: 'Watershed Development', formKey: 'waterBudget' },
   { key: 'netPlans', label: 'Net Plan (Form 10)', tabId: 'netPlan', category: 'Watershed Development', formKey: 'netPlan' },

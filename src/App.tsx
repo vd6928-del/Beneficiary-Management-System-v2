@@ -2243,7 +2243,7 @@ export default function App() {
     { id: 'trainings', label: 'Trainings & Meetings', icon: Users2, formNumber: 2 },
     { id: 'nutrition', label: 'Health & nutrition', icon: Heart, formNumber: 3 },
     { id: 'convergence', label: 'Convergence', icon: Network, formNumber: 4 },
-    { id: 'sprinkler', label: 'Sprinklers', icon: Droplets, formNumber: 5 },
+    { id: 'sprinkler', label: 'Beneficiary Cash Contribution Register', icon: Droplets, formNumber: 5 },
     { id: 'cropDemo', label: 'Crop Demo Sheet', icon: Wheat, formNumber: 8 },
     { id: 'waterBudget', label: 'Water Budget', icon: Waves, formNumber: 9 },
     { id: 'netPlan', label: 'भूमि नियोजन पत्रिका', icon: MapIcon, formNumber: 10 },
@@ -2385,7 +2385,7 @@ export default function App() {
     ),
     ...visiblePredefinedTabs.map(({ tab, formNumber }) => ({
       key: tab.id,
-      label: `Form ${formNumber}: ${tab.label}`,
+      label: tab.id === 'sprinkler' ? tab.label : `Form ${formNumber}: ${tab.label}`,
       icon: tab.icon,
       kind: 'predefined' as const,
       tabId: tab.id,
@@ -3316,7 +3316,7 @@ export default function App() {
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span className="text-xs font-medium truncate">
-                      Form {formNumber}: {tab.label}
+                      {tab.id === 'sprinkler' ? tab.label : `Form ${formNumber}: ${tab.label}`}
                     </span>
                   </button>
                 );
@@ -3869,7 +3869,7 @@ export default function App() {
               {activeTab === 'trainings' && 'Form 2: Trainings & Meetings Record'}
               {activeTab === 'nutrition' && 'Form 3: Health & Nutrition Monitoring'}
               {activeTab === 'convergence' && 'Form 4: Convergence Project Records'}
-              {activeTab === 'sprinkler' && 'Form 5: Sprinkler Intervention Details'}
+              {activeTab === 'sprinkler' && 'Beneficiary Cash Contribution Register'}
               {activeTab === 'cropDemo' && 'Form 8: Comprehensive Crop Demo & Farmer Progress Sheet'}
               {activeTab === 'waterBudget' && 'Form 9: पानी का बजट (Village Water Budget)'}
               {activeTab === 'netPlan' && 'Form 10: भूमि नियोजन पत्रिका (Net Planning Form)'}
