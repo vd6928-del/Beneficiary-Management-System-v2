@@ -2378,6 +2378,7 @@ const VALID_SCOPE_TYPES = new Set<DashboardConfigScopeType>([
   'user_layout',
   'report_template',
   'filter_preset',
+  'favorite_forms',
 ]);
 
 function serializeDashboardConfigRow(row: SqlDashboardConfigRow): DashboardSavedConfig {

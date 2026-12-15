@@ -313,9 +313,15 @@ export interface ExplorerResponse {
 export type DashboardConfigScopeType =
   | 'user_layout'
   | 'report_template'
-  | 'filter_preset';
+  | 'filter_preset'
+  | 'favorite_forms';
 
 export type DashboardConfigVisibility = 'private' | 'workspace';
+
+export interface FavoriteFormsPayload {
+  favoriteKeys: string[];
+  updatedAt?: string;
+}
 
 export interface PinnedShortcut {
   id: string;

@@ -2368,6 +2368,142 @@ export default function App() {
     })),
   ];
 
+  const favoriteCandidateItems: CategorizableFormItem[] = [
+    ...categorizablePredefinedItems,
+    ...(canOpenFinanceGrants
+      ? [
+          {
+            key: 'financeGrants',
+            label: 'Grants & Fund Receipts',
+            icon: Landmark,
+            kind: 'predefined' as const,
+            tabId: 'financeGrants',
+          },
+        ]
+      : []),
+    ...(canOpenFinanceMasters
+      ? [
+          {
+            key: 'financeMasters',
+            label: 'Head, Sub-Head & Activity Setup',
+            icon: FolderTree,
+            kind: 'predefined' as const,
+            tabId: 'financeMasters',
+          },
+        ]
+      : []),
+    ...(canOpenFinanceCostCentres
+      ? [
+          {
+            key: 'financeCostCentres',
+            label: 'Cost Categories & Centres',
+            icon: GitBranch,
+            kind: 'predefined' as const,
+            tabId: 'financeCostCentres',
+          },
+        ]
+      : []),
+    ...(canOpenFinanceBudgets
+      ? [
+          {
+            key: 'financeBudgets',
+            label: 'Budget Master',
+            icon: PieChart,
+            kind: 'predefined' as const,
+            tabId: 'financeBudgets',
+          },
+        ]
+      : []),
+    ...(canOpenFinanceExpenses
+      ? [
+          {
+            key: 'financeExpenses',
+            label: 'Expense Entry',
+            icon: Receipt,
+            kind: 'predefined' as const,
+            tabId: 'financeExpenses',
+          },
+        ]
+      : []),
+    ...(canOpenFinanceBeneficiaryAccounts
+      ? [
+          {
+            key: 'financeBeneficiaryAccounts',
+            label: 'Beneficiary Account',
+            icon: CreditCard,
+            kind: 'predefined' as const,
+            tabId: 'financeBeneficiaryAccounts',
+          },
+        ]
+      : []),
+    ...(canOpenFinanceVendorAccounts
+      ? [
+          {
+            key: 'financeVendorAccounts',
+            label: 'Vendor Accounts',
+            icon: Store,
+            kind: 'predefined' as const,
+            tabId: 'financeVendorAccounts',
+          },
+        ]
+      : []),
+    ...(canOpenInventoryGodowns
+      ? [
+          {
+            key: 'inventoryGodowns',
+            label: 'Godown & Store Master',
+            icon: Warehouse,
+            kind: 'predefined' as const,
+            tabId: 'inventoryGodowns',
+          },
+        ]
+      : []),
+    ...(canOpenInventoryCatalog
+      ? [
+          {
+            key: 'inventoryCatalog',
+            label: 'Item & Asset Catalog (Inward)',
+            icon: Package,
+            kind: 'predefined' as const,
+            tabId: 'inventoryCatalog',
+          },
+        ]
+      : []),
+    ...(canOpenInventoryTransfers
+      ? [
+          {
+            key: 'inventoryTransfers',
+            label: 'Stock & Asset Transfer',
+            icon: ArrowLeftRight,
+            kind: 'predefined' as const,
+            tabId: 'inventoryTransfers',
+          },
+        ]
+      : []),
+    ...(canOpenInventoryAllocations
+      ? [
+          {
+            key: 'inventoryAllocations',
+            label: 'Village & Beneficiary Allocation',
+            icon: HandHeart,
+            kind: 'predefined' as const,
+            tabId: 'inventoryAllocations',
+          },
+        ]
+      : []),
+    ...(canOpenInventoryReports
+      ? [
+          {
+            key: 'inventoryReports',
+            label: 'Stock & Asset Ledger Reports',
+            icon: ClipboardList,
+            kind: 'predefined' as const,
+            tabId: 'inventoryReports',
+          },
+        ]
+      : []),
+  ];
+
   const coreSystemCount =
     2 +
     (canOpenLocationDirectory ? 1 : 0) +
@@ -2394,9 +2530,12 @@ export default function App() {
         activeTempFormId={selectedTempFormId}
         tempFormInitialMode={tempFormInitialMode}
         predefinedItems={categorizablePredefinedItems}
+        favoriteCandidateItems={favoriteCandidateItems}
         tempForms={canOpenTempForms ? activeScopedTempForms : []}
         canDesignTempForms={Boolean(permissions.canDesignTempForms)}
         allowedThemes={profile.role === 'admin' ? undefined : profile.assignedThemes}
+        currentUserUid={profile.uid}
+        workspaceOwnerUid={tenantAdminUid || profile.uid}
         onSelectTab={(tabId) => handleOpenFormTab(tabId)}
         onOpenTempForm={(formId) => openTempFormsSection('fill', formId)}
         onDesignNewTempForm={() => {

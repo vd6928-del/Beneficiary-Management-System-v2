@@ -27,6 +27,7 @@ import type { CustomForm } from '../types';
 import SidebarCategoryDropdown, {
   type CategorizableFormItem,
 } from './SidebarCategoryDropdown';
+import HeaderFavoriteFormsDropdown from './HeaderFavoriteFormsDropdown';
 
 interface PortalTopBannerProps {
   domainData: AllDomainData;
@@ -38,9 +39,12 @@ interface PortalTopBannerProps {
   activeTempFormId: string | null;
   tempFormInitialMode: 'list' | 'archived' | 'design' | 'fill' | 'import';
   predefinedItems: CategorizableFormItem[];
+  favoriteCandidateItems?: CategorizableFormItem[];
   tempForms: CustomForm[];
   canDesignTempForms: boolean;
   allowedThemes?: string[];
+  currentUserUid?: string;
+  workspaceOwnerUid?: string;
   onSelectTab: (tabId: string) => void;
   onOpenTempForm: (formId: string) => void;
   onDesignNewTempForm: () => void;
@@ -48,7 +52,15 @@ interface PortalTopBannerProps {
   onOpenCraRelatedForm?: (themeLabel: string, formKey: string) => void;
 }
 
-type OpenMenu = 'org' | 'project' | 'clusters' | 'villages' | 'category' | 'clock' | null;
+type OpenMenu =
+  | 'org'
+  | 'project'
+  | 'clusters'
+  | 'villages'
+  | 'category'
+  | 'favorites'
+  | 'clock'
+  | null;
 
 const norm = (val: unknown): string => String(val ?? '').trim().toLowerCase();
 
@@ -69,9 +81,12 @@ export default function PortalTopBanner({
   activeTempFormId,
   tempFormInitialMode,
   predefinedItems,
+  favoriteCandidateItems,
   tempForms,
   canDesignTempForms,
   allowedThemes,
+  currentUserUid,
+  workspaceOwnerUid,
   onSelectTab,
   onOpenTempForm,
   onDesignNewTempForm,
@@ -888,6 +903,26 @@ export default function PortalTopBanner({
             onSelectTab={onSelectTab}
             onOpenTempForm={onOpenTempForm}
             onDesignNewTempForm={onDesignNewTempForm}
+            activeCraSelection={activeCraSelection}
+            onOpenCraRelatedForm={onOpenCraRelatedForm}
+          />
+
+          <span className="h-6 w-px bg-blue-900/20 hidden sm:block shrink-0" />
+
+          {/* 6. My Favorite Forms Dropdown (Quick Open & Manage) */}
+          <HeaderFavoriteFormsDropdown
+            isOpen={openMenu === 'favorites'}
+            onToggleOpen={() => setOpenMenu((m) => (m === 'favorites' ? null : 'favorites'))}
+            onClose={() => setOpenMenu(null)}
+            userUid={currentUserUid || ''}
+            workspaceOwnerUid={workspaceOwnerUid || currentUserUid || ''}
+            activeTab={activeTab}
+            activeTempFormId={activeTempFormId}
+            tempFormInitialMode={tempFormInitialMode}
+            candidateItems={favoriteCandidateItems || predefinedItems}
+            tempForms={tempForms}
+            onSelectTab={onSelectTab}
+            onOpenTempForm={onOpenTempForm}
             activeCraSelection={activeCraSelection}
             onOpenCraRelatedForm={onOpenCraRelatedForm}
           />
