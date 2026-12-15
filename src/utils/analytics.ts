@@ -17,6 +17,7 @@ import {
   Form11RainfallRecord,
   Form12DugwellRecord,
   Form13CropCuttingRecord,
+  KharifCropSurveyRecord,
   LandRecord,
   LocationDirectoryEntry,
   OrganizationRecord,
@@ -62,6 +63,7 @@ export interface AllDomainData {
   rainfallLogs: Form11RainfallRecord[];
   dugwellLogs: Form12DugwellRecord[];
   cropCuttingLogs: Form13CropCuttingRecord[];
+  kharifCropSurveys?: KharifCropSurveyRecord[];
   projects: ProjectRecord[];
   projectLocations: ProjectLocation[];
   locationDirectory?: LocationDirectoryEntry[];
@@ -83,6 +85,7 @@ export type FormSelectionKey =
   | 'rainfallLogs'
   | 'dugwellLogs'
   | 'cropCuttingLogs'
+  | 'kharifCropSurveys'
   | `custom:${string}`;
 
 export interface FormSummaryItem {
@@ -101,6 +104,7 @@ export interface FormSummaryItem {
     | 'rainfall'
     | 'dugwell'
     | 'cropCutting'
+    | 'kharifCropSurvey'
     | 'tempForms';
   code: string;
   name: string;
@@ -441,6 +445,7 @@ export function buildFilterOptions(
     ...data.rainfallLogs,
     ...data.dugwellLogs,
     ...data.cropCuttingLogs,
+    ...(data.kharifCropSurveys || []),
   ].filter((r) => recordMatchesOrganization(r, orgCtx));
 
   const tuples: GeoMetaTuple[] = [];
@@ -746,6 +751,7 @@ export interface FilteredAnalyticsResult {
     rainfallLogs: Form11RainfallRecord[];
     dugwellLogs: Form12DugwellRecord[];
     cropCuttingLogs: Form13CropCuttingRecord[];
+    kharifCropSurveys: KharifCropSurveyRecord[];
     customForms: CustomForm[];
   };
   totals: {
@@ -864,6 +870,7 @@ export function computeFilteredAnalytics(
   const rainfallLogs = filterList(data.rainfallLogs);
   const dugwellLogs = filterList(data.dugwellLogs);
   const cropCuttingLogs = filterList(data.cropCuttingLogs);
+  const kharifCropSurveys = filterList(data.kharifCropSurveys || []);
 
   const customForms = data.customForms.filter((cf) => {
     if (!recordMatchesOrganization(cf, orgCtx)) return false;
@@ -902,6 +909,7 @@ export function computeFilteredAnalytics(
     const rows = cc.cropCuttingData?.rows || [];
     rows.forEach((row) => registerFarm(undefined, row.farmerName, cc.village));
   });
+  kharifCropSurveys.forEach((ks) => registerFarm(ks.uniqueId, ks.farmerName, ks.village));
 
   // Villages covered
   const villagesCovered = new Set<string>();
@@ -930,6 +938,7 @@ export function computeFilteredAnalytics(
   const rfVillages = countVillages(rainfallLogs);
   const dwVillages = countVillages(dugwellLogs);
   const ccVillages = countVillages(cropCuttingLogs);
+  const ksVillages = countVillages(kharifCropSurveys);
 
   // Land & Farm Area Calculations
   const cropDemoTotalAreaHa = cropDemoRecords.reduce((s, r) => s + toNum(r.totalAreaHa), 0);
@@ -1048,7 +1057,8 @@ export function computeFilteredAnalytics(
     netPlans.length +
     rainfallLogs.length +
     dugwellLogs.length +
-    cropCuttingLogs.length;
+    cropCuttingLogs.length +
+    kharifCropSurveys.length;
 
   const formCounts = [
     landRecords.length,
@@ -1063,6 +1073,7 @@ export function computeFilteredAnalytics(
     rainfallLogs.length,
     dugwellLogs.length,
     cropCuttingLogs.length,
+    kharifCropSurveys.length,
   ];
   const formsWithEntriesCount = formCounts.filter((c) => c > 0).length;
 
@@ -1260,6 +1271,24 @@ export function computeFilteredAnalytics(
         return `${cropCuttingLogs.length} sheet${cropCuttingLogs.length === 1 ? '' : 's'} logged`;
       })(),
     },
+    {
+      key: 'kharifCropSurveys',
+      tabId: 'kharifCropSurvey',
+      code: 'Survey',
+      name: 'Kharif Crop & Area Survey',
+      shortName: 'Kharif Crop & Area Survey',
+      count: kharifCropSurveys.length,
+      villagesCount: ksVillages,
+      primaryMetricLabel: 'Area Sown',
+      primaryMetricValue: fmtHa(
+        kharifCropSurveys.reduce((s, r) => s + toNum(r.totalAreaSownHa), 0)
+      ),
+      secondaryMetricText: `Net ${fmtRs(
+        kharifCropSurveys.reduce((s, r) => s + toNum(r.netIncome), 0)
+      )} · Fallow ${fmtHa(
+        kharifCropSurveys.reduce((s, r) => s + toNum(r.fallowAreaHa), 0)
+      )}`,
+    },
   ];
 
   return {
@@ -1277,12 +1306,13 @@ export function computeFilteredAnalytics(
       rainfallLogs,
       dugwellLogs,
       cropCuttingLogs,
+      kharifCropSurveys,
       customForms,
     },
     totals: {
-      predefinedFormCount: 12,
+      predefinedFormCount: 13,
       temporaryFormCount: customForms.length,
-      totalFormsConfigured: 12 + customForms.length,
+      totalFormsConfigured: 13 + customForms.length,
       formsWithEntriesCount,
       totalBeneficiaries: beneficiaries.length,
       totalFormEntries,

@@ -62,7 +62,8 @@ export type ModuleKey =
   | 'inventoryItems'
   | 'inventoryStockEntries'
   | 'inventoryTransfers'
-  | 'inventoryAllocations';
+  | 'inventoryAllocations'
+  | 'kharifCropSurveys';
 
 export type AccountMode = 'own_admin' | 'assigned_role';
 
@@ -1099,6 +1100,44 @@ export interface LandRecord extends RecordAuditGeoMetadata {
   fodderPastureAreaHa: number;
   organicFarmingAreaHa: number;
   gpsCoordinates: string;
+}
+
+export interface KharifCropEntry {
+  cropName: string;
+  otherCropName?: string;
+}
+
+export interface KharifCropSurveyRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village: VillageType;
+  gramPanchayat?: string;
+  cluster?: string;
+  uniqueId: string;
+  farmerName: string;
+  gender: 'Male' | 'Female' | 'Other' | '';
+  fatherHusbandName: string;
+  category: string;
+  aadhaarNo: string;
+  mobileNo: string;
+  surveySeason: 'Kharif';
+  surveyYear: string;
+  landRecordId?: string;
+  landOwnership: string;
+  khasraNumber: string;
+  soilType: string;
+  totalAreaHa: number;
+  totalAreaSownHa: number;
+  otherUseTypes: string[];
+  otherUseAreaBreakdown: Record<string, number>;
+  totalAreaInOtherUseHa: number;
+  fallowAreaHa: number;
+  numberOfCropsSown: number;
+  cropEntries: KharifCropEntry[];
+  cropNamesSummary: string;
+  totalProductionQuintal: number;
+  grossValueOfProduce: number;
+  costOfCultivation: number;
+  netIncome: number;
 }
 
 export type FinanceGrantStatus =

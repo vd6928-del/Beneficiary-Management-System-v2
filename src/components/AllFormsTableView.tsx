@@ -737,6 +737,62 @@ export default function AllFormsTableView({
           }),
         };
 
+      case 'kharifCropSurveys':
+        return {
+          formTitle: 'Surveys: Kharif Crop & Area Survey',
+          openTabId: 'kharifCropSurvey',
+          exportFileName: 'Table_Kharif_Crop_Area_Survey',
+          columns: [
+            { key: 'surveyYear', label: 'Year' },
+            { key: 'uniqueId', label: 'Unique ID' },
+            { key: 'farmerName', label: 'Beneficiary / Farmer' },
+            { key: 'gender', label: 'Gender' },
+            { key: 'category', label: 'Category' },
+            { key: 'village', label: 'Village' },
+            { key: 'khasraNumber', label: 'Khasra No.' },
+            { key: 'landOwnership', label: 'Land Ownership' },
+            { key: 'soilType', label: 'Soil Type' },
+            { key: 'totalAreaHa', label: 'Total (ha)', align: 'right', numeric: true },
+            { key: 'totalAreaSownHa', label: 'Sown (ha)', align: 'right', numeric: true },
+            { key: 'totalAreaInOtherUseHa', label: 'Other Use (ha)', align: 'right', numeric: true },
+            { key: 'fallowAreaHa', label: 'Fallow (ha)', align: 'right', numeric: true },
+            { key: 'numberOfCropsSown', label: 'No. Crops', align: 'right', numeric: true },
+            { key: 'cropNamesSummary', label: 'Crop Name(s)' },
+            { key: 'totalProductionQuintal', label: 'Prod (Qtl)', align: 'right', numeric: true },
+            { key: 'grossValueOfProduce', label: 'Gross Value (₹)', align: 'right', numeric: true },
+            { key: 'costOfCultivation', label: 'Cost (₹)', align: 'right', numeric: true },
+            { key: 'netIncome', label: 'Net Income (₹)', align: 'right', numeric: true },
+          ],
+          rows: (filtered.kharifCropSurveys || []).map((k) => {
+            const fy = formatYearFY(k.surveyYear, k.entryDate) || '—';
+            return {
+              _rawRecord: k,
+              _tabId: 'kharifCropSurvey',
+              _title: `Kharif Crop & Area Survey — ${cleanText(k.farmerName)}`,
+              _subtitle: `Khasra ${cleanText(k.khasraNumber)} · ${cleanText(k.village)} · Kharif ${fy}`,
+              surveyYear: fy,
+              uniqueId: cleanText(k.uniqueId),
+              farmerName: cleanText(k.farmerName),
+              gender: cleanText(k.gender),
+              category: cleanText(k.category),
+              village: cleanText(k.village),
+              khasraNumber: cleanText(k.khasraNumber),
+              landOwnership: cleanText(k.landOwnership),
+              soilType: cleanText(k.soilType),
+              totalAreaHa: toNum(k.totalAreaHa),
+              totalAreaSownHa: toNum(k.totalAreaSownHa),
+              totalAreaInOtherUseHa: toNum(k.totalAreaInOtherUseHa),
+              fallowAreaHa: toNum(k.fallowAreaHa),
+              numberOfCropsSown: toNum(k.numberOfCropsSown),
+              cropNamesSummary: cleanText(k.cropNamesSummary || 'Fallow'),
+              totalProductionQuintal: toNum(k.totalProductionQuintal),
+              grossValueOfProduce: toNum(k.grossValueOfProduce),
+              costOfCultivation: toNum(k.costOfCultivation),
+              netIncome: toNum(k.netIncome),
+            };
+          }),
+        };
+
       case 'landRecords': {
         const beneficiaryLookup = new Map<string, (typeof filtered.beneficiaries)[number]>();
         for (const b of filtered.beneficiaries || []) {
@@ -1208,6 +1264,27 @@ export default function AllFormsTableView({
               date: c.entryDate || formatDateShort(c.createdAt),
             };
           }),
+          ...(filtered.kharifCropSurveys || []).map((k) => {
+            const fy = formatYearFY(k.surveyYear, k.entryDate);
+            return {
+              _rawRecord: k,
+              _tabId: 'kharifCropSurvey',
+              _title: `Kharif Crop & Area Survey — ${cleanText(k.farmerName)}`,
+              _subtitle: `Khasra ${cleanText(k.khasraNumber)} · Kharif ${fy}`.trim(),
+              formName: 'Kharif Crop & Area Survey',
+              village: cleanText(k.village),
+              district: cleanText(k.districtName),
+              state: cleanText(k.stateName),
+              entityName: `${cleanText(k.farmerName)} (ID #${cleanText(k.uniqueId)})`,
+              detail: `Khasra ${cleanText(k.khasraNumber)} · ${cleanText(k.cropNamesSummary || 'Fallow')}`,
+              keyMetric: `Sown ${toNum(k.totalAreaSownHa).toFixed(2)} ha · Net ₹${Math.round(toNum(k.netIncome)).toLocaleString('en-IN')}`,
+              costCategoryName: '—',
+              costCentreName: '—',
+              areaHa: toNum(k.totalAreaSownHa),
+              amountRs: toNum(k.netIncome),
+              date: k.entryDate || formatDateShort(k.createdAt),
+            };
+          }),
           ...(filtered.landRecords || []).map((l) => ({
             _rawRecord: l,
             _tabId: 'landRecords',
@@ -1411,6 +1488,11 @@ export default function AllFormsTableView({
                 </option>
                 <option value="cropCuttingLogs">
                   Form 13: Crop Cutting Data ({filtered.cropCuttingLogs.length})
+                </option>
+              </optgroup>
+              <optgroup label="Surveys">
+                <option value="kharifCropSurveys">
+                  Kharif Crop &amp; Area Survey ({(filtered.kharifCropSurveys || []).length})
                 </option>
               </optgroup>
               {filtered.customForms.length > 0 && (

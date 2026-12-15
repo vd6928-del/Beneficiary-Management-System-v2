@@ -248,7 +248,8 @@ export function ManagedDropdown({
   const isYearField =
     fieldKey === 'dugwell_hydrological_year' ||
     fieldKey === 'cropCutting.year' ||
-    fieldKey === 'reporting_year';
+    fieldKey === 'reporting_year' ||
+    fieldKey === 'kharif_crop_survey_year';
 
   const normalizedValue = isYearField ? formatYearFY(value) : value;
 

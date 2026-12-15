@@ -17,6 +17,7 @@ import {
   Form11RainfallRecord,
   Form12DugwellRecord,
   Form13CropCuttingRecord,
+  KharifCropSurveyRecord,
   LandRecord,
   FinanceGrantRecord,
   FinanceBudgetRecord,
@@ -135,6 +136,7 @@ import NetPlanForm from './components/NetPlanForm';
 import RainfallLogForm from './components/RainfallLogForm';
 import DugwellMonitoringForm from './components/DugwellMonitoringForm';
 import CropCuttingForm from './components/CropCuttingForm';
+import KharifCropSurveyForm from './components/KharifCropSurveyForm';
 import LandRecordsForm from './components/LandRecordsForm';
 import FinanceManagementModule from './components/FinanceManagementModule';
 import FinanceHeadActivityMaster from './components/FinanceHeadActivityMaster';
@@ -229,6 +231,7 @@ type ActiveTab =
   | 'rainfall'
   | 'dugwell'
   | 'cropCutting'
+  | 'kharifCropSurvey'
   | 'financeGrants'
   | 'financeMasters'
   | 'financeBudgets'
@@ -364,6 +367,7 @@ export default function App() {
   const [rainfallLogs, setRainfallLogs] = useState<Form11RainfallRecord[]>([]);
   const [dugwellLogs, setDugwellLogs] = useState<Form12DugwellRecord[]>([]);
   const [cropCuttingLogs, setCropCuttingLogs] = useState<Form13CropCuttingRecord[]>([]);
+  const [kharifCropSurveys, setKharifCropSurveys] = useState<KharifCropSurveyRecord[]>([]);
   const [financeGrants, setFinanceGrants] = useState<FinanceGrantRecord[]>([]);
   const [financeBudgets, setFinanceBudgets] = useState<FinanceBudgetRecord[]>([]);
   const [financeExpenses, setFinanceExpenses] = useState<FinanceExpenseRecord[]>([]);
@@ -601,6 +605,7 @@ export default function App() {
     setRainfallLogs(Array.isArray(data?.rainfallLogs) ? data.rainfallLogs : []);
     setDugwellLogs(Array.isArray(data?.dugwellLogs) ? data.dugwellLogs : []);
     setCropCuttingLogs(Array.isArray(data?.cropCuttingLogs) ? data.cropCuttingLogs : []);
+    setKharifCropSurveys(Array.isArray(data?.kharifCropSurveys) ? data.kharifCropSurveys : []);
     setFinanceGrants(Array.isArray(data?.financeGrants) ? data.financeGrants : []);
     setFinanceBudgets(Array.isArray(data?.financeBudgets) ? data.financeBudgets : []);
     setFinanceExpenses(Array.isArray(data?.financeExpenses) ? data.financeExpenses : []);
@@ -805,6 +810,9 @@ export default function App() {
           break;
         case 'cropCuttingLogs':
           setCropCuttingLogs(records);
+          break;
+        case 'kharifCropSurveys':
+          setKharifCropSurveys(records);
           break;
         case 'financeGrants':
           setFinanceGrants(records);
@@ -1046,6 +1054,10 @@ export default function App() {
     () => cropCuttingLogs.filter(recordMatchesWorkspace),
     [cropCuttingLogs, recordMatchesWorkspace]
   );
+  const orgScopedKharifCropSurveys = useMemo(
+    () => kharifCropSurveys.filter(recordMatchesWorkspace),
+    [kharifCropSurveys, recordMatchesWorkspace]
+  );
   const orgScopedLandRecords = useMemo(
     () => landRecords.filter(recordMatchesWorkspace),
     [landRecords, recordMatchesWorkspace]
@@ -1168,6 +1180,7 @@ export default function App() {
       rainfallLogs,
       dugwellLogs,
       cropCuttingLogs,
+      kharifCropSurveys,
       organizations,
       projects,
       projectLocations,
@@ -1188,6 +1201,7 @@ export default function App() {
       rainfallLogs,
       dugwellLogs,
       cropCuttingLogs,
+      kharifCropSurveys,
       organizations,
       projects,
       projectLocations,
@@ -1229,6 +1243,7 @@ export default function App() {
         'rainfall',
         'dugwell',
         'cropCutting',
+        'kharifCropSurvey',
         'financeGrants',
         'financeMasters',
         'financeBudgets',
@@ -1418,6 +1433,7 @@ export default function App() {
       'rainfall',
       'dugwell',
       'cropCutting',
+      'kharifCropSurvey',
       'financeGrants',
       'financeMasters',
       'financeBudgets',
@@ -1898,6 +1914,7 @@ export default function App() {
         rainfallLogs,
         dugwellLogs,
         cropCuttingLogs,
+        kharifCropSurveys,
         financeGrants,
         financeBudgets,
         financeExpenses,
@@ -1965,6 +1982,7 @@ export default function App() {
           rainfallLogs: orgScopedRainfallLogs,
           dugwellLogs: orgScopedDugwellLogs,
           cropCuttingLogs: orgScopedCropCuttingLogs,
+          kharifCropSurveys: orgScopedKharifCropSurveys,
           financeGrants: orgScopedFinanceGrants,
           financeBudgets: orgScopedFinanceBudgets,
           financeExpenses: orgScopedFinanceExpenses,
@@ -2250,6 +2268,7 @@ export default function App() {
     'rainfall',
     'dugwell',
     'cropCutting',
+    'kharifCropSurvey',
     'financeGrants',
     'financeMasters',
     'financeBudgets',
@@ -2275,6 +2294,7 @@ export default function App() {
   const canOpenDirectory = canAccessForm(profile, 'directory');
   const canOpenLandRecords = canAccessForm(profile, 'landRecords');
   const canOpenLocationDirectory = canAccessForm(profile, 'locationDirectory');
+  const canOpenKharifCropSurvey = canAccessForm(profile, 'kharifCropSurvey');
   const canOpenTempForms = canAccessForm(profile, 'tempForms');
   const canOpenFinanceGrants = canAccessForm(profile, 'financeGrants');
   const canOpenFinanceMasters = canAccessForm(profile, 'financeMasters');
@@ -2370,6 +2390,17 @@ export default function App() {
       kind: 'predefined' as const,
       tabId: tab.id,
     })),
+    ...(canOpenKharifCropSurvey
+      ? [
+          {
+            key: 'kharifCropSurvey',
+            label: 'Kharif Crop & Area Survey',
+            icon: ClipboardList,
+            kind: 'predefined' as const,
+            tabId: 'kharifCropSurvey',
+          },
+        ]
+      : []),
   ];
 
   const favoriteCandidateItems: CategorizableFormItem[] = [
@@ -3847,6 +3878,7 @@ export default function App() {
                 'Form 12: Dugwell Groundwater Level Monitoring & Measurement Form'}
               {activeTab === 'cropCutting' &&
                 'Form 13: Crop Cutting Data (Demo vs Control Plot)'}
+              {activeTab === 'kharifCropSurvey' && 'Surveys — Kharif Crop & Area Survey'}
               {activeTab === 'financeGrants' && 'Finance Management — Grants & Fund Receipts'}
               {activeTab === 'financeMasters' &&
                 'Finance Management — Budget Head, Sub-Head & Activity Master'}
@@ -4095,6 +4127,7 @@ export default function App() {
                 rainfall: 'rainfallLogs',
                 dugwell: 'dugwellLogs',
                 cropCutting: 'cropCuttingLogs',
+                kharifCropSurvey: 'kharifCropSurveys',
                 financeGrants: 'financeGrants',
                 financeMasters: 'financeMasters',
                 financeBudgets: 'financeBudgets',
@@ -4677,6 +4710,35 @@ export default function App() {
                 onOpenLocationDirectory={() => {
                   setActiveTab('locationDirectory');
                 }}
+              />
+            )}
+
+            {activeTab === 'kharifCropSurvey' && (
+              <KharifCropSurveyForm
+                kharifCropSurveys={orgScopedKharifCropSurveys}
+                beneficiaries={orgScopedBeneficiaries}
+                landRecords={orgScopedLandRecords}
+                onAdd={async (rec) => {
+                  await handleCreateRecord('kharifCropSurveys', rec, setKharifCropSurveys, {
+                    throwOnError: true,
+                  });
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord('kharifCropSurveys', updated, setKharifCropSurveys, {
+                    throwOnError: true,
+                  });
+                }}
+                onDelete={(id) =>
+                  handleDeleteRecord('kharifCropSurveys', id, setKharifCropSurveys)
+                }
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+                externalEditRecord={
+                  pendingEdit?.tab === 'kharifCropSurvey' ? pendingEdit.record : null
+                }
+                onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}
 

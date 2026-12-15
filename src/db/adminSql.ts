@@ -27,6 +27,7 @@ import {
   financeMasters,
   financeVendorAccounts,
   healthNutrition,
+  kharifCropSurveys,
   landRecords,
   locationDirectory,
   netPlans,
@@ -596,6 +597,7 @@ export async function backfillLegacyTenantOwnershipSql(actor: BackendActor): Pro
     financeMasters,
     financeBeneficiaryAccounts,
     financeVendorAccounts,
+    kharifCropSurveys,
   ] as const;
 
   let updatedCount = 0;

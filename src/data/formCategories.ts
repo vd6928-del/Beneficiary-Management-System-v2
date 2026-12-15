@@ -26,7 +26,8 @@ export type FormCategoryId =
   | 'rural_infra_renewable_energy'
   | 'drr_climate_resilience'
   | 'inventory_stock_management'
-  | 'finance_grants_management';
+  | 'finance_grants_management'
+  | 'surveys';
 
 export interface FormCategoryDefinition {
   id: FormCategoryId;
@@ -51,6 +52,7 @@ export const FORM_CATEGORIES: readonly FormCategoryDefinition[] = [
   { id: 'drr_climate_resilience', label: 'Disaster Risk Reduction & Climate Resilience' },
   { id: 'inventory_stock_management', label: 'Inventory & Stock Management' },
   { id: 'finance_grants_management', label: 'Finance & Grants Management' },
+  { id: 'surveys', label: 'Surveys' },
 ] as const;
 
 export const VALID_CATEGORY_IDS = new Set<FormCategoryId>(
@@ -91,6 +93,7 @@ export const DEFAULT_FORM_CATEGORY_MAP: Record<string, FormCategoryId> = {
   inventoryTransfers: 'inventory_stock_management',
   inventoryAllocations: 'inventory_stock_management',
   inventoryReports: 'inventory_stock_management',
+  kharifCropSurvey: 'surveys',
 };
 
 const STORAGE_KEY = 'cra_portal_form_category_assignments_v1';

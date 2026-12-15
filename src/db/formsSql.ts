@@ -66,6 +66,7 @@ import {
   inventoryItems,
   inventoryStockEntries,
   inventoryTransfers,
+  kharifCropSurveys,
   landRecords,
   netPlans,
   rainfallLogs,
@@ -122,6 +123,7 @@ export const FORM_MODULE_TABLES = {
   inventoryStockEntries: inventoryStockEntries,
   inventoryTransfers: inventoryTransfers,
   inventoryAllocations: inventoryAllocations,
+  kharifCropSurveys: kharifCropSurveys,
 } as const;
 
 export const ALL_MODULE_KEYS: ModuleKey[] = [
@@ -151,6 +153,7 @@ export const ALL_MODULE_KEYS: ModuleKey[] = [
   'inventoryStockEntries',
   'inventoryTransfers',
   'inventoryAllocations',
+  'kharifCropSurveys',
 ];
 
 function isFinanceModule(module: ModuleKey): boolean {
@@ -1382,6 +1385,166 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
       };
     }
 
+    case 'kharifCropSurveys': {
+      const totalAreaHa = Math.max(0, Number(asNumber(body.totalAreaHa).toFixed(4)));
+      const rawTotalAreaSownHa = Math.max(0, Number(asNumber(body.totalAreaSownHa).toFixed(4)));
+      const otherUseTypes = sanitizeStringArray(body.otherUseTypes, 20, 80);
+      const rawBreakdown =
+        body.otherUseAreaBreakdown &&
+        typeof body.otherUseAreaBreakdown === 'object' &&
+        !Array.isArray(body.otherUseAreaBreakdown)
+          ? (body.otherUseAreaBreakdown as Record<string, unknown>)
+          : {};
+      const otherUseAreaBreakdown: Record<string, number> = {};
+      let sumOtherUse = 0;
+      for (const useType of otherUseTypes) {
+        const val = Math.max(0, Number(asNumber(rawBreakdown[useType]).toFixed(4)));
+        otherUseAreaBreakdown[useType] = val;
+        sumOtherUse += val;
+      }
+      const totalAreaInOtherUseHa = Number(sumOtherUse.toFixed(4));
+
+      const rawCropEntries = Array.isArray(body.cropEntries) ? body.cropEntries : [];
+      const sanitizedEntries: Array<{ cropName: string; otherCropName?: string }> = [];
+      for (const item of rawCropEntries.slice(0, 25)) {
+        if (!item || typeof item !== 'object') continue;
+        const obj = item as Record<string, unknown>;
+        const cropName = asString(obj.cropName, '', 120);
+        if (!cropName) continue;
+        const otherCropName =
+          cropName === 'Other' ? asString(obj.otherCropName, '', 120) : '';
+        sanitizedEntries.push(
+          otherCropName ? { cropName, otherCropName } : { cropName }
+        );
+      }
+
+      const rawNumCrops = Math.min(25, Math.max(0, asInt(body.numberOfCropsSown)));
+      const hasFallowCrop = sanitizedEntries.some(
+        (c) => c.cropName.toLowerCase() === 'fallow'
+      );
+
+      if ((rawNumCrops === 0 || hasFallowCrop) && rawTotalAreaSownHa > 1e-6) {
+        throw new HttpStatusError(
+          400,
+          'Validation failed: When Number of Crops Sown is 0 or crop is Fallow, Kharif Cropped Area (Total Area Sown) must be 0 ha.'
+        );
+      }
+
+      const totalAreaSownHa =
+        rawNumCrops === 0 || hasFallowCrop ? 0 : rawTotalAreaSownHa;
+
+      if (totalAreaSownHa === 0) {
+        const nonFallowExists = sanitizedEntries.some(
+          (c) => c.cropName.toLowerCase() !== 'fallow'
+        );
+        if (nonFallowExists) {
+          throw new HttpStatusError(
+            400,
+            'Validation failed: When Total Area Sown is 0 ha, Number of Crops Sown must be 0 or crop must be limited to Fallow.'
+          );
+        }
+      } else {
+        if (rawNumCrops < 1) {
+          throw new HttpStatusError(
+            400,
+            'Validation failed: Number of Crops Sown must be at least 1 when Total Area Sown is greater than 0 ha.'
+          );
+        }
+        if (sanitizedEntries.length < rawNumCrops) {
+          throw new HttpStatusError(
+            400,
+            `Validation failed: Please select all ${rawNumCrops} crop name(s) corresponding to Number of Crops Sown.`
+          );
+        }
+      }
+
+      if (totalAreaHa > 0 && totalAreaSownHa - totalAreaHa > 1e-6) {
+        throw new HttpStatusError(
+          400,
+          'Validation failed: Total Area Sown cannot exceed Total Area (ha).'
+        );
+      }
+      if (
+        totalAreaHa > 0 &&
+        totalAreaSownHa + totalAreaInOtherUseHa - totalAreaHa > 1e-6
+      ) {
+        throw new HttpStatusError(
+          400,
+          'Validation failed: Total Area Sown + Total Area in Other Use cannot exceed Total Area (ha).'
+        );
+      }
+
+      const fallowAreaHa = Math.max(
+        0,
+        Number((totalAreaHa - (totalAreaSownHa + totalAreaInOtherUseHa)).toFixed(4))
+      );
+
+      const finalCropEntries =
+        totalAreaSownHa === 0 && rawNumCrops === 0
+          ? []
+          : sanitizedEntries.slice(0, Math.max(rawNumCrops, hasFallowCrop ? 1 : 0));
+
+      const cropNamesSummary =
+        finalCropEntries.length > 0
+          ? finalCropEntries
+              .map((c) =>
+                c.cropName === 'Other' && c.otherCropName
+                  ? `Other (${c.otherCropName})`
+                  : c.cropName
+              )
+              .join(', ')
+          : 'Fallow';
+
+      const totalProductionQuintal = Math.max(
+        0,
+        Number(asNumber(body.totalProductionQuintal).toFixed(3))
+      );
+      const grossValueOfProduce = Math.max(
+        0,
+        Number(asNumber(body.grossValueOfProduce).toFixed(2))
+      );
+      const costOfCultivation = Math.max(
+        0,
+        Number(asNumber(body.costOfCultivation).toFixed(2))
+      );
+      const netIncome = Number((grossValueOfProduce - costOfCultivation).toFixed(2));
+
+      const cleanGender = normalizeLinkedGender(asString(body.gender, '', 40));
+      const cleanCategory = normalizeLinkedCategory(asString(body.category, '', 120));
+
+      return {
+        village: asString(body.village, '', 120),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        cluster: asString(body.cluster, '', 120),
+        uniqueId: asString(body.uniqueId, '', 120),
+        farmerName: asString(body.farmerName, '', 160),
+        gender: cleanGender,
+        fatherHusbandName: asString(body.fatherHusbandName, '', 160),
+        category: cleanCategory,
+        aadhaarNo: asString(body.aadhaarNo, '', 40),
+        mobileNo: asString(body.mobileNo, '', 40),
+        surveySeason: 'Kharif',
+        surveyYear: asString(body.surveyYear, '', 40),
+        landRecordId: asString(body.landRecordId, '', 120),
+        landOwnership: asString(body.landOwnership, '', 120),
+        khasraNumber: asString(body.khasraNumber, '', 120),
+        soilType: asString(body.soilType, '', 240),
+        totalAreaHa,
+        totalAreaSownHa,
+        otherUseTypes,
+        otherUseAreaBreakdown,
+        totalAreaInOtherUseHa,
+        fallowAreaHa,
+        numberOfCropsSown: totalAreaSownHa === 0 && !hasFallowCrop ? 0 : rawNumCrops,
+        cropEntries: finalCropEntries,
+        cropNamesSummary,
+        totalProductionQuintal,
+        grossValueOfProduce,
+        costOfCultivation,
+        netIncome,
+      };
+    }
+
     case 'financeGrants': {
       const sanctionedAmount = Math.max(0, Number(asNumber(body.sanctionedAmount).toFixed(2)));
       const receivedAmount = Math.max(0, Number(asNumber(body.receivedAmount).toFixed(2)));
@@ -2512,6 +2675,7 @@ export async function listAllModulesForActorSql(
     inventoryStockEntries: [],
     inventoryTransfers: [],
     inventoryAllocations: [],
+    kharifCropSurveys: [],
   };
   const errors: Partial<Record<ModuleKey, string>> = {};
 

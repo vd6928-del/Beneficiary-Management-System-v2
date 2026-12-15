@@ -73,6 +73,7 @@ export default defineConfig({
     'inventory_stock_entries',
     'inventory_transfers',
     'inventory_allocations',
+    'kharif_crop_surveys',
   ],
   dbCredentials: {
     host: sqlHost,

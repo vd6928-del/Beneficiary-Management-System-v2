@@ -92,6 +92,7 @@ export const ASSIGNABLE_FORMS: readonly AssignableFormOption[] = [
   { key: 'inventoryTransfers', label: 'Inventory: Stock & Asset Transfer (Shifting)', shortLabel: 'Stock & Asset Transfer', categoryId: 'inventory_stock_management' },
   { key: 'inventoryAllocations', label: 'Inventory: Village & Beneficiary Allocation', shortLabel: 'Village & Beneficiary Allocation', categoryId: 'inventory_stock_management' },
   { key: 'inventoryReports', label: 'Inventory: Stock & Asset Ledger Reports', shortLabel: 'Stock & Asset Reports', categoryId: 'inventory_stock_management' },
+  { key: 'kharifCropSurvey', label: 'Kharif Crop & Area Survey', shortLabel: 'Kharif Crop & Area Survey', categoryId: 'surveys' },
   { key: 'tempForms', label: 'Create Own Forms', shortLabel: 'Create Own Forms', categoryId: null },
 ] as const;
 
@@ -122,6 +123,7 @@ export const MODULE_TO_FORM_KEY: Record<string, string> = {
   inventoryStockEntries: 'inventoryCatalog',
   inventoryTransfers: 'inventoryTransfers',
   inventoryAllocations: 'inventoryAllocations',
+  kharifCropSurveys: 'kharifCropSurvey',
 };
 
 export interface TeamWorkAssignmentRow {

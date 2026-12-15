@@ -1431,6 +1431,55 @@ export const inventoryAllocations = pgTable(
   ]
 );
 
+// Surveys: Kharif Crop & Area Survey (No Godown, Cost Category, or Inventory)
+export const kharifCropSurveys = pgTable(
+  'kharif_crop_surveys',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull(),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    cluster: text('cluster').notNull().default(''),
+    uniqueId: text('unique_id').notNull().default(''),
+    farmerName: text('farmer_name').notNull().default(''),
+    gender: text('gender').notNull().default(''),
+    fatherHusbandName: text('father_husband_name').notNull().default(''),
+    category: text('category').notNull().default(''),
+    aadhaarNo: text('aadhaar_no').notNull().default(''),
+    mobileNo: text('mobile_no').notNull().default(''),
+    surveySeason: text('survey_season').notNull().default('Kharif'),
+    surveyYear: text('survey_year').notNull().default(''),
+    landRecordId: text('land_record_id').notNull().default(''),
+    landOwnership: text('land_ownership').notNull().default(''),
+    khasraNumber: text('khasra_number').notNull().default(''),
+    soilType: text('soil_type').notNull().default(''),
+    totalAreaHa: doublePrecision('total_area_ha').notNull().default(0),
+    totalAreaSownHa: doublePrecision('total_area_sown_ha').notNull().default(0),
+    otherUseTypes: jsonb('other_use_types').$type<string[]>().notNull().default([]),
+    otherUseAreaBreakdown: jsonb('other_use_area_breakdown')
+      .$type<Record<string, number>>()
+      .notNull()
+      .default({}),
+    totalAreaInOtherUseHa: doublePrecision('total_area_in_other_use_ha').notNull().default(0),
+    fallowAreaHa: doublePrecision('fallow_area_ha').notNull().default(0),
+    numberOfCropsSown: integer('number_of_crops_sown').notNull().default(0),
+    cropEntries: jsonb('crop_entries')
+      .$type<Array<{ cropName: string; otherCropName?: string }>>()
+      .notNull()
+      .default([]),
+    cropNamesSummary: text('crop_names_summary').notNull().default(''),
+    totalProductionQuintal: doublePrecision('total_production_quintal').notNull().default(0),
+    grossValueOfProduce: doublePrecision('gross_value_of_produce').notNull().default(0),
+    costOfCultivation: doublePrecision('cost_of_cultivation').notNull().default(0),
+    netIncome: doublePrecision('net_income').notNull().default(0),
+  },
+  (table) => [
+    index('idx_kharif_crop_surveys_owner_uid').on(table.ownerUid),
+    index('idx_kharif_crop_surveys_project_id').on(table.projectId),
+    index('idx_kharif_crop_surveys_unique_id').on(table.uniqueId),
+  ]
+);
+
 export type SqlUserRow = typeof users.$inferSelect;
 export type SqlRoleInvitationRow = typeof roleInvitations.$inferSelect;
 export type SqlOrganizationRow = typeof organizations.$inferSelect;

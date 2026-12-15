@@ -87,6 +87,8 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
   inventoryTransfers: 'inventoryTransfers',
   inventory_allocations: 'inventoryAllocations',
   inventoryAllocations: 'inventoryAllocations',
+  kharif_crop_surveys: 'kharifCropSurveys',
+  kharifCropSurveys: 'kharifCropSurveys',
 };
 
 export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
@@ -116,6 +118,7 @@ export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   inventoryStockEntries: 'Inventory: Opening & Stock Inward',
   inventoryTransfers: 'Inventory: Stock & Asset Transfers',
   inventoryAllocations: 'Inventory: Village & Beneficiary Allocations',
+  kharifCropSurveys: 'Kharif Crop & Area Survey',
 };
 
 export interface LocalStorageSyncCandidate {
@@ -312,6 +315,8 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
       return `${String(row.transferDate || '')}|${String(row.fromGodownId || '')}|${String(row.toGodownId || '')}|${String(row.itemId || '')}|${String(row.challanRefNo || '').trim().toLowerCase()}`;
     case 'inventoryAllocations':
       return `${String(row.handoverDate || '')}|${String(row.godownId || '')}|${String(row.itemId || '')}|${String(row.recipientName || '').trim().toLowerCase()}`;
+    case 'kharifCropSurveys':
+      return `${village}|${String(row.uniqueId || '').trim().toLowerCase()}|${String(row.khasraNumber || '').trim().toLowerCase()}|${String(row.surveyYear || '').trim()}`;
   }
 }
 
@@ -425,6 +430,7 @@ export async function buildFullFirestoreBackup(
     inventoryStockEntries?: unknown[];
     inventoryTransfers?: unknown[];
     inventoryAllocations?: unknown[];
+    kharifCropSurveys?: unknown[];
   },
   actor: UserProfile
 ): Promise<Record<string, unknown>> {
@@ -510,6 +516,7 @@ export async function buildFullFirestoreBackup(
     inventory_stock_entries: domainData.inventoryStockEntries || [],
     inventory_transfers: domainData.inventoryTransfers || [],
     inventory_allocations: domainData.inventoryAllocations || [],
+    kharif_crop_surveys: domainData.kharifCropSurveys || [],
     projects: projectsBundle.projects,
     projects_locations: projectsBundle.locations,
     projects_team: projectsBundle.teamMembers,

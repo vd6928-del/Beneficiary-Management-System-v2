@@ -301,6 +301,7 @@ export default function PortalTopBanner({
       domainData.rainfallLogs,
       domainData.dugwellLogs,
       domainData.cropCuttingLogs,
+      domainData.kharifCropSurveys || [],
     ];
 
     allRecordArrays.forEach((arr) => {
