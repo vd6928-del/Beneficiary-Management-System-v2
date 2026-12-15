@@ -44,6 +44,8 @@ interface DashboardOverviewProps {
   onLoadSeedData: () => void;
   canSeedOrReset?: boolean;
   roleLabel?: string;
+  hideFilterStrip?: boolean;
+  filteredVillages?: string[];
 }
 
 const fmtNum = (n: number, decimals = 2) =>
@@ -63,42 +65,63 @@ export default function DashboardOverview({
   onLoadSeedData,
   canSeedOrReset = false,
   roleLabel,
+  hideFilterStrip = false,
+  filteredVillages,
 }: DashboardOverviewProps) {
-  const { activeOrganization, isOrganizationLocked, allVillages } = usePortalConfig();
+  const { activeOrganization, isOrganizationLocked, isProjectLocked, allVillages } =
+    usePortalConfig();
   const { filtered, totals, formSummaries } = analytics;
 
   const hasActiveFilters =
     (!isOrganizationLocked && filters.organization !== 'ALL') ||
+    (!isProjectLocked && filters.project !== 'ALL') ||
     filters.state !== 'ALL' ||
     filters.district !== 'ALL' ||
-    filters.project !== 'ALL' ||
+    filters.block !== 'ALL' ||
+    filters.cluster !== 'ALL' ||
+    filters.gramPanchayat !== 'ALL' ||
     filters.village !== 'ALL';
+
+  const hasUpperScopeFilter =
+    filters.organization !== 'ALL' ||
+    filters.project !== 'ALL' ||
+    filters.state !== 'ALL' ||
+    filters.district !== 'ALL' ||
+    filters.block !== 'ALL' ||
+    filters.cluster !== 'ALL' ||
+    filters.gramPanchayat !== 'ALL';
 
   const activeScopeParts = [
     filters.organization !== 'ALL'
       ? `Organization: ${activeOrganization?.name || 'Selected Organization'}`
       : null,
+    filters.project !== 'ALL' ? 'Project Filter Active' : null,
     filters.state !== 'ALL' ? `State: ${filters.state}` : null,
     filters.district !== 'ALL' ? `District: ${filters.district}` : null,
-    filters.project !== 'ALL' ? 'Project Filter Active' : null,
+    filters.block !== 'ALL' ? `Block: ${filters.block}` : null,
+    filters.cluster !== 'ALL' ? `Cluster: ${filters.cluster}` : null,
+    filters.gramPanchayat !== 'ALL' ? `GP: ${filters.gramPanchayat}` : null,
     filters.village !== 'ALL' ? `Village: ${filters.village}` : null,
   ].filter(Boolean);
 
   // Village-wise chart covering Master Catalog + ALL 10 Pre-defined Forms
   const villageData = useMemo(() => {
+    const scopedPool = hasUpperScopeFilter
+      ? filteredVillages ?? totals.activeVillagesList
+      : allVillages;
     const villageNames = Array.from(
       new Set<string>([
-        ...(filters.village !== 'ALL' ? [filters.village] : allVillages),
+        ...(filters.village !== 'ALL' ? [filters.village] : scopedPool),
         ...totals.activeVillagesList,
       ])
     ).filter((v) =>
       filters.village === 'ALL'
-        ? true
-        : v.trim().toLowerCase() === filters.village.trim().toLowerCase()
+        ? Boolean(String(v ?? '').trim())
+        : String(v ?? '').trim().toLowerCase() === String(filters.village ?? '').trim().toLowerCase()
     );
 
     const sameVillage = (val: string | undefined, target: string) =>
-      (val || '').trim().toLowerCase() === target.trim().toLowerCase();
+      String(val ?? '').trim().toLowerCase() === String(target ?? '').trim().toLowerCase();
 
     return villageNames.map((v) => {
       const benCount = filtered.beneficiaries.filter((b) => sameVillage(b.village, v)).length;
@@ -118,7 +141,14 @@ export default function DashboardOverview({
         'Form Entries': formCount,
       };
     });
-  }, [filtered, filters.village, totals.activeVillagesList]);
+  }, [
+    filtered,
+    filters.village,
+    hasUpperScopeFilter,
+    filteredVillages,
+    allVillages,
+    totals.activeVillagesList,
+  ]);
 
   // Gender Distribution
   const maleCount = filtered.beneficiaries.filter((b) => b.gender === 'Male').length;
@@ -237,7 +267,7 @@ export default function DashboardOverview({
             All Forms Summary & Field Monitoring Dashboard
           </h1>
           <p className="text-xs text-slate-500 max-w-2xl">
-            Live overview of Master Beneficiary Catalog, Pre-defined Forms 1–10, and Temporary Forms. Use the right sidebar to filter by State, District, Project, or Village.
+            Live overview of Master Beneficiary Catalog, Pre-defined Forms 1–13, and Temporary Forms. Filter by Organization, Project, State, District, Block, Working Cluster, Gram Panchayat, or Working Village above.
           </p>
         </div>
 
@@ -264,7 +294,7 @@ export default function DashboardOverview({
       </div>
 
       {/* Active Filter Strip */}
-      {hasActiveFilters && (
+      {!hideFilterStrip && hasActiveFilters && (
         <div className="bg-blue-50/70 border border-blue-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="text-blue-900 font-medium">
             Showing filtered summary for:{' '}

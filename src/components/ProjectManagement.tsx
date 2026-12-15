@@ -905,7 +905,7 @@ export default function ProjectManagement({
           (!assignedCluster || l.cluster === assignedCluster) &&
           (!assignedGramPanchayat || l.gramPanchayat === assignedGramPanchayat)
       )
-      .map((l) => l.village.trim())
+      .map((l) => String(l.village ?? '').trim())
       .filter(Boolean);
     const combined =
       orderedProjectLocations.length === 0 &&
@@ -948,7 +948,7 @@ export default function ProjectManagement({
   const securityStaffByEmail = useMemo(() => {
     const map = new Map<string, StaffSuggestion>();
     for (const s of staffList) {
-      map.set(s.email.trim().toLowerCase(), s);
+      map.set(String(s.email ?? '').trim().toLowerCase(), s);
     }
     return map;
   }, [staffList]);
@@ -957,12 +957,12 @@ export default function ProjectManagement({
   const unsyncedSecurityMembersForProject = useMemo(() => {
     if (!selectedProjectId) return [];
     const teamEmailSet = new Set(
-      projectTeam.map((m) => m.memberEmail.trim().toLowerCase())
+      projectTeam.map((m) => String(m.memberEmail ?? '').trim().toLowerCase())
     );
     return staffList.filter(
       (s) =>
         s.assignedProjectIds.includes(selectedProjectId) &&
-        !teamEmailSet.has(s.email.trim().toLowerCase())
+        !teamEmailSet.has(String(s.email ?? '').trim().toLowerCase())
     );
   }, [selectedProjectId, projectTeam, staffList]);
 

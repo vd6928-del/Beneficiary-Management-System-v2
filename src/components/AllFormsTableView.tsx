@@ -54,6 +54,7 @@ interface AllFormsTableViewProps {
   onEditRecord?: (tabId: string, record: any) => void;
   onExportCSV: (rows: Record<string, any>[], filename: string) => void;
   profile: UserProfile;
+  hideScopeResetBanner?: boolean;
 }
 
 interface TableColumn {
@@ -94,8 +95,15 @@ export default function AllFormsTableView({
   onEditRecord,
   onExportCSV,
   profile,
+  hideScopeResetBanner = false,
 }: AllFormsTableViewProps) {
-  const { activeOrganization, isOrganizationLocked } = usePortalConfig();
+  const {
+    activeOrganization,
+    isOrganizationLocked,
+    isProjectLocked,
+    scopedProjects,
+    projectLocations,
+  } = usePortalConfig();
   const { filtered } = analytics;
 
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -160,9 +168,12 @@ export default function AllFormsTableView({
 
   const hasActiveFilters =
     (!isOrganizationLocked && filters.organization !== 'ALL') ||
+    (!isProjectLocked && filters.project !== 'ALL') ||
     filters.state !== 'ALL' ||
     filters.district !== 'ALL' ||
-    filters.project !== 'ALL' ||
+    filters.block !== 'ALL' ||
+    filters.cluster !== 'ALL' ||
+    filters.gramPanchayat !== 'ALL' ||
     filters.village !== 'ALL';
 
   const { columns, rows, exportFileName, openTabId, formTitle } = useMemo((): {
@@ -729,15 +740,14 @@ export default function AllFormsTableView({
       case 'landRecords': {
         const beneficiaryLookup = new Map<string, (typeof filtered.beneficiaries)[number]>();
         for (const b of filtered.beneficiaries || []) {
-          const key = (b.uniqueId || '').trim().toLowerCase();
+          const key = String(b.uniqueId ?? '').trim().toLowerCase();
           if (key && !beneficiaryLookup.has(key)) {
             beneficiaryLookup.set(key, b);
           }
         }
         const enrichedLandRows = (filtered.landRecords || []).map((l) => {
-          const matched = l.uniqueId
-            ? beneficiaryLookup.get(l.uniqueId.trim().toLowerCase())
-            : undefined;
+          const uidKey = String(l.uniqueId ?? '').trim().toLowerCase();
+          const matched = uidKey ? beneficiaryLookup.get(uidKey) : undefined;
           const resolvedFarmerName = l.farmerName || matched?.name || '';
           const resolvedFatherHusbandName =
             l.fatherHusbandName || matched?.fatherHusbandName || '';
@@ -814,10 +824,71 @@ export default function AllFormsTableView({
       default: {
         // Temporary / Custom form selected
         if (selectedCustomForm) {
+          const cleanNorm = (val: unknown) => String(val ?? '').trim().toLowerCase();
           const filteredCustomSubs = customSubs.filter((sub) => {
+            if (filters.organization !== 'ALL') {
+              const recOrg = (sub.organizationId || '').trim();
+              if (recOrg && recOrg !== filters.organization) return false;
+            }
+            if (filters.project !== 'ALL' && !filters.project.startsWith('name:')) {
+              const recProjId = (sub.projectId || selectedCustomForm.projectId || '').trim();
+              if (recProjId && recProjId !== filters.project) return false;
+            }
+            const locMeta = projectLocations.find(
+              (l) => cleanNorm(l.village) === cleanNorm(sub.village)
+            );
+            const parentProj = (sub.projectId || selectedCustomForm.projectId)
+              ? scopedProjects.find(
+                  (p) => p.id === (sub.projectId || selectedCustomForm.projectId)
+                )
+              : undefined;
+            const recState = (
+              sub.stateName ||
+              locMeta?.stateName ||
+              parentProj?.stateName ||
+              ''
+            ).trim();
+            const recDist = (
+              sub.districtName ||
+              locMeta?.districtName ||
+              parentProj?.districtName ||
+              ''
+            ).trim();
+            const recBlock = (
+              sub.blockName ||
+              locMeta?.block ||
+              parentProj?.blockName ||
+              ''
+            ).trim();
+            const recCluster = (
+              sub.clusterName ||
+              locMeta?.cluster ||
+              parentProj?.clusterName ||
+              ''
+            ).trim();
+            const recGp = (sub.gramPanchayat || locMeta?.gramPanchayat || '').trim();
+
+            if (filters.state !== 'ALL' && cleanNorm(recState) !== cleanNorm(filters.state)) {
+              return false;
+            }
+            if (filters.district !== 'ALL' && cleanNorm(recDist) !== cleanNorm(filters.district)) {
+              return false;
+            }
+            if (filters.block !== 'ALL' && cleanNorm(recBlock) !== cleanNorm(filters.block)) {
+              return false;
+            }
+            if (filters.cluster !== 'ALL' && cleanNorm(recCluster) !== cleanNorm(filters.cluster)) {
+              return false;
+            }
+            if (
+              filters.gramPanchayat !== 'ALL' &&
+              cleanNorm(recGp) !== cleanNorm(filters.gramPanchayat)
+            ) {
+              return false;
+            }
             if (
               filters.village !== 'ALL' &&
-              sub.village.trim().toLowerCase() !== filters.village.trim().toLowerCase()
+              cleanNorm(sub.village) !== cleanNorm(filters.village)
             ) {
               return false;
             }
@@ -826,7 +897,7 @@ export default function AllFormsTableView({
           const dynamicCols: TableColumn[] = [
             { key: 'createdAt', label: 'Submitted' },
             { key: 'village', label: 'Village' },
-            ...selectedCustomForm.fields.map((f) => {
+            ...(selectedCustomForm.fields || []).map((f) => {
               const isNumCol =
                 f.type === 'number' ||
                 f.type === 'amount' ||
@@ -856,7 +927,7 @@ export default function AllFormsTableView({
               village: sub.village || '—',
               submittedByEmail: sub.submittedByEmail || '—',
             };
-            selectedCustomForm.fields.forEach((f) => {
+            (selectedCustomForm.fields || []).forEach((f) => {
               const val = sub.responses?.[f.id];
               const parsedAtt = parseTempFormAttachment(val);
               if (parsedAtt) {
@@ -1179,7 +1250,7 @@ export default function AllFormsTableView({
         };
       }
     }
-  }, [selectedForm, filtered, selectedCustomForm, customSubs, filters.village]);
+  }, [selectedForm, filtered, selectedCustomForm, customSubs, filters, scopedProjects, projectLocations]);
 
   // Search + Sort
   const visibleRows = useMemo(() => {
@@ -1380,7 +1451,7 @@ export default function AllFormsTableView({
             <span className="font-mono tabular-nums">
               {visibleRows.length} {visibleRows.length === 1 ? 'record' : 'records'}
             </span>
-            {hasActiveFilters && (
+            {!hideScopeResetBanner && hasActiveFilters && (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="text-blue-700 font-medium">
@@ -1389,9 +1460,12 @@ export default function AllFormsTableView({
                     filters.organization !== 'ALL'
                       ? `Org: ${activeOrganization?.name || 'Selected'}`
                       : null,
+                    filters.project !== 'ALL' ? 'Project Selected' : null,
                     filters.state !== 'ALL' ? `State: ${filters.state}` : null,
                     filters.district !== 'ALL' ? `District: ${filters.district}` : null,
-                    filters.project !== 'ALL' ? 'Project Selected' : null,
+                    filters.block !== 'ALL' ? `Block: ${filters.block}` : null,
+                    filters.cluster !== 'ALL' ? `Cluster: ${filters.cluster}` : null,
+                    filters.gramPanchayat !== 'ALL' ? `GP: ${filters.gramPanchayat}` : null,
                     filters.village !== 'ALL' ? `Village: ${filters.village}` : null,
                   ]
                     .filter(Boolean)
@@ -1400,7 +1474,7 @@ export default function AllFormsTableView({
               </>
             )}
           </div>
-          {hasActiveFilters && (
+          {!hideScopeResetBanner && hasActiveFilters && (
             <button
               type="button"
               onClick={onResetFilters}
@@ -1428,7 +1502,7 @@ export default function AllFormsTableView({
               </p>
               <p className="text-xs text-slate-500 mt-1">
                 {hasActiveFilters || searchQuery.trim()
-                  ? 'Try clearing your State / District / Project / Village filters or search term.'
+                  ? 'Try clearing your Organization / Project / Geographic Hierarchy filters or search term.'
                   : 'Submit an entry in this form module to see records and calculations here.'}
               </p>
             </div>

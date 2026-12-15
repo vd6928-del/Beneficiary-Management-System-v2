@@ -121,6 +121,7 @@ function resolveCraSubFormKeyFromRecord(rec: any): string {
 import DashboardOverview from './components/DashboardOverview';
 import MyDashboard from './components/MyDashboard';
 import AllFormsTableView from './components/AllFormsTableView';
+import CoreSystemsFilterAndToggleBar from './components/CoreSystemsFilterAndToggleBar';
 import AnalyticsRightSidebar from './components/AnalyticsRightSidebar';
 import BeneficiaryMaster from './components/BeneficiaryMaster';
 import CRAActivities from './components/CRAActivities';
@@ -448,7 +449,8 @@ export default function App() {
   useEffect(() => {
     setGeoFilters((prev) => {
       const orgChanged = prev.organization !== activeOrganizationId;
-      const projChanged = prev.project !== activeProjectId;
+      const isNameProjUnderAll = prev.project.startsWith('name:') && activeProjectId === 'ALL';
+      const projChanged = !isNameProjUnderAll && prev.project !== activeProjectId;
       if (!orgChanged && !projChanged) return prev;
       if (orgChanged) {
         return {
@@ -1319,13 +1321,15 @@ export default function App() {
       profile.role === 'team_member' ||
       profile.role === 'field_worker'
     ) {
-      const userEmail = profile.email.trim().toLowerCase();
+      const userEmail = String(profile.email ?? '').trim().toLowerCase();
       const assignedVillagesSet = new Set(
-        (profile.assignedVillages || []).map((v) => v.trim().toLowerCase()).filter(Boolean)
+        (profile.assignedVillages || [])
+          .map((v) => String(v ?? '').trim().toLowerCase())
+          .filter(Boolean)
       );
       const matched = new Set<string>(userAssignedProjectIds || []);
       for (const m of projectTeamMembers) {
-        if (m.memberEmail.trim().toLowerCase() === userEmail && m.projectId) {
+        if (String(m.memberEmail ?? '').trim().toLowerCase() === userEmail && m.projectId) {
           matched.add(m.projectId);
         }
       }
@@ -1336,7 +1340,7 @@ export default function App() {
       }
       if (assignedVillagesSet.size > 0) {
         for (const loc of projectLocations) {
-          if (assignedVillagesSet.has(loc.village.trim().toLowerCase()) && loc.projectId) {
+          if (assignedVillagesSet.has(String(loc.village ?? '').trim().toLowerCase()) && loc.projectId) {
             matched.add(loc.projectId);
           }
         }
@@ -4157,6 +4161,18 @@ export default function App() {
               />
             )}
 
+            {(activeTab === 'dashboard' || activeTab === 'allRecords') && (
+              <CoreSystemsFilterAndToggleBar
+                activeView={activeTab}
+                onChangeView={(view) => setActiveTab(view)}
+                filters={geoFilters}
+                filterOptions={filterOptions}
+                analytics={analytics}
+                onChangeFilters={handleChangeGeoFilters}
+                onResetFilters={handleResetGeoFilters}
+              />
+            )}
+
             {activeTab === 'dashboard' && (
               <DashboardOverview
                 analytics={analytics}
@@ -4167,6 +4183,8 @@ export default function App() {
                 onLoadSeedData={handleLoadSeedData}
                 canSeedOrReset={permissions.canSeedOrReset}
                 roleLabel={`${roleMeta.shortLabel} · ${villageScopeLabel}`}
+                hideFilterStrip
+                filteredVillages={filterOptions.villages}
               />
             )}
 
@@ -4181,6 +4199,7 @@ export default function App() {
                 onEditRecord={handleOpenAndEditRecord}
                 onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
                 profile={profile}
+                hideScopeResetBanner
               />
             )}
 

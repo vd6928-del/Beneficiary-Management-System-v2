@@ -433,15 +433,17 @@ export default function TempFormBuilder({
       return { eligibleProjects: orgScopedProjects, restrictedProjectIds: null as Set<string> | null };
     }
 
-    const userEmail = profile.email.trim().toLowerCase();
+    const userEmail = String(profile.email ?? '').trim().toLowerCase();
     const assignedVillagesSet = new Set(
-      (profile.assignedVillages || []).map((v) => v.trim().toLowerCase()).filter(Boolean)
+      (profile.assignedVillages || [])
+        .map((v) => String(v ?? '').trim().toLowerCase())
+        .filter(Boolean)
     );
     const matchedIds = new Set<string>(userAssignedProjectIds || []);
 
     // 1. Direct team assignment or project creator (Project Managers)
     for (const member of projectTeamMembers) {
-      if (member.memberEmail.trim().toLowerCase() === userEmail && member.projectId) {
+      if (String(member.memberEmail ?? '').trim().toLowerCase() === userEmail && member.projectId) {
         matchedIds.add(member.projectId);
       }
     }
@@ -454,7 +456,7 @@ export default function TempFormBuilder({
     // 2. Village-based project membership (Field Workers & village-scoped PMs)
     if (assignedVillagesSet.size > 0) {
       for (const loc of projectLocations) {
-        if (assignedVillagesSet.has(loc.village.trim().toLowerCase()) && loc.projectId) {
+        if (assignedVillagesSet.has(String(loc.village ?? '').trim().toLowerCase()) && loc.projectId) {
           matchedIds.add(loc.projectId);
         }
       }

@@ -57,9 +57,12 @@ export default function AnalyticsRightSidebar({
 
   const hasActiveFilters =
     (!isOrganizationLocked && filters.organization !== 'ALL') ||
+    (!isProjectLocked && filters.project !== 'ALL') ||
     filters.state !== 'ALL' ||
     filters.district !== 'ALL' ||
-    (!isProjectLocked && filters.project !== 'ALL') ||
+    filters.block !== 'ALL' ||
+    filters.cluster !== 'ALL' ||
+    filters.gramPanchayat !== 'ALL' ||
     filters.village !== 'ALL';
 
   const handleOrgChange = (organization: string) => {
@@ -68,34 +71,9 @@ export default function AnalyticsRightSidebar({
     const nextProject = isProjectLocked ? activeProjectId : 'ALL';
     if (!isProjectLocked) setActiveProjectId('ALL');
     onChangeFilters({
+      ...EMPTY_GEO_PROJECT_FILTERS,
       organization,
-      state: 'ALL',
-      district: 'ALL',
       project: nextProject,
-      village: 'ALL',
-    });
-  };
-
-  const handleStateChange = (state: string) => {
-    const nextProject = isProjectLocked ? activeProjectId : 'ALL';
-    if (!isProjectLocked) setActiveProjectId('ALL');
-    onChangeFilters({
-      ...filters,
-      state,
-      district: 'ALL',
-      project: nextProject,
-      village: 'ALL',
-    });
-  };
-
-  const handleDistrictChange = (district: string) => {
-    const nextProject = isProjectLocked ? activeProjectId : 'ALL';
-    if (!isProjectLocked) setActiveProjectId('ALL');
-    onChangeFilters({
-      ...filters,
-      district,
-      project: nextProject,
-      village: 'ALL',
     });
   };
 
@@ -103,8 +81,58 @@ export default function AnalyticsRightSidebar({
     if (isProjectLocked) return;
     setActiveProjectId(project);
     onChangeFilters({
-      ...filters,
+      ...EMPTY_GEO_PROJECT_FILTERS,
+      organization: filters.organization,
       project,
+    });
+  };
+
+  const handleStateChange = (state: string) => {
+    onChangeFilters({
+      ...filters,
+      state,
+      district: 'ALL',
+      block: 'ALL',
+      cluster: 'ALL',
+      gramPanchayat: 'ALL',
+      village: 'ALL',
+    });
+  };
+
+  const handleDistrictChange = (district: string) => {
+    onChangeFilters({
+      ...filters,
+      district,
+      block: 'ALL',
+      cluster: 'ALL',
+      gramPanchayat: 'ALL',
+      village: 'ALL',
+    });
+  };
+
+  const handleBlockChange = (block: string) => {
+    onChangeFilters({
+      ...filters,
+      block,
+      cluster: 'ALL',
+      gramPanchayat: 'ALL',
+      village: 'ALL',
+    });
+  };
+
+  const handleClusterChange = (cluster: string) => {
+    onChangeFilters({
+      ...filters,
+      cluster,
+      gramPanchayat: 'ALL',
+      village: 'ALL',
+    });
+  };
+
+  const handleGramPanchayatChange = (gramPanchayat: string) => {
+    onChangeFilters({
+      ...filters,
+      gramPanchayat,
       village: 'ALL',
     });
   };
@@ -205,6 +233,29 @@ export default function AnalyticsRightSidebar({
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-800 mb-1">
+                Project
+              </label>
+              <select
+                value={filters.project}
+                onChange={(e) => handleProjectChange(e.target.value)}
+                disabled={isProjectLocked}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[#7894F2] bg-white text-xs text-slate-900 focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 outline-none disabled:bg-slate-100 disabled:text-slate-700"
+              >
+                {!isProjectLocked && (
+                  <option value="ALL">
+                    All Projects ({filterOptions.projects.length})
+                  </option>
+                )}
+                {filterOptions.projects.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-800 mb-1">
                 State
               </label>
               <select
@@ -241,22 +292,17 @@ export default function AnalyticsRightSidebar({
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-800 mb-1">
-                Project
+                Block
               </label>
               <select
-                value={filters.project}
-                onChange={(e) => handleProjectChange(e.target.value)}
-                disabled={isProjectLocked}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-[#7894F2] bg-white text-xs text-slate-900 focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 outline-none disabled:bg-slate-100 disabled:text-slate-700"
+                value={filters.block}
+                onChange={(e) => handleBlockChange(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[#7894F2] bg-white text-xs text-slate-900 focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 outline-none"
               >
-                {!isProjectLocked && (
-                  <option value="ALL">
-                    All Projects ({filterOptions.projects.length})
-                  </option>
-                )}
-                {filterOptions.projects.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
+                <option value="ALL">All Blocks ({filterOptions.blocks.length})</option>
+                {filterOptions.blocks.map((blk) => (
+                  <option key={blk} value={blk}>
+                    {blk}
                   </option>
                 ))}
               </select>
@@ -264,7 +310,45 @@ export default function AnalyticsRightSidebar({
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-800 mb-1">
-                Village
+                Working Clusters
+              </label>
+              <select
+                value={filters.cluster}
+                onChange={(e) => handleClusterChange(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[#7894F2] bg-white text-xs text-slate-900 focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 outline-none"
+              >
+                <option value="ALL">All Clusters ({filterOptions.clusters.length})</option>
+                {filterOptions.clusters.map((cl) => (
+                  <option key={cl} value={cl}>
+                    {cl}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-800 mb-1">
+                Gram Panchayat
+              </label>
+              <select
+                value={filters.gramPanchayat}
+                onChange={(e) => handleGramPanchayatChange(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[#7894F2] bg-white text-xs text-slate-900 focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 outline-none"
+              >
+                <option value="ALL">
+                  All Gram Panchayats ({filterOptions.gramPanchayats.length})
+                </option>
+                {filterOptions.gramPanchayats.map((gp) => (
+                  <option key={gp} value={gp}>
+                    {gp}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-800 mb-1">
+                Working Villages
               </label>
               <select
                 value={filters.village}
