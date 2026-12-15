@@ -4,8 +4,18 @@
  */
 
 import crypto from 'node:crypto';
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
-import { sqlDb } from './sqlPool.ts';
+import { and, desc, eq, getTableColumns, gte, lte, sql } from 'drizzle-orm';
+import { getTableConfig } from 'drizzle-orm/pg-core';
+import {
+  ensureFinanceSchemaOnDemand,
+  ensureInventorySchemaOnDemand,
+  ensureKharifCropSurveysSchemaOnDemand,
+  ensureLandRecordsSchemaOnDemand,
+  ensurePortalLoginHistorySchemaOnDemand,
+  extractSqlErrorCode,
+  pool,
+  sqlDb,
+} from './sqlPool.ts';
 import {
   beneficiaries,
   convergences,
@@ -170,7 +180,7 @@ export async function recordLoginEventSql(input: RecordLoginEventInput): Promise
         : 'password';
     const safeFailure = maskSensitiveText(cleanStr(input.failureReason, 240));
 
-    await sqlDb.insert(portalLoginHistory).values({
+    const insertValues = {
       id: `login_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`,
       userUid: resolvedUid,
       email,
@@ -186,7 +196,21 @@ export async function recordLoginEventSql(input: RecordLoginEventInput): Promise
       userAgent: ua,
       deviceSummary,
       createdAt: new Date(),
-    });
+    };
+
+    try {
+      await sqlDb.insert(portalLoginHistory).values(insertValues);
+    } catch (insertErr) {
+      const code = extractSqlErrorCode(insertErr);
+      if (code === '42P01' || code === '42703') {
+        const healed = await ensurePortalLoginHistorySchemaOnDemand();
+        if (healed) {
+          await sqlDb.insert(portalLoginHistory).values(insertValues);
+          return;
+        }
+      }
+      throw insertErr;
+    }
   } catch (error) {
     // Non-blocking telemetry: never break user login flow if logging hits a transient error
     console.error('Failed to record login event:', error);
@@ -332,38 +356,197 @@ interface TableGroupCountRow {
   cnt: number;
 }
 
+async function getExistingColumnsForTable(table: any): Promise<Set<string>> {
+  try {
+    const pgName = getTableConfig(table).name;
+    const res = await pool.query(
+      `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
+      [pgName]
+    );
+    return new Set(
+      (res.rows as Array<{ column_name?: string }>)
+        .map((r) => String(r.column_name || '').trim())
+        .filter(Boolean)
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+async function safeSelectTable<T = any>(
+  table: any,
+  options?: {
+    orderByCol?: any;
+    whereCond?: any;
+    limit?: number;
+    ensureFn?: () => Promise<boolean>;
+  }
+): Promise<T[]> {
+  const runFullQuery = async (): Promise<T[]> => {
+    let q: any = sqlDb.select().from(table);
+    if (options?.whereCond) q = q.where(options.whereCond);
+    if (options?.orderByCol) q = q.orderBy(desc(options.orderByCol));
+    if (options?.limit) q = q.limit(options.limit);
+    return (await q) as T[];
+  };
+
+  try {
+    return await runFullQuery();
+  } catch (err) {
+    const code = extractSqlErrorCode(err);
+    if (code !== '42P01' && code !== '42703' && code !== '42501') {
+      throw err;
+    }
+
+    if ((code === '42P01' || code === '42703') && options?.ensureFn) {
+      const healed = await options.ensureFn();
+      if (healed) {
+        try {
+          return await runFullQuery();
+        } catch {
+          // Fall through to column intersection / graceful empty fallback
+        }
+      }
+    }
+
+    if (code === '42703') {
+      try {
+        const existingCols = await getExistingColumnsForTable(table);
+        if (existingCols.size > 0) {
+          const allCols = getTableColumns(table) as Record<string, any>;
+          const selectShape: Record<string, any> = {};
+          for (const [propKey, colDef] of Object.entries(allCols)) {
+            if (colDef && typeof colDef.name === 'string' && existingCols.has(colDef.name)) {
+              selectShape[propKey] = colDef;
+            }
+          }
+          if (Object.keys(selectShape).length > 0) {
+            let q: any = sqlDb.select(selectShape).from(table);
+            if (options?.orderByCol && existingCols.has(options.orderByCol.name)) {
+              q = q.orderBy(desc(options.orderByCol));
+            }
+            if (options?.limit) q = q.limit(options.limit);
+            return (await q) as T[];
+          }
+        }
+      } catch (fallbackErr) {
+        console.warn('Owner panel column-intersection fallback failed:', fallbackErr);
+      }
+    }
+
+    console.warn(`Owner panel skipped uninitialized table/column (${code}) for ${getTableConfig(table).name}.`);
+    return [];
+  }
+}
+
 async function countGrouped(
   table: any,
-  hasOrgId = true
+  hasOrgId = true,
+  ensureFn?: () => Promise<boolean>
 ): Promise<TableGroupCountRow[]> {
-  if (hasOrgId) {
+  const runCount = async (useOrgId: boolean): Promise<TableGroupCountRow[]> => {
+    if (useOrgId) {
+      const rows = await sqlDb
+        .select({
+          organizationId: table.organizationId,
+          ownerUid: table.ownerUid,
+          cnt: sql<number>`count(*)::int`,
+        })
+        .from(table)
+        .groupBy(table.organizationId, table.ownerUid);
+      return rows.map((r: any) => ({
+        organizationId: r.organizationId ? String(r.organizationId) : null,
+        ownerUid: r.ownerUid ? String(r.ownerUid) : null,
+        cnt: Number(r.cnt || 0),
+      }));
+    }
+
     const rows = await sqlDb
       .select({
-        organizationId: table.organizationId,
         ownerUid: table.ownerUid,
         cnt: sql<number>`count(*)::int`,
       })
       .from(table)
-      .groupBy(table.organizationId, table.ownerUid);
+      .groupBy(table.ownerUid);
     return rows.map((r: any) => ({
-      organizationId: r.organizationId ? String(r.organizationId) : null,
+      organizationId: null,
       ownerUid: r.ownerUid ? String(r.ownerUid) : null,
       cnt: Number(r.cnt || 0),
     }));
-  }
+  };
 
-  const rows = await sqlDb
-    .select({
-      ownerUid: table.ownerUid,
-      cnt: sql<number>`count(*)::int`,
-    })
-    .from(table)
-    .groupBy(table.ownerUid);
-  return rows.map((r: any) => ({
-    organizationId: null,
-    ownerUid: r.ownerUid ? String(r.ownerUid) : null,
-    cnt: Number(r.cnt || 0),
-  }));
+  try {
+    return await runCount(hasOrgId);
+  } catch (err) {
+    const code = extractSqlErrorCode(err);
+    if (code !== '42P01' && code !== '42703' && code !== '42501') {
+      throw err;
+    }
+
+    if ((code === '42P01' || code === '42703') && ensureFn) {
+      const healed = await ensureFn();
+      if (healed) {
+        try {
+          return await runCount(hasOrgId);
+        } catch {
+          // Fall through to graceful fallback
+        }
+      }
+    }
+
+    if (code === '42703' && hasOrgId) {
+      try {
+        return await runCount(false);
+      } catch {
+        // Table may also lack owner_uid on a legacy schema; fall back to total count
+        try {
+          const totalRows = await sqlDb
+            .select({ cnt: sql<number>`count(*)::int` })
+            .from(table);
+          const cnt = Number(totalRows[0]?.cnt || 0);
+          return cnt > 0 ? [{ organizationId: null, ownerUid: null, cnt }] : [];
+        } catch {
+          return [];
+        }
+      }
+    }
+
+    console.warn(`Owner panel skipped count for uninitialized table ${getTableConfig(table).name} (${code}).`);
+    return [];
+  }
+}
+
+async function countRecentLogins24h(since24h: Date): Promise<Array<{ status: string; cnt: number }>> {
+  const runQuery = async () =>
+    sqlDb
+      .select({
+        status: portalLoginHistory.status,
+        cnt: sql<number>`count(*)::int`,
+      })
+      .from(portalLoginHistory)
+      .where(gte(portalLoginHistory.createdAt, since24h))
+      .groupBy(portalLoginHistory.status);
+
+  try {
+    return await runQuery();
+  } catch (err) {
+    const code = extractSqlErrorCode(err);
+    if (code === '42P01' || code === '42703') {
+      const healed = await ensurePortalLoginHistorySchemaOnDemand();
+      if (healed) {
+        try {
+          return await runQuery();
+        } catch {
+          return [];
+        }
+      }
+      return [];
+    }
+    if (code === '42501') {
+      return [];
+    }
+    throw err;
+  }
 }
 
 export async function getOwnerOverviewSql() {
@@ -400,22 +583,19 @@ export async function getOwnerOverviewSql() {
     invItemCounts,
     invAllocCounts,
   ] = await Promise.all([
-    sqlDb.select().from(organizations).orderBy(desc(organizations.createdAt)),
-    sqlDb.select().from(portalProjects).orderBy(desc(portalProjects.createdAt)),
-    sqlDb.select().from(portalProjectLocations),
-    sqlDb.select().from(locationDirectory),
-    sqlDb.select().from(users).orderBy(desc(users.createdAt)),
-    sqlDb.select().from(roleInvitations),
-    sqlDb
-      .select({
-        status: portalLoginHistory.status,
-        cnt: sql<number>`count(*)::int`,
-      })
-      .from(portalLoginHistory)
-      .where(gte(portalLoginHistory.createdAt, since24h))
-      .groupBy(portalLoginHistory.status),
+    safeSelectTable<typeof organizations.$inferSelect>(organizations, {
+      orderByCol: organizations.createdAt,
+    }),
+    safeSelectTable<typeof portalProjects.$inferSelect>(portalProjects, {
+      orderByCol: portalProjects.createdAt,
+    }),
+    safeSelectTable<typeof portalProjectLocations.$inferSelect>(portalProjectLocations),
+    safeSelectTable<typeof locationDirectory.$inferSelect>(locationDirectory),
+    safeSelectTable<typeof users.$inferSelect>(users, { orderByCol: users.createdAt }),
+    safeSelectTable<typeof roleInvitations.$inferSelect>(roleInvitations),
+    countRecentLogins24h(since24h),
     countGrouped(beneficiaries),
-    countGrouped(landRecords),
+    countGrouped(landRecords, true, ensureLandRecordsSchemaOnDemand),
     countGrouped(craActivities),
     countGrouped(trainingsMeetings),
     countGrouped(healthNutrition),
@@ -427,14 +607,14 @@ export async function getOwnerOverviewSql() {
     countGrouped(rainfallLogs),
     countGrouped(dugwellLogs),
     countGrouped(cropCuttingLogs),
-    countGrouped(kharifCropSurveys),
+    countGrouped(kharifCropSurveys, true, ensureKharifCropSurveysSchemaOnDemand),
     countGrouped(portalCustomForms),
     countGrouped(portalCustomFormSubmissions),
-    countGrouped(financeGrants),
-    countGrouped(financeBudgets),
-    countGrouped(financeExpenses),
-    countGrouped(inventoryItems),
-    countGrouped(inventoryAllocations),
+    countGrouped(financeGrants, true, ensureFinanceSchemaOnDemand),
+    countGrouped(financeBudgets, true, ensureFinanceSchemaOnDemand),
+    countGrouped(financeExpenses, true, ensureFinanceSchemaOnDemand),
+    countGrouped(inventoryItems, true, ensureInventorySchemaOnDemand),
+    countGrouped(inventoryAllocations, true, ensureInventorySchemaOnDemand),
   ]);
 
   const userByUid = new Map(allUsers.map((u) => [u.uid, u]));
@@ -727,9 +907,11 @@ export interface OwnerUsersQuery {
 export async function listOwnerUsersSql(query: OwnerUsersQuery = {}) {
   const ownerEmail = getAppOwnerEmail();
   const [allUsers, allOrgs, allInvitations] = await Promise.all([
-    sqlDb.select().from(users).orderBy(desc(users.lastLoginAt)),
-    sqlDb.select().from(organizations),
-    sqlDb.select().from(roleInvitations).orderBy(desc(roleInvitations.createdAt)),
+    safeSelectTable<typeof users.$inferSelect>(users, { orderByCol: users.lastLoginAt }),
+    safeSelectTable<typeof organizations.$inferSelect>(organizations),
+    safeSelectTable<typeof roleInvitations.$inferSelect>(roleInvitations, {
+      orderByCol: roleInvitations.createdAt,
+    }),
   ]);
 
   const orgById = new Map(allOrgs.map((o) => [o.id, o]));
@@ -1060,20 +1242,19 @@ export async function listOwnerLoginHistoryAndAuditSql(query: OwnerLogsQuery = {
   }
 
   const [loginRows, auditRows, allOrgs, allUsers] = await Promise.all([
-    sqlDb
-      .select()
-      .from(portalLoginHistory)
-      .where(loginConds.length > 0 ? and(...loginConds) : undefined)
-      .orderBy(desc(portalLoginHistory.createdAt))
-      .limit(limit),
-    sqlDb
-      .select()
-      .from(portalAuditLogs)
-      .where(auditConds.length > 0 ? and(...auditConds) : undefined)
-      .orderBy(desc(portalAuditLogs.createdAt))
-      .limit(limit),
-    sqlDb.select().from(organizations),
-    sqlDb.select().from(users),
+    safeSelectTable<typeof portalLoginHistory.$inferSelect>(portalLoginHistory, {
+      whereCond: loginConds.length > 0 ? and(...loginConds) : undefined,
+      orderByCol: portalLoginHistory.createdAt,
+      limit,
+      ensureFn: ensurePortalLoginHistorySchemaOnDemand,
+    }),
+    safeSelectTable<typeof portalAuditLogs.$inferSelect>(portalAuditLogs, {
+      whereCond: auditConds.length > 0 ? and(...auditConds) : undefined,
+      orderByCol: portalAuditLogs.createdAt,
+      limit,
+    }),
+    safeSelectTable<typeof organizations.$inferSelect>(organizations),
+    safeSelectTable<typeof users.$inferSelect>(users),
   ]);
 
   const orgByOwner = new Map<string, string>();

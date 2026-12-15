@@ -11,6 +11,7 @@ import {
   ensureCraActivitiesSchemaOnDemand,
   ensureFinanceSchemaOnDemand,
   ensureInventorySchemaOnDemand,
+  ensureKharifCropSurveysSchemaOnDemand,
   ensureLandRecordsSchemaOnDemand,
   ensureTrainingsMeetingsSchemaOnDemand,
   extractSqlErrorCode,
@@ -2543,6 +2544,17 @@ async function withLandRecordsSchemaRecovery<T>(
       throw new HttpStatusError(
         503,
         'Inventory & Assets database tables are not initialized yet. Please retry after schema update.',
+        { cause: err }
+      );
+    }
+    if (module === 'kharifCropSurveys' && (code === '42P01' || code === '42703')) {
+      const healedKharif = await ensureKharifCropSurveysSchemaOnDemand();
+      if (healedKharif) {
+        return await operation();
+      }
+      throw new HttpStatusError(
+        503,
+        'Kharif Crop Survey database table is not initialized yet. Please retry after schema update.',
         { cause: err }
       );
     }

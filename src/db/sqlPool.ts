@@ -1282,6 +1282,184 @@ export async function ensureInventorySchemaOnDemand(): Promise<boolean> {
   return inventorySchemaEnsureInFlight;
 }
 
+const PORTAL_LOGIN_HISTORY_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "portal_login_history" (
+  "id" text PRIMARY KEY NOT NULL,
+  "user_uid" text,
+  "email" text NOT NULL,
+  "display_name" text DEFAULT '' NOT NULL,
+  "role" text DEFAULT '' NOT NULL,
+  "owner_uid" text,
+  "organization_id" text,
+  "organization_name" text DEFAULT '' NOT NULL,
+  "status" text DEFAULT 'Success' NOT NULL,
+  "auth_method" text DEFAULT 'password' NOT NULL,
+  "failure_reason" text DEFAULT '' NOT NULL,
+  "ip_address" text DEFAULT '' NOT NULL,
+  "user_agent" text DEFAULT '' NOT NULL,
+  "device_summary" text DEFAULT '' NOT NULL,
+  "created_at" timestamp without time zone DEFAULT now() NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_portal_login_history_created_at" ON "portal_login_history" ("created_at");
+CREATE INDEX IF NOT EXISTS "idx_portal_login_history_email" ON "portal_login_history" ("email");
+CREATE INDEX IF NOT EXISTS "idx_portal_login_history_org_id" ON "portal_login_history" ("organization_id");
+CREATE INDEX IF NOT EXISTS "idx_portal_login_history_status" ON "portal_login_history" ("status");
+`;
+
+let portalLoginHistorySchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensurePortalLoginHistorySchemaOnDemand(): Promise<boolean> {
+  if (portalLoginHistorySchemaEnsureInFlight) {
+    return portalLoginHistorySchemaEnsureInFlight;
+  }
+
+  portalLoginHistorySchemaEnsureInFlight = (async () => {
+    try {
+      await pool.query(PORTAL_LOGIN_HISTORY_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(PORTAL_LOGIN_HISTORY_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "portal_login_history" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand portal_login_history admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand portal_login_history schema ensure failed:', err);
+      return false;
+    } finally {
+      portalLoginHistorySchemaEnsureInFlight = null;
+    }
+  })();
+
+  return portalLoginHistorySchemaEnsureInFlight;
+}
+
+const KHARIF_CROP_SURVEYS_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "kharif_crop_surveys" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "village" text NOT NULL,
+  "gram_panchayat" text DEFAULT '' NOT NULL,
+  "cluster" text DEFAULT '' NOT NULL,
+  "unique_id" text DEFAULT '' NOT NULL,
+  "farmer_name" text DEFAULT '' NOT NULL,
+  "gender" text DEFAULT '' NOT NULL,
+  "father_husband_name" text DEFAULT '' NOT NULL,
+  "category" text DEFAULT '' NOT NULL,
+  "aadhaar_no" text DEFAULT '' NOT NULL,
+  "mobile_no" text DEFAULT '' NOT NULL,
+  "survey_season" text DEFAULT 'Kharif' NOT NULL,
+  "survey_year" text DEFAULT '' NOT NULL,
+  "land_record_id" text DEFAULT '' NOT NULL,
+  "land_ownership" text DEFAULT '' NOT NULL,
+  "khasra_number" text DEFAULT '' NOT NULL,
+  "soil_type" text DEFAULT '' NOT NULL,
+  "total_area_ha" double precision DEFAULT 0 NOT NULL,
+  "total_area_sown_ha" double precision DEFAULT 0 NOT NULL,
+  "other_use_types" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "other_use_area_breakdown" jsonb DEFAULT '{}'::jsonb NOT NULL,
+  "total_area_in_other_use_ha" double precision DEFAULT 0 NOT NULL,
+  "fallow_area_ha" double precision DEFAULT 0 NOT NULL,
+  "number_of_crops_sown" integer DEFAULT 0 NOT NULL,
+  "crop_entries" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "crop_names_summary" text DEFAULT '' NOT NULL,
+  "total_production_quintal" double precision DEFAULT 0 NOT NULL,
+  "gross_value_of_produce" double precision DEFAULT 0 NOT NULL,
+  "cost_of_cultivation" double precision DEFAULT 0 NOT NULL,
+  "net_income" double precision DEFAULT 0 NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_kharif_crop_surveys_owner_uid" ON "kharif_crop_surveys" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_kharif_crop_surveys_project_id" ON "kharif_crop_surveys" ("project_id");
+CREATE INDEX IF NOT EXISTS "idx_kharif_crop_surveys_unique_id" ON "kharif_crop_surveys" ("unique_id");
+`;
+
+let kharifCropSurveysSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureKharifCropSurveysSchemaOnDemand(): Promise<boolean> {
+  if (kharifCropSurveysSchemaEnsureInFlight) {
+    return kharifCropSurveysSchemaEnsureInFlight;
+  }
+
+  kharifCropSurveysSchemaEnsureInFlight = (async () => {
+    try {
+      await pool.query(KHARIF_CROP_SURVEYS_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(KHARIF_CROP_SURVEYS_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "kharif_crop_surveys" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand kharif_crop_surveys admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand kharif_crop_surveys schema ensure failed:', err);
+      return false;
+    } finally {
+      kharifCropSurveysSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return kharifCropSurveysSchemaEnsureInFlight;
+}
+
 export async function closeDatabasePool(): Promise<void> {
   if (global._postgresPool) {
     const p = global._postgresPool;
