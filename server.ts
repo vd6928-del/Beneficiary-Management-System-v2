@@ -42,6 +42,7 @@ import {
   removeProjectFromUserAssignmentSql,
   syncProjectAssignmentToUserSql,
   touchUserLoginSql,
+  updateTeamMemberAccessControlsSql,
   updateUserSecurityProfileSql,
 } from './src/db/adminSql.ts';
 import {
@@ -566,6 +567,23 @@ app.patch('/api/users/:id', requireAuth, async (req: AuthRequest, res: Response)
     handleRouteError(res, error, 'Failed to update user permissions.');
   }
 });
+
+app.patch(
+  '/api/users/:id/access-controls',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const updated = await updateTeamMemberAccessControlsSql(
+        req.actor!,
+        req.params.id,
+        getBodyObject(req)
+      );
+      res.json({ user: updated });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to update team member access controls.');
+    }
+  }
+);
 
 app.post('/api/users/sync-project', requireAuth, async (req: AuthRequest, res: Response) => {
   try {

@@ -52,13 +52,17 @@ import {
   type BackendActor,
   type BackendSecurityRole,
 } from '../middleware/auth.ts';
+import { adminAuth } from '../lib/firebase-admin.ts';
 import { HttpStatusError } from './beneficiariesSql.ts';
 import {
+  canControlDataEntryForTarget,
+  canControlTeamMemberAccess,
   canManageTargetRole,
   getEffectiveAssignedOrgIds,
   getHighestRoleFromAssignments,
   hasOverlappingOrgScope,
   hasRoleInProfileOrScopes,
+  isSameAccountIdentity,
   isValidAccessMode,
   isValidSecurityRole,
   ROLE_HIERARCHY,
@@ -698,17 +702,17 @@ export async function listUsersForActorSql(actor: BackendActor) {
     });
   }
 
-  // team_member
-  const canManageFw = Boolean(
-    actor.canCreateFieldWorkers || actor.canAssignVillagesToFieldWorkers
-  );
+  // team_member — sees self, project peers/subordinates, and all field_workers in overlapping org & project scope
   return all.filter((u) => {
     if (u.uid === actor.uid) return true;
     if (!hasOverlappingOrgScope(actorOrgIds, getEffectiveAssignedOrgIds(u))) return false;
-    if (actorProjectIds.length > 0 && u.assignedProjectIds.some((pid) => actorProjectIds.includes(pid))) {
+    if (
+      actorProjectIds.length > 0 &&
+      u.assignedProjectIds.some((pid) => actorProjectIds.includes(pid))
+    ) {
       return true;
     }
-    if (canManageFw && u.role === 'field_worker') {
+    if (u.role === 'field_worker') {
       if (actorProjectIds.length > 0 && u.assignedProjectIds.length > 0) {
         return u.assignedProjectIds.some((pid) => actorProjectIds.includes(pid));
       }
@@ -1076,6 +1080,170 @@ export async function deleteRoleInvitationSql(actor: BackendActor, idInput: stri
   return true;
 }
 
+function isPlatformOwnerAccount(target: {
+  email?: string | null;
+  isPlatformOwner?: boolean | null;
+}): boolean {
+  if (target.isPlatformOwner === true) return true;
+  const email = typeof target.email === 'string' ? target.email.trim().toLowerCase() : '';
+  return Boolean(email && email === getAppOwnerEmail());
+}
+
+function syncScopedAssignmentsAccessMode(
+  assignments: ScopedRoleAssignment[] | undefined | null,
+  nextAccessMode: AccessMode
+): ScopedRoleAssignment[] {
+  if (!Array.isArray(assignments) || assignments.length === 0) return [];
+  return assignments.map((item) => ({
+    ...item,
+    accessMode: item.role === 'admin' ? 'edit' : nextAccessMode,
+  }));
+}
+
+async function syncFirebaseAuthDisabledState(uid: string, isActive: boolean): Promise<void> {
+  try {
+    await adminAuth.updateUser(uid, { disabled: !isActive });
+  } catch {
+    // Best-effort sync; Cloud SQL users.isActive is the authoritative guard in requireAuth.
+  }
+}
+
+export async function updateTeamMemberAccessControlsSql(
+  actor: BackendActor,
+  targetUserUid: string,
+  payload: Record<string, unknown>
+) {
+  const cleanTargetUid = cleanStr(targetUserUid, 128);
+  if (!cleanTargetUid) {
+    throw new HttpStatusError(400, 'Invalid user ID.');
+  }
+
+  const hasIsActive = typeof payload.isActive === 'boolean';
+  const hasAccessMode = payload.accessMode !== undefined;
+  if (!hasIsActive && !hasAccessMode) {
+    throw new HttpStatusError(400, 'Either isActive or accessMode must be provided.');
+  }
+  if (hasAccessMode && !isValidAccessMode(payload.accessMode)) {
+    throw new HttpStatusError(400, 'Invalid accessMode. Expected "edit" or "view_only".');
+  }
+
+  const existingRows = await sqlDb
+    .select()
+    .from(users)
+    .where(and(eq(users.uid, cleanTargetUid), eq(users.ownerUid, actor.ownerUid)))
+    .limit(1);
+  const existing = existingRows[0];
+  if (!existing) {
+    throw new HttpStatusError(404, 'User not found in your workspace.');
+  }
+
+  const current = serializeUserRow(existing);
+  const appOwnerEmail = getAppOwnerEmail();
+
+  if (isSameAccountIdentity(actor, current)) {
+    throw new HttpStatusError(
+      403,
+      'Self-deactivation or modifying your own portal/data entry access is strictly prohibited.'
+    );
+  }
+
+  if (isPlatformOwnerAccount(current)) {
+    throw new HttpStatusError(
+      403,
+      'Super Admin account is protected and cannot be deactivated or restricted.'
+    );
+  }
+
+  if (!canControlTeamMemberAccess(actor, current, { appOwnerEmail })) {
+    throw new HttpStatusError(
+      403,
+      'Access denied: You can only activate or deactivate portal access and data entry permission for your subordinate team within your assigned scope.'
+    );
+  }
+
+  if (hasAccessMode && !canControlDataEntryForTarget(actor, current, { appOwnerEmail })) {
+    throw new HttpStatusError(
+      403,
+      'Access denied: Data entry permission toggle is only available for subordinate team roles below Admin.'
+    );
+  }
+
+  const nextActive = hasIsActive ? Boolean(payload.isActive) : current.isActive;
+  const nextAccessMode: AccessMode = hasAccessMode
+    ? (payload.accessMode as AccessMode)
+    : current.accessMode;
+
+  if (current.role === 'admin' && current.isActive && !nextActive) {
+    const otherAdmins = await sqlDb
+      .select({ uid: users.uid })
+      .from(users)
+      .where(
+        and(
+          eq(users.ownerUid, actor.ownerUid),
+          eq(users.role, 'admin'),
+          eq(users.isActive, true),
+          ne(users.uid, current.uid)
+        )
+      )
+      .limit(1);
+    if (otherAdmins.length === 0) {
+      throw new HttpStatusError(409, 'LAST_ADMIN_GUARD');
+    }
+  }
+
+  const nextScopedRoleAssignments = hasAccessMode
+    ? syncScopedAssignmentsAccessMode(current.scopedRoleAssignments, nextAccessMode)
+    : current.scopedRoleAssignments ?? [];
+
+  const now = new Date();
+  const [updated] = await sqlDb
+    .update(users)
+    .set({
+      isActive: nextActive,
+      accessMode: current.role === 'admin' ? 'edit' : nextAccessMode,
+      scopedRoleAssignments: nextScopedRoleAssignments,
+      updatedAt: now,
+    })
+    .where(and(eq(users.uid, current.uid), eq(users.ownerUid, actor.ownerUid)))
+    .returning();
+
+  if (hasIsActive && nextActive !== current.isActive) {
+    await syncFirebaseAuthDisabledState(current.uid, nextActive);
+  }
+
+  const changeParts: string[] = [];
+  if (hasIsActive) {
+    changeParts.push(`Portal Access ${nextActive ? 'Activated' : 'Deactivated'}`);
+  }
+  if (hasAccessMode) {
+    changeParts.push(
+      `Data Entry Permission ${nextAccessMode === 'edit' ? 'Activated' : 'Deactivated (View Only)'}`
+    );
+  }
+
+  try {
+    await sqlDb.insert(portalAuditLogs).values({
+      id: crypto.randomUUID(),
+      ownerUid: actor.ownerUid,
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      projectId:
+        current.assignedProjectIds.length === 1 ? current.assignedProjectIds[0] : null,
+      action: 'ROLE_CHANGE',
+      resourceType: 'user_security',
+      resourceId: current.uid,
+      village: null,
+      summary: `${changeParts.join(' · ')} for ${current.email} (${current.role}) by ${actor.email} (${actor.role})`,
+      createdAt: now,
+    });
+  } catch {
+    // Audit log insert failure should not roll back a completed security update.
+  }
+
+  return serializeUserRow(updated);
+}
+
 export async function updateUserSecurityProfileSql(
   actor: BackendActor,
   targetUserUid: string,
@@ -1097,6 +1265,16 @@ export async function updateUserSecurityProfileSql(
   }
 
   const current = serializeUserRow(existing);
+  const appOwnerEmail = getAppOwnerEmail();
+  const isSelfTarget = isSameAccountIdentity(actor, current);
+  const isSuperAdminTarget = isPlatformOwnerAccount(current);
+
+  if (isSuperAdminTarget && !isSelfTarget) {
+    throw new HttpStatusError(
+      403,
+      'Super Admin account is protected and cannot be modified or deactivated.'
+    );
+  }
 
   if (updates.onlyVillagesUpdate) {
     if (!canManageTargetRole(actor.role, current.role, actor)) {
@@ -1120,13 +1298,58 @@ export async function updateUserSecurityProfileSql(
   const nextRole: SecurityRole = isValidSecurityRole(updates.role)
     ? updates.role
     : current.role;
+  const nextActive = updates.isActive !== undefined ? Boolean(updates.isActive) : current.isActive;
+  const nextAccessModeCandidate: AccessMode =
+    nextRole === 'admin'
+      ? 'edit'
+      : updates.accessMode !== undefined
+        ? isValidAccessMode(updates.accessMode)
+          ? updates.accessMode
+          : 'edit'
+        : current.accessMode;
+
+  // Strictly block self-deactivation and self-restriction for ALL roles (Super Admin, Admin, State Incharge, Project Manager, Team Member)
+  if (isSelfTarget) {
+    if (updates.isActive !== undefined && nextActive !== current.isActive) {
+      throw new HttpStatusError(
+        403,
+        'Self-deactivation or toggling your own portal access is strictly prohibited.'
+      );
+    }
+    if (updates.accessMode !== undefined && nextAccessModeCandidate !== current.accessMode) {
+      throw new HttpStatusError(
+        403,
+        'Modifying your own data entry permission is strictly prohibited.'
+      );
+    }
+    if (isSuperAdminTarget && (nextRole !== 'admin' || !nextActive)) {
+      throw new HttpStatusError(
+        403,
+        'Super Admin account cannot be demoted or deactivated.'
+      );
+    }
+  }
+
+  // Strictly prevent non-admin peers from activating/deactivating portal access or data entry of equal/higher roles
+  const isTogglingPortalAccess =
+    updates.isActive !== undefined && nextActive !== current.isActive;
+  const isTogglingDataEntry =
+    updates.accessMode !== undefined && nextAccessModeCandidate !== current.accessMode;
+  if (
+    (isTogglingPortalAccess || isTogglingDataEntry) &&
+    !canControlTeamMemberAccess(actor, current, { appOwnerEmail })
+  ) {
+    throw new HttpStatusError(
+      403,
+      'Access denied: You can only activate or deactivate portal access and data entry permission for subordinate team members in your scope.'
+    );
+  }
 
   assertActorCanAssignRole(actor, current.role);
   if (nextRole !== current.role) {
     assertActorCanAssignRole(actor, nextRole);
   }
 
-  const nextActive = updates.isActive !== undefined ? Boolean(updates.isActive) : current.isActive;
   if (
     current.role === 'admin' &&
     current.isActive &&
@@ -1149,10 +1372,14 @@ export async function updateUserSecurityProfileSql(
     }
   }
 
-  const nextScopedRoleAssignments =
+  const rawNextScopedRoleAssignments =
     updates.scopedRoleAssignments !== undefined
       ? sanitizeScopedRoleAssignments(updates.scopedRoleAssignments)
       : current.scopedRoleAssignments ?? [];
+  const nextScopedRoleAssignments =
+    updates.accessMode !== undefined && updates.scopedRoleAssignments === undefined
+      ? syncScopedAssignmentsAccessMode(rawNextScopedRoleAssignments, nextAccessModeCandidate)
+      : rawNextScopedRoleAssignments;
   const hasTeamMemberRole = hasRoleInProfileOrScopes(
     nextRole,
     'team_member',
@@ -1211,14 +1438,7 @@ export async function updateUserSecurityProfileSql(
     });
   }
 
-  const nextAccessMode: AccessMode =
-    nextRole === 'admin'
-      ? 'edit'
-      : updates.accessMode !== undefined
-        ? isValidAccessMode(updates.accessMode)
-          ? updates.accessMode
-          : 'edit'
-        : current.accessMode;
+  const nextAccessMode: AccessMode = nextAccessModeCandidate;
 
   const [updated] = await sqlDb
     .update(users)
@@ -1298,6 +1518,10 @@ export async function updateUserSecurityProfileSql(
     })
     .where(eq(users.uid, current.uid))
     .returning();
+
+  if (isTogglingPortalAccess) {
+    await syncFirebaseAuthDisabledState(current.uid, nextActive);
+  }
 
   return serializeUserRow(updated);
 }

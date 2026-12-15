@@ -689,6 +689,124 @@ export function canManageTargetRole(
   return false;
 }
 
+/**
+ * Returns the subordinate team roles whose Portal Access and Data Entry Permission
+ * can be activated or deactivated by the given actor role.
+ * - admin: non-owner admin (portal only), state_incharge, project_manager, team_member, field_worker
+ * - state_incharge: project_manager, team_member, field_worker
+ * - project_manager: team_member, field_worker
+ * - team_member: field_worker
+ * - field_worker: none
+ */
+export function getSubordinateTeamRoles(actorRole: SecurityRole): SecurityRole[] {
+  if (actorRole === 'admin') {
+    return ['admin', 'state_incharge', 'project_manager', 'team_member', 'field_worker'];
+  }
+  if (actorRole === 'state_incharge') {
+    return ['project_manager', 'team_member', 'field_worker'];
+  }
+  if (actorRole === 'project_manager') {
+    return ['team_member', 'field_worker'];
+  }
+  if (actorRole === 'team_member') {
+    return ['field_worker'];
+  }
+  return [];
+}
+
+export interface AccessControlUserLike {
+  uid?: string | null;
+  email?: string | null;
+  role: SecurityRole;
+  isActive?: boolean | null;
+  isPlatformOwner?: boolean | null;
+  organizationId?: string | null;
+  assignedOrganizationIds?: string[] | null;
+  assignedProjectIds?: string[] | null;
+  scopedRoleAssignments?: ScopedRoleAssignment[] | null;
+}
+
+export function isSameAccountIdentity(
+  a: { uid?: string | null; email?: string | null } | null | undefined,
+  b: { uid?: string | null; email?: string | null } | null | undefined
+): boolean {
+  if (!a || !b) return false;
+  const uidA = typeof a.uid === 'string' ? a.uid.trim() : '';
+  const uidB = typeof b.uid === 'string' ? b.uid.trim() : '';
+  if (uidA && uidB && uidA === uidB) return true;
+  const emailA = typeof a.email === 'string' ? a.email.trim().toLowerCase() : '';
+  const emailB = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
+  return Boolean(emailA && emailB && emailA === emailB);
+}
+
+/**
+ * Determines whether `actor` is allowed to activate/deactivate Portal Access
+ * for `target` in the User Directory and on the backend API.
+ * Strictly blocks:
+ *  - self-deactivation / self-toggling for ALL roles (including Super Admin, Admin, State Incharge, Project Manager, Team Member)
+ *  - any action against Platform Owner (SUPER_ADMIN)
+ *  - peer or higher-level roles (except Admin over another non-owner Admin)
+ *  - targets outside actor's assigned organization / project scope
+ */
+export function canControlTeamMemberAccess(
+  actor: AccessControlUserLike | null | undefined,
+  target: AccessControlUserLike | null | undefined,
+  options?: { appOwnerEmail?: string | null }
+): boolean {
+  if (!actor || !target) return false;
+  if (actor.isActive === false) return false;
+  if (isSameAccountIdentity(actor, target)) return false;
+
+  const ownerEmail = options?.appOwnerEmail?.trim().toLowerCase() || '';
+  const targetEmail = typeof target.email === 'string' ? target.email.trim().toLowerCase() : '';
+  if (target.isPlatformOwner === true) return false;
+  if (ownerEmail && targetEmail && targetEmail === ownerEmail) return false;
+
+  const allowedSubordinateRoles = getSubordinateTeamRoles(actor.role);
+  if (!allowedSubordinateRoles.includes(target.role)) return false;
+
+  if (actor.role === 'admin') {
+    return true;
+  }
+
+  const actorOrgIds = getEffectiveAssignedOrgIds(actor);
+  const targetOrgIds = getEffectiveAssignedOrgIds(target);
+  if (!hasOverlappingOrgScope(actorOrgIds, targetOrgIds)) {
+    return false;
+  }
+
+  if (actor.role === 'project_manager' || actor.role === 'team_member') {
+    const actorProjectIds = Array.from(
+      new Set((actor.assignedProjectIds || []).map((pid) => pid.trim()).filter(Boolean))
+    );
+    const targetProjectIds = Array.from(
+      new Set((target.assignedProjectIds || []).map((pid) => pid.trim()).filter(Boolean))
+    );
+    if (
+      actorProjectIds.length > 0 &&
+      targetProjectIds.length > 0 &&
+      !targetProjectIds.some((pid) => actorProjectIds.includes(pid))
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Determines whether `actor` can activate/deactivate Data Entry Permission (`accessMode`)
+ * for `target`. Applies to all subordinate non-admin team members.
+ */
+export function canControlDataEntryForTarget(
+  actor: AccessControlUserLike | null | undefined,
+  target: AccessControlUserLike | null | undefined,
+  options?: { appOwnerEmail?: string | null }
+): boolean {
+  if (!canControlTeamMemberAccess(actor, target, options)) return false;
+  return Boolean(target && target.role !== 'admin');
+}
+
 export function getEffectivePermissions(
   profile:
     | {
@@ -725,7 +843,8 @@ export function getEffectivePermissions(
       canCreateRecords: canWriteAnyForm,
       canEditAnyRecord: canWriteAnyForm,
       canEditOwnRecords: canWriteAnyForm,
-      canDesignTempForms: canCreateTemp,
+      canDeleteRecords: false,
+      canDesignTempForms: profile.accessMode !== 'view_only' && canCreateTemp,
       canCreateFieldWorker: canCreateFw,
       canAssignVillageToFieldWorker: canAssignVillageFw,
       canManageFieldWorkers: canManageFw,
@@ -1216,11 +1335,17 @@ export function resolveEffectiveProfileForScope<
   if (!matched) {
     return { profile, activeScopedAssignment: null };
   }
+  const topLevelViewOnly = profile.role !== 'admin' && profile.accessMode === 'view_only';
   return {
     profile: {
       ...profile,
       role: matched.role,
-      accessMode: matched.role === 'admin' ? 'edit' : matched.accessMode,
+      accessMode:
+        matched.role === 'admin'
+          ? 'edit'
+          : topLevelViewOnly
+            ? 'view_only'
+            : matched.accessMode,
     },
     activeScopedAssignment: matched,
   };

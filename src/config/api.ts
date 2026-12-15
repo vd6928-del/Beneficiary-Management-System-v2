@@ -79,6 +79,7 @@ export const API_ENDPOINTS = {
 
   users: '/api/users',
   userById: (uid: string) => `/api/users/${encodeURIComponent(uid)}`,
+  userAccessControls: (uid: string) => `/api/users/${encodeURIComponent(uid)}/access-controls`,
   usersSyncProject: '/api/users/sync-project',
   usersRemoveProject: '/api/users/remove-project',
 

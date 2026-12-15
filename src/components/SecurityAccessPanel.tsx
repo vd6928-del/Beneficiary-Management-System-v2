@@ -23,12 +23,17 @@ import {
   Search,
   ExternalLink,
   GitBranch,
+  Power,
+  FileCheck2,
+  FileX2,
 } from 'lucide-react';
 import {
   ASSIGNABLE_FORMS,
   ROLE_HIERARCHY,
   SECURITY_ROLES,
   buildWorkAssignmentFromProfile,
+  canControlDataEntryForTarget,
+  canControlTeamMemberAccess,
   canManageTargetRole,
   compileWorkAssignmentPayload,
   createEmptyWorkAssignmentRow,
@@ -38,6 +43,7 @@ import {
   getHighestRoleFromAssignments,
   getRoleMetadata,
   hasRoleInProfileOrScopes,
+  isSameAccountIdentity,
   sanitizeScopedRoleAssignments,
   type AccessMode,
   type ScopedRoleAssignment,
@@ -56,13 +62,16 @@ import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { useToast } from '../contexts/ToastContext';
 import {
+  APP_OWNER_EMAIL,
   deleteRoleInvitationById,
   inviteOrUpdateUserRole,
+  isAppOwnerUser,
   listAuditLogsForActor,
   listInvitationsForActor,
   listUsersForActor,
   recordAuditLog,
   resolveTenantAdminUid,
+  updateTeamMemberAccessControls,
   updateUserSecurityProfile,
 } from '../db/users';
 import { syncUserAssignmentToProjectTeams } from '../db/projects';
@@ -249,6 +258,30 @@ export default function SecurityAccessPanel({
     unassignCaptchaInput.trim() !== '' &&
     /^-?\d+$/.test(unassignCaptchaInput.trim()) &&
     Number(unassignCaptchaInput.trim()) === unassignCaptcha.answer;
+
+  const [pendingAccessAction, setPendingAccessAction] = useState<
+    | { kind: 'portal'; user: UserProfile; nextActive: boolean }
+    | { kind: 'data_entry'; user: UserProfile; nextAccessMode: AccessMode }
+    | null
+  >(null);
+  const [accessCaptcha, setAccessCaptcha] = useState<{ expression: string; answer: number }>(
+    () => generateUnassignMathCaptcha()
+  );
+  const [accessCaptchaInput, setAccessCaptchaInput] = useState('');
+  const [accessCaptchaError, setAccessCaptchaError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (pendingAccessAction) {
+      setAccessCaptcha(generateUnassignMathCaptcha());
+      setAccessCaptchaInput('');
+      setAccessCaptchaError(null);
+    }
+  }, [pendingAccessAction]);
+
+  const isAccessCaptchaSolved =
+    accessCaptchaInput.trim() !== '' &&
+    /^-?\d+$/.test(accessCaptchaInput.trim()) &&
+    Number(accessCaptchaInput.trim()) === accessCaptcha.answer;
 
   useEffect(() => {
     if (initialOrgFilter) {
@@ -1934,31 +1967,40 @@ export default function SecurityAccessPanel({
 
   const handleToggleActive = async (targetUser: UserProfile) => {
     if (!profile) return;
+    if (isSameAccountIdentity(profile, targetUser) || isAppOwnerUser(targetUser)) {
+      setStatusMessage({
+        type: 'error',
+        text: 'You cannot deactivate your own account or the Super Admin account.',
+      });
+      return;
+    }
+    if (
+      !canControlTeamMemberAccess(profile, targetUser, {
+        appOwnerEmail: APP_OWNER_EMAIL,
+      })
+    ) {
+      setStatusMessage({
+        type: 'error',
+        text: 'You can only activate or deactivate portal access for your subordinate team.',
+      });
+      return;
+    }
+
+    const nextActive = !targetUser.isActive;
     setSavingUserId(targetUser.id);
     setStatusMessage(null);
     try {
-      const updated = await updateUserSecurityProfile(targetUser.id, {
-        isActive: !targetUser.isActive,
+      const updated = await updateTeamMemberAccessControls(targetUser.id, {
+        isActive: nextActive,
       });
       if (!updated) {
         setStatusMessage({ type: 'error', text: 'User not found.' });
         return;
       }
 
-      void recordAuditLog({
-        actorUid: profile.uid,
-        actorEmail: profile.email,
-        actorRole: profile.role,
-        ownerAdminUid: tenantAdminUid,
-        action: 'ROLE_CHANGE',
-        resourceType: 'user_security',
-        resourceId: updated.id,
-        summary: `Updated ${updated.email} → ${updated.isActive ? 'Active' : 'Suspended'}`,
-      });
-
       setStatusMessage({
         type: 'success',
-        text: `${targetUser.email} is now ${!targetUser.isActive ? 'Active' : 'Suspended'}.`,
+        text: `Portal Access ${updated.isActive ? 'Activated' : 'Deactivated'} for ${targetUser.displayName || targetUser.email} (${targetUser.email}).`,
       });
       await fetchSecurityData();
     } catch (err: any) {
@@ -1967,7 +2009,55 @@ export default function SecurityAccessPanel({
         text:
           err?.message === 'LAST_ADMIN_GUARD'
             ? 'At least one active Admin must remain in the system.'
-            : formatApiUserMessage(err, 'Failed to update account status.'),
+            : formatApiUserMessage(err, 'Failed to update portal access status.'),
+      });
+    } finally {
+      setSavingUserId(null);
+    }
+  };
+
+  const handleToggleDataEntry = async (targetUser: UserProfile) => {
+    if (!profile) return;
+    if (isSameAccountIdentity(profile, targetUser) || isAppOwnerUser(targetUser)) {
+      setStatusMessage({
+        type: 'error',
+        text: 'You cannot modify data entry permission for your own account or the Super Admin account.',
+      });
+      return;
+    }
+    if (
+      !canControlDataEntryForTarget(profile, targetUser, {
+        appOwnerEmail: APP_OWNER_EMAIL,
+      })
+    ) {
+      setStatusMessage({
+        type: 'error',
+        text: 'You can only activate or deactivate data entry permission for your subordinate team.',
+      });
+      return;
+    }
+
+    const nextMode: AccessMode = targetUser.accessMode === 'view_only' ? 'edit' : 'view_only';
+    setSavingUserId(targetUser.id);
+    setStatusMessage(null);
+    try {
+      const updated = await updateTeamMemberAccessControls(targetUser.id, {
+        accessMode: nextMode,
+      });
+      if (!updated) {
+        setStatusMessage({ type: 'error', text: 'User not found.' });
+        return;
+      }
+
+      setStatusMessage({
+        type: 'success',
+        text: `Data Entry Permission ${updated.accessMode === 'edit' ? 'Activated' : 'Deactivated (View Only)'} for ${targetUser.displayName || targetUser.email} (${targetUser.email}).`,
+      });
+      await fetchSecurityData();
+    } catch (err: unknown) {
+      setStatusMessage({
+        type: 'error',
+        text: formatApiUserMessage(err, 'Failed to update data entry permission.'),
       });
     } finally {
       setSavingUserId(null);
@@ -2189,6 +2279,82 @@ export default function SecurityAccessPanel({
       setUnassignTarget(null);
       setUnassignCaptchaInput('');
       setUnassignCaptchaError(null);
+    }
+  };
+
+  const requestTogglePortalAccess = (targetUser: UserProfile) => {
+    if (!profile) return;
+    if (isSameAccountIdentity(profile, targetUser) || isAppOwnerUser(targetUser)) {
+      setStatusMessage({
+        type: 'error',
+        text: 'You cannot deactivate your own account or the Super Admin account.',
+      });
+      return;
+    }
+    if (
+      !canControlTeamMemberAccess(profile, targetUser, {
+        appOwnerEmail: APP_OWNER_EMAIL,
+      })
+    ) {
+      setStatusMessage({
+        type: 'error',
+        text: 'You can only activate or deactivate portal access for your subordinate team.',
+      });
+      return;
+    }
+    setPendingAccessAction({
+      kind: 'portal',
+      user: targetUser,
+      nextActive: !targetUser.isActive,
+    });
+  };
+
+  const requestToggleDataEntry = (targetUser: UserProfile) => {
+    if (!profile) return;
+    if (isSameAccountIdentity(profile, targetUser) || isAppOwnerUser(targetUser)) {
+      setStatusMessage({
+        type: 'error',
+        text: 'You cannot modify data entry permission for your own account or the Super Admin account.',
+      });
+      return;
+    }
+    if (
+      !canControlDataEntryForTarget(profile, targetUser, {
+        appOwnerEmail: APP_OWNER_EMAIL,
+      })
+    ) {
+      setStatusMessage({
+        type: 'error',
+        text: 'You can only activate or deactivate data entry permission for your subordinate team.',
+      });
+      return;
+    }
+    setPendingAccessAction({
+      kind: 'data_entry',
+      user: targetUser,
+      nextAccessMode: targetUser.accessMode === 'view_only' ? 'edit' : 'view_only',
+    });
+  };
+
+  const handleConfirmAccessActionWithCaptcha = async () => {
+    if (!pendingAccessAction) return;
+    if (!isAccessCaptchaSolved) {
+      setAccessCaptchaError(
+        'Incorrect Arithmetic CAPTCHA answer. Please solve the equation correctly to confirm.'
+      );
+      return;
+    }
+    setAccessCaptchaError(null);
+    try {
+      if (pendingAccessAction.kind === 'portal') {
+        await handleToggleActive(pendingAccessAction.user);
+      } else {
+        await handleToggleDataEntry(pendingAccessAction.user);
+      }
+    } finally {
+      setPendingAccessAction(null);
+      setAccessCaptchaInput('');
+      setAccessCaptchaError(null);
     }
   };
 
@@ -2414,8 +2580,8 @@ export default function SecurityAccessPanel({
                 </span>
               </div>
               <span className="text-[11px] text-slate-700">
-                {canAssignMembers
-                  ? 'Click Edit Access to update roles/forms/villages, or Unassign to clear assignments'
+                {profile && profile.role !== 'field_worker'
+                  ? 'Manage subordinate team Portal Access & Data Entry Permission directly below (self & Super Admin accounts are protected)'
                   : 'Assigned project team members (read-only directory)'}
               </span>
             </div>
@@ -2426,7 +2592,9 @@ export default function SecurityAccessPanel({
                   <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] text-slate-600">
                     <th className="py-2.5 px-3 font-semibold text-center w-10">#</th>
                     <th className="py-2.5 px-3 font-semibold min-w-[200px]">User &amp; Email</th>
-                    <th className="py-2.5 px-3 font-semibold w-24">Status</th>
+                    <th className="py-2.5 px-3 font-semibold min-w-[165px]">
+                      Portal &amp; Data Entry
+                    </th>
                     <th className="py-2.5 px-3 font-semibold min-w-[140px]">Role &amp; Level</th>
                     <th className="py-2.5 px-3 font-semibold min-w-[150px]">Organizations</th>
                     <th className="py-2.5 px-3 font-semibold min-w-[160px]">Projects</th>
@@ -2434,7 +2602,7 @@ export default function SecurityAccessPanel({
                     <th className="py-2.5 px-3 font-semibold min-w-[210px]">
                       Themes, Forms &amp; Permissions
                     </th>
-                    <th className="py-2.5 px-3 font-semibold text-right min-w-[220px]">Actions</th>
+                    <th className="py-2.5 px-3 font-semibold text-right min-w-[290px]">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -2454,17 +2622,35 @@ export default function SecurityAccessPanel({
                     filteredUsers.map((u, idx) => {
                       const meta = getRoleMetadata(u.role);
                       const isEditing = editingUserId === u.id;
-                      const isSelf = profile?.uid === u.uid;
+                      const isSelf = isSameAccountIdentity(profile, u);
+                      const isSuperAdminTarget = isAppOwnerUser(u);
                       const canEditThisUser = Boolean(
                         profile &&
-                          canManageTargetRole(profile.role, u.role, profile) &&
-                          !(isStateInchargeMode && isSelf) &&
-                          !isSelf
+                          !isSelf &&
+                          !isSuperAdminTarget &&
+                          canManageTargetRole(profile.role, u.role, profile)
                       );
-                      const canToggleActiveUser =
-                        canEditThisUser && !isTeamMemberDelegatedMode;
+                      const canControlPortalAccess = Boolean(
+                        profile &&
+                          !isSelf &&
+                          !isSuperAdminTarget &&
+                          canControlTeamMemberAccess(profile, u, {
+                            appOwnerEmail: APP_OWNER_EMAIL,
+                          })
+                      );
+                      const canControlDataEntry = Boolean(
+                        profile &&
+                          !isSelf &&
+                          !isSuperAdminTarget &&
+                          canControlDataEntryForTarget(profile, u, {
+                            appOwnerEmail: APP_OWNER_EMAIL,
+                          })
+                      );
+                      const isDataEntryActive =
+                        u.role === 'admin' ? true : u.accessMode !== 'view_only';
                       const rowUnassignKey = `user:${u.id}`;
                       const isUnassigning = unassigningKey === rowUnassignKey;
+                      const isRowBusy = savingUserId === u.id || isUnassigning;
                       const userOrgIds = getEffectiveAssignedOrgIds(u);
                       const assignedProjItems = (u.assignedProjectIds || []).map((pid) => ({
                         id: pid,
@@ -2501,6 +2687,11 @@ export default function SecurityAccessPanel({
                                     (You)
                                   </span>
                                 )}
+                                {isSuperAdminTarget && (
+                                  <span className="text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">
+                                    SUPER ADMIN
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[11px] text-slate-500 break-all">
                                 {u.email}
@@ -2512,13 +2703,32 @@ export default function SecurityAccessPanel({
                               )}
                             </td>
                             <td className="py-3 px-3 whitespace-nowrap">
-                              <span
-                                className={`text-[11px] font-semibold ${
-                                  u.isActive ? 'text-emerald-700' : 'text-rose-700'
-                                }`}
-                              >
-                                {u.isActive ? 'Active' : 'Suspended'}
-                              </span>
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-1.5 text-[11px]">
+                                  <span className="text-slate-500 font-medium">Portal:</span>
+                                  <span
+                                    className={`font-semibold ${
+                                      u.isActive ? 'text-emerald-700' : 'text-rose-700'
+                                    }`}
+                                  >
+                                    {u.isActive ? 'Active' : 'Deactivated'}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 text-[11px]">
+                                  <span className="text-slate-500 font-medium">Data Entry:</span>
+                                  <span
+                                    className={`font-semibold ${
+                                      isDataEntryActive ? 'text-emerald-700' : 'text-amber-700'
+                                    }`}
+                                  >
+                                    {u.role === 'admin'
+                                      ? 'Full Access'
+                                      : isDataEntryActive
+                                        ? 'Active'
+                                        : 'Deactivated'}
+                                  </span>
+                                </div>
+                              </div>
                             </td>
                             <td className="py-3 px-3">
                               <div className="font-semibold text-slate-900">
@@ -2668,55 +2878,103 @@ export default function SecurityAccessPanel({
                                 }
                               />
                             </td>
-                            <td className="py-3 px-3 text-right whitespace-nowrap">
-                              {canEditThisUser ? (
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      isEditing ? setEditingUserId(null) : startEditingUser(u)
-                                    }
-                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition inline-flex items-center gap-1 ${
-                                      isEditing
-                                        ? 'bg-blue-600 text-white'
-                                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                                    }`}
-                                  >
-                                    <Edit2 className="w-3 h-3" />
-                                    {isEditing
-                                      ? 'Close'
-                                      : isTeamMemberVillagesOnlyMode
-                                        ? 'Villages'
-                                        : 'Edit'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={isUnassigning || savingUserId === u.id}
-                                    onClick={() => setUnassignTarget({ type: 'user', user: u })}
-                                    className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-md text-[11px] font-semibold transition inline-flex items-center gap-1"
-                                    title="Unassign projects, themes, forms & villages from this user"
-                                  >
-                                    <UserX className="w-3 h-3" />
-                                    {isUnassigning ? 'Unassigning...' : 'Unassign'}
-                                  </button>
-                                  {canToggleActiveUser && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleToggleActive(u)}
-                                      disabled={savingUserId === u.id}
-                                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
-                                        u.isActive
-                                          ? 'bg-rose-50 hover:bg-rose-100 text-rose-700'
-                                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
-                                      }`}
-                                    >
-                                      {u.isActive ? 'Suspend' : 'Activate'}
-                                    </button>
+                            <td className="py-3 px-3 text-right">
+                              {!isSelf &&
+                              !isSuperAdminTarget &&
+                              (canControlPortalAccess || canEditThisUser) ? (
+                                <div className="flex flex-col items-end gap-1.5">
+                                  {canControlPortalAccess && (
+                                    <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => requestTogglePortalAccess(u)}
+                                        disabled={isRowBusy}
+                                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition inline-flex items-center gap-1 disabled:opacity-50 ${
+                                          u.isActive
+                                            ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                                            : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                                        }`}
+                                        title={
+                                          u.isActive
+                                            ? 'Deactivate Portal Access (blocks login and API access)'
+                                            : 'Activate Portal Access (allows portal login)'
+                                        }
+                                      >
+                                        <Power className="w-3 h-3" />
+                                        {u.isActive ? 'Deactivate Portal' : 'Activate Portal'}
+                                      </button>
+                                      {canControlDataEntry && (
+                                        <button
+                                          type="button"
+                                          onClick={() => requestToggleDataEntry(u)}
+                                          disabled={isRowBusy}
+                                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition inline-flex items-center gap-1 disabled:opacity-50 ${
+                                            isDataEntryActive
+                                              ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                                              : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
+                                          }`}
+                                          title={
+                                            isDataEntryActive
+                                              ? 'Deactivate Data Entry Permission (sets user to View Only)'
+                                              : 'Activate Data Entry Permission (enables form creation & editing)'
+                                          }
+                                        >
+                                          {isDataEntryActive ? (
+                                            <>
+                                              <FileX2 className="w-3 h-3" />
+                                              Deactivate Data Entry
+                                            </>
+                                          ) : (
+                                            <>
+                                              <FileCheck2 className="w-3 h-3" />
+                                              Activate Data Entry
+                                            </>
+                                          )}
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                  {canEditThisUser && (
+                                    <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          isEditing ? setEditingUserId(null) : startEditingUser(u)
+                                        }
+                                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition inline-flex items-center gap-1 ${
+                                          isEditing
+                                            ? 'bg-blue-600 text-white'
+                                            : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                                        }`}
+                                      >
+                                        <Edit2 className="w-3 h-3" />
+                                        {isEditing
+                                          ? 'Close'
+                                          : isTeamMemberVillagesOnlyMode
+                                            ? 'Villages'
+                                            : 'Edit'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isRowBusy}
+                                        onClick={() => setUnassignTarget({ type: 'user', user: u })}
+                                        className="px-2.5 py-1 bg-slate-50 hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200 hover:border-amber-200 rounded-md text-[11px] font-semibold transition inline-flex items-center gap-1 disabled:opacity-50"
+                                        title="Unassign projects, themes, forms & villages from this user"
+                                      >
+                                        <UserX className="w-3 h-3" />
+                                        {isUnassigning ? 'Unassigning...' : 'Unassign'}
+                                      </button>
+                                    </div>
                                   )}
                                 </div>
                               ) : (
-                                <span className="text-[11px] text-slate-400">
-                                  {isSelf ? 'Current Session' : 'Protected'}
+                                <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 font-medium">
+                                  <Lock className="w-3 h-3" />
+                                  {isSelf
+                                    ? 'Your Account (Protected)'
+                                    : isSuperAdminTarget
+                                      ? 'Super Admin (Protected)'
+                                      : 'Protected'}
                                 </span>
                               )}
                             </td>
@@ -3627,6 +3885,184 @@ export default function SecurityAccessPanel({
             </form>
           </div>
         )}
+
+        {/* Portal Access & Data Entry Permission Confirmation Modal with Arithmetic CAPTCHA */}
+        {pendingAccessAction && (() => {
+          const targetUser = pendingAccessAction.user;
+          const isBusy = savingUserId === targetUser.id;
+          const isPortalAction = pendingAccessAction.kind === 'portal';
+          const actionTitle = isPortalAction
+            ? pendingAccessAction.nextActive
+              ? 'Confirm Activate Portal Access'
+              : 'Confirm Deactivate Portal Access'
+            : pendingAccessAction.nextAccessMode === 'edit'
+              ? 'Confirm Activate Data Entry Permission'
+              : 'Confirm Deactivate Data Entry Permission';
+          const actionButtonLabel = isPortalAction
+            ? pendingAccessAction.nextActive
+              ? 'Confirm Activate Portal'
+              : 'Confirm Deactivate Portal'
+            : pendingAccessAction.nextAccessMode === 'edit'
+              ? 'Confirm Activate Data Entry'
+              : 'Confirm Deactivate Data Entry';
+          const actionButtonStyle = isPortalAction
+            ? pendingAccessAction.nextActive
+              ? 'bg-emerald-600 hover:bg-emerald-700'
+              : 'bg-rose-600 hover:bg-rose-700'
+            : pendingAccessAction.nextAccessMode === 'edit'
+              ? 'bg-blue-600 hover:bg-blue-700'
+              : 'bg-amber-600 hover:bg-amber-700';
+
+          return (
+            <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleConfirmAccessActionWithCaptcha();
+                }}
+                className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full p-5 space-y-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900">{actionTitle}</h4>
+                    <p className="text-xs text-slate-600 mt-1">
+                      {isPortalAction ? (
+                        pendingAccessAction.nextActive ? (
+                          <>
+                            Are you sure you want to <strong>activate portal login access</strong>{' '}
+                            for{' '}
+                          </>
+                        ) : (
+                          <>
+                            Are you sure you want to <strong>deactivate portal login access</strong>{' '}
+                            (blocks sign-in and API access) for{' '}
+                          </>
+                        )
+                      ) : pendingAccessAction.nextAccessMode === 'edit' ? (
+                        <>
+                          Are you sure you want to <strong>activate data entry permission</strong>{' '}
+                          (allow creating &amp; editing records) for{' '}
+                        </>
+                      ) : (
+                        <>
+                          Are you sure you want to <strong>deactivate data entry permission</strong>{' '}
+                          (switch account to View Only) for{' '}
+                        </>
+                      )}
+                      <strong className="text-slate-900">
+                        {targetUser.displayName || targetUser.email}
+                      </strong>{' '}
+                      <span className="font-mono text-[11px] text-slate-500">
+                        ({targetUser.email})
+                      </span>
+                      ?
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => setPendingAccessAction(null)}
+                    className="p-1 text-slate-400 hover:text-slate-700 rounded"
+                    title="Close"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Arithmetic CAPTCHA Box */}
+                <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="access-control-math-captcha-input"
+                      className="text-xs font-semibold text-slate-700"
+                    >
+                      Solve Arithmetic CAPTCHA to confirm
+                    </label>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setAccessCaptcha(generateUnassignMathCaptcha());
+                        setAccessCaptchaInput('');
+                        setAccessCaptchaError(null);
+                      }}
+                      className="px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded inline-flex items-center gap-1 transition"
+                      title="Generate a new arithmetic question"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      New Question
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <div className="px-3.5 py-2 bg-white border border-slate-300 rounded-lg font-mono tabular-nums text-sm font-bold text-slate-900 tracking-wider select-none whitespace-nowrap">
+                      {accessCaptcha.expression} = ?
+                    </div>
+                    <input
+                      id="access-control-math-captcha-input"
+                      type="text"
+                      inputMode="numeric"
+                      autoFocus
+                      autoComplete="off"
+                      disabled={isBusy}
+                      value={accessCaptchaInput}
+                      onChange={(e) => {
+                        setAccessCaptchaInput(e.target.value);
+                        if (accessCaptchaError) setAccessCaptchaError(null);
+                      }}
+                      placeholder="Enter answer"
+                      className={`flex-1 px-3 py-2 border rounded-lg text-sm font-mono tabular-nums bg-white focus:outline-none focus:ring-2 ${
+                        accessCaptchaInput.trim() === ''
+                          ? 'border-slate-300 focus:ring-blue-500'
+                          : isAccessCaptchaSolved
+                            ? 'border-emerald-400 text-emerald-800 focus:ring-emerald-500'
+                            : 'border-rose-300 text-rose-800 focus:ring-rose-500'
+                      }`}
+                    />
+                  </div>
+
+                  {accessCaptchaInput.trim() !== '' && isAccessCaptchaSolved && (
+                    <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
+                      <Check className="w-3.5 h-3.5" />
+                      CAPTCHA verified — you can proceed.
+                    </p>
+                  )}
+                  {accessCaptchaError && (
+                    <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      {accessCaptchaError}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => setPendingAccessAction(null)}
+                    className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 rounded-lg text-xs font-semibold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!isAccessCaptchaSolved || isBusy}
+                    className={`px-3.5 py-2 ${actionButtonStyle} disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5`}
+                  >
+                    {isPortalAction ? (
+                      <Power className="w-3.5 h-3.5" />
+                    ) : pendingAccessAction.nextAccessMode === 'edit' ? (
+                      <FileCheck2 className="w-3.5 h-3.5" />
+                    ) : (
+                      <FileX2 className="w-3.5 h-3.5" />
+                    )}
+                    {isBusy ? 'Updating...' : actionButtonLabel}
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
       </div>
     );
   }
@@ -3742,8 +4178,8 @@ export default function SecurityAccessPanel({
           onClick={() => setSubTab('team')}
           className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${
             subTab === 'team'
-              ? 'bg-slate-900 text-white'
-              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+              ? 'bg-[#ACC9F8] text-slate-950 border border-[#6C93EE] shadow-sm ring-2 ring-[#6C93EE]/35'
+              : 'bg-[#ACC9F8]/75 text-slate-900 hover:bg-[#ACC9F8] border border-[#8CB1F4]'
           }`}
         >
           <Users className="w-3.5 h-3.5" />
@@ -3761,8 +4197,8 @@ export default function SecurityAccessPanel({
             onClick={() => setSubTab('work_assignment')}
             className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${
               subTab === 'work_assignment'
-                ? 'bg-cyan-700 text-white'
-                : 'bg-cyan-50 text-cyan-800 hover:bg-cyan-100 border border-cyan-200'
+                ? 'bg-[#ACC9F8] text-slate-950 border border-[#6C93EE] shadow-sm ring-2 ring-[#6C93EE]/35'
+                : 'bg-[#ACC9F8]/75 text-slate-900 hover:bg-[#ACC9F8] border border-[#8CB1F4]'
             }`}
           >
             <ClipboardList className="w-3.5 h-3.5" />
@@ -3774,8 +4210,8 @@ export default function SecurityAccessPanel({
           onClick={() => setSubTab('matrix')}
           className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${
             subTab === 'matrix'
-              ? 'bg-slate-900 text-white'
-              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+              ? 'bg-[#ACC9F8] text-slate-950 border border-[#6C93EE] shadow-sm ring-2 ring-[#6C93EE]/35'
+              : 'bg-[#ACC9F8]/75 text-slate-900 hover:bg-[#ACC9F8] border border-[#8CB1F4]'
           }`}
         >
           <Lock className="w-3.5 h-3.5" />
@@ -3787,8 +4223,8 @@ export default function SecurityAccessPanel({
             onClick={() => setSubTab('audit')}
             className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${
               subTab === 'audit'
-                ? 'bg-slate-900 text-white'
-                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                ? 'bg-[#ACC9F8] text-slate-950 border border-[#6C93EE] shadow-sm ring-2 ring-[#6C93EE]/35'
+                : 'bg-[#ACC9F8]/75 text-slate-900 hover:bg-[#ACC9F8] border border-[#8CB1F4]'
             }`}
           >
             <Activity className="w-3.5 h-3.5" />

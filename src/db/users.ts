@@ -399,6 +399,26 @@ export async function updateUserSecurityProfile(
   return res.user ?? null;
 }
 
+export async function updateTeamMemberAccessControls(
+  targetUserId: string,
+  payload: {
+    isActive?: boolean;
+    accessMode?: AccessMode;
+  }
+): Promise<DbUser | null> {
+  const res = await apiRequestJson<{ user: DbUser | null }>(
+    API_ENDPOINTS.userAccessControls(targetUserId),
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    { jsonBody: true, errorFallback: 'Failed to update team member access controls.' }
+  );
+  notifyPortalTopic('users');
+  notifyPortalTopic('audit_logs');
+  return res.user ?? null;
+}
+
 export async function syncProjectAssignmentToUser(params: {
   email: string;
   displayName: string;

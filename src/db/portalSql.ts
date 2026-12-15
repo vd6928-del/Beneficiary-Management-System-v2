@@ -1878,6 +1878,12 @@ export async function createCustomFormSubmissionSql(
   formId: string,
   body: Record<string, unknown>
 ) {
+  if (actor.role !== 'admin' && actor.accessMode === 'view_only') {
+    throw new HttpStatusError(
+      403,
+      'Data entry permission is deactivated for your account (View Only).'
+    );
+  }
   const perms = getEffectivePermissions(actor);
   if (!perms.canCreateRecords) {
     throw new HttpStatusError(403, 'Access denied: View-only role cannot submit responses.');
@@ -1926,6 +1932,12 @@ export async function bulkCreateCustomFormSubmissionsSql(
   formId: string,
   body: Record<string, unknown>
 ): Promise<number> {
+  if (actor.role !== 'admin' && actor.accessMode === 'view_only') {
+    throw new HttpStatusError(
+      403,
+      'Data entry permission is deactivated for your account (View Only).'
+    );
+  }
   const perms = getEffectivePermissions(actor);
   if (!perms.canCreateRecords) {
     throw new HttpStatusError(403, 'Access denied.');
@@ -2050,6 +2062,12 @@ export async function deleteCustomFormSubmissionSql(
   const existing = rows[0];
   if (!existing) return false;
 
+  if (actor.role !== 'admin' && actor.accessMode === 'view_only') {
+    throw new HttpStatusError(
+      403,
+      'Data entry permission is deactivated for your account (View Only).'
+    );
+  }
   if (!perms.canDeleteRecords && existing.submittedByUid !== actor.uid) {
     throw new HttpStatusError(403, 'Access denied: Cannot delete this submission.');
   }

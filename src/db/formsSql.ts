@@ -3000,6 +3000,12 @@ export async function createModuleRecordSql(
     return createBeneficiaryForActor(actor, body);
   }
 
+  if (actor.role !== 'admin' && actor.accessMode === 'view_only') {
+    throw new HttpStatusError(
+      403,
+      'Data entry permission is deactivated for your account (View Only).'
+    );
+  }
   const perms = getEffectivePermissions(actor);
   if (!perms.canCreateRecords) {
     throw new HttpStatusError(403, 'Your role or form permissions do not allow creating records.');
@@ -3509,6 +3515,13 @@ export async function updateModuleRecordSql(
     return updateBeneficiaryForActor(actor, id, body);
   }
 
+  if (actor.role !== 'admin' && actor.accessMode === 'view_only') {
+    throw new HttpStatusError(
+      403,
+      'Data entry permission is deactivated for your account (View Only).'
+    );
+  }
+
   const table = FORM_MODULE_TABLES[module] as any;
   const cleanId = asString(id, '', 128);
   if (!cleanId) {
@@ -3762,6 +3775,12 @@ export async function deleteModuleRecordSql(
     return true;
   }
 
+  if (actor.role !== 'admin' && actor.accessMode === 'view_only') {
+    throw new HttpStatusError(
+      403,
+      'Data entry permission is deactivated for your account (View Only).'
+    );
+  }
   const perms = getEffectivePermissions(actor);
   if (!perms.canDeleteRecords) {
     throw new HttpStatusError(
