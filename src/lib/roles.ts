@@ -87,6 +87,8 @@ export const ASSIGNABLE_FORMS: readonly AssignableFormOption[] = [
   { key: 'financeBeneficiaryAccounts', label: 'Finance: Beneficiary Account', shortLabel: 'Beneficiary Account', categoryId: 'finance_grants_management' },
   { key: 'financeVendorAccounts', label: 'Finance: Vendor Accounts', shortLabel: 'Vendor Accounts', categoryId: 'finance_grants_management' },
   { key: 'financeCostCentres', label: 'Finance: Cost Categories & Centres', shortLabel: 'Cost Categories & Centres', categoryId: 'finance_grants_management' },
+  { key: 'financeWorkOrders', label: 'Finance: Work Order Book', shortLabel: 'Work Order Book', categoryId: 'finance_grants_management' },
+  { key: 'financePurchaseOrders', label: 'Finance: Purchase Order Book', shortLabel: 'Purchase Order Book', categoryId: 'finance_grants_management' },
   { key: 'inventoryGodowns', label: 'Inventory: Godown & Store Master', shortLabel: 'Godown & Store Master', categoryId: 'inventory_stock_management' },
   { key: 'inventoryCatalog', label: 'Inventory: Item & Asset Catalog (Stock Inward)', shortLabel: 'Item & Stock Inward', categoryId: 'inventory_stock_management' },
   { key: 'inventoryTransfers', label: 'Inventory: Stock & Asset Transfer (Shifting)', shortLabel: 'Stock & Asset Transfer', categoryId: 'inventory_stock_management' },
@@ -120,6 +122,8 @@ export const MODULE_TO_FORM_KEY: Record<string, string> = {
   financeVendorAccounts: 'financeVendorAccounts',
   costCategories: 'financeCostCentres',
   costCentres: 'financeCostCentres',
+  financeWorkOrders: 'financeWorkOrders',
+  financePurchaseOrders: 'financePurchaseOrders',
   inventoryGodowns: 'inventoryGodowns',
   inventoryItems: 'inventoryCatalog',
   inventoryStockEntries: 'inventoryCatalog',
@@ -980,7 +984,11 @@ export function canAccessForm(
         viewForms.includes('financeExpenses') ||
         editForms.includes('financeExpenses') ||
         viewForms.includes('financeBudgets') ||
-        editForms.includes('financeBudgets')
+        editForms.includes('financeBudgets') ||
+        viewForms.includes('financeWorkOrders') ||
+        editForms.includes('financeWorkOrders') ||
+        viewForms.includes('financePurchaseOrders') ||
+        editForms.includes('financePurchaseOrders')
       );
     }
     return (
@@ -1006,7 +1014,9 @@ export function canAccessForm(
       return (
         assignedForms.includes('financeMasters') ||
         assignedForms.includes('financeExpenses') ||
-        assignedForms.includes('financeBudgets')
+        assignedForms.includes('financeBudgets') ||
+        assignedForms.includes('financeWorkOrders') ||
+        assignedForms.includes('financePurchaseOrders')
       );
     }
     return (

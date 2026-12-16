@@ -23,6 +23,11 @@ export interface GodownItemBalance {
   godownType: string;
   projectId: string;
   projectName: string;
+  locationScopeType: string;
+  officeLevelType: string;
+  officeId: string;
+  officeName: string;
+  officeAddress: string;
   village: string;
   itemId: string;
   itemCode: string;
@@ -61,12 +66,19 @@ export interface FixedAssetRegisterRow {
   currentGodownId: string;
   currentGodownName: string;
   currentLocationLabel: string;
+  locationScopeType: string;
+  officeLevelType: string;
+  officeId: string;
+  officeName: string;
+  officeAddress: string;
   currentVillage: string;
   allocatedRecipientType: string;
   allocatedRecipientName: string;
   lastMovementDate: string;
   lastMovementType: string;
   lastMovementRef: string;
+  sourceOrderType: string;
+  sourceOrderNo: string;
   movementCount: number;
   costCategoryId: string;
   costCategoryName: string;
@@ -86,6 +98,8 @@ export interface StockMovementRow {
     | 'Village / Beneficiary Allocation';
   movementSubType: string;
   refNo: string;
+  sourceOrderType: string;
+  sourceOrderNo: string;
   itemId: string;
   itemCode: string;
   itemName: string;
@@ -105,6 +119,11 @@ export interface StockMovementRow {
   godownName: string;
   toGodownId: string;
   toGodownName: string;
+  locationScopeType: string;
+  officeLevelType: string;
+  officeId: string;
+  officeName: string;
+  officeAddress: string;
   village: string;
   costCategoryId: string;
   costCategoryName: string;
@@ -162,6 +181,11 @@ export function computeInventoryBalances(params: {
       godownName: string;
       projectId: string;
       projectName: string;
+      locationScopeType: string;
+      officeLevelType: string;
+      officeId: string;
+      officeName: string;
+      officeAddress: string;
       village: string;
       itemId: string;
       itemCode: string;
@@ -186,6 +210,11 @@ export function computeInventoryBalances(params: {
       godownName?: string;
       projectId?: string;
       projectName?: string;
+      locationScopeType?: string;
+      officeLevelType?: string;
+      officeId?: string;
+      officeName?: string;
+      officeAddress?: string;
       village?: string;
       itemCode?: string;
       itemName?: string;
@@ -204,6 +233,11 @@ export function computeInventoryBalances(params: {
         godownName: g?.name || hints?.godownName || godownId,
         projectId: g?.projectId || hints?.projectId || '',
         projectName: g?.projectName || hints?.projectName || '',
+        locationScopeType: g?.locationScopeType || hints?.locationScopeType || 'Project Village',
+        officeLevelType: g?.officeLevelType || hints?.officeLevelType || '',
+        officeId: g?.officeId || hints?.officeId || '',
+        officeName: g?.officeName || hints?.officeName || '',
+        officeAddress: g?.officeAddress || hints?.officeAddress || '',
         village: g?.village || g?.villageName || hints?.village || '',
         itemId,
         itemCode: it?.itemCode || hints?.itemCode || '',
@@ -234,6 +268,11 @@ export function computeInventoryBalances(params: {
       godownName: entry.godownName,
       projectId: entry.projectId,
       projectName: entry.projectName,
+      locationScopeType: entry.locationScopeType,
+      officeLevelType: entry.officeLevelType,
+      officeId: entry.officeId,
+      officeName: entry.officeName,
+      officeAddress: entry.officeAddress,
       village: entry.village,
       itemCode: entry.itemCode,
       itemName: entry.itemName,
@@ -354,6 +393,11 @@ export function computeInventoryBalances(params: {
       godownType: g?.godownType || '',
       projectId: g?.projectId || acc.projectId,
       projectName: g?.projectName || acc.projectName,
+      locationScopeType: g?.locationScopeType || acc.locationScopeType || 'Project Village',
+      officeLevelType: g?.officeLevelType || acc.officeLevelType || '',
+      officeId: g?.officeId || acc.officeId || '',
+      officeName: g?.officeName || acc.officeName || '',
+      officeAddress: g?.officeAddress || acc.officeAddress || '',
       village: g?.village || g?.villageName || acc.village,
       itemId: acc.itemId,
       itemCode: it?.itemCode || acc.itemCode,
@@ -439,11 +483,18 @@ export function buildFixedAssetRegisterRows(params: {
         date: string;
         type: string;
         refNo: string;
+        sourceOrderType: string;
+        sourceOrderNo: string;
         locationType: 'Godown' | 'Allocated';
         projectId: string;
         projectName: string;
         godownId: string;
         godownName: string;
+        locationScopeType: string;
+        officeLevelType: string;
+        officeId: string;
+        officeName: string;
+        officeAddress: string;
         village: string;
         custodian: string;
         condition: AssetCondition;
@@ -466,11 +517,18 @@ export function buildFixedAssetRegisterRows(params: {
             date: e.entryDate || '',
             type: e.entryType,
             refNo: e.voucherInvoiceNo || '',
+            sourceOrderType: e.sourceOrderType || '',
+            sourceOrderNo: e.sourceOrderNo || '',
             locationType: 'Godown',
             projectId: g?.projectId || e.projectId || '',
             projectName: g?.projectName || e.projectName || '',
             godownId: e.godownId,
             godownName: g?.name || e.godownName || '',
+            locationScopeType: g?.locationScopeType || e.locationScopeType || 'Project Village',
+            officeLevelType: g?.officeLevelType || e.officeLevelType || '',
+            officeId: g?.officeId || e.officeId || '',
+            officeName: g?.officeName || e.officeName || '',
+            officeAddress: g?.officeAddress || e.officeAddress || '',
             village: g?.village || g?.villageName || e.village || '',
             custodian: item.assignedCustodian || g?.storeInchargeName || '',
             condition: item.assetCondition || 'Working',
@@ -492,11 +550,18 @@ export function buildFixedAssetRegisterRows(params: {
             date: t.transferDate || '',
             type: t.transferType || 'Transfer',
             refNo: t.challanRefNo || '',
+            sourceOrderType: '',
+            sourceOrderNo: '',
             locationType: 'Godown',
             projectId: toG?.projectId || t.toProjectId || '',
             projectName: toG?.projectName || t.toProjectName || '',
             godownId: t.toGodownId,
             godownName: toG?.name || t.toGodownName || '',
+            locationScopeType: toG?.locationScopeType || t.locationScopeType || 'Project Village',
+            officeLevelType: toG?.officeLevelType || t.officeLevelType || '',
+            officeId: toG?.officeId || t.officeId || '',
+            officeName: toG?.officeName || t.officeName || '',
+            officeAddress: toG?.officeAddress || t.officeAddress || '',
             village: t.toVillage || toG?.village || toG?.villageName || t.village || '',
             custodian: t.newCustodian || item.assignedCustodian || toG?.storeInchargeName || '',
             condition: t.assetCondition || item.assetCondition || 'Working',
@@ -516,6 +581,7 @@ export function buildFixedAssetRegisterRows(params: {
             a.recipientName ||
             a.vdcShgName ||
             a.village ||
+            a.officeName ||
             a.beneficiaryUniqueId ||
             'Beneficiary / Village';
           events.push({
@@ -523,11 +589,18 @@ export function buildFixedAssetRegisterRows(params: {
             date: a.handoverDate || '',
             type: `Allocated (${a.recipientType})`,
             refNo: a.allocationRefNo || '',
+            sourceOrderType: '',
+            sourceOrderNo: '',
             locationType: 'Allocated',
             projectId: a.projectId || '',
             projectName: a.projectName || '',
             godownId: '',
             godownName: '',
+            locationScopeType: a.locationScopeType || 'Project Village',
+            officeLevelType: a.officeLevelType || '',
+            officeId: a.officeId || '',
+            officeName: a.officeName || '',
+            officeAddress: a.officeAddress || '',
             village: a.village || a.villageName || '',
             custodian: recipient,
             condition: item.assetCondition || 'Working',
@@ -564,13 +637,28 @@ export function buildFixedAssetRegisterRows(params: {
       const currentProjectName = latest
         ? latest.projectName
         : item.currentProjectName || item.projectName || '';
+      const locationScopeType = latest
+        ? latest.locationScopeType
+        : itemGodown?.locationScopeType || item.locationScopeType || 'Project Village';
+      const officeLevelType = latest
+        ? latest.officeLevelType
+        : itemGodown?.officeLevelType || item.officeLevelType || '';
+      const officeId = latest
+        ? latest.officeId
+        : itemGodown?.officeId || item.officeId || '';
+      const officeName = latest
+        ? latest.officeName
+        : itemGodown?.officeName || item.officeName || '';
+      const officeAddress = latest
+        ? latest.officeAddress
+        : itemGodown?.officeAddress || item.officeAddress || '';
       const currentVillage = latest
         ? latest.village
         : itemGodown?.village || item.village || item.villageName || '';
 
       const currentLocationLabel =
         currentLocationType === 'Allocated'
-          ? `Allocated → ${latest?.recipientName || currentVillage || 'Recipient'}`
+          ? `Allocated → ${latest?.recipientName || currentVillage || officeName || 'Recipient'}`
           : currentLocationType === 'Godown'
             ? currentGodownName || 'Store / Godown'
             : 'Not Placed in Godown Yet';
@@ -593,12 +681,19 @@ export function buildFixedAssetRegisterRows(params: {
         currentGodownId,
         currentGodownName,
         currentLocationLabel,
+        locationScopeType,
+        officeLevelType,
+        officeId,
+        officeName,
+        officeAddress,
         currentVillage,
         allocatedRecipientType: latest?.recipientType || '',
         allocatedRecipientName: latest?.recipientName || '',
         lastMovementDate: latest?.date || item.purchaseDate || '',
         lastMovementType: latest?.type || 'Catalog Only',
         lastMovementRef: latest?.refNo || '',
+        sourceOrderType: latest?.sourceOrderType || '',
+        sourceOrderNo: latest?.sourceOrderNo || '',
         movementCount: events.length,
         costCategoryId: latest?.costCategoryId || '',
         costCategoryName: latest?.costCategoryName || '',
@@ -637,6 +732,8 @@ export function buildStockMovementLedger(params: {
       movementType: e.entryType,
       movementSubType: e.entryType,
       refNo: e.voucherInvoiceNo || '—',
+      sourceOrderType: e.sourceOrderType || '',
+      sourceOrderNo: e.sourceOrderNo || '',
       itemId: e.itemId,
       itemCode: it?.itemCode || e.itemCode || '',
       itemName: it?.itemName || e.itemName || '',
@@ -659,6 +756,11 @@ export function buildStockMovementLedger(params: {
       godownName: g?.name || e.godownName || '',
       toGodownId: e.godownId,
       toGodownName: g?.name || e.godownName || '',
+      locationScopeType: g?.locationScopeType || e.locationScopeType || 'Project Village',
+      officeLevelType: g?.officeLevelType || e.officeLevelType || '',
+      officeId: g?.officeId || e.officeId || '',
+      officeName: g?.officeName || e.officeName || '',
+      officeAddress: g?.officeAddress || e.officeAddress || '',
       village: g?.village || g?.villageName || e.village || '',
       costCategoryId: e.costCategoryId || '',
       costCategoryName: e.costCategoryName || '',
@@ -683,6 +785,8 @@ export function buildStockMovementLedger(params: {
       movementType: 'Stock Transfer',
       movementSubType: t.transferType || 'Store to Store',
       refNo: t.challanRefNo || '—',
+      sourceOrderType: '',
+      sourceOrderNo: '',
       itemId: t.itemId,
       itemCode: it?.itemCode || t.itemCode || '',
       itemName: it?.itemName || t.itemName || '',
@@ -706,6 +810,11 @@ export function buildStockMovementLedger(params: {
       godownName: fromG?.name || t.fromGodownName || '',
       toGodownId: t.toGodownId,
       toGodownName: toG?.name || t.toGodownName || '',
+      locationScopeType: toG?.locationScopeType || t.locationScopeType || 'Project Village',
+      officeLevelType: toG?.officeLevelType || t.officeLevelType || '',
+      officeId: toG?.officeId || t.officeId || '',
+      officeName: toG?.officeName || t.officeName || '',
+      officeAddress: toG?.officeAddress || t.officeAddress || '',
       village:
         t.toVillage ||
         toG?.village ||
@@ -731,7 +840,9 @@ export function buildStockMovementLedger(params: {
         ? `${a.recipientName || 'Beneficiary'}${a.beneficiaryUniqueId ? ` (${a.beneficiaryUniqueId})` : ''}`
         : a.recipientType === 'VDC / SHG'
           ? `VDC/SHG: ${a.vdcShgName || a.recipientName || a.village}`
-          : `Village: ${a.village || a.recipientName}`;
+          : a.locationScopeType === 'Office Level'
+            ? `Office: ${a.officeName || a.recipientName}`
+            : `Village: ${a.village || a.recipientName}`;
     rows.push({
       id: `alloc_${a.id}`,
       sourceModule: 'allocation',
@@ -740,6 +851,8 @@ export function buildStockMovementLedger(params: {
       movementType: 'Village / Beneficiary Allocation',
       movementSubType: a.recipientType,
       refNo: a.allocationRefNo || '—',
+      sourceOrderType: '',
+      sourceOrderNo: '',
       itemId: a.itemId,
       itemCode: it?.itemCode || a.itemCode || '',
       itemName: it?.itemName || a.itemName || '',
@@ -759,6 +872,11 @@ export function buildStockMovementLedger(params: {
       godownName: g?.name || a.godownName || '',
       toGodownId: '',
       toGodownName: '',
+      locationScopeType: a.locationScopeType || g?.locationScopeType || 'Project Village',
+      officeLevelType: a.officeLevelType || g?.officeLevelType || '',
+      officeId: a.officeId || g?.officeId || '',
+      officeName: a.officeName || g?.officeName || '',
+      officeAddress: a.officeAddress || g?.officeAddress || '',
       village: a.village || a.villageName || g?.village || '',
       costCategoryId: a.costCategoryId || '',
       costCategoryName: a.costCategoryName || '',
@@ -778,7 +896,7 @@ export function buildStockMovementLedger(params: {
 }
 
 const EXCEL_TEXT_HEADER_RE =
-  /(code|tag|serial|phone|mobile|challan|voucher|invoice|ref|beneficiary\s*id|unique\s*id)/i;
+  /(code|tag|serial|phone|mobile|challan|voucher|invoice|ref|beneficiary\s*id|unique\s*id|gstin|pan|work\s*order|po\s*number|po\s*\/\s*wo|hsn)/i;
 
 export function exportInventoryToExcel(
   sheets: Array<{ name: string; rows: Record<string, unknown>[] }>,

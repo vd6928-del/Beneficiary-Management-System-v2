@@ -22,14 +22,15 @@ import {
   Warehouse,
   X,
 } from 'lucide-react';
-import type {
-  InventoryAllocationRecord,
-  InventoryGodownRecord,
-  InventoryGodownStatus,
-  InventoryGodownType,
-  InventoryItemRecord,
-  InventoryStockEntryRecord,
-  InventoryTransferRecord,
+import {
+  OFFICE_LEVEL_TYPES,
+  type InventoryAllocationRecord,
+  type InventoryGodownRecord,
+  type InventoryGodownStatus,
+  type InventoryGodownType,
+  type InventoryItemRecord,
+  type InventoryStockEntryRecord,
+  type InventoryTransferRecord,
 } from '../../types';
 import { generateId } from '../../utils';
 import { useAuth } from '../../contexts/AuthContext';
@@ -116,6 +117,7 @@ export default function InventoryGodownMaster({
   const [successNote, setSuccessNote] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [filterLocationScope, setFilterLocationScope] = useState<string>('ALL');
   const [filterType, setFilterType] = useState<'ALL' | InventoryGodownType>('ALL');
   const [filterStatus, setFilterStatus] = useState<'ALL' | InventoryGodownStatus>('ALL');
 
@@ -156,6 +158,17 @@ export default function InventoryGodownMaster({
   const filteredGodowns = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return sortedGodowns.filter((g) => {
+      const scopeType = g.locationScopeType || 'Project Village';
+      if (filterLocationScope === 'Project Village' && scopeType === 'Office Level') return false;
+      if (filterLocationScope === 'Office Level' && scopeType !== 'Office Level') return false;
+      if (
+        filterLocationScope !== 'ALL' &&
+        filterLocationScope !== 'Project Village' &&
+        filterLocationScope !== 'Office Level' &&
+        (scopeType !== 'Office Level' || g.officeLevelType !== filterLocationScope)
+      ) {
+        return false;
+      }
       if (filterType !== 'ALL' && g.godownType !== filterType) return false;
       if (filterStatus !== 'ALL' && g.status !== filterStatus) return false;
       if (!q) return true;
@@ -163,7 +176,14 @@ export default function InventoryGodownMaster({
         g.code,
         g.name,
         g.godownType,
+        g.locationScopeType,
+        g.officeLevelType,
+        g.officeName,
+        g.officeAddress,
         g.projectName,
+        g.stateName,
+        g.districtName,
+        g.tehsilName,
         g.village,
         g.clusterName,
         g.blockName,
@@ -176,7 +196,7 @@ export default function InventoryGodownMaster({
         .toLowerCase()
         .includes(q);
     });
-  }, [sortedGodowns, filterType, filterStatus, searchQuery]);
+  }, [sortedGodowns, filterLocationScope, filterType, filterStatus, searchQuery]);
 
   const activeGodownCount = useMemo(
     () => godowns.filter((g) => g.status !== 'Inactive').length,
@@ -205,6 +225,31 @@ export default function InventoryGodownMaster({
     setFormError(null);
   };
 
+  const handleGeoChange = (nextGeo: ProjectGeoSelection) => {
+    setGeo(nextGeo);
+    if (nextGeo.locationScopeType === 'Office Level') {
+      const officeChanged =
+        nextGeo.officeId !== geo.officeId ||
+        nextGeo.officeLevelType !== geo.officeLevelType ||
+        nextGeo.locationScopeType !== geo.locationScopeType;
+      if (officeChanged) {
+        if (!editingRecord) {
+          if (
+            nextGeo.officeLevelType === 'Block Level Office' ||
+            nextGeo.officeLevelType === 'Tehsil Level Office'
+          ) {
+            setGodownType('Block Store');
+          } else {
+            setGodownType('Project Office Main Store');
+          }
+        }
+        if (nextGeo.officeAddress && !locationAddress.trim()) {
+          setLocationAddress(nextGeo.officeAddress);
+        }
+      }
+    }
+  };
+
   const handleEdit = (g: InventoryGodownRecord) => {
     setEditingRecord(g);
     setCode(g.code || '');
@@ -222,6 +267,11 @@ export default function InventoryGodownMaster({
         organizationName: g.organizationName || '',
         projectId: g.projectId || '',
         projectName: g.projectName || '',
+        locationScopeType: g.locationScopeType === 'Office Level' ? 'Office Level' : 'Project Village',
+        officeLevelType: g.officeLevelType || '',
+        officeId: g.officeId || '',
+        officeName: g.officeName || '',
+        officeAddress: g.officeAddress || '',
         stateName: g.stateName || '',
         districtName: g.districtName || '',
         tehsilName: g.tehsilName || '',
@@ -240,6 +290,17 @@ export default function InventoryGodownMaster({
     e.preventDefault();
     setFormError(null);
     setSuccessNote(null);
+
+    if (!geo.organizationId) {
+      setFormError('Organization is required.');
+      return;
+    }
+
+    const isOfficeMode = geo.locationScopeType === 'Office Level';
+    if (isOfficeMode && (!geo.officeLevelType || !geo.officeId)) {
+      setFormError('Please select both Office Level Type and Office Name for Office Level godown.');
+      return;
+    }
 
     const cleanName = name.trim();
     if (!cleanName) {
@@ -273,18 +334,23 @@ export default function InventoryGodownMaster({
         projectName:
           geo.projectName ||
           (activeProject?.name ? activeProject.name : ALL_PROJECTS_SCOPE_LABEL),
+        locationScopeType: isOfficeMode ? 'Office Level' : 'Project Village',
+        officeLevelType: isOfficeMode ? geo.officeLevelType || '' : '',
+        officeId: isOfficeMode ? geo.officeId || '' : '',
+        officeName: isOfficeMode ? geo.officeName || '' : '',
+        officeAddress: isOfficeMode ? geo.officeAddress || '' : '',
         stateName: geo.stateName || undefined,
         districtName: geo.districtName || undefined,
         tehsilName: geo.tehsilName || undefined,
         blockName: geo.blockName || undefined,
-        clusterName: geo.clusterName || undefined,
-        gramPanchayat: geo.gramPanchayat || undefined,
-        villageName: geo.villageName || undefined,
-        village: geo.villageName || '',
+        clusterName: isOfficeMode ? undefined : geo.clusterName || undefined,
+        gramPanchayat: isOfficeMode ? undefined : geo.gramPanchayat || undefined,
+        villageName: isOfficeMode ? undefined : geo.villageName || undefined,
+        village: isOfficeMode ? '' : geo.villageName || '',
         code: (code.trim() || editingRecord?.code || nextGodownCode(godowns.length)).toUpperCase(),
         name: cleanName,
         godownType,
-        locationAddress: locationAddress.trim(),
+        locationAddress: locationAddress.trim() || (isOfficeMode ? geo.officeAddress || '' : ''),
         storeInchargeName: storeInchargeName.trim(),
         storeInchargePhone: normalizedPhone,
         capacityNote: capacityNote.trim(),
@@ -330,16 +396,25 @@ export default function InventoryGodownMaster({
   const buildExportRows = () =>
     filteredGodowns.map((g, idx) => {
       const stat = godownTotals.get(g.id);
+      const isOffice = g.locationScopeType === 'Office Level';
       return {
         'S.No': idx + 1,
         'Godown Code': g.code || '—',
         'Godown / Store Name': g.name,
         'Store Type': g.godownType,
+        'Location Scope': isOffice ? 'Office Level' : 'Project Village',
+        'Office Level': isOffice ? g.officeLevelType || '—' : '—',
+        'Office Name': isOffice ? g.officeName || '—' : '—',
         Project: g.projectName || '—',
-        Cluster: g.clusterName || '—',
+        State: g.stateName || '—',
+        District: g.districtName || '—',
+        Tehsil: g.tehsilName || '—',
         Block: g.blockName || '—',
-        'Village / Location': g.village || g.villageName || '—',
-        'Location Address': g.locationAddress || '—',
+        Cluster: isOffice ? '—' : g.clusterName || '—',
+        'Village / Location': isOffice
+          ? `${g.officeLevelType || 'Office'}: ${g.officeName || '—'}`
+          : g.village || g.villageName || '—',
+        'Location Address': g.locationAddress || g.officeAddress || '—',
         'Store In-charge': g.storeInchargeName || '—',
         'In-charge Phone': g.storeInchargePhone || '—',
         'Capacity Note': g.capacityNote || '—',
@@ -454,9 +529,11 @@ export default function InventoryGodownMaster({
           <form onSubmit={handleSubmit} className="p-5 space-y-4">
             <ProjectGeoLinkSelector
               value={geo}
-              onChange={setGeo}
+              onChange={handleGeoChange}
               compact={true}
               allowScopeAllOptions={true}
+              enableOfficeScope={true}
+              allowAllProjectsInOfficeMode={true}
               requiredFields={{
                 stateName: false,
                 districtName: false,
@@ -664,6 +741,21 @@ export default function InventoryGodownMaster({
               </div>
 
               <select
+                value={filterLocationScope}
+                onChange={(e) => setFilterLocationScope(e.target.value)}
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="ALL">All Location Scopes</option>
+                <option value="Project Village">Project Village</option>
+                <option value="Office Level">All Office Levels</option>
+                {OFFICE_LEVEL_TYPES.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </select>
+
+              <select
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value as 'ALL' | InventoryGodownType)}
                 className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -718,7 +810,7 @@ export default function InventoryGodownMaster({
                   <th className="px-4 py-3">Code</th>
                   <th className="px-4 py-3">Godown / Store Name</th>
                   <th className="px-4 py-3">Type</th>
-                  <th className="px-4 py-3">Project &amp; Geography</th>
+                  <th className="px-4 py-3">Location Scope, Project &amp; Geography</th>
                   <th className="px-4 py-3">Store In-charge</th>
                   <th className="px-4 py-3 text-right">Stock SKUs &amp; Value</th>
                   <th className="px-4 py-3">Status</th>
@@ -735,6 +827,7 @@ export default function InventoryGodownMaster({
                 ) : (
                   filteredGodowns.map((g) => {
                     const stat = godownTotals.get(g.id);
+                    const isOffice = g.locationScopeType === 'Office Level';
                     return (
                       <tr key={g.id} className="hover:bg-slate-50/80 transition">
                         <td className="px-4 py-3 font-mono font-semibold text-blue-700 whitespace-nowrap">
@@ -759,13 +852,30 @@ export default function InventoryGodownMaster({
                           </span>
                         </td>
                         <td className="px-4 py-3">
-                          <div className="font-medium text-slate-800">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                isOffice
+                                  ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                  : 'bg-teal-50 text-teal-800 border-teal-200'
+                              }`}
+                            >
+                              {isOffice
+                                ? `${g.officeLevelType || 'Office Level'}: ${g.officeName || '—'}`
+                                : 'Project Village'}
+                            </span>
+                          </div>
+                          <div className="font-medium text-slate-800 mt-0.5">
                             {g.projectName || '—'}
                           </div>
                           <div className="text-[11px] text-slate-500">
-                            {[g.village || g.villageName, g.clusterName, g.blockName]
-                              .filter(Boolean)
-                              .join(' · ') || 'Office / Project Level'}
+                            {isOffice
+                              ? [g.stateName, g.districtName, g.tehsilName, g.blockName]
+                                  .filter(Boolean)
+                                  .join(' · ') || 'Office Hierarchy'
+                              : [g.village || g.villageName, g.clusterName, g.blockName]
+                                  .filter(Boolean)
+                                  .join(' · ') || 'Office / Project Level'}
                           </div>
                         </td>
                         <td className="px-4 py-3">

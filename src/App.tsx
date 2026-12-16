@@ -27,6 +27,8 @@ import {
   FinanceMasterRecord,
   FinanceBeneficiaryAccountRecord,
   FinanceVendorAccountRecord,
+  FinanceWorkOrderRecord,
+  FinancePurchaseOrderRecord,
   CostCategoryRecord,
   CostCentreRecord,
   InventoryGodownRecord,
@@ -57,6 +59,7 @@ import {
   deleteModuleRecord,
   fetchModuleRecords,
   getAllModuleDataForUser,
+  receivePurchaseOrderGrn,
   seedAllModuleData,
   subscribeAllModuleDataForUser,
   updateModuleRecord,
@@ -146,6 +149,8 @@ import FinanceManagementModule from './components/FinanceManagementModule';
 import FinanceHeadActivityMaster from './components/FinanceHeadActivityMaster';
 import FinanceBeneficiaryAccountForm from './components/FinanceBeneficiaryAccountForm';
 import FinanceVendorAccountForm from './components/FinanceVendorAccountForm';
+import FinanceWorkOrderBook from './components/FinanceWorkOrderBook';
+import FinancePurchaseOrderBook from './components/FinancePurchaseOrderBook';
 import CostCategoryCentreMaster from './components/CostCategoryCentreMaster';
 import InventoryGodownMaster from './components/inventory/InventoryGodownMaster';
 import InventoryItemStockInward from './components/inventory/InventoryItemStockInward';
@@ -214,6 +219,7 @@ import {
   Warehouse,
   Package,
   HandHeart,
+  ShoppingCart,
 } from 'lucide-react';
 
 type ActiveTab =
@@ -247,6 +253,8 @@ type ActiveTab =
   | 'financeBeneficiaryAccounts'
   | 'financeVendorAccounts'
   | 'financeCostCentres'
+  | 'financeWorkOrders'
+  | 'financePurchaseOrders'
   | 'inventoryGodowns'
   | 'inventoryCatalog'
   | 'inventoryTransfers'
@@ -387,6 +395,10 @@ export default function App() {
   >([]);
   const [financeVendorAccounts, setFinanceVendorAccounts] = useState<
     FinanceVendorAccountRecord[]
+  >([]);
+  const [financeWorkOrders, setFinanceWorkOrders] = useState<FinanceWorkOrderRecord[]>([]);
+  const [financePurchaseOrders, setFinancePurchaseOrders] = useState<
+    FinancePurchaseOrderRecord[]
   >([]);
   const [costCategories, setCostCategories] = useState<CostCategoryRecord[]>([]);
   const [costCentres, setCostCentres] = useState<CostCentreRecord[]>([]);
@@ -628,6 +640,12 @@ export default function App() {
     setFinanceVendorAccounts(
       Array.isArray(data?.financeVendorAccounts) ? data.financeVendorAccounts : []
     );
+    setFinanceWorkOrders(
+      Array.isArray(data?.financeWorkOrders) ? data.financeWorkOrders : []
+    );
+    setFinancePurchaseOrders(
+      Array.isArray(data?.financePurchaseOrders) ? data.financePurchaseOrders : []
+    );
     setCostCategories(Array.isArray(data?.costCategories) ? data.costCategories : []);
     setCostCentres(Array.isArray(data?.costCentres) ? data.costCentres : []);
     setInventoryGodowns(Array.isArray(data?.inventoryGodowns) ? data.inventoryGodowns : []);
@@ -849,6 +867,12 @@ export default function App() {
           break;
         case 'financeVendorAccounts':
           setFinanceVendorAccounts(records);
+          break;
+        case 'financeWorkOrders':
+          setFinanceWorkOrders(records);
+          break;
+        case 'financePurchaseOrders':
+          setFinancePurchaseOrders(records);
           break;
         case 'costCategories':
           setCostCategories(records);
@@ -1112,6 +1136,14 @@ export default function App() {
     () => financeVendorAccounts.filter(recordMatchesWorkspace),
     [financeVendorAccounts, recordMatchesWorkspace]
   );
+  const orgScopedFinanceWorkOrders = useMemo(
+    () => financeWorkOrders.filter(recordMatchesWorkspace),
+    [financeWorkOrders, recordMatchesWorkspace]
+  );
+  const orgScopedFinancePurchaseOrders = useMemo(
+    () => financePurchaseOrders.filter(recordMatchesWorkspace),
+    [financePurchaseOrders, recordMatchesWorkspace]
+  );
 
   const recordMatchesCostMasterScope = useCallback(
     (r: any): boolean => {
@@ -1283,6 +1315,8 @@ export default function App() {
         'financeBeneficiaryAccounts',
         'financeVendorAccounts',
         'financeCostCentres',
+        'financeWorkOrders',
+        'financePurchaseOrders',
         'inventoryGodowns',
         'inventoryCatalog',
         'inventoryTransfers',
@@ -1479,6 +1513,8 @@ export default function App() {
       'financeBeneficiaryAccounts',
       'financeVendorAccounts',
       'financeCostCentres',
+      'financeWorkOrders',
+      'financePurchaseOrders',
       'inventoryGodowns',
       'inventoryCatalog',
       'inventoryTransfers',
@@ -1961,6 +1997,8 @@ export default function App() {
         financeMasters,
         financeBeneficiaryAccounts,
         financeVendorAccounts,
+        financeWorkOrders,
+        financePurchaseOrders,
         costCategories,
         costCentres,
         inventoryGodowns,
@@ -2031,6 +2069,8 @@ export default function App() {
           financeMasters: orgScopedFinanceMasters,
           financeBeneficiaryAccounts: orgScopedFinanceBeneficiaryAccounts,
           financeVendorAccounts: orgScopedFinanceVendorAccounts,
+          financeWorkOrders: orgScopedFinanceWorkOrders,
+          financePurchaseOrders: orgScopedFinancePurchaseOrders,
           costCategories: orgScopedCostCategories,
           costCentres: orgScopedCostCentres,
           inventoryGodowns: orgScopedInventoryGodowns,
@@ -2320,6 +2360,8 @@ export default function App() {
     'financeBeneficiaryAccounts',
     'financeVendorAccounts',
     'financeCostCentres',
+    'financeWorkOrders',
+    'financePurchaseOrders',
     'inventoryGodowns',
     'inventoryCatalog',
     'inventoryTransfers',
@@ -2352,6 +2394,8 @@ export default function App() {
   );
   const canOpenFinanceVendorAccounts = canAccessForm(profile, 'financeVendorAccounts');
   const canOpenFinanceCostCentres = canAccessForm(profile, 'financeCostCentres');
+  const canOpenFinanceWorkOrders = canAccessForm(profile, 'financeWorkOrders');
+  const canOpenFinancePurchaseOrders = canAccessForm(profile, 'financePurchaseOrders');
   const financeModuleCount =
     (canOpenFinanceGrants ? 1 : 0) +
     (canOpenFinanceMasters ? 1 : 0) +
@@ -2359,7 +2403,9 @@ export default function App() {
     (canOpenFinanceBudgets ? 1 : 0) +
     (canOpenFinanceExpenses ? 1 : 0) +
     (canOpenFinanceBeneficiaryAccounts ? 1 : 0) +
-    (canOpenFinanceVendorAccounts ? 1 : 0);
+    (canOpenFinanceVendorAccounts ? 1 : 0) +
+    (canOpenFinanceWorkOrders ? 1 : 0) +
+    (canOpenFinancePurchaseOrders ? 1 : 0);
 
   const canOpenInventoryGodowns = canAccessForm(profile, 'inventoryGodowns');
   const canOpenInventoryCatalog = canAccessForm(profile, 'inventoryCatalog');
@@ -2547,6 +2593,28 @@ export default function App() {
             icon: Store,
             kind: 'predefined' as const,
             tabId: 'financeVendorAccounts',
+          },
+        ]
+      : []),
+    ...(canOpenFinanceWorkOrders
+      ? [
+          {
+            key: 'financeWorkOrders',
+            label: 'Work Order Book',
+            icon: ClipboardList,
+            kind: 'predefined' as const,
+            tabId: 'financeWorkOrders',
+          },
+        ]
+      : []),
+    ...(canOpenFinancePurchaseOrders
+      ? [
+          {
+            key: 'financePurchaseOrders',
+            label: 'Purchase Order Book',
+            icon: ShoppingCart,
+            kind: 'predefined' as const,
+            tabId: 'financePurchaseOrders',
           },
         ]
       : []),
@@ -3103,7 +3171,9 @@ export default function App() {
                           activeTab === 'financeBudgets' ||
                           activeTab === 'financeExpenses' ||
                           activeTab === 'financeBeneficiaryAccounts' ||
-                          activeTab === 'financeVendorAccounts'
+                          activeTab === 'financeVendorAccounts' ||
+                          activeTab === 'financeWorkOrders' ||
+                          activeTab === 'financePurchaseOrders'
                         ? 'bg-blue-600/15 text-slate-950'
                         : 'text-slate-900 hover:bg-white/80'
                   }`}
@@ -3616,6 +3686,58 @@ export default function App() {
                     </span>
                   </button>
                 )}
+
+                {canOpenFinanceWorkOrders && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('financeWorkOrders')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'financeWorkOrders'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">Work Order Book</span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'financeWorkOrders'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {orgScopedFinanceWorkOrders.length}
+                    </span>
+                  </button>
+                )}
+
+                {canOpenFinancePurchaseOrders && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('financePurchaseOrders')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      activeTab === 'financePurchaseOrders'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">Purchase Order Book</span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'financePurchaseOrders'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {orgScopedFinancePurchaseOrders.length}
+                    </span>
+                  </button>
+                )}
               </>
             )}
 
@@ -3931,6 +4053,10 @@ export default function App() {
                                             ? 'FIN-VND'
                                             : activeTab === 'financeCostCentres'
                                               ? 'FIN-CST'
+                                              : activeTab === 'financeWorkOrders'
+                                                ? 'FIN-WO'
+                                                : activeTab === 'financePurchaseOrders'
+                                                  ? 'FIN-PO'
                                               : activeTab === 'inventoryGodowns'
                                                 ? 'INV-GDW'
                                                 : activeTab === 'inventoryCatalog'
@@ -3999,6 +4125,8 @@ export default function App() {
               {activeTab === 'financeBeneficiaryAccounts' &&
                 'Finance Management — Beneficiary Account'}
               {activeTab === 'financeVendorAccounts' && 'Finance Management — Vendor Accounts'}
+              {activeTab === 'financeWorkOrders' && 'Finance Management — Work Order Book'}
+              {activeTab === 'financePurchaseOrders' && 'Finance Management — Purchase Order Book'}
               {activeTab === 'inventoryGodowns' &&
                 'Inventory & Assets — Godown & Store Master'}
               {activeTab === 'inventoryCatalog' &&
@@ -4247,6 +4375,8 @@ export default function App() {
                 financeBeneficiaryAccounts: 'financeBeneficiaryAccounts',
                 financeVendorAccounts: 'financeVendorAccounts',
                 financeCostCentres: 'costCategories',
+                financeWorkOrders: 'financeWorkOrders',
+                financePurchaseOrders: 'financePurchaseOrders',
                 inventoryGodowns: 'inventoryGodowns',
                 inventoryCatalog: 'inventoryItems',
                 inventoryTransfers: 'inventoryTransfers',
@@ -5011,6 +5141,136 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'financeWorkOrders' && (
+              <FinanceWorkOrderBook
+                records={orgScopedFinanceWorkOrders}
+                vendors={orgScopedFinanceVendorAccounts}
+                godowns={orgScopedInventoryGodowns}
+                costCategories={orgScopedCostCategories}
+                costCentres={orgScopedCostCentres}
+                onAdd={async (wo) => {
+                  await handleCreateRecord('financeWorkOrders', wo, setFinanceWorkOrders, {
+                    throwOnError: true,
+                  });
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord('financeWorkOrders', updated, setFinanceWorkOrders, {
+                    throwOnError: true,
+                  });
+                }}
+                onDelete={(id) =>
+                  handleDeleteRecord('financeWorkOrders', id, setFinanceWorkOrders, {
+                    throwOnError: true,
+                  })
+                }
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+              />
+            )}
+
+            {activeTab === 'financePurchaseOrders' && (
+              <FinancePurchaseOrderBook
+                records={orgScopedFinancePurchaseOrders}
+                vendors={orgScopedFinanceVendorAccounts}
+                godowns={orgScopedInventoryGodowns}
+                items={orgScopedInventoryItems}
+                costCategories={orgScopedCostCategories}
+                costCentres={orgScopedCostCentres}
+                onAdd={async (po) => {
+                  await handleCreateRecord(
+                    'financePurchaseOrders',
+                    po,
+                    setFinancePurchaseOrders,
+                    { throwOnError: true }
+                  );
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord(
+                    'financePurchaseOrders',
+                    updated,
+                    setFinancePurchaseOrders,
+                    { throwOnError: true }
+                  );
+                }}
+                onDelete={(id) =>
+                  handleDeleteRecord('financePurchaseOrders', id, setFinancePurchaseOrders, {
+                    throwOnError: true,
+                  })
+                }
+                onReceiveGrn={async (poId, payload) => {
+                  if (!profile) {
+                    throw new Error('You must be signed in to receive stock against a Purchase Order.');
+                  }
+                  if (
+                    isViewOnlyProfile(profile) ||
+                    !permissions?.canCreateRecords ||
+                    !canEditForm(profile, 'financePurchaseOrders')
+                  ) {
+                    const msg =
+                      'Permission denied: Your account does not have edit permission on Purchase Order Book.';
+                    showNotice('error', msg);
+                    throw new Error(msg);
+                  }
+                  setSavingRecord(true);
+                  try {
+                    const res = await receivePurchaseOrderGrn(poId, payload);
+                    if (res?.record) {
+                      setFinancePurchaseOrders((prev) => {
+                        const rest = prev.filter((row) => row.id !== res.record.id);
+                        return [res.record, ...rest];
+                      });
+                    }
+                    if (Array.isArray(res?.stockEntries) && res.stockEntries.length > 0) {
+                      setInventoryStockEntries((prev) => {
+                        const newIds = new Set(res.stockEntries.map((e) => e.id));
+                        return [...res.stockEntries, ...prev.filter((row) => !newIds.has(row.id))];
+                      });
+                    }
+                    void refreshSingleModule('inventoryItems', setInventoryItems);
+                    void recordAuditLog({
+                      actorUid: profile.uid,
+                      actorEmail: profile.email,
+                      actorRole: profile.role,
+                      ownerAdminUid: tenantAdminUid,
+                      projectId:
+                        String(
+                          res?.record?.projectId ||
+                            (activeProjectId && activeProjectId !== 'ALL' ? activeProjectId : '') ||
+                            ''
+                        ) || null,
+                      action: 'UPDATE',
+                      resourceType: 'financePurchaseOrders',
+                      resourceId: poId,
+                      summary: `Received GRN (${payload.challanInvoiceNo || 'Auto'}) for PO ${
+                        res?.record?.poNumber || poId
+                      } into godown`,
+                    });
+                    showNotice(
+                      'success',
+                      `Stock inwarded to godown and Purchase Order ${
+                        res?.record?.poNumber || ''
+                      } updated (${res?.record?.poStatus || 'Received'}).`
+                    );
+                  } catch (err: unknown) {
+                    const userMsg = formatApiUserMessage(
+                      err,
+                      'Failed to receive stock against Purchase Order.'
+                    );
+                    showNotice('error', userMsg);
+                    throw new Error(userMsg);
+                  } finally {
+                    setSavingRecord(false);
+                  }
+                }}
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+              />
+            )}
+
             {activeTab === 'financeCostCentres' && (
               <CostCategoryCentreMaster
                 costCategories={orgScopedCostCategories}
@@ -5152,6 +5412,8 @@ export default function App() {
                 vendors={orgScopedFinanceVendorAccounts}
                 costCategories={orgScopedCostCategories}
                 costCentres={orgScopedCostCentres}
+                workOrders={orgScopedFinanceWorkOrders}
+                purchaseOrders={orgScopedFinancePurchaseOrders}
                 onAddItem={async (it) => {
                   await handleCreateRecord('inventoryItems', it, setInventoryItems, {
                     throwOnError: true,

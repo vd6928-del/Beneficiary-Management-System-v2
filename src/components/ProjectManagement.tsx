@@ -89,6 +89,7 @@ import {
   TeamPermissionsFields,
 } from './TeamPermissionsFields';
 import { TeamWorkAssignmentTable } from './TeamWorkAssignmentTable';
+import OfficeHierarchySection from './OfficeHierarchySection';
 
 interface StaffSuggestion {
   displayName: string;
@@ -177,6 +178,7 @@ export default function ProjectManagement({
     isOrganizationLocked,
     setActiveOrganizationId,
     userAssignedProjectIds,
+    offices,
     locationDirectory,
     allStates,
     allDistricts,
@@ -186,6 +188,9 @@ export default function ProjectManagement({
   const canManageOrgs = Boolean(permissions?.canManageOrganizations);
   const canCreateOrDeleteProject =
     profile?.role === 'admin' || profile?.role === 'state_incharge';
+  const canManageOffices = Boolean(
+    permissions?.canManageProjects || permissions?.canManageOrganizations
+  );
   const isPmOnly = profile?.role === 'project_manager';
   const isTeamMemberDelegated = Boolean(
     profile?.role === 'team_member' &&
@@ -219,8 +224,9 @@ export default function ProjectManagement({
   const [staffList, setStaffList] = useState<StaffSuggestion[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [viewSection, setViewSection] = useState<
-    'all' | 'organizations' | 'projects' | 'hierarchy'
+    'all' | 'organizations' | 'projects' | 'offices' | 'hierarchy'
   >('all');
+  const [officeCreateTrigger, setOfficeCreateTrigger] = useState(0);
   const [hierarchyProjectFilter, setHierarchyProjectFilter] = useState<string>(
     initialProjectId || 'ALL'
   );
@@ -698,6 +704,20 @@ export default function ProjectManagement({
         .includes(normalizedSearch);
     });
   }, [locations, visibleProjects, hierarchyProjectFilter, normalizedSearch, projectById, orgById]);
+
+  const scopedOfficeCount = useMemo(() => {
+    return offices.filter((o) => {
+      if (selectedOrgId !== 'ALL' && o.organizationId !== selectedOrgId) return false;
+      if (
+        hierarchyProjectFilter !== 'ALL' &&
+        o.projectId !== 'ALL_PROJECTS' &&
+        o.projectId !== hierarchyProjectFilter
+      ) {
+        return false;
+      }
+      return true;
+    }).length;
+  }, [offices, selectedOrgId, hierarchyProjectFilter]);
 
   const hasActiveFilters = Boolean(
     (!isOrganizationLocked && selectedOrgId !== 'ALL') ||
@@ -2594,6 +2614,10 @@ export default function ProjectManagement({
               <span>
                 Geographic Entries: <strong className="text-emerald-900">{filteredGeographicLocations.length}</strong>
               </span>
+              <span aria-hidden="true" className="text-slate-500">·</span>
+              <span>
+                Offices: <strong className="text-indigo-900">{scopedOfficeCount}</strong>
+              </span>
             </div>
           </div>
         </div>
@@ -2628,6 +2652,19 @@ export default function ProjectManagement({
             >
               <Plus className="w-4 h-4" />
               New Project
+            </button>
+          )}
+          {canManageOffices && (
+            <button
+              type="button"
+              onClick={() => {
+                setViewSection('offices');
+                setOfficeCreateTrigger((c) => c + 1);
+              }}
+              className="px-3.5 py-2 text-xs font-semibold text-slate-900 bg-[#ACC9F8] hover:bg-[#95baf5] border border-[#7fa8ee] rounded-lg transition flex items-center gap-1.5 shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              New Office
             </button>
           )}
         </div>
@@ -2692,6 +2729,17 @@ export default function ProjectManagement({
               }`}
             >
               Projects ({filteredProjects.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewSection('offices')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition whitespace-nowrap ${
+                viewSection === 'offices'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Office Hierarchy ({scopedOfficeCount})
             </button>
             <button
               type="button"
@@ -3653,6 +3701,22 @@ export default function ProjectManagement({
             </div>
           )}
         </div>
+      )}
+
+      {/* TABLE 2B: OFFICE HIERARCHY (State / District / Tehsil / Block / Project Offices) */}
+      {(viewSection === 'all' || viewSection === 'offices') && (
+        <OfficeHierarchySection
+          organizations={organizations}
+          projects={projects}
+          selectedOrgId={selectedOrgId}
+          selectedProjectFilter={hierarchyProjectFilter}
+          searchQuery={searchQuery}
+          singleLockedOrgId={singleLockedOrgId}
+          isOrganizationLocked={isOrganizationLocked}
+          canManageOffices={canManageOffices}
+          externalCreateTrigger={officeCreateTrigger}
+          onNotice={setNotice}
+        />
       )}
 
       {/* TABLE 3: GEOGRAPHIC HIERARCHY */}

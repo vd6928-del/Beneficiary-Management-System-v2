@@ -16,7 +16,12 @@ import {
   timestamp,
 } from 'drizzle-orm/pg-core';
 import type { ScopedRoleAssignment, TeamWorkAssignmentRow } from '../lib/roles.ts';
-import type { CustomFormField, TrainingParticipant } from '../types.ts';
+import type {
+  CustomFormField,
+  PurchaseOrderLineItem,
+  TrainingParticipant,
+  WorkOrderLineItem,
+} from '../types.ts';
 
 // Pre-existing integer SERIAL sequences owned by legacy tables in public schema
 export const auditLogsIdSeq = pgSequence('audit_logs_id_seq', { maxValue: 2147483647 });
@@ -58,6 +63,14 @@ const costAllocationColumns = () => ({
   costCategoryName: text('cost_category_name').notNull().default(''),
   costCentreId: text('cost_centre_id').notNull().default(''),
   costCentreName: text('cost_centre_name').notNull().default(''),
+});
+
+const officeLocationColumns = () => ({
+  locationScopeType: text('location_scope_type').notNull().default('Project Village'),
+  officeLevelType: text('office_level_type').notNull().default(''),
+  officeId: text('office_id').notNull().default(''),
+  officeName: text('office_name').notNull().default(''),
+  officeAddress: text('office_address').notNull().default(''),
 });
 
 export const users = pgTable(
@@ -174,6 +187,39 @@ export const organizations = pgTable(
     updatedAt: timestamp('updated_at').notNull().defaultNow(),
   },
   (table) => [index('idx_organizations_owner_uid').on(table.ownerUid)]
+);
+
+export const organizationOffices = pgTable(
+  'organization_offices',
+  {
+    id: text('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull(),
+    organizationId: text('organization_id').notNull().default(''),
+    organizationName: text('organization_name').notNull().default(''),
+    projectId: text('project_id').notNull().default('ALL_PROJECTS'),
+    projectName: text('project_name').notNull().default('All Projects'),
+    officeLevelType: text('office_level_type').notNull().default('Project Office'),
+    officeCode: text('office_code').notNull().default(''),
+    officeName: text('office_name').notNull(),
+    stateName: text('state_name').notNull().default(''),
+    districtName: text('district_name').notNull().default(''),
+    tehsilName: text('tehsil_name').notNull().default(''),
+    blockName: text('block_name').notNull().default(''),
+    address: text('address').notNull().default(''),
+    inchargeName: text('incharge_name').notNull().default(''),
+    inchargePhone: text('incharge_phone').notNull().default(''),
+    status: text('status').notNull().default('Active'),
+    createdByUid: text('created_by_uid').notNull(),
+    createdByEmail: text('created_by_email').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_org_offices_owner_uid').on(table.ownerUid),
+    index('idx_org_offices_org_id').on(table.organizationId),
+    index('idx_org_offices_project_id').on(table.projectId),
+    index('idx_org_offices_level_type').on(table.officeLevelType),
+  ]
 );
 
 export const portalProjects = pgTable(
@@ -1194,6 +1240,95 @@ export const financeVendorAccounts = pgTable(
   ]
 );
 
+// Finance Management: Work Order Book
+export const financeWorkOrders = pgTable(
+  'finance_work_orders',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    workOrderNo: text('work_order_no').notNull().default(''),
+    workOrderDate: text('work_order_date').notNull().default(''),
+    financialYear: text('financial_year').notNull().default(''),
+    vendorId: text('vendor_id').notNull().default(''),
+    vendorName: text('vendor_name').notNull().default(''),
+    vendorGstin: text('vendor_gstin').notNull().default(''),
+    vendorPan: text('vendor_pan').notNull().default(''),
+    vendorMobile: text('vendor_mobile').notNull().default(''),
+    workTitle: text('work_title').notNull().default(''),
+    siteReference: text('site_reference').notNull().default(''),
+    workStartDate: text('work_start_date').notNull().default(''),
+    expectedCompletionDate: text('expected_completion_date').notNull().default(''),
+    linkedGodownId: text('linked_godown_id').notNull().default(''),
+    linkedGodownName: text('linked_godown_name').notNull().default(''),
+    orderStatus: text('order_status').notNull().default('Draft'),
+    lineItems: jsonb('line_items').$type<WorkOrderLineItem[]>().notNull().default([]),
+    subTotalBaseAmount: doublePrecision('sub_total_base_amount').notNull().default(0),
+    totalGstAmount: doublePrecision('total_gst_amount').notNull().default(0),
+    grossWorkOrderValue: doublePrecision('gross_work_order_value').notNull().default(0),
+    retentionPct: doublePrecision('retention_pct').notNull().default(0),
+    retentionAmount: doublePrecision('retention_amount').notNull().default(0),
+    tdsPct: doublePrecision('tds_pct').notNull().default(0),
+    tdsAmount: doublePrecision('tds_amount').notNull().default(0),
+    netPayableCeiling: doublePrecision('net_payable_ceiling').notNull().default(0),
+    billedPaidAmount: doublePrecision('billed_paid_amount').notNull().default(0),
+    remainingBalance: doublePrecision('remaining_balance').notNull().default(0),
+    remarks: text('remarks').notNull().default(''),
+    ...costAllocationColumns(),
+    ...officeLocationColumns(),
+  },
+  (table) => [
+    index('idx_fin_wo_owner_uid').on(table.ownerUid),
+    index('idx_fin_wo_project_id').on(table.projectId),
+    index('idx_fin_wo_fy').on(table.financialYear),
+    index('idx_fin_wo_vendor_id').on(table.vendorId),
+  ]
+);
+
+// Finance Management: Purchase Order Book
+export const financePurchaseOrders = pgTable(
+  'finance_purchase_orders',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull().default(''),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    poNumber: text('po_number').notNull().default(''),
+    poDate: text('po_date').notNull().default(''),
+    financialYear: text('financial_year').notNull().default(''),
+    vendorId: text('vendor_id').notNull().default(''),
+    vendorName: text('vendor_name').notNull().default(''),
+    vendorGstin: text('vendor_gstin').notNull().default(''),
+    vendorPan: text('vendor_pan').notNull().default(''),
+    vendorMobile: text('vendor_mobile').notNull().default(''),
+    deliveryGodownId: text('delivery_godown_id').notNull().default(''),
+    deliveryGodownName: text('delivery_godown_name').notNull().default(''),
+    godownLocationAddress: text('godown_location_address').notNull().default(''),
+    godownInchargeName: text('godown_incharge_name').notNull().default(''),
+    godownInchargePhone: text('godown_incharge_phone').notNull().default(''),
+    expectedDeliveryDate: text('expected_delivery_date').notNull().default(''),
+    poStatus: text('po_status').notNull().default('Draft'),
+    lineItems: jsonb('line_items').$type<PurchaseOrderLineItem[]>().notNull().default([]),
+    totalTaxableAmount: doublePrecision('total_taxable_amount').notNull().default(0),
+    totalGstAmount: doublePrecision('total_gst_amount').notNull().default(0),
+    freightLoadingCharges: doublePrecision('freight_loading_charges').notNull().default(0),
+    grandTotalPoValue: doublePrecision('grand_total_po_value').notNull().default(0),
+    invoicedPaidAmount: doublePrecision('invoiced_paid_amount').notNull().default(0),
+    pendingPayableBalance: doublePrecision('pending_payable_balance').notNull().default(0),
+    remarks: text('remarks').notNull().default(''),
+    ...costAllocationColumns(),
+    ...officeLocationColumns(),
+  },
+  (table) => [
+    index('idx_fin_po_owner_uid').on(table.ownerUid),
+    index('idx_fin_po_project_id').on(table.projectId),
+    index('idx_fin_po_fy').on(table.financialYear),
+    index('idx_fin_po_vendor_id').on(table.vendorId),
+    index('idx_fin_po_godown_id').on(table.deliveryGodownId),
+  ]
+);
+
 // Self-Service My Dashboard Configs, Saved Report Templates & Filter Presets
 export const dashboardConfigs = pgTable(
   'dashboard_configs',
@@ -1234,6 +1369,7 @@ export const costCategories = pgTable(
     description: text('description').notNull().default(''),
     status: text('status').notNull().default('Active'),
     remarks: text('remarks').notNull().default(''),
+    ...officeLocationColumns(),
   },
   (table) => [
     index('idx_cost_categories_owner_uid').on(table.ownerUid),
@@ -1258,6 +1394,7 @@ export const costCentres = pgTable(
     description: text('description').notNull().default(''),
     status: text('status').notNull().default('Active'),
     remarks: text('remarks').notNull().default(''),
+    ...officeLocationColumns(),
   },
   (table) => [
     index('idx_cost_centres_owner_uid').on(table.ownerUid),
@@ -1282,6 +1419,7 @@ export const inventoryGodowns = pgTable(
     capacityNote: text('capacity_note').notNull().default(''),
     status: text('status').notNull().default('Active'),
     remarks: text('remarks').notNull().default(''),
+    ...officeLocationColumns(),
   },
   (table) => [
     index('idx_inv_godowns_owner_uid').on(table.ownerUid),
@@ -1315,6 +1453,7 @@ export const inventoryItems = pgTable(
     status: text('status').notNull().default('Active'),
     description: text('description').notNull().default(''),
     remarks: text('remarks').notNull().default(''),
+    ...officeLocationColumns(),
   },
   (table) => [
     index('idx_inv_items_owner_uid').on(table.ownerUid),
@@ -1347,8 +1486,12 @@ export const inventoryStockEntries = pgTable(
     totalValue: doublePrecision('total_value').notNull().default(0),
     vendorId: text('vendor_id').notNull().default(''),
     vendorName: text('vendor_name').notNull().default(''),
+    sourceOrderType: text('source_order_type').notNull().default(''),
+    sourceOrderId: text('source_order_id').notNull().default(''),
+    sourceOrderNo: text('source_order_no').notNull().default(''),
     remarks: text('remarks').notNull().default(''),
     ...costAllocationColumns(),
+    ...officeLocationColumns(),
   },
   (table) => [
     index('idx_inv_stock_owner_uid').on(table.ownerUid),
@@ -1387,6 +1530,7 @@ export const inventoryTransfers = pgTable(
     assetCondition: text('asset_condition').notNull().default('Working'),
     remarks: text('remarks').notNull().default(''),
     ...costAllocationColumns(),
+    ...officeLocationColumns(),
   },
   (table) => [
     index('idx_inv_transfers_owner_uid').on(table.ownerUid),
@@ -1422,6 +1566,7 @@ export const inventoryAllocations = pgTable(
     handoverBy: text('handover_by').notNull().default(''),
     remarks: text('remarks').notNull().default(''),
     ...costAllocationColumns(),
+    ...officeLocationColumns(),
   },
   (table) => [
     index('idx_inv_alloc_owner_uid').on(table.ownerUid),
@@ -1645,6 +1790,7 @@ export const portalLoginHistory = pgTable(
 export type SqlUserRow = typeof users.$inferSelect;
 export type SqlRoleInvitationRow = typeof roleInvitations.$inferSelect;
 export type SqlOrganizationRow = typeof organizations.$inferSelect;
+export type SqlOrganizationOfficeRow = typeof organizationOffices.$inferSelect;
 export type SqlPortalProjectRow = typeof portalProjects.$inferSelect;
 export type SqlPortalProjectLocationRow = typeof portalProjectLocations.$inferSelect;
 export type SqlPortalProjectTeamMemberRow = typeof portalProjectTeamMembers.$inferSelect;

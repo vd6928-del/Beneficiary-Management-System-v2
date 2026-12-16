@@ -28,6 +28,8 @@ import {
   financeBudgets,
   financeExpenses,
   financeGrants,
+  financePurchaseOrders,
+  financeWorkOrders,
   healthNutrition,
   inventoryAllocations,
   inventoryItems,
@@ -586,6 +588,8 @@ export async function getOwnerOverviewSql() {
     grantCounts,
     budgetCounts,
     expenseCounts,
+    workOrderCounts,
+    purchaseOrderCounts,
     invItemCounts,
     invAllocCounts,
   ] = await Promise.all([
@@ -621,6 +625,8 @@ export async function getOwnerOverviewSql() {
     countGrouped(financeGrants, true, ensureFinanceSchemaOnDemand),
     countGrouped(financeBudgets, true, ensureFinanceSchemaOnDemand),
     countGrouped(financeExpenses, true, ensureFinanceSchemaOnDemand),
+    countGrouped(financeWorkOrders, true, ensureFinanceSchemaOnDemand),
+    countGrouped(financePurchaseOrders, true, ensureFinanceSchemaOnDemand),
     countGrouped(inventoryItems, true, ensureInventorySchemaOnDemand),
     countGrouped(inventoryAllocations, true, ensureInventorySchemaOnDemand),
   ]);
@@ -698,6 +704,8 @@ export async function getOwnerOverviewSql() {
   addCounts(grantCounts, 'financeInventory');
   addCounts(budgetCounts, 'financeInventory');
   addCounts(expenseCounts, 'financeInventory');
+  addCounts(workOrderCounts, 'financeInventory');
+  addCounts(purchaseOrderCounts, 'financeInventory');
   addCounts(invItemCounts, 'financeInventory');
   addCounts(invAllocCounts, 'financeInventory');
 

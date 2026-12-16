@@ -13,6 +13,7 @@ import {
   ensureInventorySchemaOnDemand,
   ensureKharifCropSurveysSchemaOnDemand,
   ensureLandRecordsSchemaOnDemand,
+  ensureOrganizationOfficesSchemaOnDemand,
   ensureRabiCropSurveysSchemaOnDemand,
   ensureTrainingsMeetingsSchemaOnDemand,
   ensureZaidCropSurveysSchemaOnDemand,
@@ -62,7 +63,9 @@ import {
   financeExpenses,
   financeGrants,
   financeMasters,
+  financePurchaseOrders,
   financeVendorAccounts,
+  financeWorkOrders,
   healthNutrition,
   inventoryAllocations,
   inventoryGodowns,
@@ -72,6 +75,7 @@ import {
   kharifCropSurveys,
   landRecords,
   netPlans,
+  organizationOffices,
   rabiCropSurveys,
   rainfallLogs,
   sprinklers,
@@ -98,7 +102,17 @@ import {
   getEffectivePermissions,
   MODULE_TO_FORM_KEY,
 } from '../lib/roles.ts';
-import type { ModuleKey, TrainingParticipant } from '../types.ts';
+import {
+  OFFICE_LEVEL_TYPES,
+  type LocationScopeType,
+  type ModuleKey,
+  type OfficeLevelType,
+  type OrderGstRate,
+  type PurchaseOrderLineItem,
+  type TrainingParticipant,
+  type WorkOrderLineItem,
+  type WorkOrderUnit,
+} from '../types.ts';
 
 export type FormModuleKey = Exclude<ModuleKey, 'beneficiaries'>;
 
@@ -121,6 +135,8 @@ export const FORM_MODULE_TABLES = {
   financeMasters: financeMasters,
   financeBeneficiaryAccounts: financeBeneficiaryAccounts,
   financeVendorAccounts: financeVendorAccounts,
+  financeWorkOrders: financeWorkOrders,
+  financePurchaseOrders: financePurchaseOrders,
   costCategories: costCategories,
   costCentres: costCentres,
   inventoryGodowns: inventoryGodowns,
@@ -153,6 +169,8 @@ export const ALL_MODULE_KEYS: ModuleKey[] = [
   'financeMasters',
   'financeBeneficiaryAccounts',
   'financeVendorAccounts',
+  'financeWorkOrders',
+  'financePurchaseOrders',
   'costCategories',
   'costCentres',
   'inventoryGodowns',
@@ -173,9 +191,17 @@ function isFinanceModule(module: ModuleKey): boolean {
     module === 'financeMasters' ||
     module === 'financeBeneficiaryAccounts' ||
     module === 'financeVendorAccounts' ||
+    module === 'financeWorkOrders' ||
+    module === 'financePurchaseOrders' ||
     module === 'costCategories' ||
     module === 'costCentres'
   );
+}
+
+function isOrderModule(
+  module: ModuleKey
+): module is 'financeWorkOrders' | 'financePurchaseOrders' {
+  return module === 'financeWorkOrders' || module === 'financePurchaseOrders';
 }
 
 function isInventoryModule(module: ModuleKey): boolean {
@@ -203,6 +229,8 @@ function isCostAllocationModule(module: ModuleKey): boolean {
     module === 'financeGrants' ||
     module === 'financeBudgets' ||
     module === 'financeExpenses' ||
+    module === 'financeWorkOrders' ||
+    module === 'financePurchaseOrders' ||
     module === 'inventoryStockEntries' ||
     module === 'inventoryTransfers' ||
     module === 'inventoryAllocations'
@@ -571,6 +599,169 @@ function extractOptionalCostAllocationInputs(body: Record<string, unknown>) {
     costCentreId: asString(body.costCentreId, '', 128),
     costCentreName: asString(body.costCentreName, '', 240),
   };
+}
+
+const VALID_OFFICE_LEVEL_SET = new Set<string>(OFFICE_LEVEL_TYPES);
+
+function normalizeLocationScopeType(
+  rawValue: unknown,
+  fallback: LocationScopeType = 'Project Village'
+): LocationScopeType {
+  if (rawValue === 'Office Level') return 'Office Level';
+  if (rawValue === 'Project Village') return 'Project Village';
+  return fallback;
+}
+
+function extractOfficeLocationInputs(
+  body: Record<string, unknown>,
+  fallbackScope: LocationScopeType = 'Project Village'
+) {
+  const locationScopeType = normalizeLocationScopeType(body.locationScopeType, fallbackScope);
+  if (locationScopeType !== 'Office Level') {
+    return {
+      locationScopeType: 'Project Village' as LocationScopeType,
+      officeLevelType: '',
+      officeId: '',
+      officeName: '',
+      officeAddress: '',
+    };
+  }
+  const rawLevel = asString(body.officeLevelType, '', 80);
+  const officeLevelType = VALID_OFFICE_LEVEL_SET.has(rawLevel) ? (rawLevel as OfficeLevelType) : '';
+  return {
+    locationScopeType,
+    officeLevelType,
+    officeId: asString(body.officeId, '', 128),
+    officeName: asString(body.officeName, '', 200),
+    officeAddress: asString(body.officeAddress, '', 500),
+  };
+}
+
+function applyResolvedOfficeToMutableAndGeo(
+  office: Record<string, any>,
+  mutableCols: Record<string, unknown>,
+  geoTarget?: Record<string, unknown>
+) {
+  const stateName = String(office.stateName || '').trim();
+  const districtName = String(office.districtName || '').trim();
+  const tehsilName = String(office.tehsilName || '').trim();
+  const blockName = String(office.blockName || '').trim();
+  const address = String(office.address || '').trim();
+
+  mutableCols.locationScopeType = 'Office Level';
+  mutableCols.officeLevelType = String(office.officeLevelType || '').trim();
+  mutableCols.officeId = String(office.id || '').trim();
+  mutableCols.officeName = String(office.officeName || '').trim();
+  mutableCols.officeAddress = address;
+  mutableCols.village = '';
+  if ('gramPanchayat' in mutableCols) {
+    mutableCols.gramPanchayat = '';
+  }
+
+  if (geoTarget) {
+    geoTarget.stateName = stateName;
+    geoTarget.districtName = districtName;
+    geoTarget.tehsilName = tehsilName;
+    geoTarget.blockName = blockName;
+    geoTarget.clusterName = '';
+    geoTarget.gramPanchayat = '';
+    geoTarget.villageName = '';
+    geoTarget.village = '';
+  }
+}
+
+function clearOfficeFromMutableCols(mutableCols: Record<string, unknown>) {
+  mutableCols.locationScopeType = 'Project Village';
+  mutableCols.officeLevelType = '';
+  mutableCols.officeId = '';
+  mutableCols.officeName = '';
+  mutableCols.officeAddress = '';
+}
+
+async function resolveOfficeRecordForWriteSql(
+  actor: BackendActor,
+  officeId: string,
+  expectedOfficeLevelType: string,
+  targetOrgId: string | null,
+  targetProjectId: string | null,
+  allowAllProjectsScope = false,
+  unchangedOfficeId?: string
+): Promise<Record<string, any>> {
+  const cleanOfficeId = officeId.trim();
+  if (!cleanOfficeId) {
+    throw new HttpStatusError(400, 'Please select an Office Name when Location Scope is Office Level.');
+  }
+
+  let rows: Record<string, any>[] = [];
+  try {
+    rows = (await sqlDb
+      .select()
+      .from(organizationOffices)
+      .where(eq(organizationOffices.id, cleanOfficeId))
+      .limit(1)) as Record<string, any>[];
+  } catch (err) {
+    const code = extractSqlErrorCode(err);
+    if (code === '42P01' || code === '42703') {
+      const healed = await ensureOrganizationOfficesSchemaOnDemand();
+      if (healed) {
+        rows = (await sqlDb
+          .select()
+          .from(organizationOffices)
+          .where(eq(organizationOffices.id, cleanOfficeId))
+          .limit(1)) as Record<string, any>[];
+      }
+    } else {
+      throw err;
+    }
+  }
+
+  const office = rows[0];
+  if (!office) {
+    throw new HttpStatusError(400, 'Selected Office does not exist in Office Hierarchy.');
+  }
+  if (!matchesOwnerScope(actor, office.ownerUid)) {
+    throw new HttpStatusError(403, 'Access denied to selected Office workspace.');
+  }
+  if (!orgAllowedForActor(actor, office.organizationId)) {
+    throw new HttpStatusError(403, 'Selected Office belongs to another organization.');
+  }
+
+  const oOrg = String(office.organizationId || '').trim();
+  const rowOrg = String(targetOrgId || '').trim();
+  if (oOrg && rowOrg && oOrg !== rowOrg) {
+    throw new HttpStatusError(400, 'Selected Office belongs to a different organization.');
+  }
+
+  const oProj = String(office.projectId || '').trim();
+  const rowProj = String(targetProjectId || '').trim();
+  if (
+    oProj &&
+    oProj !== ALL_PROJECTS_SCOPE_ID &&
+    rowProj &&
+    rowProj !== ALL_PROJECTS_SCOPE_ID &&
+    oProj !== rowProj &&
+    !allowAllProjectsScope
+  ) {
+    throw new HttpStatusError(400, 'Selected Office is scoped to a different project.');
+  }
+  if (oProj === ALL_PROJECTS_SCOPE_ID && !allowAllProjectsScope && rowProj === ALL_PROJECTS_SCOPE_ID) {
+    // Both org-wide
+  }
+
+  const cleanExpectedLevel = expectedOfficeLevelType.trim();
+  if (cleanExpectedLevel && String(office.officeLevelType || '').trim() !== cleanExpectedLevel) {
+    throw new HttpStatusError(
+      400,
+      `Selected Office "${office.officeName}" is a "${office.officeLevelType}", not "${cleanExpectedLevel}".`
+    );
+  }
+
+  const isSameExistingOffice = Boolean(unchangedOfficeId) && unchangedOfficeId === office.id;
+  if (!isSameExistingOffice && String(office.status || 'Active') === 'Inactive') {
+    throw new HttpStatusError(400, `Selected Office "${office.officeName}" is Inactive.`);
+  }
+
+  return office;
 }
 
 function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unknown>): Record<string, unknown> {
@@ -2906,6 +3097,295 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
       };
     }
 
+    case 'financeWorkOrders': {
+      const workOrderDate = asString(body.workOrderDate, '', 40);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(workOrderDate)) {
+        throw new HttpStatusError(400, 'Work Order Date is required in YYYY-MM-DD format.');
+      }
+      const financialYear = deriveFyYearFromYmd(workOrderDate);
+      if (!financialYear) {
+        throw new HttpStatusError(400, 'Unable to derive Financial Year from Work Order Date.');
+      }
+      const vendorId = asString(body.vendorId, '', 128);
+      if (!vendorId) {
+        throw new HttpStatusError(400, 'Please select a Contractor / Vendor.');
+      }
+      const workTitle = asString(body.workTitle, '', 300);
+      if (!workTitle) {
+        throw new HttpStatusError(400, 'Work Title is required.');
+      }
+      const workStartDate = asString(body.workStartDate, '', 40);
+      if (workStartDate && !/^\d{4}-\d{2}-\d{2}$/.test(workStartDate)) {
+        throw new HttpStatusError(400, 'Work Start Date must be in YYYY-MM-DD format.');
+      }
+      const expectedCompletionDate = asString(body.expectedCompletionDate, '', 40);
+      if (expectedCompletionDate && !/^\d{4}-\d{2}-\d{2}$/.test(expectedCompletionDate)) {
+        throw new HttpStatusError(400, 'Expected Completion Date must be in YYYY-MM-DD format.');
+      }
+      if (expectedCompletionDate && workStartDate && expectedCompletionDate < workStartDate) {
+        throw new HttpStatusError(
+          400,
+          'Expected Completion Date must be on or after Work Start Date.'
+        );
+      }
+      if (expectedCompletionDate && expectedCompletionDate < workOrderDate) {
+        throw new HttpStatusError(
+          400,
+          'Expected Completion Date cannot be before Work Order Date.'
+        );
+      }
+
+      const allowedStatuses = new Set([
+        'Draft',
+        'Issued',
+        'In Progress',
+        'Partially Billed',
+        'Completed',
+        'Cancelled',
+      ]);
+      const rawStatus = asString(body.orderStatus, 'Draft', 40);
+      const orderStatus = allowedStatuses.has(rawStatus) ? rawStatus : 'Draft';
+
+      const allowedUnits = new Set<WorkOrderUnit>([
+        'Cum',
+        'Sqm',
+        'Rmt',
+        'Nos',
+        'Mandays',
+        'LS',
+        'Hour',
+        'Day',
+        'Other',
+      ]);
+      const allowedGst = new Set<OrderGstRate>([0, 5, 12, 18, 28]);
+      const round2 = (n: number) => Math.round(n * 100) / 100;
+      const rawLines = Array.isArray(body.lineItems) ? body.lineItems : [];
+      if (rawLines.length === 0) {
+        throw new HttpStatusError(400, 'At least one Work Line Item is required.');
+      }
+      const lineItems: WorkOrderLineItem[] = rawLines.slice(0, 200).map((rawItem, idx) => {
+        const item = rawItem && typeof rawItem === 'object' ? (rawItem as Record<string, unknown>) : {};
+        const description = asString(item.description, '', 400);
+        if (!description) {
+          throw new HttpStatusError(400, `Line Item #${idx + 1}: Activity / Item Description is required.`);
+        }
+        const rawUnit = asString(item.unit, 'Nos', 30) as WorkOrderUnit;
+        const unit: WorkOrderUnit = allowedUnits.has(rawUnit) ? rawUnit : 'Nos';
+        const quantity = asNumber(item.quantity, 0);
+        if (quantity <= 0) {
+          throw new HttpStatusError(400, `Line Item #${idx + 1}: Quantity must be greater than zero.`);
+        }
+        const rate = Math.max(0, asNumber(item.rate, 0));
+        const rawGst = Number(item.gstPct ?? 0) as OrderGstRate;
+        const gstPct: OrderGstRate = allowedGst.has(rawGst) ? rawGst : 0;
+        const baseAmount = round2(quantity * rate);
+        const gstAmount = round2((baseAmount * gstPct) / 100);
+        const totalLineAmount = round2(baseAmount + gstAmount);
+        return {
+          id: asString(item.id, '', 80) || crypto.randomUUID(),
+          srNo: idx + 1,
+          description,
+          unit,
+          quantity,
+          rate,
+          baseAmount,
+          gstPct,
+          gstAmount,
+          totalLineAmount,
+        };
+      });
+
+      const subTotalBaseAmount = round2(lineItems.reduce((s, l) => s + l.baseAmount, 0));
+      const totalGstAmount = round2(lineItems.reduce((s, l) => s + l.gstAmount, 0));
+      const grossWorkOrderValue = round2(subTotalBaseAmount + totalGstAmount);
+      const retentionPct = Math.max(0, Math.min(100, asNumber(body.retentionPct, 0)));
+      const retentionAmount = round2((grossWorkOrderValue * retentionPct) / 100);
+      const tdsPct = Math.max(0, Math.min(100, asNumber(body.tdsPct, 0)));
+      const tdsAmount = round2((subTotalBaseAmount * tdsPct) / 100);
+      const netPayableCeiling = round2(
+        Math.max(0, grossWorkOrderValue - retentionAmount - tdsAmount)
+      );
+      const billedPaidAmount = round2(Math.max(0, asNumber(body.billedPaidAmount, 0)));
+      if (billedPaidAmount > netPayableCeiling + 0.01) {
+        throw new HttpStatusError(
+          400,
+          'Billed / Paid Amount to Date cannot exceed Net Payable Ceiling.'
+        );
+      }
+      const remainingBalance = round2(Math.max(0, netPayableCeiling - billedPaidAmount));
+
+      return {
+        village: asString(body.village ?? body.villageName, '', 120),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        workOrderNo: asString(body.workOrderNo, '', 80),
+        workOrderDate,
+        financialYear,
+        vendorId,
+        vendorName: asString(body.vendorName, '', 240),
+        vendorGstin: asString(body.vendorGstin, '', 30),
+        vendorPan: asString(body.vendorPan, '', 20),
+        vendorMobile: asString(body.vendorMobile, '', 30),
+        workTitle,
+        siteReference: asString(body.siteReference, '', 240),
+        workStartDate,
+        expectedCompletionDate,
+        linkedGodownId: asString(body.linkedGodownId, '', 128),
+        linkedGodownName: asString(body.linkedGodownName, '', 200),
+        orderStatus,
+        lineItems,
+        subTotalBaseAmount,
+        totalGstAmount,
+        grossWorkOrderValue,
+        retentionPct,
+        retentionAmount,
+        tdsPct,
+        tdsAmount,
+        netPayableCeiling,
+        billedPaidAmount,
+        remainingBalance,
+        remarks: asString(body.remarks, '', 2000),
+        ...extractOptionalCostAllocationInputs(body),
+        ...extractOfficeLocationInputs(body),
+      };
+    }
+
+    case 'financePurchaseOrders': {
+      const poDate = asString(body.poDate, '', 40);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(poDate)) {
+        throw new HttpStatusError(400, 'PO Date is required in YYYY-MM-DD format.');
+      }
+      const financialYear = deriveFyYearFromYmd(poDate);
+      if (!financialYear) {
+        throw new HttpStatusError(400, 'Unable to derive Financial Year from PO Date.');
+      }
+      const vendorId = asString(body.vendorId, '', 128);
+      if (!vendorId) {
+        throw new HttpStatusError(400, 'Please select a Supplier / Vendor.');
+      }
+      const deliveryGodownId = asString(body.deliveryGodownId, '', 128);
+      if (!deliveryGodownId) {
+        throw new HttpStatusError(400, 'Delivery Godown is compulsory.');
+      }
+      const expectedDeliveryDate = asString(body.expectedDeliveryDate, '', 40);
+      if (expectedDeliveryDate && !/^\d{4}-\d{2}-\d{2}$/.test(expectedDeliveryDate)) {
+        throw new HttpStatusError(400, 'Expected Delivery Date must be in YYYY-MM-DD format.');
+      }
+      if (expectedDeliveryDate && expectedDeliveryDate < poDate) {
+        throw new HttpStatusError(400, 'Expected Delivery Date cannot be before PO Date.');
+      }
+
+      const allowedStatuses = new Set([
+        'Draft',
+        'Approved',
+        'Issued to Vendor',
+        'Partially Received',
+        'Fully Received',
+        'Closed',
+        'Cancelled',
+      ]);
+      const rawStatus = asString(body.poStatus, 'Draft', 40);
+      const poStatus = allowedStatuses.has(rawStatus) ? rawStatus : 'Draft';
+
+      const allowedGst = new Set<OrderGstRate>([0, 5, 12, 18, 28]);
+      const round2 = (n: number) => Math.round(n * 100) / 100;
+      const round4 = (n: number) => Math.round(n * 10000) / 10000;
+      const rawLines = Array.isArray(body.lineItems) ? body.lineItems : [];
+      if (rawLines.length === 0) {
+        throw new HttpStatusError(400, 'At least one Purchase Order Item Row is required.');
+      }
+
+      const lineItems: PurchaseOrderLineItem[] = rawLines.slice(0, 200).map((rawItem, idx) => {
+        const item = rawItem && typeof rawItem === 'object' ? (rawItem as Record<string, unknown>) : {};
+        const itemId = asString(item.itemId, '', 128);
+        if (!itemId) {
+          throw new HttpStatusError(400, `Item Row #${idx + 1}: Please select an Item from Inventory Item Master.`);
+        }
+        const orderedQty = round4(asNumber(item.orderedQty, 0));
+        if (orderedQty <= 0) {
+          throw new HttpStatusError(400, `Item Row #${idx + 1}: Ordered Quantity must be greater than zero.`);
+        }
+        const unitPrice = Math.max(0, asNumber(item.unitPrice, 0));
+        const grossLine = round2(orderedQty * unitPrice);
+        const discountAmount = round2(Math.max(0, asNumber(item.discountAmount, 0)));
+        if (discountAmount > grossLine + 0.01) {
+          throw new HttpStatusError(
+            400,
+            `Item Row #${idx + 1}: Discount cannot exceed Ordered Qty × Unit Price.`
+          );
+        }
+        const taxableAmount = round2(Math.max(0, grossLine - discountAmount));
+        const rawGst = Number(item.gstPct ?? 0) as OrderGstRate;
+        const gstPct: OrderGstRate = allowedGst.has(rawGst) ? rawGst : 0;
+        const gstAmount = round2((taxableAmount * gstPct) / 100);
+        const lineTotal = round2(taxableAmount + gstAmount);
+        return {
+          id: asString(item.id, '', 80) || crypto.randomUUID(),
+          srNo: idx + 1,
+          itemId,
+          itemCode: asString(item.itemCode, '', 60),
+          itemName: asString(item.itemName, '', 200),
+          itemCategory: asString(item.itemCategory, '', 60),
+          subCategory: asString(item.subCategory, '', 120),
+          hsnSacCode: asString(item.hsnSacCode, '', 40),
+          uom: asString(item.uom, 'Piece', 30),
+          orderedQty,
+          unitPrice,
+          discountAmount,
+          taxableAmount,
+          gstPct,
+          gstAmount,
+          lineTotal,
+          receivedQty: 0,
+          pendingQty: orderedQty,
+        };
+      });
+
+      const totalTaxableAmount = round2(lineItems.reduce((s, l) => s + l.taxableAmount, 0));
+      const totalGstAmount = round2(lineItems.reduce((s, l) => s + l.gstAmount, 0));
+      const freightLoadingCharges = round2(Math.max(0, asNumber(body.freightLoadingCharges, 0)));
+      const grandTotalPoValue = round2(
+        totalTaxableAmount + totalGstAmount + freightLoadingCharges
+      );
+      const invoicedPaidAmount = round2(Math.max(0, asNumber(body.invoicedPaidAmount, 0)));
+      if (invoicedPaidAmount > grandTotalPoValue + 0.01) {
+        throw new HttpStatusError(
+          400,
+          'Invoiced / Paid Amount cannot exceed Grand Total PO Value.'
+        );
+      }
+      const pendingPayableBalance = round2(Math.max(0, grandTotalPoValue - invoicedPaidAmount));
+
+      return {
+        village: asString(body.village ?? body.villageName, '', 120),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        poNumber: asString(body.poNumber, '', 80),
+        poDate,
+        financialYear,
+        vendorId,
+        vendorName: asString(body.vendorName, '', 240),
+        vendorGstin: asString(body.vendorGstin, '', 30),
+        vendorPan: asString(body.vendorPan, '', 20),
+        vendorMobile: asString(body.vendorMobile, '', 30),
+        deliveryGodownId,
+        deliveryGodownName: asString(body.deliveryGodownName, '', 200),
+        godownLocationAddress: asString(body.godownLocationAddress, '', 400),
+        godownInchargeName: asString(body.godownInchargeName, '', 160),
+        godownInchargePhone: asString(body.godownInchargePhone, '', 30),
+        expectedDeliveryDate,
+        poStatus,
+        lineItems,
+        totalTaxableAmount,
+        totalGstAmount,
+        freightLoadingCharges,
+        grandTotalPoValue,
+        invoicedPaidAmount,
+        pendingPayableBalance,
+        remarks: asString(body.remarks, '', 2000),
+        ...extractOptionalCostAllocationInputs(body),
+        ...extractOfficeLocationInputs(body),
+      };
+    }
+
     case 'costCategories': {
       const name = asString(body.name, '', 200);
       if (!name) {
@@ -2930,6 +3410,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         description: asString(body.description, '', 1000),
         status,
         remarks: asString(body.remarks, '', 2000),
+        ...extractOfficeLocationInputs(body),
       };
     }
 
@@ -2965,6 +3446,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         description: asString(body.description, '', 1000),
         status,
         remarks: asString(body.remarks, '', 2000),
+        ...extractOfficeLocationInputs(body),
       };
     }
 
@@ -3003,6 +3485,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         capacityNote: asString(body.capacityNote, '', 200),
         status,
         remarks: asString(body.remarks, '', 2000),
+        ...extractOfficeLocationInputs(body),
       };
     }
 
@@ -3048,6 +3531,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         status,
         description: asString(body.description, '', 1000),
         remarks: asString(body.remarks, '', 2000),
+        ...extractOfficeLocationInputs(body),
       };
     }
 
@@ -3075,6 +3559,9 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         asString(body.entryType, 'Purchase / Inward', 40) === 'Opening Stock'
           ? 'Opening Stock'
           : 'Purchase / Inward';
+      const rawSourceOrderType = asString(body.sourceOrderType, '', 10).toUpperCase();
+      const sourceOrderType =
+        rawSourceOrderType === 'PO' || rawSourceOrderType === 'WO' ? rawSourceOrderType : '';
       return {
         village: asString(body.village, '', 120),
         entryType,
@@ -3096,8 +3583,12 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         totalValue,
         vendorId: asString(body.vendorId, '', 128),
         vendorName: asString(body.vendorName, '', 240),
+        sourceOrderType,
+        sourceOrderId: sourceOrderType ? asString(body.sourceOrderId, '', 128) : '',
+        sourceOrderNo: sourceOrderType ? asString(body.sourceOrderNo, '', 80) : '',
         remarks: asString(body.remarks, '', 2000),
         ...extractOptionalCostAllocationInputs(body),
+        ...extractOfficeLocationInputs(body),
       };
     }
 
@@ -3162,6 +3653,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         assetCondition,
         remarks: asString(body.remarks, '', 2000),
         ...extractOptionalCostAllocationInputs(body),
+        ...extractOfficeLocationInputs(body),
       };
     }
 
@@ -3218,6 +3710,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         handoverBy: asString(body.handoverBy, '', 160),
         remarks: asString(body.remarks, '', 2000),
         ...extractOptionalCostAllocationInputs(body),
+        ...extractOfficeLocationInputs(body),
       };
     }
   }
@@ -3471,6 +3964,8 @@ export async function listAllModulesForActorSql(
     financeMasters: [],
     financeBeneficiaryAccounts: [],
     financeVendorAccounts: [],
+    financeWorkOrders: [],
+    financePurchaseOrders: [],
     costCategories: [],
     costCentres: [],
     inventoryGodowns: [],
@@ -3812,7 +4307,13 @@ export async function createModuleRecordSql(
     );
   }
 
-  const skipMandatoryVillage = isFinanceModule(module) || isInventoryModule(module);
+  const requestedOrderScope = isOrderModule(module)
+    ? normalizeLocationScopeType(body.locationScopeType, 'Project Village')
+    : 'Project Village';
+  const skipMandatoryVillage =
+    (isFinanceModule(module) && !isOrderModule(module)) ||
+    isInventoryModule(module) ||
+    (isOrderModule(module) && requestedOrderScope === 'Office Level');
   const village = asString(body.village ?? body.villageName, '', 120);
   if (!skipMandatoryVillage && !village) {
     throw new HttpStatusError(400, 'A valid village must be selected.');
@@ -3853,13 +4354,13 @@ export async function createModuleRecordSql(
     );
   }
 
-  let resolvedBody = isAllProjectsVendor
+  let resolvedBody: Record<string, any> = isAllProjectsVendor
     ? {
         ...body,
         projectId: ALL_PROJECTS_SCOPE_ID,
         projectName: 'All Projects',
       }
-    : body;
+    : { ...body };
   if (module === 'landRecords') {
     resolvedBody = await enrichLandRecordPayloadWithBeneficiary(actor, resolvedBody);
   } else if (module === 'trainings') {
@@ -3887,6 +4388,13 @@ export async function createModuleRecordSql(
     });
   } else if (module === 'costCategories') {
     await assertNoDuplicateCostCategorySql(actor.ownerUid, targetOrgId, String(mutableCols.name || ''));
+    await resolveCostMasterOfficeScopeSql(
+      actor,
+      targetOrgId,
+      targetProjectId,
+      mutableCols,
+      resolvedBody
+    );
   } else if (module === 'costCentres') {
     await assertAndResolveCostCentreParentSql(
       actor,
@@ -3894,8 +4402,34 @@ export async function createModuleRecordSql(
       targetOrgId,
       mutableCols
     );
+    await resolveCostMasterOfficeScopeSql(
+      actor,
+      targetOrgId,
+      targetProjectId,
+      mutableCols,
+      resolvedBody
+    );
   } else if (isInventoryModule(module)) {
-    await validateInventoryMutationSql(actor, actor.ownerUid, module, targetOrgId, mutableCols);
+    await validateInventoryMutationSql(
+      actor,
+      actor.ownerUid,
+      module,
+      targetOrgId,
+      mutableCols,
+      undefined,
+      resolvedBody
+    );
+  } else if (isOrderModule(module)) {
+    await validateWorkOrPurchaseOrderMutationSql(
+      actor,
+      actor.ownerUid,
+      module,
+      resolvedBody,
+      targetOrgId,
+      targetProjectId,
+      village,
+      mutableCols
+    );
   }
 
   if (isCostAllocationModule(module)) {
@@ -3907,6 +4441,9 @@ export async function createModuleRecordSql(
     );
   }
 
+  const effectiveVillageForAudit =
+    mutableCols.locationScopeType === 'Office Level' ? '' : String(mutableCols.village ?? village);
+
   const effectiveResolvedBody =
     module === 'inventoryTransfers' && mutableCols.fromProjectId
       ? {
@@ -3914,11 +4451,21 @@ export async function createModuleRecordSql(
           projectId: mutableCols.fromProjectId,
           projectName: mutableCols.fromProjectName || resolvedBody.projectName,
         }
-      : resolvedBody;
+      : isOrderModule(module)
+        ? {
+            ...resolvedBody,
+            entryDate:
+              asString(resolvedBody.entryDate, '', 40) ||
+              String(mutableCols.workOrderDate || mutableCols.poDate || ''),
+            month:
+              asString(resolvedBody.month, '', 40) ||
+              String(mutableCols.workOrderDate || mutableCols.poDate || '').slice(0, 7),
+          }
+        : resolvedBody;
 
   const values = {
     id: cleanId,
-    ...buildAuditGeoCreateColumns(actor, effectiveResolvedBody, village),
+    ...buildAuditGeoCreateColumns(actor, effectiveResolvedBody, effectiveVillageForAudit),
     ...mutableCols,
   };
 
@@ -4038,6 +4585,36 @@ async function assertAndResolveCostCentreParentSql(
 
   mutableCols.costCategoryId = parent.id;
   mutableCols.costCategoryName = String(parent.name || '').trim();
+}
+
+async function resolveCostMasterOfficeScopeSql(
+  actor: BackendActor,
+  targetOrgId: string | null,
+  targetProjectId: string | null,
+  mutableCols: Record<string, unknown>,
+  geoTarget: Record<string, unknown>,
+  existingRow?: Record<string, any>
+): Promise<void> {
+  const scopeType = normalizeLocationScopeType(mutableCols.locationScopeType, 'Project Village');
+  if (scopeType !== 'Office Level') {
+    clearOfficeFromMutableCols(mutableCols);
+    return;
+  }
+  const officeLevelType = String(mutableCols.officeLevelType || '').trim();
+  const officeId = String(mutableCols.officeId || '').trim();
+  if (!officeLevelType) {
+    throw new HttpStatusError(400, 'Office Level Type is compulsory when Location Scope is Office Level.');
+  }
+  const office = await resolveOfficeRecordForWriteSql(
+    actor,
+    officeId,
+    officeLevelType,
+    targetOrgId,
+    targetProjectId,
+    true,
+    existingRow ? String(existingRow.officeId || '') : undefined
+  );
+  applyResolvedOfficeToMutableAndGeo(office, mutableCols, geoTarget);
 }
 
 async function resolveOptionalCostAllocationSql(
@@ -4364,9 +4941,21 @@ export async function updateModuleRecordSql(
     );
   }
 
-  const skipMandatoryVillage = isFinanceModule(module) || isInventoryModule(module);
+  const requestedOrderScope = isOrderModule(module)
+    ? normalizeLocationScopeType(
+        body.locationScopeType,
+        normalizeLocationScopeType(existing.locationScopeType, 'Project Village')
+      )
+    : 'Project Village';
+  const skipMandatoryVillage =
+    (isFinanceModule(module) && !isOrderModule(module)) ||
+    isInventoryModule(module) ||
+    (isOrderModule(module) && requestedOrderScope === 'Office Level');
+  const skipExistingVillageCheck =
+    skipMandatoryVillage ||
+    (isOrderModule(module) && String(existing.locationScopeType || '') === 'Office Level');
   if (
-    !skipMandatoryVillage &&
+    !skipExistingVillageCheck &&
     !canModifyRecord(
       actor.role,
       actor.uid,
@@ -4443,9 +5032,9 @@ export async function updateModuleRecordSql(
         projectId: ALL_PROJECTS_SCOPE_ID,
         projectName: 'All Projects',
       }
-    : safeBody;
+    : { ...safeBody };
 
-  const resolvedBody =
+  const resolvedBody: Record<string, any> =
     module === 'landRecords'
       ? await enrichLandRecordPayloadWithBeneficiary(actor, normalizedSafeBody)
       : module === 'trainings'
@@ -4478,6 +5067,14 @@ export async function updateModuleRecordSql(
       String(mutableCols.name || ''),
       String(existing.id)
     );
+    await resolveCostMasterOfficeScopeSql(
+      actor,
+      targetOrgId,
+      targetProjectId,
+      mutableCols,
+      resolvedBody,
+      existing
+    );
   } else if (module === 'costCentres') {
     await assertAndResolveCostCentreParentSql(
       actor,
@@ -4486,12 +5083,33 @@ export async function updateModuleRecordSql(
       mutableCols,
       existing
     );
+    await resolveCostMasterOfficeScopeSql(
+      actor,
+      targetOrgId,
+      targetProjectId,
+      mutableCols,
+      resolvedBody,
+      existing
+    );
   } else if (isInventoryModule(module)) {
     await validateInventoryMutationSql(
       actor,
       effectiveOwnerUid,
       module,
       targetOrgId,
+      mutableCols,
+      existing,
+      resolvedBody
+    );
+  } else if (isOrderModule(module)) {
+    await validateWorkOrPurchaseOrderMutationSql(
+      actor,
+      effectiveOwnerUid,
+      module,
+      resolvedBody,
+      targetOrgId,
+      targetProjectId,
+      targetVillage,
       mutableCols,
       existing
     );
@@ -4507,6 +5125,11 @@ export async function updateModuleRecordSql(
     );
   }
 
+  const effectiveVillageForAudit =
+    mutableCols.locationScopeType === 'Office Level'
+      ? ''
+      : String(mutableCols.village ?? targetVillage);
+
   const effectiveResolvedBody =
     module === 'inventoryTransfers' && mutableCols.fromProjectId
       ? {
@@ -4514,11 +5137,21 @@ export async function updateModuleRecordSql(
           projectId: mutableCols.fromProjectId,
           projectName: mutableCols.fromProjectName || resolvedBody.projectName,
         }
-      : resolvedBody;
+      : isOrderModule(module)
+        ? {
+            ...resolvedBody,
+            entryDate:
+              asString(resolvedBody.entryDate, '', 40) ||
+              String(mutableCols.workOrderDate || mutableCols.poDate || existing.entryDate || ''),
+            month:
+              asString(resolvedBody.month, '', 40) ||
+              String(mutableCols.workOrderDate || mutableCols.poDate || existing.entryDate || '').slice(0, 7),
+          }
+        : resolvedBody;
 
   const updateSet = {
     ...mutableCols,
-    ...buildAuditGeoUpdateColumns(existing, effectiveResolvedBody, targetVillage),
+    ...buildAuditGeoUpdateColumns(existing, effectiveResolvedBody, effectiveVillageForAudit),
     ownerUid: existing.ownerUid || actor.ownerUid,
   };
 
@@ -4623,8 +5256,8 @@ export async function deleteModuleRecordSql(
     throw new HttpStatusError(403, 'Access denied. You do not have permission to delete records here.');
   }
   if (
-    !isFinanceModule(module) &&
-    !isInventoryModule(module) &&
+    ((!isFinanceModule(module) || isOrderModule(module)) &&
+      !isInventoryModule(module)) &&
     !villageAllowedForActor(actor, String(existing.village || ''))
   ) {
     throw new HttpStatusError(
@@ -4644,6 +5277,17 @@ export async function deleteModuleRecordSql(
       throw new HttpStatusError(
         409,
         `Cannot delete Cost Category "${existing.name}" because ${linkedCentres.length} Cost Centre(s) are linked to it. Delete or reassign linked Cost Centres first.`
+      );
+    }
+  }
+
+  if (module === 'financePurchaseOrders') {
+    const lines = Array.isArray(existing.lineItems) ? existing.lineItems : [];
+    const hasReceived = lines.some((l: any) => Number(l?.receivedQty || 0) > 0);
+    if (hasReceived) {
+      throw new HttpStatusError(
+        409,
+        `Cannot delete Purchase Order "${existing.poNumber}" because stock has already been received into the godown against this order.`
       );
     }
   }
@@ -4856,9 +5500,35 @@ async function validateInventoryMutationSql(
   module: FormModuleKey,
   targetOrgId: string | null,
   mutableCols: Record<string, unknown>,
-  existingRow?: Record<string, any>
+  existingRow?: Record<string, any>,
+  geoTarget?: Record<string, unknown>
 ): Promise<void> {
   if (module === 'inventoryGodowns') {
+    const scopeType = normalizeLocationScopeType(mutableCols.locationScopeType, 'Project Village');
+    if (scopeType === 'Office Level') {
+      const officeLevelType = String(mutableCols.officeLevelType || '').trim();
+      const officeId = String(mutableCols.officeId || '').trim();
+      if (!officeLevelType) {
+        throw new HttpStatusError(400, 'Office Level Type is compulsory for Office Level Godowns.');
+      }
+      const targetProjectId = geoTarget ? asOptionalString(geoTarget.projectId, 128) : null;
+      const office = await resolveOfficeRecordForWriteSql(
+        actor,
+        officeId,
+        officeLevelType,
+        targetOrgId,
+        targetProjectId,
+        true,
+        existingRow ? String(existingRow.officeId || '') : undefined
+      );
+      applyResolvedOfficeToMutableAndGeo(office, mutableCols, geoTarget);
+      if (!String(mutableCols.locationAddress || '').trim() && office.address) {
+        mutableCols.locationAddress = String(office.address || '').trim();
+      }
+    } else {
+      clearOfficeFromMutableCols(mutableCols);
+    }
+
     const code = String(mutableCols.code || '').trim().toLowerCase();
     if (!code) return;
     const rows = (await withLandRecordsSchemaRecovery('inventoryGodowns', () =>
@@ -4941,6 +5611,112 @@ async function validateInventoryMutationSql(
       String(item.status || 'Active') === 'Inactive'
     ) {
       throw new HttpStatusError(400, `Item "${item.itemName}" is Inactive.`);
+    }
+
+    if (String(mutableCols.entryType || '') === 'Purchase / Inward' && !existingRow) {
+      if (!String(mutableCols.costCategoryId || '').trim()) {
+        throw new HttpStatusError(400, 'Cost Category is compulsory for Purchase / Inward stock entries.');
+      }
+      if (!String(mutableCols.costCentreId || '').trim()) {
+        throw new HttpStatusError(400, 'Cost Centre is compulsory for Purchase / Inward stock entries.');
+      }
+    }
+
+    // Resolve Office Level context from explicit selection or Godown
+    const requestedScope = normalizeLocationScopeType(
+      mutableCols.locationScopeType,
+      normalizeLocationScopeType(godown.locationScopeType, 'Project Village')
+    );
+    const targetProjectId = geoTarget ? asOptionalString(geoTarget.projectId, 128) : null;
+    if (requestedScope === 'Office Level' || String(godown.locationScopeType || '') === 'Office Level') {
+      const explicitOfficeId = String(mutableCols.officeId || '').trim();
+      const effectiveOfficeId = explicitOfficeId || String(godown.officeId || '').trim();
+      const effectiveLevel =
+        String(mutableCols.officeLevelType || '').trim() ||
+        String(godown.officeLevelType || '').trim();
+      if (effectiveOfficeId) {
+        const office = await resolveOfficeRecordForWriteSql(
+          actor,
+          effectiveOfficeId,
+          effectiveLevel,
+          targetOrgId,
+          targetProjectId,
+          true,
+          existingRow ? String(existingRow.officeId || '') : undefined
+        );
+        applyResolvedOfficeToMutableAndGeo(office, mutableCols, geoTarget);
+      } else if (requestedScope === 'Office Level') {
+        throw new HttpStatusError(400, 'Please select an Office Name when Location Scope is Office Level.');
+      } else {
+        clearOfficeFromMutableCols(mutableCols);
+      }
+    } else {
+      clearOfficeFromMutableCols(mutableCols);
+      if (!String(mutableCols.village || '').trim() && godown.village) {
+        mutableCols.village = String(godown.village || '').trim();
+        if (geoTarget) {
+          geoTarget.villageName = String(godown.villageName || godown.village || '').trim();
+          geoTarget.stateName = asString(geoTarget.stateName, '', 120) || String(godown.stateName || '');
+          geoTarget.districtName =
+            asString(geoTarget.districtName, '', 120) || String(godown.districtName || '');
+          geoTarget.blockName = asString(geoTarget.blockName, '', 120) || String(godown.blockName || '');
+        }
+      }
+    }
+
+    // Validate & normalize optional Linked PO / WO tag
+    const sourceOrderType = String(mutableCols.sourceOrderType || '').trim().toUpperCase();
+    const sourceOrderId = String(mutableCols.sourceOrderId || '').trim();
+    if (sourceOrderType && sourceOrderId) {
+      if (sourceOrderType === 'PO') {
+        const poRows = (await withLandRecordsSchemaRecovery('financePurchaseOrders', () =>
+          sqlDb
+            .select()
+            .from(financePurchaseOrders)
+            .where(eq(financePurchaseOrders.id, sourceOrderId))
+            .limit(1)
+        )) as Record<string, any>[];
+        const po = poRows[0];
+        if (!po) throw new HttpStatusError(400, 'Linked Purchase Order does not exist.');
+        if (!matchesOwnerScope(actor, po.ownerUid, po.createdByUid)) {
+          throw new HttpStatusError(403, 'Access denied to linked Purchase Order.');
+        }
+        const poOrg = String(po.organizationId || '').trim();
+        if (poOrg && rowOrg && poOrg !== rowOrg) {
+          throw new HttpStatusError(400, 'Linked Purchase Order belongs to a different organization.');
+        }
+        mutableCols.sourceOrderType = 'PO';
+        mutableCols.sourceOrderId = po.id;
+        mutableCols.sourceOrderNo = String(po.poNumber || '');
+      } else if (sourceOrderType === 'WO') {
+        const woRows = (await withLandRecordsSchemaRecovery('financeWorkOrders', () =>
+          sqlDb
+            .select()
+            .from(financeWorkOrders)
+            .where(eq(financeWorkOrders.id, sourceOrderId))
+            .limit(1)
+        )) as Record<string, any>[];
+        const wo = woRows[0];
+        if (!wo) throw new HttpStatusError(400, 'Linked Work Order does not exist.');
+        if (!matchesOwnerScope(actor, wo.ownerUid, wo.createdByUid)) {
+          throw new HttpStatusError(403, 'Access denied to linked Work Order.');
+        }
+        const woOrg = String(wo.organizationId || '').trim();
+        if (woOrg && rowOrg && woOrg !== rowOrg) {
+          throw new HttpStatusError(400, 'Linked Work Order belongs to a different organization.');
+        }
+        mutableCols.sourceOrderType = 'WO';
+        mutableCols.sourceOrderId = wo.id;
+        mutableCols.sourceOrderNo = String(wo.workOrderNo || '');
+      } else {
+        mutableCols.sourceOrderType = '';
+        mutableCols.sourceOrderId = '';
+        mutableCols.sourceOrderNo = '';
+      }
+    } else {
+      mutableCols.sourceOrderType = '';
+      mutableCols.sourceOrderId = '';
+      mutableCols.sourceOrderNo = '';
     }
 
     if (String(item.itemCategory) === 'Fixed Asset') {
@@ -5088,6 +5864,18 @@ async function validateInventoryMutationSql(
     mutableCols.toProjectId = String(toGodown.projectId || mutableCols.toProjectId || '');
     mutableCols.toProjectName = String(toGodown.projectName || mutableCols.toProjectName || '');
     mutableCols.toVillage = String(toGodown.village || mutableCols.toVillage || '');
+    if (String(toGodown.locationScopeType || '') === 'Office Level' && toGodown.officeId) {
+      mutableCols.locationScopeType = 'Office Level';
+      mutableCols.officeLevelType = String(toGodown.officeLevelType || '');
+      mutableCols.officeId = String(toGodown.officeId || '');
+      mutableCols.officeName = String(toGodown.officeName || '');
+      mutableCols.officeAddress = String(toGodown.officeAddress || '');
+      mutableCols.toVillage = '';
+    } else if (String(fromGodown.locationScopeType || '') === 'Office Level' && !toGodown.village) {
+      clearOfficeFromMutableCols(mutableCols);
+    } else {
+      clearOfficeFromMutableCols(mutableCols);
+    }
     mutableCols.itemId = item.id;
     mutableCols.itemCode = String(item.itemCode || '');
     mutableCols.itemName = String(item.itemName || '');
@@ -5133,6 +5921,35 @@ async function validateInventoryMutationSql(
     mutableCols.unit = String(item.unit || 'Piece');
     mutableCols.assetTagSerialNo = String(item.assetTagSerialNo || '');
 
+    const scopeType = normalizeLocationScopeType(
+      mutableCols.locationScopeType,
+      normalizeLocationScopeType(godown.locationScopeType, 'Project Village')
+    );
+    const targetProjectId = geoTarget ? asOptionalString(geoTarget.projectId, 128) : null;
+    if (scopeType === 'Office Level') {
+      const effectiveOfficeId =
+        String(mutableCols.officeId || '').trim() || String(godown.officeId || '').trim();
+      const effectiveLevel =
+        String(mutableCols.officeLevelType || '').trim() ||
+        String(godown.officeLevelType || '').trim();
+      if (effectiveOfficeId) {
+        const office = await resolveOfficeRecordForWriteSql(
+          actor,
+          effectiveOfficeId,
+          effectiveLevel,
+          targetOrgId,
+          targetProjectId,
+          true,
+          existingRow ? String(existingRow.officeId || '') : undefined
+        );
+        applyResolvedOfficeToMutableAndGeo(office, mutableCols, geoTarget);
+      } else {
+        clearOfficeFromMutableCols(mutableCols);
+      }
+    } else {
+      clearOfficeFromMutableCols(mutableCols);
+    }
+
     const beneficiaryId = String(mutableCols.beneficiaryId || '').trim();
     if (beneficiaryId) {
       const bRows = await sqlDb
@@ -5151,7 +5968,10 @@ async function validateInventoryMutationSql(
         if (!String(mutableCols.recipientName || '').trim()) {
           mutableCols.recipientName = bRows[0].name || '';
         }
-        if (!String(mutableCols.village || '').trim()) {
+        if (
+          mutableCols.locationScopeType !== 'Office Level' &&
+          !String(mutableCols.village || '').trim()
+        ) {
           mutableCols.village = bRows[0].village || '';
         }
       }
@@ -5286,7 +6106,15 @@ async function syncFixedAssetLocationAfterInventoryWriteSql(
       currentGodownName: String(savedRow.godownName || ''),
       currentProjectId: String(savedRow.projectId || item.currentProjectId || ''),
       currentProjectName: String(savedRow.projectName || item.currentProjectName || ''),
-      village: String(savedRow.village || item.village || ''),
+      locationScopeType: String(savedRow.locationScopeType || 'Project Village'),
+      officeLevelType: String(savedRow.officeLevelType || ''),
+      officeId: String(savedRow.officeId || ''),
+      officeName: String(savedRow.officeName || ''),
+      officeAddress: String(savedRow.officeAddress || ''),
+      village:
+        savedRow.locationScopeType === 'Office Level'
+          ? ''
+          : String(savedRow.village || item.village || ''),
       updatedAt: new Date(),
     };
     await sqlDb.update(inventoryItems).set(updatePatch).where(eq(inventoryItems.id, item.id));
@@ -5299,7 +6127,15 @@ async function syncFixedAssetLocationAfterInventoryWriteSql(
       currentGodownName: String(savedRow.toGodownName || ''),
       currentProjectId: String(savedRow.toProjectId || item.currentProjectId || ''),
       currentProjectName: String(savedRow.toProjectName || item.currentProjectName || ''),
-      village: String(savedRow.toVillage || savedRow.village || item.village || ''),
+      locationScopeType: String(savedRow.locationScopeType || 'Project Village'),
+      officeLevelType: String(savedRow.officeLevelType || ''),
+      officeId: String(savedRow.officeId || ''),
+      officeName: String(savedRow.officeName || ''),
+      officeAddress: String(savedRow.officeAddress || ''),
+      village:
+        savedRow.locationScopeType === 'Office Level'
+          ? ''
+          : String(savedRow.toVillage || savedRow.village || item.village || ''),
       assetCondition: String(savedRow.assetCondition || item.assetCondition || 'Working'),
       updatedAt: new Date(),
     };
@@ -5320,6 +6156,11 @@ async function syncFixedAssetLocationAfterInventoryWriteSql(
         currentGodownId: '',
         currentGodownName: `Allocated: ${recipientDisplay}`,
         assignedCustodian: recipientDisplay,
+        locationScopeType: String(savedRow.locationScopeType || 'Project Village'),
+        officeLevelType: String(savedRow.officeLevelType || ''),
+        officeId: String(savedRow.officeId || ''),
+        officeName: String(savedRow.officeName || ''),
+        officeAddress: String(savedRow.officeAddress || ''),
         village: String(savedRow.village || item.village || ''),
         updatedAt: new Date(),
       })
@@ -5330,5 +6171,618 @@ async function syncFixedAssetLocationAfterInventoryWriteSql(
         )
       );
   }
+}
+
+async function generateNextOrderNumberSql(
+  ownerUid: string,
+  table: any,
+  noColumn: any,
+  fyColumn: any,
+  prefix: 'WO' | 'PO',
+  financialYear: string,
+  module: FormModuleKey
+): Promise<string> {
+  const rows = (await withLandRecordsSchemaRecovery(module, () =>
+    sqlDb
+      .select({ orderNo: noColumn })
+      .from(table)
+      .where(
+        and(
+          or(eq(table.ownerUid, ownerUid), isNull(table.ownerUid)),
+          eq(fyColumn, financialYear)
+        )
+      )
+  )) as Array<{ orderNo: string }>;
+
+  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escapedFy = financialYear.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`^${escapedPrefix}/${escapedFy}/(\\d+)$`, 'i');
+
+  let maxSeq = 0;
+  for (const r of rows) {
+    const match = String(r.orderNo || '').trim().match(regex);
+    if (match) {
+      const seq = Number(match[1]);
+      if (Number.isFinite(seq) && seq > maxSeq) maxSeq = seq;
+    }
+  }
+  return `${prefix}/${financialYear}/${String(maxSeq + 1).padStart(4, '0')}`;
+}
+
+async function fetchVendorMasterForOrderSql(
+  actor: BackendActor,
+  vendorId: string,
+  targetOrgId: string | null,
+  targetProjectId: string | null
+): Promise<Record<string, any>> {
+  const rows = (await withLandRecordsSchemaRecovery('financeVendorAccounts', () =>
+    sqlDb
+      .select()
+      .from(financeVendorAccounts)
+      .where(eq(financeVendorAccounts.id, vendorId))
+      .limit(1)
+  )) as Record<string, any>[];
+  const vendor = rows[0];
+  if (!vendor) {
+    throw new HttpStatusError(400, 'Selected Vendor / Contractor does not exist in Vendor Master.');
+  }
+  if (!matchesOwnerScope(actor, vendor.ownerUid, vendor.createdByUid)) {
+    throw new HttpStatusError(403, 'Access denied to selected Vendor workspace.');
+  }
+  if (!orgAllowedForActor(actor, vendor.organizationId)) {
+    throw new HttpStatusError(403, 'Selected Vendor belongs to another organization.');
+  }
+  const vOrg = String(vendor.organizationId || '').trim();
+  const rowOrg = String(targetOrgId || '').trim();
+  if (vOrg && rowOrg && vOrg !== rowOrg) {
+    throw new HttpStatusError(400, 'Selected Vendor belongs to a different organization.');
+  }
+  const vProj = String(vendor.projectId || '').trim();
+  const rowProj = String(targetProjectId || '').trim();
+  if (vProj && vProj !== ALL_PROJECTS_SCOPE_ID && rowProj && vProj !== rowProj) {
+    throw new HttpStatusError(400, 'Selected Vendor is scoped to a different project.');
+  }
+  return vendor;
+}
+
+async function validateWorkOrPurchaseOrderMutationSql(
+  actor: BackendActor,
+  ownerUid: string,
+  module: 'financeWorkOrders' | 'financePurchaseOrders',
+  body: Record<string, unknown>,
+  targetOrgId: string | null,
+  targetProjectId: string | null,
+  village: string,
+  mutableCols: Record<string, unknown>,
+  existingRow?: Record<string, any>
+): Promise<void> {
+  // 1. Compulsory Organizations, Projects & Location Scope (Project Village vs Office Level)
+  if (!targetOrgId) {
+    throw new HttpStatusError(400, 'Organization is compulsory.');
+  }
+  if (!targetProjectId || targetProjectId === ALL_PROJECTS_SCOPE_ID) {
+    throw new HttpStatusError(400, 'Project is compulsory.');
+  }
+  const locationScopeType = normalizeLocationScopeType(
+    mutableCols.locationScopeType ?? body.locationScopeType,
+    'Project Village'
+  );
+  if (locationScopeType === 'Office Level') {
+    const officeLevelType = String(mutableCols.officeLevelType || '').trim();
+    const officeId = String(mutableCols.officeId || '').trim();
+    if (!officeLevelType) {
+      throw new HttpStatusError(400, 'Office Level Type is compulsory when Location Scope is Office Level.');
+    }
+    const office = await resolveOfficeRecordForWriteSql(
+      actor,
+      officeId,
+      officeLevelType,
+      targetOrgId,
+      targetProjectId,
+      false,
+      existingRow ? String(existingRow.officeId || '') : undefined
+    );
+    applyResolvedOfficeToMutableAndGeo(office, mutableCols, body);
+  } else {
+    clearOfficeFromMutableCols(mutableCols);
+    const stateName = asString(body.stateName, '', 120);
+    const districtName = asString(body.districtName, '', 120);
+    const blockName = asString(body.blockName, '', 120);
+    const gramPanchayat = asString(body.gramPanchayat, '', 120);
+    if (!stateName) throw new HttpStatusError(400, 'State is compulsory.');
+    if (!districtName) throw new HttpStatusError(400, 'District is compulsory.');
+    if (!blockName) throw new HttpStatusError(400, 'Block is compulsory.');
+    if (!gramPanchayat) throw new HttpStatusError(400, 'Gram Panchayat is compulsory.');
+    if (!village) throw new HttpStatusError(400, 'Village is compulsory.');
+  }
+
+  // 2. Compulsory Cost Category & Cost Centre
+  if (!String(mutableCols.costCategoryId || '').trim()) {
+    throw new HttpStatusError(400, 'Cost Category is compulsory.');
+  }
+  if (!String(mutableCols.costCentreId || '').trim()) {
+    throw new HttpStatusError(400, 'Cost Centre is compulsory.');
+  }
+
+  // 3. Vendor Master lookup + auto-fetch read-only text fields
+  const vendorId = String(mutableCols.vendorId || '').trim();
+  const vendor = await fetchVendorMasterForOrderSql(actor, vendorId, targetOrgId, targetProjectId);
+  const vendorChanged = !existingRow || String(existingRow.vendorId || '') !== vendor.id;
+  if (vendorChanged && String(vendor.status || 'Active') !== 'Active') {
+    throw new HttpStatusError(
+      400,
+      `Selected Vendor "${vendor.tradeName || vendor.legalName}" is "${vendor.status}". Only Active vendors can be assigned.`
+    );
+  }
+  mutableCols.vendorId = vendor.id;
+  mutableCols.vendorName = String(vendor.tradeName || vendor.legalName || '').trim();
+  mutableCols.vendorGstin = String(vendor.gstinUin || '').trim();
+  mutableCols.vendorPan = String(vendor.panNumber || '').trim();
+  mutableCols.vendorMobile = String(vendor.mobileNo || '').trim();
+
+  if (module === 'financeWorkOrders') {
+    const linkedGodownId = String(mutableCols.linkedGodownId || '').trim();
+    if (linkedGodownId) {
+      const godown = await fetchInventoryGodownByIdSql(actor, linkedGodownId, 'Linked Godown');
+      const gOrg = String(godown.organizationId || '').trim();
+      if (gOrg && targetOrgId && gOrg !== targetOrgId) {
+        throw new HttpStatusError(400, 'Linked Godown belongs to a different organization.');
+      }
+      const godownChanged = !existingRow || String(existingRow.linkedGodownId || '') !== godown.id;
+      if (godownChanged && String(godown.status || 'Active') === 'Inactive') {
+        throw new HttpStatusError(400, `Linked Godown "${godown.name}" is Inactive.`);
+      }
+      mutableCols.linkedGodownId = godown.id;
+      mutableCols.linkedGodownName = String(godown.name || '').trim();
+    } else {
+      mutableCols.linkedGodownId = '';
+      mutableCols.linkedGodownName = '';
+    }
+
+    if (existingRow) {
+      mutableCols.workOrderNo = String(existingRow.workOrderNo || '').trim();
+    } else {
+      mutableCols.workOrderNo = await generateNextOrderNumberSql(
+        ownerUid,
+        financeWorkOrders,
+        financeWorkOrders.workOrderNo,
+        financeWorkOrders.financialYear,
+        'WO',
+        String(mutableCols.financialYear || ''),
+        'financeWorkOrders'
+      );
+    }
+    return;
+  }
+
+  // Purchase Order specific validations & enrichments
+  const deliveryGodownId = String(mutableCols.deliveryGodownId || '').trim();
+  const deliveryGodown = await fetchInventoryGodownByIdSql(
+    actor,
+    deliveryGodownId,
+    'Delivery Godown'
+  );
+  const gOrg = String(deliveryGodown.organizationId || '').trim();
+  if (gOrg && targetOrgId && gOrg !== targetOrgId) {
+    throw new HttpStatusError(400, 'Delivery Godown belongs to a different organization.');
+  }
+  const godownChanged =
+    !existingRow || String(existingRow.deliveryGodownId || '') !== deliveryGodown.id;
+  if (godownChanged && String(deliveryGodown.status || 'Active') === 'Inactive') {
+    throw new HttpStatusError(400, `Delivery Godown "${deliveryGodown.name}" is Inactive.`);
+  }
+  mutableCols.deliveryGodownId = deliveryGodown.id;
+  mutableCols.deliveryGodownName = String(deliveryGodown.name || '').trim();
+  mutableCols.godownLocationAddress = String(deliveryGodown.locationAddress || '').trim();
+  mutableCols.godownInchargeName = String(deliveryGodown.storeInchargeName || '').trim();
+  mutableCols.godownInchargePhone = String(deliveryGodown.storeInchargePhone || '').trim();
+
+  const existingLines: PurchaseOrderLineItem[] = Array.isArray(existingRow?.lineItems)
+    ? (existingRow.lineItems as PurchaseOrderLineItem[])
+    : [];
+  const existingById = new Map(existingLines.map((l) => [String(l.id || ''), l]));
+  const incomingLines = mutableCols.lineItems as PurchaseOrderLineItem[];
+  const round4 = (n: number) => Math.round(n * 10000) / 10000;
+
+  // Ensure previously received lines are not removed
+  if (existingRow) {
+    const incomingIds = new Set(incomingLines.map((l) => l.id));
+    for (const oldLine of existingLines) {
+      if (Number(oldLine.receivedQty || 0) > 0 && !incomingIds.has(String(oldLine.id || ''))) {
+        throw new HttpStatusError(
+          400,
+          `Cannot remove Item "${oldLine.itemName}" because ${oldLine.receivedQty} ${oldLine.uom} has already been received via GRN.`
+        );
+      }
+    }
+    if (
+      String(mutableCols.poStatus || '') === 'Cancelled' &&
+      existingLines.some((l) => Number(l.receivedQty || 0) > 0)
+    ) {
+      throw new HttpStatusError(
+        400,
+        'Cannot cancel a Purchase Order that already has stock received in a godown. Mark it as Closed instead.'
+      );
+    }
+  }
+
+  // Resolve Inventory Item Master details for every line item
+  const uniqueItemIds = Array.from(new Set(incomingLines.map((l) => l.itemId)));
+  const itemById = new Map<string, Record<string, any>>();
+  await Promise.all(
+    uniqueItemIds.map(async (itemId) => {
+      const item = await fetchInventoryItemByIdSql(actor, itemId);
+      const iOrg = String(item.organizationId || '').trim();
+      if (iOrg && targetOrgId && iOrg !== targetOrgId) {
+        throw new HttpStatusError(
+          400,
+          `Inventory Item "${item.itemName}" belongs to a different organization.`
+        );
+      }
+      itemById.set(item.id, item);
+    })
+  );
+
+  const enrichedLines: PurchaseOrderLineItem[] = incomingLines.map((line, idx) => {
+    const item = itemById.get(line.itemId)!;
+    const prevLine = existingById.get(line.id);
+    const prevReceived = round4(Math.max(0, Number(prevLine?.receivedQty || 0)));
+    const isNewOrChangedItem = !prevLine || String(prevLine.itemId) !== line.itemId;
+    if (isNewOrChangedItem && String(item.status || 'Active') === 'Inactive') {
+      throw new HttpStatusError(400, `Item "${item.itemName}" is Inactive.`);
+    }
+    if (prevReceived > 0 && String(prevLine?.itemId || '') !== line.itemId) {
+      throw new HttpStatusError(
+        400,
+        `Item Row #${idx + 1}: Cannot change Item after stock has already been received.`
+      );
+    }
+    if (line.orderedQty + 0.0001 < prevReceived) {
+      throw new HttpStatusError(
+        400,
+        `Item "${item.itemName}": Ordered Qty (${line.orderedQty}) cannot be less than already received Qty (${prevReceived}).`
+      );
+    }
+    const pendingQty = round4(Math.max(0, line.orderedQty - prevReceived));
+    return {
+      ...line,
+      srNo: idx + 1,
+      itemCode: String(item.itemCode || ''),
+      itemName: String(item.itemName || ''),
+      itemCategory: String(item.itemCategory || ''),
+      subCategory: String(item.subCategory || ''),
+      uom: String(item.unit || 'Piece'),
+      receivedQty: prevReceived,
+      pendingQty,
+    };
+  });
+
+  mutableCols.lineItems = enrichedLines;
+
+  // Keep receipt-derived statuses consistent when lines already have receipts
+  if (existingRow) {
+    const anyReceived = enrichedLines.some((l) => l.receivedQty > 0);
+    const allReceived = enrichedLines.every((l) => l.pendingQty <= 0.0001);
+    if (
+      anyReceived &&
+      mutableCols.poStatus !== 'Closed' &&
+      mutableCols.poStatus !== 'Cancelled'
+    ) {
+      mutableCols.poStatus = allReceived ? 'Fully Received' : 'Partially Received';
+    }
+    mutableCols.poNumber = String(existingRow.poNumber || '').trim();
+  } else {
+    mutableCols.poNumber = await generateNextOrderNumberSql(
+      ownerUid,
+      financePurchaseOrders,
+      financePurchaseOrders.poNumber,
+      financePurchaseOrders.financialYear,
+      'PO',
+      String(mutableCols.financialYear || ''),
+      'financePurchaseOrders'
+    );
+  }
+}
+
+export async function receivePurchaseOrderGrnSql(
+  actor: BackendActor,
+  poId: string,
+  body: Record<string, unknown>
+): Promise<{
+  record: Record<string, any>;
+  stockEntries: Record<string, any>[];
+}> {
+  if (actor.role !== 'admin' && actor.accessMode === 'view_only') {
+    throw new HttpStatusError(
+      403,
+      'Data entry permission is deactivated for your account (View Only).'
+    );
+  }
+  const perms = getEffectivePermissions(actor);
+  if (!perms.canCreateRecords) {
+    throw new HttpStatusError(403, 'Your role permissions do not allow recording stock receipts.');
+  }
+  if (!canEditForm(actor, 'financePurchaseOrders')) {
+    throw new HttpStatusError(
+      403,
+      'Purchase Order Book is set to View Only or Hidden in your assigned permissions.'
+    );
+  }
+
+  const cleanPoId = asString(poId, '', 128);
+  if (!cleanPoId) {
+    throw new HttpStatusError(400, 'Invalid Purchase Order ID.');
+  }
+  const grnDate = asString(body.grnDate, '', 40);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(grnDate)) {
+    throw new HttpStatusError(400, 'GRN Date is required in YYYY-MM-DD format.');
+  }
+  const challanInvoiceNo = asString(body.challanInvoiceNo, '', 80);
+  const grnRemarks = asString(body.remarks, '', 1200);
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  if (rawItems.length === 0) {
+    throw new HttpStatusError(400, 'Please enter received quantity for at least one PO line item.');
+  }
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const round4 = (n: number) => Math.round(n * 10000) / 10000;
+
+  const parsedInputs: Array<{ id: string; itemId: string; receiveQty: number }> = [];
+  const seenLineIds = new Set<string>();
+  for (const raw of rawItems) {
+    if (!raw || typeof raw !== 'object') continue;
+    const obj = raw as Record<string, unknown>;
+    const lineId = asString(obj.id, '', 80);
+    const itemId = asString(obj.itemId, '', 128);
+    const receiveQty = round4(asNumber(obj.receiveQty, 0));
+    if (receiveQty <= 0) continue;
+    if (!lineId || !itemId) {
+      throw new HttpStatusError(400, 'Each GRN item entry must reference a valid PO line and Item.');
+    }
+    if (seenLineIds.has(lineId)) {
+      throw new HttpStatusError(400, 'Duplicate PO line items detected in GRN submission.');
+    }
+    seenLineIds.add(lineId);
+    parsedInputs.push({ id: lineId, itemId, receiveQty });
+  }
+  if (parsedInputs.length === 0) {
+    throw new HttpStatusError(400, 'Enter a positive Receive Qty for at least one pending item.');
+  }
+
+  await ensureFinanceSchemaOnDemand();
+  await ensureInventorySchemaOnDemand();
+
+  return await sqlDb.transaction(async (tx) => {
+    const poRows = (await tx
+      .select()
+      .from(financePurchaseOrders)
+      .where(eq(financePurchaseOrders.id, cleanPoId))
+      .limit(1)) as Record<string, any>[];
+    const po = poRows[0];
+    if (!po) {
+      throw new HttpStatusError(404, 'Purchase Order not found.');
+    }
+    if (!matchesOwnerScope(actor, po.ownerUid, po.createdByUid)) {
+      throw new HttpStatusError(403, 'Access denied. This Purchase Order belongs to another workspace.');
+    }
+    if (!orgAllowedForActor(actor, po.organizationId)) {
+      throw new HttpStatusError(403, 'Access denied. This Purchase Order belongs to another organization.');
+    }
+    if (!projectAllowedForActor(actor, po.projectId)) {
+      throw new HttpStatusError(403, 'Access denied. This Purchase Order belongs to another project.');
+    }
+    if (
+      String(po.locationScopeType || '') !== 'Office Level' &&
+      !villageAllowedForActor(actor, String(po.village || po.villageName || ''))
+    ) {
+      throw new HttpStatusError(403, 'Access denied. You cannot receive stock outside your assigned villages.');
+    }
+
+    const allowedGrnStatuses = new Set(['Approved', 'Issued to Vendor', 'Partially Received']);
+    if (!allowedGrnStatuses.has(String(po.poStatus || ''))) {
+      throw new HttpStatusError(
+        400,
+        `Cannot receive GRN when PO Status is "${po.poStatus}". Allowed statuses: Approved, Issued to Vendor, Partially Received.`
+      );
+    }
+
+    const godownRows = (await tx
+      .select()
+      .from(inventoryGodowns)
+      .where(eq(inventoryGodowns.id, String(po.deliveryGodownId || '')))
+      .limit(1)) as Record<string, any>[];
+    const godown = godownRows[0];
+    if (!godown) {
+      throw new HttpStatusError(400, 'Assigned Delivery Godown no longer exists.');
+    }
+
+    const existingLines: PurchaseOrderLineItem[] = Array.isArray(po.lineItems)
+      ? (po.lineItems as PurchaseOrderLineItem[])
+      : [];
+    const inputMap = new Map(parsedInputs.map((x) => [x.id, x]));
+    const effectiveOwnerUid = String(po.ownerUid || actor.ownerUid);
+
+    for (const inp of parsedInputs) {
+      const targetLine = existingLines.find((l) => l.id === inp.id && l.itemId === inp.itemId);
+      if (!targetLine) {
+        throw new HttpStatusError(400, 'GRN references a line item that does not belong to this PO.');
+      }
+      const pending = round4(Math.max(0, Number(targetLine.orderedQty) - Number(targetLine.receivedQty || 0)));
+      if (inp.receiveQty > pending + 0.0001) {
+        throw new HttpStatusError(
+          400,
+          `Receive Qty (${inp.receiveQty}) exceeds Pending Qty (${pending}) for "${targetLine.itemName}".`
+        );
+      }
+    }
+
+    const insertedStockRows: Record<string, any>[] = [];
+    const now = new Date();
+    const updatedLines: PurchaseOrderLineItem[] = [];
+
+    for (const line of existingLines) {
+      const inp = inputMap.get(line.id);
+      if (!inp) {
+        const pendingQty = round4(Math.max(0, Number(line.orderedQty) - Number(line.receivedQty || 0)));
+        updatedLines.push({ ...line, pendingQty });
+        continue;
+      }
+
+      const itemRows = (await tx
+        .select()
+        .from(inventoryItems)
+        .where(eq(inventoryItems.id, line.itemId))
+        .limit(1)) as Record<string, any>[];
+      const item = itemRows[0];
+      if (!item) {
+        throw new HttpStatusError(400, `Inventory Item "${line.itemName}" no longer exists.`);
+      }
+
+      if (String(item.itemCategory) === 'Fixed Asset') {
+        if (inp.receiveQty !== 1) {
+          throw new HttpStatusError(
+            400,
+            `Fixed Asset "${item.itemName}" inward quantity must be 1 per unique Asset Tag / Serial No.`
+          );
+        }
+        const existingAssets = await tx
+          .select({ id: inventoryStockEntries.id })
+          .from(inventoryStockEntries)
+          .where(
+            and(
+              or(
+                eq(inventoryStockEntries.ownerUid, effectiveOwnerUid),
+                isNull(inventoryStockEntries.ownerUid)
+              ),
+              eq(inventoryStockEntries.itemId, item.id)
+            )
+          )
+          .limit(1);
+        if (existingAssets.length > 0) {
+          throw new HttpStatusError(
+            409,
+            `Fixed Asset "${item.itemName}" (${item.assetTagSerialNo}) already has an inward stock entry.`
+          );
+        }
+      }
+
+      const orderedQty = Math.max(0.0001, Number(line.orderedQty || 0));
+      const unitRate = round2(Number(line.lineTotal || 0) / orderedQty);
+      const totalValue = round2(inp.receiveQty * unitRate);
+      const voucherRef = challanInvoiceNo
+        ? `${po.poNumber} / ${challanInvoiceNo}`
+        : String(po.poNumber || '');
+      const remarksJoined = [grnRemarks, `GRN against PO ${po.poNumber}`]
+        .filter(Boolean)
+        .join(' — ');
+
+      const poIsOffice = String(po.locationScopeType || '') === 'Office Level';
+      const stockRowValues = {
+        id: crypto.randomUUID(),
+        ownerUid: effectiveOwnerUid,
+        createdByUid: actor.uid,
+        createdByEmail: actor.email,
+        role: actor.role,
+        organizationId: po.organizationId || null,
+        organizationName: po.organizationName || null,
+        projectId: po.projectId || null,
+        projectName: po.projectName || null,
+        stateName: po.stateName || null,
+        districtName: po.districtName || null,
+        tehsilName: po.tehsilName || null,
+        blockName: po.blockName || null,
+        clusterName: po.clusterName || null,
+        villageName: poIsOffice ? '' : po.villageName || po.village || '',
+        month: grnDate.slice(0, 7),
+        entryDate: grnDate,
+        createdAt: now,
+        updatedAt: now,
+        village: poIsOffice ? '' : String(po.village || po.villageName || ''),
+        locationScopeType: poIsOffice ? 'Office Level' : 'Project Village',
+        officeLevelType: poIsOffice ? String(po.officeLevelType || godown.officeLevelType || '') : '',
+        officeId: poIsOffice ? String(po.officeId || godown.officeId || '') : '',
+        officeName: poIsOffice ? String(po.officeName || godown.officeName || '') : '',
+        officeAddress: poIsOffice ? String(po.officeAddress || godown.officeAddress || '') : '',
+        sourceOrderType: 'PO',
+        sourceOrderId: String(po.id || ''),
+        sourceOrderNo: String(po.poNumber || ''),
+        entryType: 'Purchase / Inward',
+        voucherInvoiceNo: voucherRef,
+        godownId: godown.id,
+        godownName: String(godown.name || ''),
+        itemId: item.id,
+        itemCode: String(item.itemCode || ''),
+        itemName: String(item.itemName || ''),
+        itemCategory: String(item.itemCategory || 'Consumable Material'),
+        unit: String(item.unit || 'Piece'),
+        assetTagSerialNo: String(item.assetTagSerialNo || ''),
+        quantity: inp.receiveQty,
+        unitRate,
+        totalValue,
+        vendorId: String(po.vendorId || ''),
+        vendorName: String(po.vendorName || ''),
+        remarks: remarksJoined,
+        costCategoryId: String(po.costCategoryId || ''),
+        costCategoryName: String(po.costCategoryName || ''),
+        costCentreId: String(po.costCentreId || ''),
+        costCentreName: String(po.costCentreName || ''),
+      };
+
+      const [insertedStock] = await tx
+        .insert(inventoryStockEntries)
+        .values(stockRowValues)
+        .returning();
+      if (insertedStock) {
+        insertedStockRows.push(insertedStock);
+      }
+
+      if (String(item.itemCategory) === 'Fixed Asset') {
+        await tx
+          .update(inventoryItems)
+          .set({
+            currentGodownId: godown.id,
+            currentGodownName: String(godown.name || ''),
+            currentProjectId: String(po.projectId || item.currentProjectId || ''),
+            currentProjectName: String(po.projectName || item.currentProjectName || ''),
+            locationScopeType: poIsOffice ? 'Office Level' : 'Project Village',
+            officeLevelType: poIsOffice
+              ? String(po.officeLevelType || godown.officeLevelType || '')
+              : '',
+            officeId: poIsOffice ? String(po.officeId || godown.officeId || '') : '',
+            officeName: poIsOffice ? String(po.officeName || godown.officeName || '') : '',
+            officeAddress: poIsOffice ? String(po.officeAddress || godown.officeAddress || '') : '',
+            village: poIsOffice ? '' : String(po.village || item.village || ''),
+            updatedAt: now,
+          })
+          .where(eq(inventoryItems.id, item.id));
+      }
+
+      const newReceived = round4(Number(line.receivedQty || 0) + inp.receiveQty);
+      const newPending = round4(Math.max(0, Number(line.orderedQty || 0) - newReceived));
+      updatedLines.push({
+        ...line,
+        receivedQty: newReceived,
+        pendingQty: newPending,
+      });
+    }
+
+    const allReceived = updatedLines.every((l) => l.pendingQty <= 0.0001);
+    const nextPoStatus = allReceived ? 'Fully Received' : 'Partially Received';
+
+    const [updatedPo] = await tx
+      .update(financePurchaseOrders)
+      .set({
+        lineItems: updatedLines,
+        poStatus: nextPoStatus,
+        updatedAt: now,
+      })
+      .where(eq(financePurchaseOrders.id, po.id))
+      .returning();
+
+    return {
+      record: serializeFormRow(updatedPo),
+      stockEntries: insertedStockRows.map(serializeFormRow),
+    };
+  });
 }
 

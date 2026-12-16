@@ -91,6 +91,9 @@ export const API_ENDPOINTS = {
   organizations: '/api/organizations',
   organizationById: (id: string) => `/api/organizations/${encodeURIComponent(id)}`,
 
+  offices: '/api/offices',
+  officeById: (id: string) => `/api/offices/${encodeURIComponent(id)}`,
+
   projects: '/api/projects',
   projectsBundle: '/api/projects/bundle',
   projectById: (id: string) => `/api/projects/${encodeURIComponent(id)}`,
@@ -126,6 +129,8 @@ export const API_ENDPOINTS = {
   recordsByModule: (mod: string) => `/api/records/${encodeURIComponent(mod)}`,
   recordById: (mod: string, id: string) =>
     `/api/records/${encodeURIComponent(mod)}/${encodeURIComponent(id)}`,
+  financePoReceiveGrn: (id: string) =>
+    `/api/finance/purchase-orders/${encodeURIComponent(id)}/receive-grn`,
   seed: '/api/seed',
 
   beneficiaries: '/api/beneficiaries',

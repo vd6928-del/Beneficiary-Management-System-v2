@@ -15,16 +15,17 @@ import {
   Search,
   Warehouse,
 } from 'lucide-react';
-import type {
-  AssetCondition,
-  CostCategoryRecord,
-  CostCentreRecord,
-  InventoryAllocationRecord,
-  InventoryGodownRecord,
-  InventoryItemCategory,
-  InventoryItemRecord,
-  InventoryStockEntryRecord,
-  InventoryTransferRecord,
+import {
+  OFFICE_LEVEL_TYPES,
+  type AssetCondition,
+  type CostCategoryRecord,
+  type CostCentreRecord,
+  type InventoryAllocationRecord,
+  type InventoryGodownRecord,
+  type InventoryItemCategory,
+  type InventoryItemRecord,
+  type InventoryStockEntryRecord,
+  type InventoryTransferRecord,
 } from '../../types';
 import {
   buildFixedAssetRegisterRows,
@@ -65,6 +66,7 @@ export default function InventoryLedgerReports({
   // Shared Ledger Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [filterProjectId, setFilterProjectId] = useState('ALL');
+  const [filterLocationScope, setFilterLocationScope] = useState<string>('ALL');
   const [filterGodownId, setFilterGodownId] = useState('ALL');
   const [filterVillage, setFilterVillage] = useState('ALL');
   const [filterCostCategoryId, setFilterCostCategoryId] = useState('ALL');
@@ -72,6 +74,19 @@ export default function InventoryLedgerReports({
   const [filterItemCategory, setFilterItemCategory] = useState<'ALL' | InventoryItemCategory>('ALL');
   const [filterCondition, setFilterCondition] = useState<'ALL' | AssetCondition>('ALL');
   const [includeZeroStock, setIncludeZeroStock] = useState(false);
+
+  const matchesLocationScope = (rec: {
+    locationScopeType?: string;
+    officeLevelType?: string;
+  }) => {
+    const scopeType = rec.locationScopeType || 'Project Village';
+    if (filterLocationScope === 'Project Village') return scopeType !== 'Office Level';
+    if (filterLocationScope === 'Office Level') return scopeType === 'Office Level';
+    if (filterLocationScope !== 'ALL') {
+      return scopeType === 'Office Level' && rec.officeLevelType === filterLocationScope;
+    }
+    return true;
+  };
 
   const allKnownGodowns = useMemo(() => {
     const map = new Map<string, InventoryGodownRecord>();
@@ -181,6 +196,7 @@ export default function InventoryLedgerReports({
     return balances.filter((b) => {
       if (!includeZeroStock && b.availableQty <= 0) return false;
       if (filterProjectId !== 'ALL' && b.projectId !== filterProjectId) return false;
+      if (!matchesLocationScope(b)) return false;
       if (filterGodownId !== 'ALL' && b.godownId !== filterGodownId) return false;
       if (filterVillage !== 'ALL' && b.village !== filterVillage) return false;
       if (filterItemCategory !== 'ALL' && b.itemCategory !== filterItemCategory) return false;
@@ -190,6 +206,9 @@ export default function InventoryLedgerReports({
         b.godownCode,
         b.godownName,
         b.projectName,
+        b.locationScopeType,
+        b.officeLevelType,
+        b.officeName,
         b.village,
         b.itemCode,
         b.itemName,
@@ -205,6 +224,7 @@ export default function InventoryLedgerReports({
     balances,
     includeZeroStock,
     filterProjectId,
+    filterLocationScope,
     filterGodownId,
     filterVillage,
     filterItemCategory,
@@ -218,6 +238,7 @@ export default function InventoryLedgerReports({
       if (filterProjectId !== 'ALL' && row.currentProjectId !== filterProjectId) {
         return false;
       }
+      if (!matchesLocationScope(row)) return false;
       if (filterGodownId !== 'ALL' && row.currentGodownId !== filterGodownId) {
         return false;
       }
@@ -238,6 +259,9 @@ export default function InventoryLedgerReports({
         row.assignedCustodian,
         row.currentProjectName,
         row.currentLocationLabel,
+        row.officeLevelType,
+        row.officeName,
+        row.sourceOrderNo,
         row.currentVillage,
         row.costCentreName,
       ]
@@ -249,6 +273,7 @@ export default function InventoryLedgerReports({
   }, [
     fixedAssetRows,
     filterProjectId,
+    filterLocationScope,
     filterGodownId,
     filterVillage,
     filterCondition,
@@ -267,6 +292,7 @@ export default function InventoryLedgerReports({
       ) {
         return false;
       }
+      if (!matchesLocationScope(m)) return false;
       if (
         filterGodownId !== 'ALL' &&
         m.godownId !== filterGodownId &&
@@ -285,10 +311,14 @@ export default function InventoryLedgerReports({
       if (!q) return true;
       return [
         m.refNo,
+        m.sourceOrderNo,
+        m.sourceOrderType,
         m.movementType,
         m.movementSubType,
         m.fromLocation,
         m.toLocation,
+        m.officeLevelType,
+        m.officeName,
         m.itemCode,
         m.itemName,
         m.assetTagSerialNo,
@@ -305,6 +335,7 @@ export default function InventoryLedgerReports({
   }, [
     movementRows,
     filterProjectId,
+    filterLocationScope,
     filterGodownId,
     filterVillage,
     filterItemCategory,
@@ -331,6 +362,7 @@ export default function InventoryLedgerReports({
   const handleResetFilters = () => {
     setSearchQuery('');
     setFilterProjectId('ALL');
+    setFilterLocationScope('ALL');
     setFilterGodownId('ALL');
     setFilterVillage('ALL');
     setFilterCostCategoryId('ALL');
@@ -341,70 +373,106 @@ export default function InventoryLedgerReports({
 
   // Export formatters
   const stockSummaryExportRows = () =>
-    filteredStockSummary.map((b, idx) => ({
-      'S.No': idx + 1,
-      'Godown Code': b.godownCode || '—',
-      'Godown / Store': b.godownName,
-      'Store Type': b.godownType || '—',
-      Project: b.projectName || '—',
-      Village: b.village || '—',
-      'Item Code': b.itemCode || '—',
-      'Item / Asset Name': b.itemName,
-      Category: b.itemCategory,
-      'Asset Tag': b.assetTagSerialNo || '—',
-      Unit: b.unit,
-      'Opening Qty': b.openingQty,
-      'Purchase Inward': b.inwardQty,
-      'Transfer In': b.transferInQty,
-      'Transfer Out': b.transferOutQty,
-      'Allocated Out': b.allocatedQty,
-      'Available Balance': b.availableQty,
-      'Avg Rate (INR)': b.avgUnitRate.toFixed(2),
-      'Stock Value (INR)': b.stockValue.toFixed(2),
-    }));
+    filteredStockSummary.map((b, idx) => {
+      const isOffice = b.locationScopeType === 'Office Level';
+      return {
+        'S.No': idx + 1,
+        'Godown Code': b.godownCode || '—',
+        'Godown / Store': b.godownName,
+        'Store Type': b.godownType || '—',
+        'Location Scope': isOffice
+          ? `${b.officeLevelType || 'Office Level'}: ${b.officeName || '—'}`
+          : b.village
+            ? `Village: ${b.village}`
+            : 'Project Village',
+        'Office Level': isOffice ? b.officeLevelType || '—' : '—',
+        'Office Name': isOffice ? b.officeName || '—' : '—',
+        Project: b.projectName || '—',
+        Village: isOffice ? '—' : b.village || '—',
+        'Item Code': b.itemCode || '—',
+        'Item / Asset Name': b.itemName,
+        Category: b.itemCategory,
+        'Asset Tag': b.assetTagSerialNo || '—',
+        Unit: b.unit,
+        'Opening Qty': b.openingQty,
+        'Purchase Inward': b.inwardQty,
+        'Transfer In': b.transferInQty,
+        'Transfer Out': b.transferOutQty,
+        'Allocated Out': b.allocatedQty,
+        'Available Balance': b.availableQty,
+        'Avg Rate (INR)': b.avgUnitRate.toFixed(2),
+        'Stock Value (INR)': b.stockValue.toFixed(2),
+      };
+    });
 
   const fixedAssetExportRows = () =>
-    filteredFixedAssets.map((r, idx) => ({
-      'S.No': idx + 1,
-      'Asset Code': r.itemCode || '—',
-      'Asset Tag / Serial No.': r.assetTagSerialNo || '—',
-      'Fixed Asset Name': r.itemName,
-      'Purchase Date': r.purchaseDate || '—',
-      'Purchase Value (INR)': r.purchaseValue.toFixed(2),
-      Condition: r.assetCondition,
-      'Assigned Custodian': r.assignedCustodian,
-      'Current Project': r.currentProjectName || '—',
-      'Current Location / Godown': r.currentLocationLabel,
-      Village: r.currentVillage || '—',
-      'Last Movement Date': r.lastMovementDate || '—',
-      'Last Movement Type': r.lastMovementType,
-      'Last Ref No.': r.lastMovementRef || '—',
-      'Cost Centre': r.costCentreName || '—',
-    }));
+    filteredFixedAssets.map((r, idx) => {
+      const isOffice = r.locationScopeType === 'Office Level';
+      return {
+        'S.No': idx + 1,
+        'Asset Code': r.itemCode || '—',
+        'Asset Tag / Serial No.': r.assetTagSerialNo || '—',
+        'Fixed Asset Name': r.itemName,
+        'Purchase Date': r.purchaseDate || '—',
+        'Purchase Value (INR)': r.purchaseValue.toFixed(2),
+        Condition: r.assetCondition,
+        'Assigned Custodian': r.assignedCustodian,
+        'Current Project': r.currentProjectName || '—',
+        'Location Scope': isOffice
+          ? `${r.officeLevelType || 'Office Level'}: ${r.officeName || '—'}`
+          : r.currentVillage
+            ? `Village: ${r.currentVillage}`
+            : 'Project Village',
+        'Office Level': isOffice ? r.officeLevelType || '—' : '—',
+        'Office Name': isOffice ? r.officeName || '—' : '—',
+        'Current Location / Godown': r.currentLocationLabel,
+        Village: isOffice ? '—' : r.currentVillage || '—',
+        'Last Movement Date': r.lastMovementDate || '—',
+        'Last Movement Type': r.lastMovementType,
+        'Last Ref No.': r.lastMovementRef || '—',
+        'PO / WO Number': r.sourceOrderNo
+          ? `${r.sourceOrderType ? `${r.sourceOrderType}: ` : ''}${r.sourceOrderNo}`
+          : '—',
+        'Cost Centre': r.costCentreName || '—',
+      };
+    });
 
   const movementExportRows = () =>
-    filteredMovements.map((m, idx) => ({
-      'S.No': idx + 1,
-      Date: m.date,
-      'Movement Type': m.movementType,
-      'Sub-Type': m.movementSubType,
-      'Voucher / Challan / Ref No.': m.refNo || '—',
-      'From Location / Source': m.fromLocation,
-      'To Location / Recipient': m.toLocation,
-      Project: m.projectName || '—',
-      Village: m.village || '—',
-      'Item Code': m.itemCode || '—',
-      'Item / Asset': m.itemName,
-      Category: m.itemCategory,
-      'Asset Tag': m.assetTagSerialNo || '—',
-      Quantity: m.quantity,
-      Unit: m.unit,
-      'Display Movement': m.signedDisplay,
-      'Value (INR)': m.valueRs.toFixed(2),
-      'Cost Category': m.costCategoryName || '—',
-      'Cost Centre': m.costCentreName || '—',
-      Remarks: m.remarks || '',
-    }));
+    filteredMovements.map((m, idx) => {
+      const isOffice = m.locationScopeType === 'Office Level';
+      return {
+        'S.No': idx + 1,
+        Date: m.date,
+        'Movement Type': m.movementType,
+        'Sub-Type': m.movementSubType,
+        'Voucher / Challan / Ref No.': m.refNo || '—',
+        'PO / WO Number': m.sourceOrderNo
+          ? `${m.sourceOrderType ? `${m.sourceOrderType}: ` : ''}${m.sourceOrderNo}`
+          : '—',
+        'From Location / Source': m.fromLocation,
+        'To Location / Recipient': m.toLocation,
+        'Location Scope': isOffice
+          ? `${m.officeLevelType || 'Office Level'}: ${m.officeName || '—'}`
+          : m.village
+            ? `Village: ${m.village}`
+            : 'Project Village',
+        'Office Level': isOffice ? m.officeLevelType || '—' : '—',
+        'Office Name': isOffice ? m.officeName || '—' : '—',
+        Project: m.projectName || '—',
+        Village: isOffice ? '—' : m.village || '—',
+        'Item Code': m.itemCode || '—',
+        'Item / Asset': m.itemName,
+        Category: m.itemCategory,
+        'Asset Tag': m.assetTagSerialNo || '—',
+        Quantity: m.quantity,
+        Unit: m.unit,
+        'Display Movement': m.signedDisplay,
+        'Value (INR)': m.valueRs.toFixed(2),
+        'Cost Category': m.costCategoryName || '—',
+        'Cost Centre': m.costCentreName || '—',
+        Remarks: m.remarks || '',
+      };
+    });
 
   const handleExportActiveCSV = () => {
     if (activeReport === 'stock_summary') {
@@ -651,17 +719,32 @@ export default function InventoryLedgerReports({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 gap-2.5">
           <div className="relative sm:col-span-2 lg:col-span-1">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search item, tag, ref..."
+              placeholder="Search item, tag, ref, office..."
               className="w-full pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
+
+          <select
+            value={filterLocationScope}
+            onChange={(e) => setFilterLocationScope(e.target.value)}
+            className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="ALL">All Location Scopes</option>
+            <option value="Project Village">Project Village</option>
+            <option value="Office Level">All Office Levels</option>
+            {OFFICE_LEVEL_TYPES.map((lvl) => (
+              <option key={lvl} value={lvl}>
+                {lvl}
+              </option>
+            ))}
+          </select>
 
           <select
             value={filterProjectId}
@@ -766,7 +849,7 @@ export default function InventoryLedgerReports({
               <thead>
                 <tr className="bg-slate-50/90 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <th className="px-4 py-3">Godown / Store</th>
-                  <th className="px-4 py-3">Project &amp; Village</th>
+                  <th className="px-4 py-3">Location Scope &amp; Project</th>
                   <th className="px-4 py-3">Item / Fixed Asset</th>
                   <th className="px-4 py-3 text-right">Opening</th>
                   <th className="px-4 py-3 text-right">Inward</th>
@@ -785,7 +868,9 @@ export default function InventoryLedgerReports({
                     </td>
                   </tr>
                 ) : (
-                  filteredStockSummary.map((b) => (
+                  filteredStockSummary.map((b) => {
+                    const isOffice = b.locationScopeType === 'Office Level';
+                    return (
                     <tr key={b.key} className="hover:bg-slate-50/80 transition">
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-900">{b.godownName}</div>
@@ -795,10 +880,22 @@ export default function InventoryLedgerReports({
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-medium text-slate-800">
+                        <span
+                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                            isOffice
+                              ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                              : 'bg-teal-50 text-teal-800 border-teal-200'
+                          }`}
+                        >
+                          {isOffice
+                            ? `${b.officeLevelType || 'Office Level'}: ${b.officeName || '—'}`
+                            : b.village
+                              ? `Village: ${b.village}`
+                              : 'Project Village'}
+                        </span>
+                        <div className="font-medium text-slate-800 mt-0.5">
                           {b.projectName || '—'}
                         </div>
-                        <div className="text-[11px] text-slate-500">{b.village || '—'}</div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-900">{b.itemName}</div>
@@ -844,7 +941,8 @@ export default function InventoryLedgerReports({
                         {formatCurrencyINR(b.stockValue)}
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -901,10 +999,21 @@ export default function InventoryLedgerReports({
                         <div className="font-semibold text-slate-900">
                           {r.currentLocationLabel}
                         </div>
-                        <div className="text-[11px] text-slate-500">
-                          {[r.currentProjectName, r.currentVillage]
-                            .filter(Boolean)
-                            .join(' · ') || '—'}
+                        <span
+                          className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                            r.locationScopeType === 'Office Level'
+                              ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                              : 'bg-teal-50 text-teal-800 border-teal-200'
+                          }`}
+                        >
+                          {r.locationScopeType === 'Office Level'
+                            ? `${r.officeLevelType || 'Office Level'}: ${r.officeName || '—'}`
+                            : r.currentVillage
+                              ? `Village: ${r.currentVillage}`
+                              : 'Project Village'}
+                        </span>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          {r.currentProjectName || '—'}
                         </div>
                       </td>
                       <td className="px-4 py-3 font-medium text-slate-800">
@@ -929,6 +1038,12 @@ export default function InventoryLedgerReports({
                           {[r.lastMovementDate, r.lastMovementRef].filter(Boolean).join(' · ') ||
                             '—'}
                         </div>
+                        {r.sourceOrderNo && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-semibold font-mono">
+                            {r.sourceOrderType ? `${r.sourceOrderType}: ` : ''}
+                            {r.sourceOrderNo}
+                          </span>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -967,6 +1082,12 @@ export default function InventoryLedgerReports({
                         <div className="font-mono text-[11px] text-blue-700">
                           {m.refNo}
                         </div>
+                        {m.sourceOrderNo && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-semibold font-mono">
+                            {m.sourceOrderType ? `${m.sourceOrderType}: ` : ''}
+                            {m.sourceOrderNo}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span
@@ -985,9 +1106,19 @@ export default function InventoryLedgerReports({
                       <td className="px-4 py-3 text-slate-700">{m.fromLocation}</td>
                       <td className="px-4 py-3">
                         <div className="font-medium text-slate-900">{m.toLocation}</div>
-                        {m.village && (
-                          <div className="text-[11px] text-slate-500">{m.village}</div>
-                        )}
+                        <span
+                          className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                            m.locationScopeType === 'Office Level'
+                              ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                              : 'bg-teal-50 text-teal-800 border-teal-200'
+                          }`}
+                        >
+                          {m.locationScopeType === 'Office Level'
+                            ? `${m.officeLevelType || 'Office Level'}: ${m.officeName || '—'}`
+                            : m.village
+                              ? `Village: ${m.village}`
+                              : 'Project Village'}
+                        </span>
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-900">{m.itemName}</div>

@@ -21,12 +21,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type {
-  CostAllocationScope,
-  CostAllocationStatus,
-  CostCategoryRecord,
-  CostCentreRecord,
-  CostCentreType,
+import {
+  OFFICE_LEVEL_TYPES,
+  type CostAllocationScope,
+  type CostAllocationStatus,
+  type CostCategoryRecord,
+  type CostCentreRecord,
+  type CostCentreType,
 } from '../types';
 import { generateId } from '../utils';
 import { useAuth } from '../contexts/AuthContext';
@@ -80,6 +81,26 @@ function nextCategoryCode(existingCount: number): string {
 
 function nextCentreCode(existingCount: number): string {
   return `CC-${String(existingCount + 1).padStart(3, '0')}`;
+}
+
+function formatLocationScopeLabel(rec: {
+  locationScopeType?: string;
+  officeLevelType?: string;
+  officeName?: string;
+  villageName?: string;
+  village?: string;
+  districtName?: string;
+  stateName?: string;
+}): string {
+  if (rec.locationScopeType === 'Office Level') {
+    const level = rec.officeLevelType || 'Office Level';
+    const name = rec.officeName || '';
+    return name ? `${level}: ${name}` : level;
+  }
+  const v = rec.village || rec.villageName || '';
+  if (v) return `Village: ${v}`;
+  const loc = [rec.districtName, rec.stateName].filter(Boolean).join(', ');
+  return loc ? `Project Village (${loc})` : 'Project Village';
 }
 
 export default function CostCategoryCentreMaster({
@@ -139,6 +160,7 @@ export default function CostCategoryCentreMaster({
   const [filterCategoryId, setFilterCategoryId] = useState('ALL');
   const [filterStatus, setFilterStatus] = useState<'ALL' | CostAllocationStatus>('ALL');
   const [filterCentreType, setFilterCentreType] = useState<'ALL' | CostCentreType>('ALL');
+  const [filterLocationScope, setFilterLocationScope] = useState<string>('ALL');
 
   // Delete Prompt
   const [deleteTarget, setDeleteTarget] = useState<
@@ -216,23 +238,33 @@ export default function CostCategoryCentreMaster({
     });
   }, [sortedCategories, geo.organizationId, centreCategoryId]);
 
-  const buildGeoMeta = (selection: ProjectGeoSelection) => ({
-    organizationId: selection.organizationId || undefined,
-    organizationName: selection.organizationName || undefined,
-    projectId:
-      selection.projectId ||
-      (activeProject?.id ? activeProject.id : ALL_PROJECTS_SCOPE_ID),
-    projectName:
-      selection.projectName ||
-      (activeProject?.name ? activeProject.name : ALL_PROJECTS_SCOPE_LABEL),
-    stateName: selection.stateName || undefined,
-    districtName: selection.districtName || undefined,
-    tehsilName: selection.tehsilName || undefined,
-    blockName: selection.blockName || undefined,
-    clusterName: selection.clusterName || undefined,
-    villageName: selection.villageName || undefined,
-    village: selection.villageName || '',
-  });
+  const buildGeoMeta = (selection: ProjectGeoSelection) => {
+    const isOffice = selection.locationScopeType === 'Office Level';
+    return {
+      organizationId: selection.organizationId || undefined,
+      organizationName: selection.organizationName || undefined,
+      projectId:
+        selection.projectId ||
+        (activeProject?.id ? activeProject.id : ALL_PROJECTS_SCOPE_ID),
+      projectName:
+        selection.projectName ||
+        (activeProject?.name ? activeProject.name : ALL_PROJECTS_SCOPE_LABEL),
+      locationScopeType: (isOffice ? 'Office Level' : 'Project Village') as
+        | 'Office Level'
+        | 'Project Village',
+      officeLevelType: isOffice ? selection.officeLevelType || '' : '',
+      officeId: isOffice ? selection.officeId || '' : '',
+      officeName: isOffice ? selection.officeName || '' : '',
+      officeAddress: isOffice ? selection.officeAddress || '' : '',
+      stateName: selection.stateName || undefined,
+      districtName: selection.districtName || undefined,
+      tehsilName: selection.tehsilName || undefined,
+      blockName: selection.blockName || undefined,
+      clusterName: isOffice ? '' : selection.clusterName || undefined,
+      villageName: isOffice ? '' : selection.villageName || undefined,
+      village: isOffice ? '' : selection.villageName || '',
+    };
+  };
 
   const resetCategoryForm = () => {
     setEditingCategory(null);
@@ -277,8 +309,16 @@ export default function CostCategoryCentreMaster({
         organizationName: cat.organizationName || '',
         projectId: cat.projectId || '',
         projectName: cat.projectName || '',
+        locationScopeType:
+          cat.locationScopeType === 'Office Level' ? 'Office Level' : 'Project Village',
+        officeLevelType: cat.officeLevelType || '',
+        officeId: cat.officeId || '',
+        officeName: cat.officeName || '',
+        officeAddress: cat.officeAddress || '',
         stateName: cat.stateName || '',
         districtName: cat.districtName || '',
+        tehsilName: cat.tehsilName || '',
+        blockName: cat.blockName || '',
       })
     );
     setFormError(null);
@@ -303,8 +343,16 @@ export default function CostCategoryCentreMaster({
         organizationName: centre.organizationName || '',
         projectId: centre.projectId || '',
         projectName: centre.projectName || '',
+        locationScopeType:
+          centre.locationScopeType === 'Office Level' ? 'Office Level' : 'Project Village',
+        officeLevelType: centre.officeLevelType || '',
+        officeId: centre.officeId || '',
+        officeName: centre.officeName || '',
+        officeAddress: centre.officeAddress || '',
         stateName: centre.stateName || '',
         districtName: centre.districtName || '',
+        tehsilName: centre.tehsilName || '',
+        blockName: centre.blockName || '',
       })
     );
     setFormError(null);
@@ -316,6 +364,11 @@ export default function CostCategoryCentreMaster({
     e.preventDefault();
     setFormError(null);
     setSuccessNote(null);
+
+    if (geo.locationScopeType === 'Office Level' && (!geo.officeLevelType || !geo.officeId)) {
+      setFormError('Please select both Office Level Type and Office Name for Office Level scope.');
+      return;
+    }
 
     const cleanName = catName.trim();
     if (!cleanName) {
@@ -360,6 +413,10 @@ export default function CostCategoryCentreMaster({
     setFormError(null);
     setSuccessNote(null);
 
+    if (geo.locationScopeType === 'Office Level' && (!geo.officeLevelType || !geo.officeId)) {
+      setFormError('Please select both Office Level Type and Office Name for Office Level scope.');
+      return;
+    }
     if (!centreCategoryId) {
       setFormError('Please select a parent Cost Category first.');
       return;
@@ -449,19 +506,39 @@ export default function CostCategoryCentreMaster({
     setDeleteTarget(null);
   };
 
+  const matchesLocationScopeFilter = (rec: {
+    locationScopeType?: string;
+    officeLevelType?: string;
+  }) => {
+    if (filterLocationScope === 'ALL') return true;
+    const isOffice = rec.locationScopeType === 'Office Level';
+    if (filterLocationScope === 'Project Village') return !isOffice;
+    if (filterLocationScope === 'Office Level') return isOffice;
+    return isOffice && rec.officeLevelType === filterLocationScope;
+  };
+
   // Filtered Register Data
   const filteredCategories = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return sortedCategories.filter((cat) => {
       if (filterStatus !== 'ALL' && cat.status !== filterStatus) return false;
+      if (!matchesLocationScopeFilter(cat)) return false;
       if (!q) return true;
-      return [cat.code, cat.name, cat.allocationScope, cat.description, cat.organizationName]
+      return [
+        cat.code,
+        cat.name,
+        cat.allocationScope,
+        cat.description,
+        cat.organizationName,
+        cat.officeLevelType,
+        cat.officeName,
+      ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
         .includes(q);
     });
-  }, [sortedCategories, filterStatus, searchQuery]);
+  }, [sortedCategories, filterStatus, filterLocationScope, searchQuery]);
 
   const filteredCentres = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -469,6 +546,7 @@ export default function CostCategoryCentreMaster({
       if (filterStatus !== 'ALL' && centre.status !== filterStatus) return false;
       if (filterCategoryId !== 'ALL' && centre.costCategoryId !== filterCategoryId) return false;
       if (filterCentreType !== 'ALL' && centre.centreType !== filterCentreType) return false;
+      if (!matchesLocationScopeFilter(centre)) return false;
       if (!q) return true;
       const parentName =
         categoryById.get(centre.costCategoryId)?.name || centre.costCategoryName || '';
@@ -480,13 +558,23 @@ export default function CostCategoryCentreMaster({
         centre.linkedProjectName,
         centre.description,
         centre.organizationName,
+        centre.officeLevelType,
+        centre.officeName,
       ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
         .includes(q);
     });
-  }, [sortedCentres, filterStatus, filterCategoryId, filterCentreType, searchQuery, categoryById]);
+  }, [
+    sortedCentres,
+    filterStatus,
+    filterCategoryId,
+    filterCentreType,
+    filterLocationScope,
+    searchQuery,
+    categoryById,
+  ]);
 
   const hierarchyRows = useMemo(() => {
     const rows: Array<{
@@ -511,6 +599,7 @@ export default function CostCategoryCentreMaster({
       if (filterCategoryId !== 'ALL' && row.category.id !== filterCategoryId) return false;
       const effectiveStatus = row.centre ? row.centre.status : row.category.status;
       if (filterStatus !== 'ALL' && effectiveStatus !== filterStatus) return false;
+      if (!matchesLocationScopeFilter(row.centre || row.category)) return false;
       if (!q) return true;
       return [
         row.category.code,
@@ -520,13 +609,15 @@ export default function CostCategoryCentreMaster({
         row.centre?.name,
         row.centre?.centreType,
         row.centre?.linkedProjectName,
+        row.centre?.officeName || row.category.officeName,
+        row.centre?.officeLevelType || row.category.officeLevelType,
       ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
         .includes(q);
     });
-  }, [sortedCategories, sortedCentres, filterCategoryId, filterStatus, searchQuery]);
+  }, [sortedCategories, sortedCentres, filterCategoryId, filterStatus, filterLocationScope, searchQuery]);
 
   const handleExportCurrentCSV = () => {
     if (activeTab === 'categories') {
@@ -536,11 +627,15 @@ export default function CostCategoryCentreMaster({
           Code: c.code,
           'Cost Category Name': c.name,
           'Allocation Scope': c.allocationScope,
+          'Location Scope': formatLocationScopeLabel(c),
+          'Office Level Type': c.officeLevelType || '',
+          'Office Name': c.officeName || '',
           'Revenue Items': c.allowRevenueItems ? 'Yes' : 'No',
           'Non-Revenue Items': c.allowNonRevenueItems ? 'Yes' : 'No',
           'Linked Centres': costCentres.filter((cc) => cc.costCategoryId === c.id).length,
           Status: c.status,
           Organization: c.organizationName || '',
+          Project: c.projectName || '',
           Description: c.description,
           Remarks: c.remarks,
         })),
@@ -556,6 +651,9 @@ export default function CostCategoryCentreMaster({
           'Cost Category': categoryById.get(cc.costCategoryId)?.name || cc.costCategoryName,
           'Cost Centre Name': cc.name,
           'Centre Type': cc.centreType,
+          'Location Scope': formatLocationScopeLabel(cc),
+          'Office Level Type': cc.officeLevelType || '',
+          'Office Name': cc.officeName || '',
           'Linked Project': cc.linkedProjectName || cc.projectName || '',
           Status: cc.status,
           Organization: cc.organizationName || '',
@@ -567,19 +665,25 @@ export default function CostCategoryCentreMaster({
       return;
     }
     onExportCSV(
-      hierarchyRows.map((r, idx) => ({
-        'S.No': idx + 1,
-        'Category Code': r.category.code,
-        'Cost Category': r.category.name,
-        'Category Status': r.category.status,
-        'Allocation Scope': r.category.allocationScope,
-        'Centre Code': r.centre?.code || '',
-        'Cost Centre': r.centre?.name || '—',
-        'Centre Type': r.centre?.centreType || '',
-        'Centre Status': r.centre?.status || '',
-        'Linked Project': r.centre?.linkedProjectName || '',
-        Organization: r.category.organizationName || '',
-      })),
+      hierarchyRows.map((r, idx) => {
+        const scopeSource = r.centre || r.category;
+        return {
+          'S.No': idx + 1,
+          'Category Code': r.category.code,
+          'Cost Category': r.category.name,
+          'Category Status': r.category.status,
+          'Allocation Scope': r.category.allocationScope,
+          'Location Scope': formatLocationScopeLabel(scopeSource),
+          'Office Level Type': scopeSource.officeLevelType || '',
+          'Office Name': scopeSource.officeName || '',
+          'Centre Code': r.centre?.code || '',
+          'Cost Centre': r.centre?.name || '—',
+          'Centre Type': r.centre?.centreType || '',
+          'Centre Status': r.centre?.status || '',
+          'Linked Project': r.centre?.linkedProjectName || '',
+          Organization: r.category.organizationName || '',
+        };
+      }),
       'Cost_Category_Centre_Hierarchy.csv'
     );
   };
@@ -781,12 +885,14 @@ export default function CostCategoryCentreMaster({
             onSubmit={activeTab === 'categories' ? handleSubmitCategory : handleSubmitCentre}
             className="p-5 space-y-4"
           >
-            {/* Workspace / Organization Scope */}
+            {/* Workspace / Organization / Office Scope */}
             <ProjectGeoLinkSelector
               value={geo}
               onChange={setGeo}
               compact={true}
               allowScopeAllOptions={true}
+              enableOfficeScope={true}
+              allowAllProjectsInOfficeMode={true}
               showTehsil={false}
               showBlock={false}
               showCluster={false}
@@ -1156,6 +1262,21 @@ export default function CostCategoryCentreMaster({
               )}
 
               <select
+                value={filterLocationScope}
+                onChange={(e) => setFilterLocationScope(e.target.value)}
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="ALL">All Location Scopes</option>
+                <option value="Project Village">Project Village</option>
+                <option value="Office Level">All Office Levels</option>
+                {OFFICE_LEVEL_TYPES.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </select>
+
+              <select
                 value={filterStatus}
                 onChange={(e) =>
                   setFilterStatus(e.target.value as 'ALL' | CostAllocationStatus)
@@ -1189,7 +1310,7 @@ export default function CostCategoryCentreMaster({
                     <th className="py-2.5 px-3 font-bold">Scope</th>
                     <th className="py-2.5 px-3 font-bold">Revenue / Non-Rev</th>
                     <th className="py-2.5 px-3 font-bold text-center">Centres</th>
-                    <th className="py-2.5 px-3 font-bold">Organization</th>
+                    <th className="py-2.5 px-3 font-bold">Organization &amp; Location Scope</th>
                     <th className="py-2.5 px-3 font-bold">Status</th>
                     <th className="py-2.5 px-3 font-bold text-right">Actions</th>
                   </tr>
@@ -1247,7 +1368,10 @@ export default function CostCategoryCentreMaster({
                             </button>
                           </td>
                           <td className="py-2.5 px-3 text-slate-600">
-                            {cat.organizationName || 'All / Workspace'}
+                            <div>{cat.organizationName || 'All / Workspace'}</div>
+                            <div className="text-[11px] font-medium text-indigo-700">
+                              {formatLocationScopeLabel(cat)}
+                            </div>
                           </td>
                           <td className="py-2.5 px-3">
                             <span
@@ -1314,7 +1438,7 @@ export default function CostCategoryCentreMaster({
                     <th className="py-2.5 px-3 font-bold">Cost Centre Name</th>
                     <th className="py-2.5 px-3 font-bold">Type</th>
                     <th className="py-2.5 px-3 font-bold">Linked Project</th>
-                    <th className="py-2.5 px-3 font-bold">Organization</th>
+                    <th className="py-2.5 px-3 font-bold">Organization &amp; Location Scope</th>
                     <th className="py-2.5 px-3 font-bold">Status</th>
                     <th className="py-2.5 px-3 font-bold text-right">Actions</th>
                   </tr>
@@ -1356,7 +1480,10 @@ export default function CostCategoryCentreMaster({
                             {centre.linkedProjectName || centre.projectName || '—'}
                           </td>
                           <td className="py-2.5 px-3 text-slate-600">
-                            {centre.organizationName || 'All / Workspace'}
+                            <div>{centre.organizationName || 'All / Workspace'}</div>
+                            <div className="text-[11px] font-medium text-indigo-700">
+                              {formatLocationScopeLabel(centre)}
+                            </div>
                           </td>
                           <td className="py-2.5 px-3">
                             <span
@@ -1421,7 +1548,7 @@ export default function CostCategoryCentreMaster({
                     <th className="py-2.5 px-3 font-bold">Scope</th>
                     <th className="py-2.5 px-3 font-bold">Cost Centre</th>
                     <th className="py-2.5 px-3 font-bold">Centre Type</th>
-                    <th className="py-2.5 px-3 font-bold">Linked Project</th>
+                    <th className="py-2.5 px-3 font-bold">Linked Project &amp; Scope</th>
                     <th className="py-2.5 px-3 font-bold">Status</th>
                   </tr>
                 </thead>
@@ -1461,7 +1588,10 @@ export default function CostCategoryCentreMaster({
                           {r.centre?.centreType || '—'}
                         </td>
                         <td className="py-2.5 px-3 text-slate-600">
-                          {r.centre?.linkedProjectName || '—'}
+                          <div>{r.centre?.linkedProjectName || r.category.projectName || '—'}</div>
+                          <div className="text-[11px] font-medium text-indigo-700">
+                            {formatLocationScopeLabel(r.centre || r.category)}
+                          </div>
                         </td>
                         <td className="py-2.5 px-3">
                           <span

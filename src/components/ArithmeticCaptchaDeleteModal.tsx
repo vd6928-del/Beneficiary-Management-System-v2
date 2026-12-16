@@ -89,7 +89,7 @@ export default function ArithmeticCaptchaDeleteModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isSolved) {
-      setError('Incorrect answer. Please solve the arithmetic CAPTCHA to confirm deletion.');
+      setError('Incorrect answer. Please solve the arithmetic CAPTCHA to confirm.');
       setCaptcha(generateArithmeticCaptcha());
       setAnswerInput('');
       return;
@@ -99,7 +99,7 @@ export default function ArithmeticCaptchaDeleteModal({
     try {
       await onConfirm();
     } catch (err: any) {
-      setError(err?.message || 'Unable to complete deletion right now.');
+      setError(err?.message || 'Unable to complete action right now.');
       setDeleting(false);
     }
   };
@@ -126,7 +126,7 @@ export default function ArithmeticCaptchaDeleteModal({
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs space-y-1">
             <p className="text-slate-500 font-medium">
-              To prevent accidental deletion, verify the record below:
+              To prevent accidental changes, verify the record below:
             </p>
             <p className="font-bold text-slate-900 break-words">{itemLabel}</p>
             {itemSublabel && <p className="text-slate-600 break-words">{itemSublabel}</p>}
@@ -184,12 +184,12 @@ export default function ArithmeticCaptchaDeleteModal({
             {trimmed !== '' && isSolved && (
               <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span>CAPTCHA verified — you may now confirm deletion.</span>
+                <span>CAPTCHA verified — you may now confirm this action.</span>
               </p>
             )}
             {trimmed !== '' && !isSolved && !error && (
               <p className="text-[11px] font-medium text-rose-600">
-                Enter the exact numeric result to unlock the Delete button.
+                Enter the exact numeric result to unlock the confirmation button.
               </p>
             )}
             {error && (
@@ -215,7 +215,7 @@ export default function ArithmeticCaptchaDeleteModal({
               className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>{deleting ? 'Deleting...' : confirmButtonLabel}</span>
+              <span>{deleting ? 'Processing...' : confirmButtonLabel}</span>
             </button>
           </div>
         </form>

@@ -717,6 +717,133 @@ CREATE INDEX IF NOT EXISTS "idx_finance_vnd_acc_owner_uid" ON "finance_vendor_ac
 CREATE INDEX IF NOT EXISTS "idx_finance_vnd_acc_project_id" ON "finance_vendor_accounts" ("project_id");
 CREATE INDEX IF NOT EXISTS "idx_finance_vnd_acc_unique_id" ON "finance_vendor_accounts" ("unique_id");
 CREATE INDEX IF NOT EXISTS "idx_finance_vnd_acc_pan" ON "finance_vendor_accounts" ("pan_number");
+
+CREATE TABLE IF NOT EXISTS "finance_work_orders" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text,
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "gram_panchayat" text DEFAULT '' NOT NULL,
+  "work_order_no" text DEFAULT '' NOT NULL,
+  "work_order_date" text DEFAULT '' NOT NULL,
+  "financial_year" text DEFAULT '' NOT NULL,
+  "vendor_id" text DEFAULT '' NOT NULL,
+  "vendor_name" text DEFAULT '' NOT NULL,
+  "vendor_gstin" text DEFAULT '' NOT NULL,
+  "vendor_pan" text DEFAULT '' NOT NULL,
+  "vendor_mobile" text DEFAULT '' NOT NULL,
+  "work_title" text DEFAULT '' NOT NULL,
+  "site_reference" text DEFAULT '' NOT NULL,
+  "work_start_date" text DEFAULT '' NOT NULL,
+  "expected_completion_date" text DEFAULT '' NOT NULL,
+  "linked_godown_id" text DEFAULT '' NOT NULL,
+  "linked_godown_name" text DEFAULT '' NOT NULL,
+  "order_status" text DEFAULT 'Draft' NOT NULL,
+  "line_items" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "sub_total_base_amount" double precision DEFAULT 0 NOT NULL,
+  "total_gst_amount" double precision DEFAULT 0 NOT NULL,
+  "gross_work_order_value" double precision DEFAULT 0 NOT NULL,
+  "retention_pct" double precision DEFAULT 0 NOT NULL,
+  "retention_amount" double precision DEFAULT 0 NOT NULL,
+  "tds_pct" double precision DEFAULT 0 NOT NULL,
+  "tds_amount" double precision DEFAULT 0 NOT NULL,
+  "net_payable_ceiling" double precision DEFAULT 0 NOT NULL,
+  "billed_paid_amount" double precision DEFAULT 0 NOT NULL,
+  "remaining_balance" double precision DEFAULT 0 NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL,
+  "cost_category_id" text DEFAULT '' NOT NULL,
+  "cost_category_name" text DEFAULT '' NOT NULL,
+  "cost_centre_id" text DEFAULT '' NOT NULL,
+  "cost_centre_name" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_fin_wo_owner_uid" ON "finance_work_orders" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_fin_wo_project_id" ON "finance_work_orders" ("project_id");
+CREATE INDEX IF NOT EXISTS "idx_fin_wo_fy" ON "finance_work_orders" ("financial_year");
+CREATE INDEX IF NOT EXISTS "idx_fin_wo_vendor_id" ON "finance_work_orders" ("vendor_id");
+
+CREATE TABLE IF NOT EXISTS "finance_purchase_orders" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text,
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "village" text DEFAULT '' NOT NULL,
+  "gram_panchayat" text DEFAULT '' NOT NULL,
+  "po_number" text DEFAULT '' NOT NULL,
+  "po_date" text DEFAULT '' NOT NULL,
+  "financial_year" text DEFAULT '' NOT NULL,
+  "vendor_id" text DEFAULT '' NOT NULL,
+  "vendor_name" text DEFAULT '' NOT NULL,
+  "vendor_gstin" text DEFAULT '' NOT NULL,
+  "vendor_pan" text DEFAULT '' NOT NULL,
+  "vendor_mobile" text DEFAULT '' NOT NULL,
+  "delivery_godown_id" text DEFAULT '' NOT NULL,
+  "delivery_godown_name" text DEFAULT '' NOT NULL,
+  "godown_location_address" text DEFAULT '' NOT NULL,
+  "godown_incharge_name" text DEFAULT '' NOT NULL,
+  "godown_incharge_phone" text DEFAULT '' NOT NULL,
+  "expected_delivery_date" text DEFAULT '' NOT NULL,
+  "po_status" text DEFAULT 'Draft' NOT NULL,
+  "line_items" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "total_taxable_amount" double precision DEFAULT 0 NOT NULL,
+  "total_gst_amount" double precision DEFAULT 0 NOT NULL,
+  "freight_loading_charges" double precision DEFAULT 0 NOT NULL,
+  "grand_total_po_value" double precision DEFAULT 0 NOT NULL,
+  "invoiced_paid_amount" double precision DEFAULT 0 NOT NULL,
+  "pending_payable_balance" double precision DEFAULT 0 NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL,
+  "cost_category_id" text DEFAULT '' NOT NULL,
+  "cost_category_name" text DEFAULT '' NOT NULL,
+  "cost_centre_id" text DEFAULT '' NOT NULL,
+  "cost_centre_name" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_fin_po_owner_uid" ON "finance_purchase_orders" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_fin_po_project_id" ON "finance_purchase_orders" ("project_id");
+CREATE INDEX IF NOT EXISTS "idx_fin_po_fy" ON "finance_purchase_orders" ("financial_year");
+CREATE INDEX IF NOT EXISTS "idx_fin_po_vendor_id" ON "finance_purchase_orders" ("vendor_id");
+CREATE INDEX IF NOT EXISTS "idx_fin_po_godown_id" ON "finance_purchase_orders" ("delivery_godown_id");
+
+ALTER TABLE "finance_work_orders" ADD COLUMN IF NOT EXISTS "location_scope_type" text DEFAULT 'Project Village' NOT NULL;
+ALTER TABLE "finance_work_orders" ADD COLUMN IF NOT EXISTS "office_level_type" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_work_orders" ADD COLUMN IF NOT EXISTS "office_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_work_orders" ADD COLUMN IF NOT EXISTS "office_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_work_orders" ADD COLUMN IF NOT EXISTS "office_address" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "finance_purchase_orders" ADD COLUMN IF NOT EXISTS "location_scope_type" text DEFAULT 'Project Village' NOT NULL;
+ALTER TABLE "finance_purchase_orders" ADD COLUMN IF NOT EXISTS "office_level_type" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_purchase_orders" ADD COLUMN IF NOT EXISTS "office_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_purchase_orders" ADD COLUMN IF NOT EXISTS "office_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "finance_purchase_orders" ADD COLUMN IF NOT EXISTS "office_address" text DEFAULT '' NOT NULL;
 `;
 
 let financeSchemaEnsureInFlight: Promise<boolean> | null = null;
@@ -747,7 +874,7 @@ export async function ensureFinanceSchemaOnDemand(): Promise<boolean> {
           await adminClient.query(FINANCE_ON_DEMAND_DDL);
           if (appUser) {
             await adminClient.query(
-              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "finance_grants", "finance_budgets", "finance_expenses", "finance_masters", "finance_beneficiary_accounts", "finance_vendor_accounts" TO "${appUser}";`
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "finance_grants", "finance_budgets", "finance_expenses", "finance_masters", "finance_beneficiary_accounts", "finance_vendor_accounts", "finance_work_orders", "finance_purchase_orders" TO "${appUser}";`
             );
           }
           return true;
@@ -952,6 +1079,18 @@ ALTER TABLE "crop_demo_records" ADD COLUMN IF NOT EXISTS "cost_category_id" text
 ALTER TABLE "crop_demo_records" ADD COLUMN IF NOT EXISTS "cost_category_name" text DEFAULT '' NOT NULL;
 ALTER TABLE "crop_demo_records" ADD COLUMN IF NOT EXISTS "cost_centre_id" text DEFAULT '' NOT NULL;
 ALTER TABLE "crop_demo_records" ADD COLUMN IF NOT EXISTS "cost_centre_name" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "cost_categories" ADD COLUMN IF NOT EXISTS "location_scope_type" text DEFAULT 'Project Village' NOT NULL;
+ALTER TABLE "cost_categories" ADD COLUMN IF NOT EXISTS "office_level_type" text DEFAULT '' NOT NULL;
+ALTER TABLE "cost_categories" ADD COLUMN IF NOT EXISTS "office_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "cost_categories" ADD COLUMN IF NOT EXISTS "office_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "cost_categories" ADD COLUMN IF NOT EXISTS "office_address" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "cost_centres" ADD COLUMN IF NOT EXISTS "location_scope_type" text DEFAULT 'Project Village' NOT NULL;
+ALTER TABLE "cost_centres" ADD COLUMN IF NOT EXISTS "office_level_type" text DEFAULT '' NOT NULL;
+ALTER TABLE "cost_centres" ADD COLUMN IF NOT EXISTS "office_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "cost_centres" ADD COLUMN IF NOT EXISTS "office_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "cost_centres" ADD COLUMN IF NOT EXISTS "office_address" text DEFAULT '' NOT NULL;
 `;
 
 let costAllocationSchemaEnsureInFlight: Promise<boolean> | null = null;
@@ -1231,6 +1370,39 @@ CREATE INDEX IF NOT EXISTS "idx_inv_alloc_owner_uid" ON "inventory_allocations" 
 CREATE INDEX IF NOT EXISTS "idx_inv_alloc_godown_item" ON "inventory_allocations" ("godown_id", "item_id");
 CREATE INDEX IF NOT EXISTS "idx_inv_alloc_project_id" ON "inventory_allocations" ("project_id");
 CREATE INDEX IF NOT EXISTS "idx_inv_alloc_beneficiary_id" ON "inventory_allocations" ("beneficiary_id");
+
+ALTER TABLE "inventory_godowns" ADD COLUMN IF NOT EXISTS "location_scope_type" text DEFAULT 'Project Village' NOT NULL;
+ALTER TABLE "inventory_godowns" ADD COLUMN IF NOT EXISTS "office_level_type" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_godowns" ADD COLUMN IF NOT EXISTS "office_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_godowns" ADD COLUMN IF NOT EXISTS "office_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_godowns" ADD COLUMN IF NOT EXISTS "office_address" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "inventory_items" ADD COLUMN IF NOT EXISTS "location_scope_type" text DEFAULT 'Project Village' NOT NULL;
+ALTER TABLE "inventory_items" ADD COLUMN IF NOT EXISTS "office_level_type" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_items" ADD COLUMN IF NOT EXISTS "office_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_items" ADD COLUMN IF NOT EXISTS "office_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_items" ADD COLUMN IF NOT EXISTS "office_address" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "inventory_stock_entries" ADD COLUMN IF NOT EXISTS "source_order_type" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_stock_entries" ADD COLUMN IF NOT EXISTS "source_order_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_stock_entries" ADD COLUMN IF NOT EXISTS "source_order_no" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_stock_entries" ADD COLUMN IF NOT EXISTS "location_scope_type" text DEFAULT 'Project Village' NOT NULL;
+ALTER TABLE "inventory_stock_entries" ADD COLUMN IF NOT EXISTS "office_level_type" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_stock_entries" ADD COLUMN IF NOT EXISTS "office_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_stock_entries" ADD COLUMN IF NOT EXISTS "office_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_stock_entries" ADD COLUMN IF NOT EXISTS "office_address" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "inventory_transfers" ADD COLUMN IF NOT EXISTS "location_scope_type" text DEFAULT 'Project Village' NOT NULL;
+ALTER TABLE "inventory_transfers" ADD COLUMN IF NOT EXISTS "office_level_type" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_transfers" ADD COLUMN IF NOT EXISTS "office_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_transfers" ADD COLUMN IF NOT EXISTS "office_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_transfers" ADD COLUMN IF NOT EXISTS "office_address" text DEFAULT '' NOT NULL;
+
+ALTER TABLE "inventory_allocations" ADD COLUMN IF NOT EXISTS "location_scope_type" text DEFAULT 'Project Village' NOT NULL;
+ALTER TABLE "inventory_allocations" ADD COLUMN IF NOT EXISTS "office_level_type" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_allocations" ADD COLUMN IF NOT EXISTS "office_id" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_allocations" ADD COLUMN IF NOT EXISTS "office_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "inventory_allocations" ADD COLUMN IF NOT EXISTS "office_address" text DEFAULT '' NOT NULL;
 `;
 
 let inventorySchemaEnsureInFlight: Promise<boolean> | null = null;
@@ -1702,6 +1874,85 @@ export async function ensureZaidCropSurveysSchemaOnDemand(): Promise<boolean> {
   })();
 
   return zaidCropSurveysSchemaEnsureInFlight;
+}
+
+const PORTAL_OFFICES_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "organization_offices" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text NOT NULL,
+  "organization_id" text DEFAULT '' NOT NULL,
+  "organization_name" text DEFAULT '' NOT NULL,
+  "project_id" text DEFAULT 'ALL_PROJECTS' NOT NULL,
+  "project_name" text DEFAULT 'All Projects' NOT NULL,
+  "office_level_type" text DEFAULT 'Project Office' NOT NULL,
+  "office_code" text DEFAULT '' NOT NULL,
+  "office_name" text NOT NULL,
+  "state_name" text DEFAULT '' NOT NULL,
+  "district_name" text DEFAULT '' NOT NULL,
+  "tehsil_name" text DEFAULT '' NOT NULL,
+  "block_name" text DEFAULT '' NOT NULL,
+  "address" text DEFAULT '' NOT NULL,
+  "incharge_name" text DEFAULT '' NOT NULL,
+  "incharge_phone" text DEFAULT '' NOT NULL,
+  "status" text DEFAULT 'Active' NOT NULL,
+  "created_by_uid" text NOT NULL,
+  "created_by_email" text NOT NULL,
+  "created_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp without time zone DEFAULT now() NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_org_offices_owner_uid" ON "organization_offices" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_org_offices_org_id" ON "organization_offices" ("organization_id");
+CREATE INDEX IF NOT EXISTS "idx_org_offices_project_id" ON "organization_offices" ("project_id");
+CREATE INDEX IF NOT EXISTS "idx_org_offices_level_type" ON "organization_offices" ("office_level_type");
+`;
+
+let portalOfficesSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureOrganizationOfficesSchemaOnDemand(): Promise<boolean> {
+  if (portalOfficesSchemaEnsureInFlight) {
+    return portalOfficesSchemaEnsureInFlight;
+  }
+
+  portalOfficesSchemaEnsureInFlight = (async () => {
+    try {
+      await pool.query(PORTAL_OFFICES_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(PORTAL_OFFICES_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "organization_offices" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand organization_offices admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand organization_offices schema ensure failed:', err);
+      return false;
+    } finally {
+      portalOfficesSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return portalOfficesSchemaEnsureInFlight;
 }
 
 export async function closeDatabasePool(): Promise<void> {

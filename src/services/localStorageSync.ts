@@ -77,6 +77,10 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
   costCategories: 'costCategories',
   cost_centres: 'costCentres',
   costCentres: 'costCentres',
+  finance_work_orders: 'financeWorkOrders',
+  financeWorkOrders: 'financeWorkOrders',
+  finance_purchase_orders: 'financePurchaseOrders',
+  financePurchaseOrders: 'financePurchaseOrders',
   inventory_godowns: 'inventoryGodowns',
   inventoryGodowns: 'inventoryGodowns',
   inventory_items: 'inventoryItems',
@@ -117,6 +121,8 @@ export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   financeVendorAccounts: 'Finance: Vendor Accounts',
   costCategories: 'Finance: Cost Category Master',
   costCentres: 'Finance: Cost Centre Master',
+  financeWorkOrders: 'Finance: Work Order Book',
+  financePurchaseOrders: 'Finance: Purchase Order Book',
   inventoryGodowns: 'Inventory: Godown & Store Master',
   inventoryItems: 'Inventory: Item & Asset Catalog',
   inventoryStockEntries: 'Inventory: Opening & Stock Inward',
@@ -311,6 +317,10 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
       return `${String(row.organizationId || '').trim()}|${String(row.code || '').trim().toLowerCase()}|${String(row.name || '').trim().toLowerCase()}`;
     case 'costCentres':
       return `${String(row.organizationId || '').trim()}|${String(row.costCategoryId || '').trim()}|${String(row.name || '').trim().toLowerCase()}`;
+    case 'financeWorkOrders':
+      return `${String(row.organizationId || '').trim()}|${String(row.financialYear || '').trim()}|${String(row.workOrderNo || '').trim().toUpperCase()}`;
+    case 'financePurchaseOrders':
+      return `${String(row.organizationId || '').trim()}|${String(row.financialYear || '').trim()}|${String(row.poNumber || '').trim().toUpperCase()}`;
     case 'inventoryGodowns':
       return `${String(row.organizationId || '').trim()}|${String(row.code || '').trim().toLowerCase()}|${String(row.name || '').trim().toLowerCase()}`;
     case 'inventoryItems':
@@ -435,6 +445,8 @@ export async function buildFullFirestoreBackup(
     financeVendorAccounts?: unknown[];
     costCategories?: unknown[];
     costCentres?: unknown[];
+    financeWorkOrders?: unknown[];
+    financePurchaseOrders?: unknown[];
     inventoryGodowns?: unknown[];
     inventoryItems?: unknown[];
     inventoryStockEntries?: unknown[];
@@ -523,6 +535,8 @@ export async function buildFullFirestoreBackup(
     finance_vendor_accounts: domainData.financeVendorAccounts || [],
     cost_categories: domainData.costCategories || [],
     cost_centres: domainData.costCentres || [],
+    finance_work_orders: domainData.financeWorkOrders || [],
+    finance_purchase_orders: domainData.financePurchaseOrders || [],
     inventory_godowns: domainData.inventoryGodowns || [],
     inventory_items: domainData.inventoryItems || [],
     inventory_stock_entries: domainData.inventoryStockEntries || [],

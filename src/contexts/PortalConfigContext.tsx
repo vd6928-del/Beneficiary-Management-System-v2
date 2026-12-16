@@ -15,12 +15,14 @@ import { useAuth } from './AuthContext';
 import {
   type DropdownOptionRecord,
   type LocationDirectoryEntry,
+  type OrganizationOfficeRecord,
   type OrganizationRecord,
   type ProjectLocation,
   type ProjectRecord,
 } from '../types';
 import { sortByEntryOrder } from '../lib/geoHierarchy';
 import { subscribeOrganizations } from '../db/organizations';
+import { subscribeOffices } from '../db/offices';
 import {
   listProjectsBundle,
   subscribeProjects,
@@ -112,6 +114,8 @@ function markStaleClusterCleanupDone(): void {
 
 interface PortalConfigContextValue {
   organizations: OrganizationRecord[];
+  offices: OrganizationOfficeRecord[];
+  scopedOffices: OrganizationOfficeRecord[];
   projects: ProjectRecord[];
   projectLocations: ProjectLocation[];
   scopedProjects: ProjectRecord[];
@@ -196,6 +200,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
     [profile]
   );
   const [rawOrganizations, setRawOrganizations] = useState<OrganizationRecord[]>([]);
+  const [rawOffices, setRawOffices] = useState<OrganizationOfficeRecord[]>([]);
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [projectLocations, setProjectLocations] = useState<ProjectLocation[]>([]);
   const [locationDirectory, setLocationDirectory] = useState<LocationDirectoryEntry[]>([]);
@@ -341,6 +346,34 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
     return projectLocations.filter((l) => allowedIds.has(l.projectId));
   }, [projectLocations, scopedProjects, activeOrganizationId, activeProjectId, userAssignedProjectIds]);
 
+  const offices = useMemo(() => {
+    let list = rawOffices;
+    if (userAssignedOrganizationIds && userAssignedOrganizationIds.length > 0) {
+      const allowedOrgSet = new Set(userAssignedOrganizationIds);
+      list = list.filter((o) => !o.organizationId || allowedOrgSet.has(o.organizationId));
+    }
+    if (userAssignedProjectIds && userAssignedProjectIds.length > 0) {
+      const allowedProjSet = new Set(userAssignedProjectIds);
+      list = list.filter(
+        (o) => !o.projectId || o.projectId === 'ALL_PROJECTS' || allowedProjSet.has(o.projectId)
+      );
+    }
+    return list;
+  }, [rawOffices, userAssignedOrganizationIds, userAssignedProjectIds]);
+
+  const scopedOffices = useMemo(() => {
+    let list = offices;
+    if (activeOrganizationId !== 'ALL') {
+      list = list.filter((o) => !o.organizationId || o.organizationId === activeOrganizationId);
+    }
+    if (activeProjectId !== 'ALL') {
+      list = list.filter(
+        (o) => !o.projectId || o.projectId === 'ALL_PROJECTS' || o.projectId === activeProjectId
+      );
+    }
+    return list;
+  }, [offices, activeOrganizationId, activeProjectId]);
+
   const canManageDropdowns = Boolean(
     profile &&
       (profile.role === 'admin' ||
@@ -373,6 +406,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
   useEffect(() => {
     if (!profile || !tenantAdminUid) {
       setRawOrganizations([]);
+      setRawOffices([]);
       setProjects([]);
       setProjectLocations([]);
       setLocationDirectory([]);
@@ -384,6 +418,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
 
     // Reset tenant-scoped state immediately on account/tenant switch so no data leaks across Admins
     setRawOrganizations([]);
+    setRawOffices([]);
     setProjects([]);
     setProjectLocations([]);
     setLocationDirectory([]);
@@ -398,6 +433,14 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       (orgs) => setRawOrganizations(orgs),
       () => {
         // Non-blocking if organizations collection rules not yet updated on default DB
+      }
+    );
+
+    const unsubOffices = subscribeOffices(
+      tenantAdminUid,
+      (list) => setRawOffices(list),
+      () => {
+        // Non-blocking
       }
     );
 
@@ -462,6 +505,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
 
     return () => {
       unsubOrgs();
+      unsubOffices();
       unsubProjects();
       unsubDropdowns();
       unsubLocationDirectory();
@@ -686,6 +730,8 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
 
   const value: PortalConfigContextValue = {
     organizations,
+    offices,
+    scopedOffices,
     projects,
     projectLocations,
     scopedProjects,

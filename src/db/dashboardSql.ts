@@ -91,6 +91,8 @@ const MODULE_META_LIST: ModuleMeta[] = [
   { key: 'financeExpenses', label: 'Finance: Expense Entry', tabId: 'financeExpenses', category: 'Finance Management', formKey: 'financeExpenses' },
   { key: 'financeBeneficiaryAccounts', label: 'Finance: Beneficiary Accounts', tabId: 'financeBeneficiaryAccounts', category: 'Finance Management', formKey: 'financeBeneficiaryAccounts' },
   { key: 'financeVendorAccounts', label: 'Finance: Vendor Accounts', tabId: 'financeVendorAccounts', category: 'Finance Management', formKey: 'financeVendorAccounts' },
+  { key: 'financeWorkOrders', label: 'Finance: Work Order Book', tabId: 'financeWorkOrders', category: 'Finance Management', formKey: 'financeWorkOrders' },
+  { key: 'financePurchaseOrders', label: 'Finance: Purchase Order Book', tabId: 'financePurchaseOrders', category: 'Finance Management', formKey: 'financePurchaseOrders' },
   { key: 'inventoryGodowns', label: 'Inventory: Godown & Store Master', tabId: 'inventoryGodowns', category: 'Inventory & Stock Management', formKey: 'inventoryGodowns' },
   { key: 'inventoryItems', label: 'Inventory: Item & Asset Catalog', tabId: 'inventoryCatalog', category: 'Inventory & Stock Management', formKey: 'inventoryCatalog' },
   { key: 'inventoryStockEntries', label: 'Inventory: Opening & Stock Inward', tabId: 'inventoryCatalog', category: 'Inventory & Stock Management', formKey: 'inventoryCatalog' },
@@ -220,6 +222,8 @@ function getPermittedModulesForActor(actor: BackendActor): ModuleMeta[] {
 function extractRecordDate(row: Record<string, any>): string {
   const candidates = [
     row.entryDate,
+    row.workOrderDate,
+    row.poDate,
     row.expenseDate,
     row.receiptDate,
     row.dateOfTrainingMeeting,
@@ -251,6 +255,8 @@ function extractStatus(module: ModuleKey, row: Record<string, any>): string {
   }
   if (module === 'convergences') return cleanStr(row.workStatus || row.status, 80, '');
   if (module === 'waterBudgets') return cleanStr(row.status, 80, '');
+  if (module === 'financeWorkOrders') return cleanStr(row.orderStatus, 80, '');
+  if (module === 'financePurchaseOrders') return cleanStr(row.poStatus, 80, '');
   if (
     module === 'financeGrants' ||
     module === 'financeBudgets' ||
@@ -286,6 +292,10 @@ function extractEntityName(meta: ModuleMeta, row: Record<string, any>): string {
         row.beneficiaryName ||
         row.legalName ||
         row.tradeName ||
+        row.workTitle ||
+        row.workOrderNo ||
+        row.poNumber ||
+        row.vendorName ||
         row.grantTitle ||
         row.budgetHead ||
         row.vendorPayeeName ||
@@ -322,6 +332,8 @@ function extractAmountRs(module: ModuleKey, row: Record<string, any>): number {
   if (module === 'financeGrants') return asNum(row.sanctionedAmount, 0);
   if (module === 'financeBudgets') return asNum(row.revisedAmount || row.allocatedAmount, 0);
   if (module === 'financeExpenses') return asNum(row.netAmount || row.grossAmount, 0);
+  if (module === 'financeWorkOrders') return asNum(row.grossWorkOrderValue, 0);
+  if (module === 'financePurchaseOrders') return asNum(row.grandTotalPoValue, 0);
   if (module === 'convergences') {
     return asNum(row.actualExpenses || row.estimatedAmount || row.beneficiaryContributionRs, 0);
   }
@@ -1935,6 +1947,46 @@ const MODULE_EXPLORER_COLUMNS: Partial<Record<ModuleKey, ExplorerColumnDef[]>> =
     { key: 'status', label: 'Status', type: 'text', defaultVisible: true },
     { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: false },
     { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+  ],
+  financeWorkOrders: [
+    { key: 'workOrderNo', label: 'Work Order No.', type: 'sensitive_id', defaultVisible: true },
+    { key: 'workOrderDate', label: 'WO Date', type: 'date', defaultVisible: true },
+    { key: 'financialYear', label: 'Financial Year', type: 'text', defaultVisible: true },
+    { key: 'workTitle', label: 'Work Title', type: 'text', defaultVisible: true },
+    { key: 'vendorName', label: 'Contractor / Vendor', type: 'text', defaultVisible: true },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
+    { key: 'linkedGodownName', label: 'Linked Godown', type: 'text', defaultVisible: false },
+    { key: 'grossWorkOrderValue', label: 'Gross WO Value (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'netPayableCeiling', label: 'Net Payable Ceiling (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'billedPaidAmount', label: 'Billed / Paid (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'remainingBalance', label: 'Remaining Balance (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'orderStatus', label: 'Status', type: 'text', defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: false },
+  ],
+  financePurchaseOrders: [
+    { key: 'poNumber', label: 'PO Number', type: 'sensitive_id', defaultVisible: true },
+    { key: 'poDate', label: 'PO Date', type: 'date', defaultVisible: true },
+    { key: 'financialYear', label: 'Financial Year', type: 'text', defaultVisible: true },
+    { key: 'vendorName', label: 'Supplier / Vendor', type: 'text', defaultVisible: true },
+    { key: 'deliveryGodownName', label: 'Delivery Godown', type: 'text', defaultVisible: true },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
+    { key: 'totalTaxableAmount', label: 'Taxable Amount (₹)', type: 'currency', aggregatable: true, defaultVisible: false },
+    { key: 'totalGstAmount', label: 'Total GST (₹)', type: 'currency', aggregatable: true, defaultVisible: false },
+    { key: 'grandTotalPoValue', label: 'Grand Total PO (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'invoicedPaidAmount', label: 'Invoiced / Paid (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'pendingPayableBalance', label: 'Pending Payable (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'poStatus', label: 'PO Status', type: 'text', defaultVisible: true },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: false },
   ],
   inventoryGodowns: [
     { key: 'code', label: 'Godown Code', type: 'sensitive_id', defaultVisible: true },

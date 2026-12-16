@@ -36,6 +36,8 @@ const ALL_MODULES: ModuleKey[] = [
   'financeVendorAccounts',
   'costCategories',
   'costCentres',
+  'financeWorkOrders',
+  'financePurchaseOrders',
   'inventoryGodowns',
   'inventoryItems',
   'inventoryStockEntries',
@@ -223,6 +225,9 @@ export async function createModuleRecord(
   body: Record<string, unknown>,
   _actor?: DbUser
 ) {
+  const isOfficeScopedOrder =
+    (module === 'financeWorkOrders' || module === 'financePurchaseOrders') &&
+    body.locationScopeType === 'Office Level';
   const isVillageOptionalModule =
     module === 'financeGrants' ||
     module === 'financeBudgets' ||
@@ -236,7 +241,8 @@ export async function createModuleRecord(
     module === 'inventoryItems' ||
     module === 'inventoryStockEntries' ||
     module === 'inventoryTransfers' ||
-    module === 'inventoryAllocations';
+    module === 'inventoryAllocations' ||
+    isOfficeScopedOrder;
   const village = typeof body.village === 'string' ? body.village.trim() : '';
   if (!isVillageOptionalModule && !village) {
     throw new Error('A valid village must be selected.');
@@ -320,3 +326,37 @@ export async function seedAllModuleData(
   notifyPortalTopic('records');
   return res;
 }
+
+export interface ReceivePoGrnLineInput {
+  id: string;
+  itemId: string;
+  receiveQty: number;
+  assetTagSerialNo?: string;
+}
+
+export interface ReceivePoGrnPayload {
+  grnDate: string;
+  challanInvoiceNo?: string;
+  remarks?: string;
+  items: ReceivePoGrnLineInput[];
+}
+
+export async function receivePurchaseOrderGrn(
+  poId: string,
+  payload: ReceivePoGrnPayload
+): Promise<{
+  record: any;
+  stockEntries: any[];
+}> {
+  const res = await apiRequestJson<{ record: any; stockEntries: any[] }>(
+    API_ENDPOINTS.financePoReceiveGrn(poId),
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    { jsonBody: true, errorFallback: 'Could not receive stock into godown.' }
+  );
+  notifyPortalTopic('records');
+  return res;
+}
+

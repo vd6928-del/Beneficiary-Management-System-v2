@@ -88,6 +88,8 @@ export const DEFAULT_FORM_CATEGORY_MAP: Record<string, FormCategoryId> = {
   financeBeneficiaryAccounts: 'finance_grants_management',
   financeVendorAccounts: 'finance_grants_management',
   financeCostCentres: 'finance_grants_management',
+  financeWorkOrders: 'finance_grants_management',
+  financePurchaseOrders: 'finance_grants_management',
   inventoryGodowns: 'inventory_stock_management',
   inventoryCatalog: 'inventory_stock_management',
   inventoryTransfers: 'inventory_stock_management',

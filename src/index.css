@@ -14,3 +14,44 @@
 .toast-snackbar-enter {
   animation: toastSnackbarEnter 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body * {
+    visibility: hidden !important;
+  }
+  #order-print-modal-root {
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  #order-print-modal-root * {
+    overflow: visible !important;
+  }
+  #order-print-sheet,
+  #order-print-sheet * {
+    visibility: visible !important;
+  }
+  #order-print-sheet {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 12mm !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
+

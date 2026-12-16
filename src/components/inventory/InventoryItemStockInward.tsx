@@ -22,20 +22,23 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type {
-  AssetCondition,
-  CostAllocationSelection,
-  CostCategoryRecord,
-  CostCentreRecord,
-  FinanceVendorAccountRecord,
-  InventoryAllocationRecord,
-  InventoryGodownRecord,
-  InventoryItemCategory,
-  InventoryItemRecord,
-  InventoryStockEntryRecord,
-  InventoryStockEntryType,
-  InventoryTransferRecord,
-  InventoryUnit,
+import {
+  OFFICE_LEVEL_TYPES,
+  type AssetCondition,
+  type CostAllocationSelection,
+  type CostCategoryRecord,
+  type CostCentreRecord,
+  type FinancePurchaseOrderRecord,
+  type FinanceVendorAccountRecord,
+  type FinanceWorkOrderRecord,
+  type InventoryAllocationRecord,
+  type InventoryGodownRecord,
+  type InventoryItemCategory,
+  type InventoryItemRecord,
+  type InventoryStockEntryRecord,
+  type InventoryStockEntryType,
+  type InventoryTransferRecord,
+  type InventoryUnit,
 } from '../../types';
 import { generateId } from '../../utils';
 import { useAuth } from '../../contexts/AuthContext';
@@ -66,6 +69,8 @@ interface InventoryItemStockInwardProps {
   vendors: FinanceVendorAccountRecord[];
   costCategories: CostCategoryRecord[];
   costCentres: CostCentreRecord[];
+  workOrders?: FinanceWorkOrderRecord[];
+  purchaseOrders?: FinancePurchaseOrderRecord[];
   onAddItem: (record: InventoryItemRecord) => void | Promise<void>;
   onUpdateItem: (record: InventoryItemRecord) => void | Promise<void>;
   onDeleteItem: (id: string) => void | Promise<void>;
@@ -89,6 +94,16 @@ function nextItemCode(count: number, cat: InventoryItemCategory): string {
   return `${prefix}-${String(count + 1).padStart(4, '0')}`;
 }
 
+function formatGodownOptionLabel(g: InventoryGodownRecord): string {
+  const base = g.code ? `${g.code} — ${g.name}` : g.name;
+  if (g.locationScopeType === 'Office Level') {
+    const off = [g.officeLevelType, g.officeName].filter(Boolean).join(': ');
+    return `${base} [${off || 'Office Level'}]`;
+  }
+  const geoPart = g.villageName || g.village || g.projectName || g.godownType;
+  return `${base} [${g.godownType}${geoPart ? ` · ${geoPart}` : ''}]`;
+}
+
 export default function InventoryItemStockInward({
   items,
   stockEntries,
@@ -98,6 +113,8 @@ export default function InventoryItemStockInward({
   vendors,
   costCategories,
   costCentres,
+  workOrders = [],
+  purchaseOrders = [],
   onAddItem,
   onUpdateItem,
   onDeleteItem,
@@ -148,6 +165,9 @@ export default function InventoryItemStockInward({
   const [unitRate, setUnitRate] = useState('0');
   const [selectedVendorId, setSelectedVendorId] = useState('');
   const [manualVendorName, setManualVendorName] = useState('');
+  const [sourceOrderType, setSourceOrderType] = useState<'' | 'PO' | 'WO'>('');
+  const [sourceOrderId, setSourceOrderId] = useState('');
+  const [sourceOrderNo, setSourceOrderNo] = useState('');
   const [costAllocation, setCostAllocation] =
     useState<CostAllocationSelection>(EMPTY_COST_ALLOCATION);
   const [entryRemarks, setEntryRemarks] = useState('');
@@ -158,6 +178,7 @@ export default function InventoryItemStockInward({
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
+  const [filterLocationScope, setFilterLocationScope] = useState<string>('ALL');
   const [filterItemCategory, setFilterItemCategory] = useState<'ALL' | InventoryItemCategory>('ALL');
   const [filterGodownId, setFilterGodownId] = useState('ALL');
   const [filterEntryType, setFilterEntryType] = useState<'ALL' | InventoryStockEntryType>('ALL');
@@ -216,12 +237,87 @@ export default function InventoryItemStockInward({
     return map;
   }, [godowns]);
 
+  const { matchingGodowns, otherGodowns } = useMemo(() => {
+    const matching: InventoryGodownRecord[] = [];
+    const others: InventoryGodownRecord[] = [];
+    for (const g of activeGodowns) {
+      if (geo.organizationId && g.organizationId && g.organizationId !== geo.organizationId) {
+        if (g.id === selectedGodownId) matching.push(g);
+        continue;
+      }
+      const isOfficeMatch =
+        geo.locationScopeType === 'Office Level'
+          ? Boolean(
+              g.locationScopeType === 'Office Level' &&
+                (!geo.officeId || g.officeId === geo.officeId) &&
+                (!geo.officeLevelType || g.officeLevelType === geo.officeLevelType)
+            )
+          : Boolean(
+              (g.locationScopeType || 'Project Village') !== 'Office Level' &&
+                (!geo.projectId ||
+                  geo.projectId === ALL_PROJECTS_SCOPE_ID ||
+                  g.projectId === geo.projectId ||
+                  g.projectId === ALL_PROJECTS_SCOPE_ID)
+            );
+      if (isOfficeMatch) matching.push(g);
+      else others.push(g);
+    }
+    return { matchingGodowns: matching, otherGodowns: others };
+  }, [activeGodowns, geo, selectedGodownId]);
+
+  const scopedPurchaseOrders = useMemo(
+    () =>
+      purchaseOrders
+        .filter((po) => {
+          if (po.poStatus === 'Cancelled' && po.id !== sourceOrderId) return false;
+          if (geo.organizationId && po.organizationId && po.organizationId !== geo.organizationId) {
+            return po.id === sourceOrderId;
+          }
+          if (
+            geo.projectId &&
+            geo.projectId !== ALL_PROJECTS_SCOPE_ID &&
+            po.projectId &&
+            po.projectId !== ALL_PROJECTS_SCOPE_ID &&
+            po.projectId !== geo.projectId
+          ) {
+            return po.id === sourceOrderId;
+          }
+          return true;
+        })
+        .sort((a, b) => (b.poDate || '').localeCompare(a.poDate || '')),
+    [purchaseOrders, geo.organizationId, geo.projectId, sourceOrderId]
+  );
+
+  const scopedWorkOrders = useMemo(
+    () =>
+      workOrders
+        .filter((wo) => {
+          if (wo.orderStatus === 'Cancelled' && wo.id !== sourceOrderId) return false;
+          if (geo.organizationId && wo.organizationId && wo.organizationId !== geo.organizationId) {
+            return wo.id === sourceOrderId;
+          }
+          if (
+            geo.projectId &&
+            geo.projectId !== ALL_PROJECTS_SCOPE_ID &&
+            wo.projectId &&
+            wo.projectId !== ALL_PROJECTS_SCOPE_ID &&
+            wo.projectId !== geo.projectId
+          ) {
+            return wo.id === sourceOrderId;
+          }
+          return true;
+        })
+        .sort((a, b) => (b.workOrderDate || '').localeCompare(a.workOrderDate || '')),
+    [workOrders, geo.organizationId, geo.projectId, sourceOrderId]
+  );
+
   const itemById = useMemo(() => {
     const map = new Map<string, InventoryItemRecord>();
     items.forEach((it) => map.set(it.id, it));
     return map;
   }, [items]);
 
+  const selectedGodownObj = selectedGodownId ? godownById.get(selectedGodownId) : undefined;
   const selectedItemObj = selectedItemId ? itemById.get(selectedItemId) : undefined;
   const isFixedAssetSelected = selectedItemObj?.itemCategory === 'Fixed Asset';
 
@@ -259,6 +355,73 @@ export default function InventoryItemStockInward({
     setFormError(null);
   };
 
+  const handleGeoChange = (nextGeo: ProjectGeoSelection) => {
+    setGeo(nextGeo);
+    if (activeTab === 'inward' && !editingEntry) {
+      if (nextGeo.locationScopeType === 'Office Level' && nextGeo.officeId) {
+        const match = activeGodowns.find(
+          (g) => g.locationScopeType === 'Office Level' && g.officeId === nextGeo.officeId
+        );
+        if (match) {
+          setSelectedGodownId(match.id);
+        }
+      } else if (nextGeo.locationScopeType === 'Project Village' && !selectedGodownId) {
+        const match = activeGodowns.find(
+          (g) =>
+            (g.locationScopeType || 'Project Village') !== 'Office Level' &&
+            (!nextGeo.villageName ||
+              (g.villageName || g.village || '').toLowerCase() ===
+                nextGeo.villageName.toLowerCase()) &&
+            (!nextGeo.projectId ||
+              nextGeo.projectId === ALL_PROJECTS_SCOPE_ID ||
+              g.projectId === nextGeo.projectId)
+        );
+        if (match) {
+          setSelectedGodownId(match.id);
+        }
+      }
+    }
+  };
+
+  const handleSelectSourceOrder = (nextId: string) => {
+    setSourceOrderId(nextId);
+    if (!nextId) {
+      setSourceOrderNo('');
+      return;
+    }
+    if (sourceOrderType === 'PO') {
+      const po = purchaseOrders.find((p) => p.id === nextId);
+      if (po) {
+        setSourceOrderNo(po.poNumber || '');
+        if (!selectedVendorId && po.vendorId) setSelectedVendorId(po.vendorId);
+        if (!selectedGodownId && po.deliveryGodownId) setSelectedGodownId(po.deliveryGodownId);
+        if (!costAllocation.costCategoryId && po.costCategoryId) {
+          setCostAllocation({
+            costCategoryId: po.costCategoryId || '',
+            costCategoryName: po.costCategoryName || '',
+            costCentreId: po.costCentreId || '',
+            costCentreName: po.costCentreName || '',
+          });
+        }
+      }
+    } else if (sourceOrderType === 'WO') {
+      const wo = workOrders.find((w) => w.id === nextId);
+      if (wo) {
+        setSourceOrderNo(wo.workOrderNo || '');
+        if (!selectedVendorId && wo.vendorId) setSelectedVendorId(wo.vendorId);
+        if (!selectedGodownId && wo.linkedGodownId) setSelectedGodownId(wo.linkedGodownId);
+        if (!costAllocation.costCategoryId && wo.costCategoryId) {
+          setCostAllocation({
+            costCategoryId: wo.costCategoryId || '',
+            costCategoryName: wo.costCategoryName || '',
+            costCentreId: wo.costCentreId || '',
+            costCentreName: wo.costCentreName || '',
+          });
+        }
+      }
+    }
+  };
+
   const resetEntryForm = () => {
     setEditingEntry(null);
     setEntryType('Purchase / Inward');
@@ -270,6 +433,9 @@ export default function InventoryItemStockInward({
     setUnitRate('0');
     setSelectedVendorId('');
     setManualVendorName('');
+    setSourceOrderType('');
+    setSourceOrderId('');
+    setSourceOrderNo('');
     setCostAllocation(EMPTY_COST_ALLOCATION);
     setEntryRemarks('');
     setFormError(null);
@@ -298,6 +464,16 @@ export default function InventoryItemStockInward({
         organizationName: it.organizationName || '',
         projectId: it.projectId || '',
         projectName: it.projectName || '',
+        locationScopeType: it.locationScopeType === 'Office Level' ? 'Office Level' : 'Project Village',
+        officeLevelType: it.officeLevelType || '',
+        officeId: it.officeId || '',
+        officeName: it.officeName || '',
+        officeAddress: it.officeAddress || '',
+        stateName: it.stateName || '',
+        districtName: it.districtName || '',
+        tehsilName: it.tehsilName || '',
+        blockName: it.blockName || '',
+        villageName: it.villageName || it.village || '',
       })
     );
     setFormError(null);
@@ -317,6 +493,9 @@ export default function InventoryItemStockInward({
     setUnitRate(String(entry.unitRate || 0));
     setSelectedVendorId(entry.vendorId || '');
     setManualVendorName(entry.vendorId ? '' : entry.vendorName || '');
+    setSourceOrderType(entry.sourceOrderType === 'PO' || entry.sourceOrderType === 'WO' ? entry.sourceOrderType : '');
+    setSourceOrderId(entry.sourceOrderId || '');
+    setSourceOrderNo(entry.sourceOrderNo || '');
     setCostAllocation({
       costCategoryId: entry.costCategoryId || '',
       costCategoryName: entry.costCategoryName || '',
@@ -330,7 +509,16 @@ export default function InventoryItemStockInward({
         organizationName: entry.organizationName || '',
         projectId: entry.projectId || '',
         projectName: entry.projectName || '',
-        villageName: entry.village || '',
+        locationScopeType: entry.locationScopeType === 'Office Level' ? 'Office Level' : 'Project Village',
+        officeLevelType: entry.officeLevelType || '',
+        officeId: entry.officeId || '',
+        officeName: entry.officeName || '',
+        officeAddress: entry.officeAddress || '',
+        stateName: entry.stateName || '',
+        districtName: entry.districtName || '',
+        tehsilName: entry.tehsilName || '',
+        blockName: entry.blockName || '',
+        villageName: entry.villageName || entry.village || '',
       })
     );
     setFormError(null);
@@ -342,6 +530,12 @@ export default function InventoryItemStockInward({
     e.preventDefault();
     setFormError(null);
     setSuccessNote(null);
+
+    const isOfficeMode = geo.locationScopeType === 'Office Level';
+    if (isOfficeMode && (!geo.officeLevelType || !geo.officeId)) {
+      setFormError('Please select both Office Level Type and Office Name for Office Level item.');
+      return;
+    }
 
     const cleanName = itemName.trim();
     if (!cleanName) {
@@ -369,9 +563,17 @@ export default function InventoryItemStockInward({
         projectName:
           geo.projectName ||
           (activeProject?.name ? activeProject.name : ALL_PROJECTS_SCOPE_LABEL),
+        locationScopeType: isOfficeMode ? 'Office Level' : 'Project Village',
+        officeLevelType: isOfficeMode ? geo.officeLevelType || '' : '',
+        officeId: isOfficeMode ? geo.officeId || '' : '',
+        officeName: isOfficeMode ? geo.officeName || '' : '',
+        officeAddress: isOfficeMode ? geo.officeAddress || '' : '',
         stateName: geo.stateName || undefined,
         districtName: geo.districtName || undefined,
-        village: geo.villageName || '',
+        tehsilName: geo.tehsilName || undefined,
+        blockName: geo.blockName || undefined,
+        villageName: isOfficeMode ? undefined : geo.villageName || undefined,
+        village: isOfficeMode ? '' : geo.villageName || '',
         itemCode: (
           itemCode.trim() ||
           editingItem?.itemCode ||
@@ -443,6 +645,40 @@ export default function InventoryItemStockInward({
       return;
     }
 
+    if (entryType === 'Purchase / Inward' && (!costAllocation.costCategoryId || !costAllocation.costCentreId)) {
+      setFormError('Cost Category and Cost Centre are compulsory for Purchase / Inward entries.');
+      return;
+    }
+
+    const godownIsOffice = godown.locationScopeType === 'Office Level';
+    const geoIsOffice = geo.locationScopeType === 'Office Level';
+    if (!godownIsOffice && geoIsOffice && (!geo.officeLevelType || !geo.officeId)) {
+      setFormError('Please select both Office Level Type and Office Name for Office Level stock entry.');
+      return;
+    }
+
+    const resolvedIsOffice = godownIsOffice || geoIsOffice;
+    const resolvedOfficeLevelType = godownIsOffice
+      ? godown.officeLevelType || ''
+      : geoIsOffice
+        ? geo.officeLevelType || ''
+        : '';
+    const resolvedOfficeId = godownIsOffice
+      ? godown.officeId || ''
+      : geoIsOffice
+        ? geo.officeId || ''
+        : '';
+    const resolvedOfficeName = godownIsOffice
+      ? godown.officeName || ''
+      : geoIsOffice
+        ? geo.officeName || ''
+        : '';
+    const resolvedOfficeAddress = godownIsOffice
+      ? godown.officeAddress || ''
+      : geoIsOffice
+        ? geo.officeAddress || ''
+        : '';
+
     const matchedVendor = selectedVendorId
       ? vendors.find((v) => v.id === selectedVendorId)
       : undefined;
@@ -467,12 +703,18 @@ export default function InventoryItemStockInward({
           godown.projectName ||
           geo.projectName ||
           (activeProject?.name ? activeProject.name : ALL_PROJECTS_SCOPE_LABEL),
+        locationScopeType: resolvedIsOffice ? 'Office Level' : 'Project Village',
+        officeLevelType: resolvedOfficeLevelType,
+        officeId: resolvedOfficeId,
+        officeName: resolvedOfficeName,
+        officeAddress: resolvedOfficeAddress,
         stateName: godown.stateName || geo.stateName || undefined,
         districtName: godown.districtName || geo.districtName || undefined,
+        tehsilName: godown.tehsilName || geo.tehsilName || undefined,
         blockName: godown.blockName || geo.blockName || undefined,
-        clusterName: godown.clusterName || geo.clusterName || undefined,
-        villageName: godown.villageName || geo.villageName || undefined,
-        village: godown.village || godown.villageName || geo.villageName || '',
+        clusterName: resolvedIsOffice ? undefined : godown.clusterName || geo.clusterName || undefined,
+        villageName: resolvedIsOffice ? undefined : godown.villageName || geo.villageName || undefined,
+        village: resolvedIsOffice ? '' : godown.village || godown.villageName || geo.villageName || '',
         entryType,
         entryDate,
         voucherInvoiceNo: voucherInvoiceNo.trim(),
@@ -489,6 +731,9 @@ export default function InventoryItemStockInward({
         totalValue: Math.round(qty * rate * 100) / 100,
         vendorId: matchedVendor?.id || '',
         vendorName: entryType === 'Opening Stock' ? vendorDisplayName || 'Opening Balance' : vendorDisplayName,
+        sourceOrderType: sourceOrderType || '',
+        sourceOrderId: sourceOrderType ? sourceOrderId : '',
+        sourceOrderNo: sourceOrderType ? sourceOrderNo.trim() : '',
         remarks: entryRemarks.trim(),
         costCategoryId: costAllocation.costCategoryId || undefined,
         costCategoryName: costAllocation.costCategoryName || undefined,
@@ -535,11 +780,27 @@ export default function InventoryItemStockInward({
     setDeleteTarget(null);
   };
 
+  const matchesScopeFilter = (rec: {
+    locationScopeType?: string;
+    officeLevelType?: string;
+  }) => {
+    const scopeType = rec.locationScopeType || 'Project Village';
+    if (filterLocationScope === 'Project Village') return scopeType !== 'Office Level';
+    if (filterLocationScope === 'Office Level') return scopeType === 'Office Level';
+    if (filterLocationScope !== 'ALL') {
+      return scopeType === 'Office Level' && rec.officeLevelType === filterLocationScope;
+    }
+    return true;
+  };
+
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return [...items]
       .filter((it) => {
         if (filterItemCategory !== 'ALL' && it.itemCategory !== filterItemCategory) return false;
+        const currGodown = it.currentGodownId ? godownById.get(it.currentGodownId) : undefined;
+        const scopeSrc = currGodown?.locationScopeType ? currGodown : it;
+        if (!matchesScopeFilter(scopeSrc)) return false;
         if (!q) return true;
         return [
           it.itemCode,
@@ -549,6 +810,10 @@ export default function InventoryItemStockInward({
           it.assignedCustodian,
           it.currentGodownName,
           it.currentProjectName,
+          it.officeLevelType,
+          it.officeName,
+          currGodown?.officeLevelType,
+          currGodown?.officeName,
         ]
           .filter(Boolean)
           .join(' ')
@@ -556,7 +821,7 @@ export default function InventoryItemStockInward({
           .includes(q);
       })
       .sort((a, b) => a.itemName.localeCompare(b.itemName));
-  }, [items, filterItemCategory, searchQuery]);
+  }, [items, filterItemCategory, filterLocationScope, godownById, searchQuery]);
 
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -565,9 +830,16 @@ export default function InventoryItemStockInward({
         if (filterItemCategory !== 'ALL' && e.itemCategory !== filterItemCategory) return false;
         if (filterGodownId !== 'ALL' && e.godownId !== filterGodownId) return false;
         if (filterEntryType !== 'ALL' && e.entryType !== filterEntryType) return false;
+        const g = e.godownId ? godownById.get(e.godownId) : undefined;
+        const resolvedScope = e.locationScopeType
+          ? { locationScopeType: e.locationScopeType, officeLevelType: e.officeLevelType }
+          : g || {};
+        if (!matchesScopeFilter(resolvedScope)) return false;
         if (!q) return true;
         return [
           e.voucherInvoiceNo,
+          e.sourceOrderNo,
+          e.sourceOrderType,
           e.godownName,
           e.itemCode,
           e.itemName,
@@ -575,6 +847,10 @@ export default function InventoryItemStockInward({
           e.vendorName,
           e.costCentreName,
           e.projectName,
+          e.officeLevelType,
+          e.officeName,
+          g?.officeLevelType,
+          g?.officeName,
         ]
           .filter(Boolean)
           .join(' ')
@@ -582,7 +858,15 @@ export default function InventoryItemStockInward({
           .includes(q);
       })
       .sort((a, b) => (b.entryDate || '').localeCompare(a.entryDate || ''));
-  }, [stockEntries, filterItemCategory, filterGodownId, filterEntryType, searchQuery]);
+  }, [
+    stockEntries,
+    filterItemCategory,
+    filterGodownId,
+    filterEntryType,
+    filterLocationScope,
+    godownById,
+    searchQuery,
+  ]);
 
   const consumableCount = useMemo(
     () => items.filter((i) => i.itemCategory === 'Consumable Material').length,
@@ -601,6 +885,11 @@ export default function InventoryItemStockInward({
     if (activeTab === 'catalog') {
       return filteredItems.map((it, idx) => {
         const stat = itemTotals.get(it.id);
+        const currGodown = it.currentGodownId ? godownById.get(it.currentGodownId) : undefined;
+        const isOffice =
+          (currGodown?.locationScopeType || it.locationScopeType) === 'Office Level';
+        const officeLvl = currGodown?.officeLevelType || it.officeLevelType || '';
+        const officeNm = currGodown?.officeName || it.officeName || '';
         return {
           'S.No': idx + 1,
           'Item Code': it.itemCode || '—',
@@ -614,31 +903,48 @@ export default function InventoryItemStockInward({
           Condition: it.itemCategory === 'Fixed Asset' ? it.assetCondition : '—',
           'Current Custodian': it.assignedCustodian || '—',
           'Current Godown': it.currentGodownName || '—',
+          'Location Scope': isOffice ? `${officeLvl || 'Office Level'}: ${officeNm || '—'}` : 'Project Village',
           'Available Qty': stat?.totalAvailableQty || 0,
           Status: it.status,
         };
       });
     }
-    return filteredEntries.map((e, idx) => ({
-      'S.No': idx + 1,
-      'Entry Type': e.entryType,
-      Date: e.entryDate,
-      'Voucher / Invoice No.': e.voucherInvoiceNo || '—',
-      Project: e.projectName || '—',
-      Godown: e.godownName,
-      'Item Code': e.itemCode || '—',
-      'Item / Asset': e.itemName,
-      Category: e.itemCategory,
-      'Asset Tag': e.assetTagSerialNo || '—',
-      Quantity: e.quantity,
-      Unit: e.unit,
-      'Unit Rate (INR)': Number(e.unitRate || 0).toFixed(2),
-      'Total Value (INR)': Number(e.totalValue || 0).toFixed(2),
-      Vendor: e.vendorName || '—',
-      'Cost Category': e.costCategoryName || '—',
-      'Cost Centre': e.costCentreName || '—',
-      Remarks: e.remarks || '',
-    }));
+    return filteredEntries.map((e, idx) => {
+      const g = e.godownId ? godownById.get(e.godownId) : undefined;
+      const isOffice = (e.locationScopeType || g?.locationScopeType) === 'Office Level';
+      const officeLvl = e.officeLevelType || g?.officeLevelType || '';
+      const officeNm = e.officeName || g?.officeName || '';
+      return {
+        'S.No': idx + 1,
+        'Entry Type': e.entryType,
+        Date: e.entryDate,
+        'Voucher / Invoice No.': e.voucherInvoiceNo || '—',
+        'PO / WO Number': e.sourceOrderNo
+          ? `${e.sourceOrderType ? `${e.sourceOrderType}: ` : ''}${e.sourceOrderNo}`
+          : '—',
+        Project: e.projectName || '—',
+        'Location Scope': isOffice
+          ? `${officeLvl || 'Office Level'}: ${officeNm || '—'}`
+          : e.village
+            ? `Village: ${e.village}`
+            : 'Project Village',
+        'Office Level': isOffice ? officeLvl || '—' : '—',
+        'Office Name': isOffice ? officeNm || '—' : '—',
+        Godown: e.godownName,
+        'Item Code': e.itemCode || '—',
+        'Item / Asset': e.itemName,
+        Category: e.itemCategory,
+        'Asset Tag': e.assetTagSerialNo || '—',
+        Quantity: e.quantity,
+        Unit: e.unit,
+        'Unit Rate (INR)': Number(e.unitRate || 0).toFixed(2),
+        'Total Value (INR)': Number(e.totalValue || 0).toFixed(2),
+        Vendor: e.vendorName || '—',
+        'Cost Category': e.costCategoryName || '—',
+        'Cost Centre': e.costCentreName || '—',
+        Remarks: e.remarks || '',
+      };
+    });
   };
 
   return (
@@ -819,9 +1125,11 @@ export default function InventoryItemStockInward({
           >
             <ProjectGeoLinkSelector
               value={geo}
-              onChange={setGeo}
+              onChange={handleGeoChange}
               compact={true}
               allowScopeAllOptions={true}
+              enableOfficeScope={true}
+              allowAllProjectsInOfficeMode={true}
               showTehsil={false}
               showBlock={false}
               showCluster={false}
@@ -1152,12 +1460,30 @@ export default function InventoryItemStockInward({
                       className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     >
                       <option value="">-- Select Godown / Store --</option>
-                      {activeGodowns.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.code ? `${g.code} — ${g.name}` : g.name} [{g.godownType}]
-                          {g.projectName ? ` (${g.projectName})` : ''}
-                        </option>
-                      ))}
+                      {matchingGodowns.length > 0 && (
+                        <optgroup
+                          label={
+                            geo.locationScopeType === 'Office Level'
+                              ? 'Matching Office Godowns'
+                              : 'Matching Project / Village Godowns'
+                          }
+                        >
+                          {matchingGodowns.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {formatGodownOptionLabel(g)}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {otherGodowns.length > 0 && (
+                        <optgroup label="Other Organization Godowns">
+                          {otherGodowns.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {formatGodownOptionLabel(g)}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                     </select>
                   </div>
                 </div>
@@ -1282,12 +1608,81 @@ export default function InventoryItemStockInward({
                   </div>
                 </div>
 
+                {/* LINKED PO / WO TAGGING FOR STOCK MOVEMENT */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Tag Purchase Order / Work Order (Optional)
+                    </label>
+                    <select
+                      value={sourceOrderType}
+                      onChange={(e) => {
+                        const next = e.target.value as '' | 'PO' | 'WO';
+                        setSourceOrderType(next);
+                        setSourceOrderId('');
+                        setSourceOrderNo('');
+                      }}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    >
+                      <option value="">-- Direct / No PO-WO Link --</option>
+                      <option value="PO">Purchase Order (PO)</option>
+                      <option value="WO">Work Order (WO)</option>
+                    </select>
+                  </div>
+
+                  {sourceOrderType && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Select {sourceOrderType === 'PO' ? 'Purchase Order' : 'Work Order'}
+                        </label>
+                        <select
+                          value={sourceOrderId}
+                          onChange={(e) => handleSelectSourceOrder(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        >
+                          <option value="">
+                            -- Pick {sourceOrderType === 'PO' ? 'PO Number' : 'WO Number'} --
+                          </option>
+                          {sourceOrderType === 'PO'
+                            ? scopedPurchaseOrders.map((po) => (
+                                <option key={po.id} value={po.id}>
+                                  {po.poNumber} · {po.vendorName || 'Vendor'} ({po.poStatus})
+                                </option>
+                              ))
+                            : scopedWorkOrders.map((wo) => (
+                                <option key={wo.id} value={wo.id}>
+                                  {wo.workOrderNo} · {wo.workTitle || wo.vendorName} ({wo.orderStatus})
+                                </option>
+                              ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Tagged {sourceOrderType} Number
+                        </label>
+                        <input
+                          type="text"
+                          value={sourceOrderNo}
+                          onChange={(e) => setSourceOrderNo(e.target.value)}
+                          placeholder={sourceOrderType === 'PO' ? 'PO/2026-27/0001' : 'WO/2026-27/0001'}
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono uppercase bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+
                 <CostAllocationFields
                   value={costAllocation}
                   onChange={setCostAllocation}
                   costCategories={costCategories}
                   costCentres={costCentres}
-                  organizationId={godownById.get(selectedGodownId)?.organizationId || geo.organizationId}
+                  organizationId={selectedGodownObj?.organizationId || geo.organizationId}
+                  projectId={selectedGodownObj?.projectId || geo.projectId}
+                  officeId={selectedGodownObj?.officeId || geo.officeId}
+                  required={entryType === 'Purchase / Inward'}
                   moduleScope={['All Modules', 'Finance Only', 'Projects & Activities', 'Beneficiary & Inputs']}
                   compact={true}
                 />
@@ -1358,6 +1753,21 @@ export default function InventoryItemStockInward({
                   className="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 w-52"
                 />
               </div>
+
+              <select
+                value={filterLocationScope}
+                onChange={(e) => setFilterLocationScope(e.target.value)}
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="ALL">All Location Scopes</option>
+                <option value="Project Village">Project Village</option>
+                <option value="Office Level">All Office Levels</option>
+                {OFFICE_LEVEL_TYPES.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </select>
 
               <select
                 value={filterItemCategory}
@@ -1607,7 +2017,17 @@ export default function InventoryItemStockInward({
                       </td>
                     </tr>
                   ) : (
-                    filteredEntries.map((entry) => (
+                    filteredEntries.map((entry) => {
+                    const entryGodown = entry.godownId ? godownById.get(entry.godownId) : undefined;
+                    const entryIsOffice =
+                      (entry.locationScopeType || entryGodown?.locationScopeType) === 'Office Level';
+                    const entryOfficeLabel = [
+                      entry.officeLevelType || entryGodown?.officeLevelType,
+                      entry.officeName || entryGodown?.officeName,
+                    ]
+                      .filter(Boolean)
+                      .join(': ');
+                    return (
                       <tr key={entry.id} className="hover:bg-slate-50/80 transition">
                         <td className="px-4 py-3 whitespace-nowrap">
                           <div className="font-mono font-semibold text-slate-800">
@@ -1624,13 +2044,32 @@ export default function InventoryItemStockInward({
                           </span>
                         </td>
                         <td className="px-4 py-3 font-mono text-slate-700 whitespace-nowrap">
-                          {entry.voucherInvoiceNo || '—'}
+                          <div>{entry.voucherInvoiceNo || '—'}</div>
+                          {entry.sourceOrderNo && (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-semibold">
+                              {entry.sourceOrderType ? `${entry.sourceOrderType}: ` : ''}
+                              {entry.sourceOrderNo}
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-3">
                           <div className="font-semibold text-slate-900">{entry.godownName}</div>
                           <div className="text-[11px] text-slate-500">
                             {entry.projectName || '—'}
                           </div>
+                          <span
+                            className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                              entryIsOffice
+                                ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                : 'bg-teal-50 text-teal-800 border-teal-200'
+                            }`}
+                          >
+                            {entryIsOffice
+                              ? entryOfficeLabel || 'Office Level'
+                              : entry.village
+                                ? `Village: ${entry.village}`
+                                : 'Project Village'}
+                          </span>
                         </td>
                         <td className="px-4 py-3">
                           <div className="font-semibold text-slate-900">{entry.itemName}</div>
@@ -1689,7 +2128,8 @@ export default function InventoryItemStockInward({
                           </div>
                         </td>
                       </tr>
-                    ))
+                    );
+                  })
                   )}
                 </tbody>
               </table>

@@ -18,17 +18,18 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type {
-  Beneficiary,
-  CostAllocationSelection,
-  CostCategoryRecord,
-  CostCentreRecord,
-  InventoryAllocationRecord,
-  InventoryAllocationTargetType,
-  InventoryGodownRecord,
-  InventoryItemRecord,
-  InventoryStockEntryRecord,
-  InventoryTransferRecord,
+import {
+  OFFICE_LEVEL_TYPES,
+  type Beneficiary,
+  type CostAllocationSelection,
+  type CostCategoryRecord,
+  type CostCentreRecord,
+  type InventoryAllocationRecord,
+  type InventoryAllocationTargetType,
+  type InventoryGodownRecord,
+  type InventoryItemRecord,
+  type InventoryStockEntryRecord,
+  type InventoryTransferRecord,
 } from '../../types';
 import { generateId } from '../../utils';
 import { useAuth } from '../../contexts/AuthContext';
@@ -76,6 +77,22 @@ const RECIPIENT_TYPES: InventoryAllocationTargetType[] = [
 
 function nextAllocationRef(count: number): string {
   return `ALC-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}`;
+}
+
+function formatAllocationGodownScope(g?: {
+  locationScopeType?: string;
+  officeLevelType?: string;
+  officeName?: string;
+  godownType?: string;
+  village?: string;
+  villageName?: string;
+}): string {
+  if (!g) return '';
+  if (g.locationScopeType === 'Office Level') {
+    const off = [g.officeLevelType, g.officeName].filter(Boolean).join(': ');
+    return off || 'Office Level';
+  }
+  return g.villageName || g.village || g.godownType || 'Project Village';
 }
 
 export default function InventoryAllocationForm({
@@ -129,6 +146,7 @@ export default function InventoryAllocationForm({
   const [successNote, setSuccessNote] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [filterLocationScope, setFilterLocationScope] = useState<string>('ALL');
   const [filterRecipientType, setFilterRecipientType] = useState<
     'ALL' | InventoryAllocationTargetType
   >('ALL');
@@ -223,6 +241,18 @@ export default function InventoryAllocationForm({
       .slice(0, 120);
   }, [beneficiaries, beneficiarySearch, geo.villageName, selectedBeneficiaryId]);
 
+  const handleGeoChange = (nextGeo: ProjectGeoSelection) => {
+    setGeo(nextGeo);
+    if (!editingRecord && nextGeo.locationScopeType === 'Office Level' && nextGeo.officeId) {
+      const match = activeGodowns.find(
+        (g) => g.locationScopeType === 'Office Level' && g.officeId === nextGeo.officeId
+      );
+      if (match) {
+        setGodownId(match.id);
+      }
+    }
+  };
+
   const handleSelectBeneficiary = (bId: string) => {
     setSelectedBeneficiaryId(bId);
     const matched = beneficiaries.find((b) => b.id === bId);
@@ -234,6 +264,11 @@ export default function InventoryAllocationForm({
     setGeo((prev) =>
       resolveGeoSelection({
         ...prev,
+        locationScopeType: 'Project Village',
+        officeLevelType: '',
+        officeId: '',
+        officeName: '',
+        officeAddress: '',
         organizationId: matched.organizationId || prev.organizationId,
         projectId: matched.projectId || prev.projectId,
         projectName: matched.projectName || prev.projectName,
@@ -290,6 +325,11 @@ export default function InventoryAllocationForm({
         organizationName: al.organizationName || '',
         projectId: al.projectId || '',
         projectName: al.projectName || '',
+        locationScopeType: al.locationScopeType === 'Office Level' ? 'Office Level' : 'Project Village',
+        officeLevelType: al.officeLevelType || '',
+        officeId: al.officeId || '',
+        officeName: al.officeName || '',
+        officeAddress: al.officeAddress || '',
         stateName: al.stateName || '',
         districtName: al.districtName || '',
         tehsilName: al.tehsilName || '',
@@ -337,10 +377,18 @@ export default function InventoryAllocationForm({
       return;
     }
 
+    const isOfficeMode = geo.locationScopeType === 'Office Level';
+    if (isOfficeMode && (!geo.officeLevelType || !geo.officeId)) {
+      setFormError('Please select both Office Level Type and Office Name for Office Level allocation.');
+      return;
+    }
+
     const matchedBeneficiary = selectedBeneficiaryId
       ? beneficiaries.find((b) => b.id === selectedBeneficiaryId)
       : undefined;
-    const targetVillage = geo.villageName || matchedBeneficiary?.village || selectedGodown.village || '';
+    const targetVillage = isOfficeMode
+      ? ''
+      : geo.villageName || matchedBeneficiary?.village || selectedGodown.village || '';
 
     if (recipientType === 'Beneficiary' && !matchedBeneficiary && !recipientName.trim()) {
       setFormError('Please select or enter the Beneficiary recipient.');
@@ -350,7 +398,7 @@ export default function InventoryAllocationForm({
       setFormError('Please enter the VDC / SHG Group Name.');
       return;
     }
-    if (recipientType === 'Village' && !targetVillage && !recipientName.trim()) {
+    if (recipientType === 'Village' && !isOfficeMode && !targetVillage && !recipientName.trim()) {
       setFormError('Please select the target Village.');
       return;
     }
@@ -360,10 +408,11 @@ export default function InventoryAllocationForm({
         ? matchedBeneficiary?.name || recipientName.trim()
         : recipientType === 'VDC / SHG'
           ? vdcShgName.trim()
-          : targetVillage || recipientName.trim();
+          : targetVillage || geo.officeName || recipientName.trim();
 
     setSubmitting(true);
     try {
+      const godownIsOffice = selectedGodown.locationScopeType === 'Office Level';
       const payload: InventoryAllocationRecord = {
         ...(editingRecord || {}),
         id: editingRecord?.id || generateId(),
@@ -378,14 +427,35 @@ export default function InventoryAllocationForm({
           selectedGodown.projectName ||
           geo.projectName ||
           (activeProject?.name ? activeProject.name : ALL_PROJECTS_SCOPE_LABEL),
+        locationScopeType: isOfficeMode ? 'Office Level' : 'Project Village',
+        officeLevelType: isOfficeMode
+          ? geo.officeLevelType || ''
+          : godownIsOffice
+            ? selectedGodown.officeLevelType || ''
+            : '',
+        officeId: isOfficeMode
+          ? geo.officeId || ''
+          : godownIsOffice
+            ? selectedGodown.officeId || ''
+            : '',
+        officeName: isOfficeMode
+          ? geo.officeName || ''
+          : godownIsOffice
+            ? selectedGodown.officeName || ''
+            : '',
+        officeAddress: isOfficeMode
+          ? geo.officeAddress || ''
+          : godownIsOffice
+            ? selectedGodown.officeAddress || ''
+            : '',
         stateName: geo.stateName || selectedGodown.stateName || undefined,
         districtName: geo.districtName || selectedGodown.districtName || undefined,
-        tehsilName: geo.tehsilName || undefined,
+        tehsilName: geo.tehsilName || selectedGodown.tehsilName || undefined,
         blockName: geo.blockName || selectedGodown.blockName || undefined,
-        clusterName: geo.clusterName || selectedGodown.clusterName || undefined,
-        gramPanchayat: geo.gramPanchayat || undefined,
-        villageName: targetVillage || undefined,
-        village: targetVillage,
+        clusterName: isOfficeMode ? undefined : geo.clusterName || selectedGodown.clusterName || undefined,
+        gramPanchayat: isOfficeMode ? undefined : geo.gramPanchayat || undefined,
+        villageName: isOfficeMode ? undefined : targetVillage || undefined,
+        village: isOfficeMode ? '' : targetVillage,
         handoverDate,
         allocationRefNo: (
           allocationRefNo.trim() ||
@@ -450,10 +520,27 @@ export default function InventoryAllocationForm({
           return false;
         }
         if (filterGodownId !== 'ALL' && al.godownId !== filterGodownId) return false;
+        const g = al.godownId ? godownById.get(al.godownId) : undefined;
+        const scopeType = al.locationScopeType || g?.locationScopeType || 'Project Village';
+        const officeLvl = al.officeLevelType || g?.officeLevelType || '';
+        if (filterLocationScope === 'Project Village' && scopeType === 'Office Level') return false;
+        if (filterLocationScope === 'Office Level' && scopeType !== 'Office Level') return false;
+        if (
+          filterLocationScope !== 'ALL' &&
+          filterLocationScope !== 'Project Village' &&
+          filterLocationScope !== 'Office Level' &&
+          (scopeType !== 'Office Level' || officeLvl !== filterLocationScope)
+        ) {
+          return false;
+        }
         if (!q) return true;
         return [
           al.allocationRefNo,
           al.godownName,
+          al.officeLevelType,
+          al.officeName,
+          g?.officeLevelType,
+          g?.officeName,
           al.itemCode,
           al.itemName,
           al.assetTagSerialNo,
@@ -470,30 +557,40 @@ export default function InventoryAllocationForm({
           .includes(q);
       })
       .sort((a, b) => (b.handoverDate || '').localeCompare(a.handoverDate || ''));
-  }, [allocations, filterRecipientType, filterGodownId, searchQuery]);
+  }, [allocations, filterRecipientType, filterGodownId, filterLocationScope, godownById, searchQuery]);
 
   const buildExportRows = () =>
-    filteredAllocations.map((al, idx) => ({
-      'S.No': idx + 1,
-      'Handover Date': al.handoverDate,
-      'Allocation Ref No.': al.allocationRefNo || '—',
-      'Source Godown': al.godownName,
-      Project: al.projectName || '—',
-      Village: al.village || al.villageName || '—',
-      'Recipient Type': al.recipientType,
-      'Recipient / Group Name': al.recipientName || al.vdcShgName || '—',
-      'Beneficiary ID': al.beneficiaryUniqueId || '—',
-      'Item Code': al.itemCode || '—',
-      'Item / Asset': al.itemName,
-      Category: al.itemCategory,
-      'Asset Tag': al.assetTagSerialNo || '—',
-      Quantity: al.quantity,
-      Unit: al.unit,
-      'Handover By': al.handoverBy || '—',
-      'Cost Category': al.costCategoryName || '—',
-      'Cost Centre': al.costCentreName || '—',
-      Remarks: al.remarks || '',
-    }));
+    filteredAllocations.map((al, idx) => {
+      const g = al.godownId ? godownById.get(al.godownId) : undefined;
+      const isOffice = al.locationScopeType === 'Office Level';
+      return {
+        'S.No': idx + 1,
+        'Handover Date': al.handoverDate,
+        'Allocation Ref No.': al.allocationRefNo || '—',
+        'Source Godown': al.godownName,
+        'Source Godown Scope': g ? formatAllocationGodownScope(g) : '—',
+        Project: al.projectName || '—',
+        'Location Scope': isOffice
+          ? `${al.officeLevelType || 'Office Level'}: ${al.officeName || '—'}`
+          : al.village || al.villageName
+            ? `Village: ${al.village || al.villageName}`
+            : 'Project Village',
+        Village: al.village || al.villageName || '—',
+        'Recipient Type': al.recipientType,
+        'Recipient / Group Name': al.recipientName || al.vdcShgName || '—',
+        'Beneficiary ID': al.beneficiaryUniqueId || '—',
+        'Item Code': al.itemCode || '—',
+        'Item / Asset': al.itemName,
+        Category: al.itemCategory,
+        'Asset Tag': al.assetTagSerialNo || '—',
+        Quantity: al.quantity,
+        Unit: al.unit,
+        'Handover By': al.handoverBy || '—',
+        'Cost Category': al.costCategoryName || '—',
+        'Cost Centre': al.costCentreName || '—',
+        Remarks: al.remarks || '',
+      };
+    });
 
   const qtyNum = Number(quantity) || 0;
   const exceedsStock = Boolean(godownId && itemId && qtyNum > availableQty);
@@ -577,14 +674,17 @@ export default function InventoryAllocationForm({
           <form onSubmit={handleSubmit} className="p-5 space-y-4">
             <ProjectGeoLinkSelector
               value={geo}
-              onChange={setGeo}
+              onChange={handleGeoChange}
               compact={true}
               allowScopeAllOptions={true}
+              enableOfficeScope={true}
+              allowAllProjectsInOfficeMode={true}
               requiredFields={{
                 stateName: false,
                 districtName: false,
                 blockName: false,
-                villageName: recipientType === 'Village',
+                villageName:
+                  geo.locationScopeType !== 'Office Level' && recipientType === 'Village',
               }}
             />
 
@@ -643,7 +743,7 @@ export default function InventoryAllocationForm({
                   {activeGodowns.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.code ? `${g.code} — ` : ''}
-                      {g.name} ({g.godownType})
+                      {g.name} ({formatAllocationGodownScope(g)})
                     </option>
                   ))}
                 </select>
@@ -843,6 +943,8 @@ export default function InventoryAllocationForm({
               costCategories={costCategories}
               costCentres={costCentres}
               organizationId={selectedGodown?.organizationId || geo.organizationId}
+              projectId={selectedGodown?.projectId || geo.projectId}
+              officeId={selectedGodown?.officeId || geo.officeId}
               moduleScope={['All Modules', 'Beneficiary & Inputs', 'Projects & Activities', 'Finance Only']}
               compact={true}
             />
@@ -897,6 +999,21 @@ export default function InventoryAllocationForm({
                   className="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 w-56"
                 />
               </div>
+
+              <select
+                value={filterLocationScope}
+                onChange={(e) => setFilterLocationScope(e.target.value)}
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="ALL">All Location Scopes</option>
+                <option value="Project Village">Project Village</option>
+                <option value="Office Level">All Office Levels</option>
+                {OFFICE_LEVEL_TYPES.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </select>
 
               <select
                 value={filterRecipientType}
@@ -975,7 +1092,10 @@ export default function InventoryAllocationForm({
                     </td>
                   </tr>
                 ) : (
-                  filteredAllocations.map((al) => (
+                  filteredAllocations.map((al) => {
+                    const srcG = al.godownId ? godownById.get(al.godownId) : undefined;
+                    const isOfficeRec = al.locationScopeType === 'Office Level';
+                    return (
                     <tr key={al.id} className="hover:bg-slate-50/80 transition">
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="font-mono font-semibold text-slate-900">
@@ -990,6 +1110,11 @@ export default function InventoryAllocationForm({
                         <div className="text-[11px] text-slate-500">
                           {al.projectName || '—'}
                         </div>
+                        {srcG?.locationScopeType === 'Office Level' && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-semibold">
+                            {formatAllocationGodownScope(srcG)}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1.5">
@@ -1004,7 +1129,9 @@ export default function InventoryAllocationForm({
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
                           {al.beneficiaryUniqueId ? `${al.beneficiaryUniqueId} · ` : ''}
-                          {al.village || al.villageName || '—'}
+                          {isOfficeRec
+                            ? [al.officeLevelType, al.officeName].filter(Boolean).join(': ')
+                            : al.village || al.villageName || '—'}
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -1059,7 +1186,8 @@ export default function InventoryAllocationForm({
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>

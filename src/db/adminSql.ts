@@ -25,7 +25,9 @@ import {
   financeExpenses,
   financeGrants,
   financeMasters,
+  financePurchaseOrders,
   financeVendorAccounts,
+  financeWorkOrders,
   healthNutrition,
   kharifCropSurveys,
   landRecords,
@@ -603,6 +605,8 @@ export async function backfillLegacyTenantOwnershipSql(actor: BackendActor): Pro
     financeMasters,
     financeBeneficiaryAccounts,
     financeVendorAccounts,
+    financeWorkOrders,
+    financePurchaseOrders,
     kharifCropSurveys,
     rabiCropSurveys,
     zaidCropSurveys,
@@ -637,7 +641,9 @@ export async function backfillLegacyTenantOwnershipSql(actor: BackendActor): Pro
           tbl === financeExpenses ||
           tbl === financeMasters ||
           tbl === financeBeneficiaryAccounts ||
-          tbl === financeVendorAccounts) &&
+          tbl === financeVendorAccounts ||
+          tbl === financeWorkOrders ||
+          tbl === financePurchaseOrders) &&
         (code === '42P01' || code === '42703')
       ) {
         const healed = await ensureFinanceSchemaOnDemand();

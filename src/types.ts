@@ -56,6 +56,8 @@ export type ModuleKey =
   | 'financeMasters'
   | 'financeBeneficiaryAccounts'
   | 'financeVendorAccounts'
+  | 'financeWorkOrders'
+  | 'financePurchaseOrders'
   | 'costCategories'
   | 'costCentres'
   | 'inventoryGodowns'
@@ -145,6 +147,42 @@ export interface AuditLogEntry {
   village?: string | null;
   summary: string;
   createdAt: string;
+}
+
+export type LocationScopeType = 'Project Village' | 'Office Level';
+
+export const OFFICE_LEVEL_TYPES = [
+  'State Level Office',
+  'District Level Office',
+  'Tehsil Level Office',
+  'Block Level Office',
+  'Project Office',
+] as const;
+
+export type OfficeLevelType = (typeof OFFICE_LEVEL_TYPES)[number];
+
+export interface OrganizationOfficeRecord {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  projectId: string;
+  projectName: string;
+  officeLevelType: OfficeLevelType;
+  officeCode: string;
+  officeName: string;
+  stateName: string;
+  districtName: string;
+  tehsilName: string;
+  blockName: string;
+  address: string;
+  inchargeName?: string;
+  inchargePhone?: string;
+  status: 'Active' | 'Inactive';
+  ownerAdminUid?: string;
+  createdByUid: string;
+  createdByEmail: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface OrganizationRecord {
@@ -332,6 +370,11 @@ export interface RecordAuditGeoMetadata {
   organizationName?: string;
   projectId?: string;
   projectName?: string;
+  locationScopeType?: LocationScopeType;
+  officeLevelType?: OfficeLevelType | '';
+  officeId?: string;
+  officeName?: string;
+  officeAddress?: string;
   stateName?: string;
   districtName?: string;
   tehsilName?: string;
@@ -1643,6 +1686,9 @@ export interface InventoryStockEntryRecord extends RecordAuditGeoMetadata {
   totalValue: number;
   vendorId: string;
   vendorName: string;
+  sourceOrderType?: 'PO' | 'WO' | '';
+  sourceOrderId?: string;
+  sourceOrderNo?: string;
   remarks: string;
   costCategoryId?: string;
   costCategoryName?: string;
@@ -1714,4 +1760,139 @@ export interface InventoryAllocationRecord extends RecordAuditGeoMetadata {
   costCentreId?: string;
   costCentreName?: string;
 }
+
+export type WorkOrderUnit =
+  | 'Cum'
+  | 'Sqm'
+  | 'Rmt'
+  | 'Nos'
+  | 'Mandays'
+  | 'LS'
+  | 'Hour'
+  | 'Day'
+  | 'Other';
+
+export type OrderGstRate = 0 | 5 | 12 | 18 | 28;
+
+export type WorkOrderStatus =
+  | 'Draft'
+  | 'Issued'
+  | 'In Progress'
+  | 'Partially Billed'
+  | 'Completed'
+  | 'Cancelled';
+
+export interface WorkOrderLineItem {
+  id: string;
+  srNo: number;
+  description: string;
+  unit: WorkOrderUnit;
+  quantity: number;
+  rate: number;
+  baseAmount: number;
+  gstPct: OrderGstRate;
+  gstAmount: number;
+  totalLineAmount: number;
+}
+
+export interface FinanceWorkOrderRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  gramPanchayat?: string;
+  workOrderNo: string;
+  workOrderDate: string;
+  financialYear: string;
+  costCategoryId: string;
+  costCategoryName: string;
+  costCentreId: string;
+  costCentreName: string;
+  vendorId: string;
+  vendorName: string;
+  vendorGstin: string;
+  vendorPan: string;
+  vendorMobile: string;
+  workTitle: string;
+  siteReference: string;
+  workStartDate: string;
+  expectedCompletionDate: string;
+  linkedGodownId: string;
+  linkedGodownName: string;
+  orderStatus: WorkOrderStatus;
+  lineItems: WorkOrderLineItem[];
+  subTotalBaseAmount: number;
+  totalGstAmount: number;
+  grossWorkOrderValue: number;
+  retentionPct: number;
+  retentionAmount: number;
+  tdsPct: number;
+  tdsAmount: number;
+  netPayableCeiling: number;
+  billedPaidAmount: number;
+  remainingBalance: number;
+  remarks: string;
+}
+
+export type PurchaseOrderStatus =
+  | 'Draft'
+  | 'Approved'
+  | 'Issued to Vendor'
+  | 'Partially Received'
+  | 'Fully Received'
+  | 'Closed'
+  | 'Cancelled';
+
+export interface PurchaseOrderLineItem {
+  id: string;
+  srNo: number;
+  itemId: string;
+  itemCode: string;
+  itemName: string;
+  itemCategory: InventoryItemCategory | (string & {});
+  subCategory?: string;
+  hsnSacCode?: string;
+  uom: string;
+  orderedQty: number;
+  unitPrice: number;
+  discountAmount: number;
+  taxableAmount: number;
+  gstPct: OrderGstRate;
+  gstAmount: number;
+  lineTotal: number;
+  receivedQty: number;
+  pendingQty: number;
+}
+
+export interface FinancePurchaseOrderRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village?: VillageType;
+  gramPanchayat?: string;
+  poNumber: string;
+  poDate: string;
+  financialYear: string;
+  costCategoryId: string;
+  costCategoryName: string;
+  costCentreId: string;
+  costCentreName: string;
+  vendorId: string;
+  vendorName: string;
+  vendorGstin: string;
+  vendorPan: string;
+  vendorMobile: string;
+  deliveryGodownId: string;
+  deliveryGodownName: string;
+  godownLocationAddress: string;
+  godownInchargeName: string;
+  godownInchargePhone: string;
+  expectedDeliveryDate: string;
+  poStatus: PurchaseOrderStatus;
+  lineItems: PurchaseOrderLineItem[];
+  totalTaxableAmount: number;
+  totalGstAmount: number;
+  freightLoadingCharges: number;
+  grandTotalPoValue: number;
+  invoicedPaidAmount: number;
+  pendingPayableBalance: number;
+  remarks: string;
+}
+
 

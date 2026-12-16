@@ -5,10 +5,15 @@
 
 import crypto from 'crypto';
 import { and, asc, desc, eq, isNull, or } from 'drizzle-orm';
-import { sqlDb } from './sqlPool.ts';
+import {
+  ensureOrganizationOfficesSchemaOnDemand,
+  extractSqlErrorCode,
+  sqlDb,
+} from './sqlPool.ts';
 import {
   dropdownOptions,
   locationDirectory,
+  organizationOffices,
   organizations,
   portalCustomForms,
   portalCustomFormSubmissions,
@@ -17,6 +22,7 @@ import {
   portalProjectTeamMembers,
   type SqlDropdownOptionRow,
   type SqlLocationDirectoryRow,
+  type SqlOrganizationOfficeRow,
   type SqlOrganizationRow,
   type SqlPortalCustomFormRow,
   type SqlPortalCustomFormSubmissionRow,
@@ -36,7 +42,7 @@ import {
   type AccessMode,
   type SecurityRole,
 } from '../lib/roles.ts';
-import type { CustomFormField } from '../types.ts';
+import { OFFICE_LEVEL_TYPES, type CustomFormField, type OfficeLevelType } from '../types.ts';
 
 const VALID_CUSTOM_FIELD_TYPES = new Set([
   'text',
@@ -215,6 +221,39 @@ function serializeOrgRow(row: SqlOrganizationRow) {
     contactPerson: row.contactPerson || '',
     contactEmail: row.contactEmail || '',
     contactPhone: row.contactPhone || '',
+    status: (row.status === 'Inactive' ? 'Inactive' : 'Active') as 'Active' | 'Inactive',
+    createdByUid: row.createdByUid,
+    createdByEmail: row.createdByEmail,
+    createdAt:
+      row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt || ''),
+    updatedAt:
+      row.updatedAt instanceof Date ? row.updatedAt.toISOString() : String(row.updatedAt || ''),
+  };
+}
+
+const VALID_OFFICE_LEVELS = new Set<string>(OFFICE_LEVEL_TYPES);
+
+function serializeOfficeRow(row: SqlOrganizationOfficeRow) {
+  const safeLevel: OfficeLevelType = VALID_OFFICE_LEVELS.has(row.officeLevelType)
+    ? (row.officeLevelType as OfficeLevelType)
+    : 'Project Office';
+  return {
+    id: row.id,
+    ownerAdminUid: row.ownerUid,
+    organizationId: row.organizationId || '',
+    organizationName: row.organizationName || '',
+    projectId: row.projectId || 'ALL_PROJECTS',
+    projectName: row.projectName || 'All Projects',
+    officeLevelType: safeLevel,
+    officeCode: row.officeCode || '',
+    officeName: row.officeName || '',
+    stateName: row.stateName || '',
+    districtName: row.districtName || '',
+    tehsilName: row.tehsilName || '',
+    blockName: row.blockName || '',
+    address: row.address || '',
+    inchargeName: row.inchargeName || '',
+    inchargePhone: row.inchargePhone || '',
     status: (row.status === 'Inactive' ? 'Inactive' : 'Active') as 'Active' | 'Inactive',
     createdByUid: row.createdByUid,
     createdByEmail: row.createdByEmail,
@@ -525,6 +564,374 @@ export async function deleteOrganizationSql(actor: BackendActor, id: string): Pr
     .where(and(eq(organizations.id, cleanId), eq(organizations.ownerUid, actor.ownerUid)))
     .returning({ id: organizations.id });
   return deleted.length > 0;
+}
+
+// ======================= ORGANIZATION & PROJECT OFFICES =======================
+
+async function withOfficesSchemaRecovery<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (err) {
+    const code = extractSqlErrorCode(err);
+    if (code === '42P01' || code === '42703') {
+      const healed = await ensureOrganizationOfficesSchemaOnDemand();
+      if (healed) {
+        return await operation();
+      }
+      throw new HttpStatusError(
+        503,
+        'Organization Offices database table is not initialized yet. Please retry after schema update.'
+      );
+    }
+    throw err;
+  }
+}
+
+export async function listOfficesSql(actor: BackendActor) {
+  const rows = await withOfficesSchemaRecovery(() =>
+    sqlDb
+      .select()
+      .from(organizationOffices)
+      .where(eq(organizationOffices.ownerUid, actor.ownerUid))
+      .orderBy(desc(organizationOffices.createdAt))
+  );
+
+  return rows
+    .filter((r) => !r.organizationId || orgAllowedForActor(actor, r.organizationId))
+    .filter(
+      (r) =>
+        !r.projectId ||
+        r.projectId === 'ALL_PROJECTS' ||
+        projectAllowedForActor(actor, r.projectId)
+    )
+    .map(serializeOfficeRow);
+}
+
+export async function createOfficeSql(actor: BackendActor, body: Record<string, unknown>) {
+  const perms = getEffectivePermissions(actor);
+  if (!perms.canManageProjects && !perms.canManageOrganizations) {
+    throw new HttpStatusError(
+      403,
+      'Access denied: Only Admins, State Incharges, or Project Managers can create offices.'
+    );
+  }
+
+  const organizationId = cleanStr(body.organizationId, 128);
+  if (!organizationId) {
+    throw new HttpStatusError(400, 'Organization is required for creating an office.');
+  }
+  if (!orgAllowedForActor(actor, organizationId)) {
+    throw new HttpStatusError(403, 'Access denied: Selected organization is outside your scope.');
+  }
+  const orgRows = await sqlDb
+    .select({ id: organizations.id, name: organizations.name })
+    .from(organizations)
+    .where(and(eq(organizations.id, organizationId), eq(organizations.ownerUid, actor.ownerUid)))
+    .limit(1);
+  if (!orgRows[0]) {
+    throw new HttpStatusError(400, 'Selected Organization does not exist.');
+  }
+  const organizationName = orgRows[0].name;
+
+  const rawProjectId = cleanStr(body.projectId, 128) || 'ALL_PROJECTS';
+  const rawLevel = cleanStr(body.officeLevelType, 80);
+  if (!VALID_OFFICE_LEVELS.has(rawLevel)) {
+    throw new HttpStatusError(400, 'Please select a valid Office Level Type.');
+  }
+  const officeLevelType = rawLevel as OfficeLevelType;
+
+  let projectId = 'ALL_PROJECTS';
+  let projectName = 'All Projects';
+  if (rawProjectId !== 'ALL_PROJECTS') {
+    const proj = await loadProjectForActor(actor, rawProjectId);
+    if (proj.organizationId && proj.organizationId !== organizationId) {
+      throw new HttpStatusError(400, 'Selected Project belongs to a different Organization.');
+    }
+    projectId = proj.id;
+    projectName = proj.name;
+  } else if (actor.assignedProjectIds.length > 0) {
+    throw new HttpStatusError(
+      403,
+      'Access denied: Project-scoped users must link offices to an assigned project.'
+    );
+  }
+
+  if (officeLevelType === 'Project Office' && projectId === 'ALL_PROJECTS') {
+    throw new HttpStatusError(400, 'A specific Project is required for a Project Office.');
+  }
+
+  const officeName = cleanStr(body.officeName, 200);
+  if (!officeName) {
+    throw new HttpStatusError(400, 'Office Name is required.');
+  }
+  const stateName = cleanStr(body.stateName, 120);
+  const districtName = cleanStr(body.districtName, 120);
+  const tehsilName = cleanStr(body.tehsilName, 120);
+  const blockName = cleanStr(body.blockName, 120);
+  const address = cleanStr(body.address, 500);
+  if (!stateName) {
+    throw new HttpStatusError(400, 'State is required for an office.');
+  }
+  if (
+    officeLevelType !== 'State Level Office' &&
+    !districtName
+  ) {
+    throw new HttpStatusError(400, `District is required for ${officeLevelType}.`);
+  }
+  if (officeLevelType === 'Tehsil Level Office' && !tehsilName) {
+    throw new HttpStatusError(400, 'Tehsil is required for Tehsil Level Office.');
+  }
+  if (officeLevelType === 'Block Level Office' && !blockName) {
+    throw new HttpStatusError(400, 'Block is required for Block Level Office.');
+  }
+  if (!address) {
+    throw new HttpStatusError(400, 'Office Address is required.');
+  }
+
+  const officeCode = (
+    cleanStr(body.officeCode, 60) || `OFF-${Math.random().toString(36).slice(2, 7)}`
+  )
+    .toUpperCase()
+    .slice(0, 60);
+
+  const existing = await withOfficesSchemaRecovery(() =>
+    sqlDb
+      .select({
+        id: organizationOffices.id,
+        organizationId: organizationOffices.organizationId,
+        officeCode: organizationOffices.officeCode,
+        officeName: organizationOffices.officeName,
+      })
+      .from(organizationOffices)
+      .where(eq(organizationOffices.ownerUid, actor.ownerUid))
+  );
+  const dup = existing.find(
+    (r) =>
+      r.organizationId === organizationId &&
+      (r.officeName.trim().toLowerCase() === officeName.toLowerCase() ||
+        r.officeCode.trim().toLowerCase() === officeCode.toLowerCase())
+  );
+  if (dup) {
+    throw new HttpStatusError(
+      409,
+      `Office "${dup.officeName}" (${dup.officeCode}) already exists in this organization.`
+    );
+  }
+
+  const now = new Date();
+  const [inserted] = await withOfficesSchemaRecovery(() =>
+    sqlDb
+      .insert(organizationOffices)
+      .values({
+        id: crypto.randomUUID(),
+        ownerUid: actor.ownerUid,
+        organizationId,
+        organizationName,
+        projectId,
+        projectName,
+        officeLevelType,
+        officeCode,
+        officeName,
+        stateName,
+        districtName,
+        tehsilName,
+        blockName,
+        address,
+        inchargeName: cleanStr(body.inchargeName, 160),
+        inchargePhone: cleanStr(body.inchargePhone, 30),
+        status: body.status === 'Inactive' ? 'Inactive' : 'Active',
+        createdByUid: actor.uid,
+        createdByEmail: actor.email,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning()
+  );
+
+  return serializeOfficeRow(inserted);
+}
+
+export async function updateOfficeSql(
+  actor: BackendActor,
+  id: string,
+  updates: Record<string, unknown>
+) {
+  const perms = getEffectivePermissions(actor);
+  if (!perms.canManageProjects && !perms.canManageOrganizations) {
+    throw new HttpStatusError(
+      403,
+      'Access denied: Only Admins, State Incharges, or Project Managers can update offices.'
+    );
+  }
+
+  const cleanId = cleanStr(id, 128);
+  const rows = await withOfficesSchemaRecovery(() =>
+    sqlDb
+      .select()
+      .from(organizationOffices)
+      .where(and(eq(organizationOffices.id, cleanId), eq(organizationOffices.ownerUid, actor.ownerUid)))
+      .limit(1)
+  );
+  const current = rows[0];
+  if (!current) {
+    throw new HttpStatusError(404, 'Office not found.');
+  }
+  if (!orgAllowedForActor(actor, current.organizationId)) {
+    throw new HttpStatusError(403, 'Access denied: Office belongs to another organization.');
+  }
+
+  const nextOrgId =
+    updates.organizationId !== undefined
+      ? cleanStr(updates.organizationId, 128)
+      : current.organizationId;
+  if (!nextOrgId || !orgAllowedForActor(actor, nextOrgId)) {
+    throw new HttpStatusError(403, 'Access denied: Invalid or unauthorized Organization.');
+  }
+  const orgRows = await sqlDb
+    .select({ id: organizations.id, name: organizations.name })
+    .from(organizations)
+    .where(and(eq(organizations.id, nextOrgId), eq(organizations.ownerUid, actor.ownerUid)))
+    .limit(1);
+  if (!orgRows[0]) {
+    throw new HttpStatusError(400, 'Selected Organization does not exist.');
+  }
+  const nextOrgName = orgRows[0].name;
+
+  const rawLevel =
+    updates.officeLevelType !== undefined
+      ? cleanStr(updates.officeLevelType, 80)
+      : current.officeLevelType;
+  if (!VALID_OFFICE_LEVELS.has(rawLevel)) {
+    throw new HttpStatusError(400, 'Please select a valid Office Level Type.');
+  }
+  const officeLevelType = rawLevel as OfficeLevelType;
+
+  const rawProjId =
+    updates.projectId !== undefined
+      ? cleanStr(updates.projectId, 128) || 'ALL_PROJECTS'
+      : current.projectId;
+  let nextProjId = 'ALL_PROJECTS';
+  let nextProjName = 'All Projects';
+  if (rawProjId !== 'ALL_PROJECTS') {
+    const proj = await loadProjectForActor(actor, rawProjId);
+    if (proj.organizationId && proj.organizationId !== nextOrgId) {
+      throw new HttpStatusError(400, 'Selected Project belongs to a different Organization.');
+    }
+    nextProjId = proj.id;
+    nextProjName = proj.name;
+  } else if (actor.assignedProjectIds.length > 0) {
+    throw new HttpStatusError(
+      403,
+      'Access denied: Project-scoped users must assign offices to an authorized project.'
+    );
+  }
+  if (officeLevelType === 'Project Office' && nextProjId === 'ALL_PROJECTS') {
+    throw new HttpStatusError(400, 'A specific Project is required for a Project Office.');
+  }
+
+  const officeName =
+    updates.officeName !== undefined
+      ? cleanStr(updates.officeName, 200, current.officeName)
+      : current.officeName;
+  if (!officeName) {
+    throw new HttpStatusError(400, 'Office Name is required.');
+  }
+  const stateName =
+    updates.stateName !== undefined
+      ? cleanStr(updates.stateName, 120, current.stateName)
+      : current.stateName;
+  const districtName =
+    updates.districtName !== undefined ? cleanStr(updates.districtName, 120) : current.districtName;
+  const tehsilName =
+    updates.tehsilName !== undefined ? cleanStr(updates.tehsilName, 120) : current.tehsilName;
+  const blockName =
+    updates.blockName !== undefined ? cleanStr(updates.blockName, 120) : current.blockName;
+  const address =
+    updates.address !== undefined ? cleanStr(updates.address, 500) : current.address;
+
+  if (!stateName) {
+    throw new HttpStatusError(400, 'State is required for an office.');
+  }
+  if (officeLevelType !== 'State Level Office' && !districtName) {
+    throw new HttpStatusError(400, `District is required for ${officeLevelType}.`);
+  }
+  if (officeLevelType === 'Tehsil Level Office' && !tehsilName) {
+    throw new HttpStatusError(400, 'Tehsil is required for Tehsil Level Office.');
+  }
+  if (officeLevelType === 'Block Level Office' && !blockName) {
+    throw new HttpStatusError(400, 'Block is required for Block Level Office.');
+  }
+  if (!address) {
+    throw new HttpStatusError(400, 'Office Address is required.');
+  }
+
+  const officeCode =
+    updates.officeCode !== undefined && cleanStr(updates.officeCode, 60)
+      ? cleanStr(updates.officeCode, 60).toUpperCase()
+      : current.officeCode;
+
+  const [updated] = await withOfficesSchemaRecovery(() =>
+    sqlDb
+      .update(organizationOffices)
+      .set({
+        organizationId: nextOrgId,
+        organizationName: nextOrgName,
+        projectId: nextProjId,
+        projectName: nextProjName,
+        officeLevelType,
+        officeCode,
+        officeName,
+        stateName,
+        districtName,
+        tehsilName,
+        blockName,
+        address,
+        inchargeName:
+          updates.inchargeName !== undefined
+            ? cleanStr(updates.inchargeName, 160)
+            : current.inchargeName,
+        inchargePhone:
+          updates.inchargePhone !== undefined
+            ? cleanStr(updates.inchargePhone, 30)
+            : current.inchargePhone,
+        status:
+          updates.status === 'Inactive' || updates.status === 'Active'
+            ? updates.status
+            : current.status,
+        updatedAt: new Date(),
+      })
+      .where(eq(organizationOffices.id, current.id))
+      .returning()
+  );
+
+  return serializeOfficeRow(updated);
+}
+
+export async function deleteOfficeSql(actor: BackendActor, id: string): Promise<boolean> {
+  const perms = getEffectivePermissions(actor);
+  if (!perms.canManageProjects && !perms.canManageOrganizations) {
+    throw new HttpStatusError(
+      403,
+      'Access denied: Only Admins, State Incharges, or Project Managers can delete offices.'
+    );
+  }
+  const cleanId = cleanStr(id, 128);
+  const rows = await withOfficesSchemaRecovery(() =>
+    sqlDb
+      .select()
+      .from(organizationOffices)
+      .where(and(eq(organizationOffices.id, cleanId), eq(organizationOffices.ownerUid, actor.ownerUid)))
+      .limit(1)
+  );
+  const current = rows[0];
+  if (!current) return false;
+  if (!orgAllowedForActor(actor, current.organizationId)) {
+    throw new HttpStatusError(403, 'Access denied: Office belongs to another organization.');
+  }
+  await withOfficesSchemaRecovery(() =>
+    sqlDb.delete(organizationOffices).where(eq(organizationOffices.id, current.id))
+  );
+  return true;
 }
 
 // ======================= PROJECTS, LOCATIONS & TEAM =======================

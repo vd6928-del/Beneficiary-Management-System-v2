@@ -18,17 +18,18 @@ import {
   Warehouse,
   X,
 } from 'lucide-react';
-import type {
-  AssetCondition,
-  CostAllocationSelection,
-  CostCategoryRecord,
-  CostCentreRecord,
-  InventoryAllocationRecord,
-  InventoryGodownRecord,
-  InventoryItemRecord,
-  InventoryStockEntryRecord,
-  InventoryTransferRecord,
-  InventoryTransferType,
+import {
+  OFFICE_LEVEL_TYPES,
+  type AssetCondition,
+  type CostAllocationSelection,
+  type CostCategoryRecord,
+  type CostCentreRecord,
+  type InventoryAllocationRecord,
+  type InventoryGodownRecord,
+  type InventoryItemRecord,
+  type InventoryStockEntryRecord,
+  type InventoryTransferRecord,
+  type InventoryTransferType,
 } from '../../types';
 import { generateId } from '../../utils';
 import { useAuth } from '../../contexts/AuthContext';
@@ -70,6 +71,23 @@ const ASSET_CONDITIONS: AssetCondition[] = ['Working', 'Under Repair', 'Damaged'
 
 function nextChallanNo(count: number): string {
   return `TRN-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}`;
+}
+
+function formatTransferGodownScope(g?: {
+  locationScopeType?: string;
+  officeLevelType?: string;
+  officeName?: string;
+  projectName?: string;
+  godownType?: string;
+  village?: string;
+  villageName?: string;
+}): string {
+  if (!g) return '';
+  if (g.locationScopeType === 'Office Level') {
+    const off = [g.officeLevelType, g.officeName].filter(Boolean).join(': ');
+    return off || 'Office Level';
+  }
+  return g.villageName || g.village || g.projectName || g.godownType || 'Project Village';
 }
 
 export default function InventoryTransferShifting({
@@ -120,6 +138,7 @@ export default function InventoryTransferShifting({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<'ALL' | InventoryTransferType>('ALL');
+  const [filterLocationScope, setFilterLocationScope] = useState<string>('ALL');
   const [deleteTarget, setDeleteTarget] = useState<InventoryTransferRecord | null>(null);
 
   // Use org-wide godown pool combined with workspace godowns so Project-to-Project shifting works cleanly
@@ -251,10 +270,12 @@ export default function InventoryTransferShifting({
     ) {
       setTransferType('Project to Project');
     } else if (
-      (selectedFromGodown.godownType === 'Project Office Main Store' ||
+      (selectedFromGodown.locationScopeType === 'Office Level' &&
+        selectedToGodown.locationScopeType !== 'Office Level') ||
+      ((selectedFromGodown.godownType === 'Project Office Main Store' ||
         selectedFromGodown.godownType === 'Block Store') &&
-      (selectedToGodown.godownType === 'Cluster Sub-Store' ||
-        selectedToGodown.godownType === 'Village Storage Point')
+        (selectedToGodown.godownType === 'Cluster Sub-Store' ||
+          selectedToGodown.godownType === 'Village Storage Point'))
     ) {
       setTransferType('Office to Village / Store');
     } else {
@@ -344,6 +365,7 @@ export default function InventoryTransferShifting({
 
     setSubmitting(true);
     try {
+      const destIsOffice = selectedToGodown.locationScopeType === 'Office Level';
       const payload: InventoryTransferRecord = {
         ...(editingRecord || {}),
         id: editingRecord?.id || generateId(),
@@ -360,22 +382,31 @@ export default function InventoryTransferShifting({
           undefined,
         projectId: selectedFromGodown.projectId || '',
         projectName: selectedFromGodown.projectName || '',
+        locationScopeType: destIsOffice ? 'Office Level' : 'Project Village',
+        officeLevelType: destIsOffice ? selectedToGodown.officeLevelType || '' : '',
+        officeId: destIsOffice ? selectedToGodown.officeId || '' : '',
+        officeName: destIsOffice ? selectedToGodown.officeName || '' : '',
+        officeAddress: destIsOffice ? selectedToGodown.officeAddress || '' : '',
         stateName: selectedToGodown.stateName || selectedFromGodown.stateName || undefined,
         districtName:
           selectedToGodown.districtName || selectedFromGodown.districtName || undefined,
+        tehsilName: selectedToGodown.tehsilName || selectedFromGodown.tehsilName || undefined,
         blockName: selectedToGodown.blockName || selectedFromGodown.blockName || undefined,
-        clusterName:
-          selectedToGodown.clusterName || selectedFromGodown.clusterName || undefined,
-        villageName:
-          selectedToGodown.villageName ||
-          selectedToGodown.village ||
-          selectedFromGodown.villageName ||
-          undefined,
-        village:
-          selectedToGodown.village ||
-          selectedToGodown.villageName ||
-          selectedFromGodown.village ||
-          '',
+        clusterName: destIsOffice
+          ? undefined
+          : selectedToGodown.clusterName || selectedFromGodown.clusterName || undefined,
+        villageName: destIsOffice
+          ? undefined
+          : selectedToGodown.villageName ||
+            selectedToGodown.village ||
+            selectedFromGodown.villageName ||
+            undefined,
+        village: destIsOffice
+          ? ''
+          : selectedToGodown.village ||
+            selectedToGodown.villageName ||
+            selectedFromGodown.village ||
+            '',
         transferDate,
         challanRefNo: (
           challanRefNo.trim() ||
@@ -441,6 +472,24 @@ export default function InventoryTransferShifting({
     return [...transfers]
       .filter((tr) => {
         if (filterType !== 'ALL' && tr.transferType !== filterType) return false;
+        const fromG = tr.fromGodownId ? godownById.get(tr.fromGodownId) : undefined;
+        const toG = tr.toGodownId ? godownById.get(tr.toGodownId) : undefined;
+        const destScope = tr.locationScopeType || toG?.locationScopeType || 'Project Village';
+        const destLvl = tr.officeLevelType || toG?.officeLevelType || '';
+        const srcScope = fromG?.locationScopeType || 'Project Village';
+        const srcLvl = fromG?.officeLevelType || '';
+        if (filterLocationScope === 'Project Village') {
+          if (destScope === 'Office Level' && srcScope === 'Office Level') return false;
+        } else if (filterLocationScope === 'Office Level') {
+          if (destScope !== 'Office Level' && srcScope !== 'Office Level') return false;
+        } else if (filterLocationScope !== 'ALL') {
+          if (
+            !(destScope === 'Office Level' && destLvl === filterLocationScope) &&
+            !(srcScope === 'Office Level' && srcLvl === filterLocationScope)
+          ) {
+            return false;
+          }
+        }
         if (!q) return true;
         return [
           tr.challanRefNo,
@@ -449,6 +498,12 @@ export default function InventoryTransferShifting({
           tr.toProjectName,
           tr.toGodownName,
           tr.toVillage,
+          tr.officeLevelType,
+          tr.officeName,
+          fromG?.officeLevelType,
+          fromG?.officeName,
+          toG?.officeLevelType,
+          toG?.officeName,
           tr.itemCode,
           tr.itemName,
           tr.assetTagSerialNo,
@@ -461,31 +516,42 @@ export default function InventoryTransferShifting({
           .includes(q);
       })
       .sort((a, b) => (b.transferDate || '').localeCompare(a.transferDate || ''));
-  }, [transfers, filterType, searchQuery]);
+  }, [transfers, filterType, filterLocationScope, godownById, searchQuery]);
 
   const buildExportRows = () =>
-    filteredTransfers.map((tr, idx) => ({
-      'S.No': idx + 1,
-      'Transfer Date': tr.transferDate,
-      'Challan / Ref No.': tr.challanRefNo || '—',
-      'Transfer Type': tr.transferType,
-      'From Project': tr.fromProjectName || '—',
-      'From Godown': tr.fromGodownName,
-      'To Project': tr.toProjectName || '—',
-      'To Godown': tr.toGodownName,
-      'To Village': tr.toVillage || '—',
-      'Item Code': tr.itemCode || '—',
-      'Item / Asset': tr.itemName,
-      Category: tr.itemCategory,
-      'Asset Tag': tr.assetTagSerialNo || '—',
-      Quantity: tr.quantity,
-      Unit: tr.unit,
-      'New Custodian': tr.newCustodian || '—',
-      'Asset Condition': tr.itemCategory === 'Fixed Asset' ? tr.assetCondition : '—',
-      'Cost Category': tr.costCategoryName || '—',
-      'Cost Centre': tr.costCentreName || '—',
-      Remarks: tr.remarks || '',
-    }));
+    filteredTransfers.map((tr, idx) => {
+      const fromG = tr.fromGodownId ? godownById.get(tr.fromGodownId) : undefined;
+      const toG = tr.toGodownId ? godownById.get(tr.toGodownId) : undefined;
+      return {
+        'S.No': idx + 1,
+        'Transfer Date': tr.transferDate,
+        'Challan / Ref No.': tr.challanRefNo || '—',
+        'Transfer Type': tr.transferType,
+        'From Project': tr.fromProjectName || '—',
+        'From Godown': tr.fromGodownName,
+        'From Location Scope': fromG ? formatTransferGodownScope(fromG) : '—',
+        'To Project': tr.toProjectName || '—',
+        'To Godown': tr.toGodownName,
+        'To Location Scope':
+          tr.locationScopeType === 'Office Level'
+            ? `${tr.officeLevelType || 'Office Level'}: ${tr.officeName || '—'}`
+            : toG
+              ? formatTransferGodownScope(toG)
+              : tr.toVillage || '—',
+        'To Village': tr.toVillage || '—',
+        'Item Code': tr.itemCode || '—',
+        'Item / Asset': tr.itemName,
+        Category: tr.itemCategory,
+        'Asset Tag': tr.assetTagSerialNo || '—',
+        Quantity: tr.quantity,
+        Unit: tr.unit,
+        'New Custodian': tr.newCustodian || '—',
+        'Asset Condition': tr.itemCategory === 'Fixed Asset' ? tr.assetCondition : '—',
+        'Cost Category': tr.costCategoryName || '—',
+        'Cost Centre': tr.costCentreName || '—',
+        Remarks: tr.remarks || '',
+      };
+    });
 
   const qtyNum = Number(quantity) || 0;
   const remainingAfterTransfer =
@@ -629,11 +695,11 @@ export default function InventoryTransferShifting({
             {/* SOURCE -> DESTINATION PANEL */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
-                <div className="text-xs font-bold text-slate-800 flex items-center justify-between">
+                <div className="text-xs font-bold text-slate-800 flex items-center justify-between gap-2">
                   <span>1. Source (From Project &amp; Godown)</span>
-                  {selectedFromGodown?.village && (
-                    <span className="text-[11px] font-medium text-slate-500">
-                      Location: {selectedFromGodown.village}
+                  {selectedFromGodown && (
+                    <span className="text-[11px] font-medium text-slate-600 truncate">
+                      {formatTransferGodownScope(selectedFromGodown)}
                     </span>
                   )}
                 </div>
@@ -677,7 +743,7 @@ export default function InventoryTransferShifting({
                       {sourceGodownOptions.map((g) => (
                         <option key={g.id} value={g.id}>
                           {g.code ? `${g.code} — ` : ''}
-                          {g.name} ({g.projectName || g.godownType})
+                          {g.name} ({formatTransferGodownScope(g)})
                         </option>
                       ))}
                     </select>
@@ -686,11 +752,11 @@ export default function InventoryTransferShifting({
               </div>
 
               <div className="p-3.5 rounded-xl border border-blue-200 bg-blue-50/40 space-y-3">
-                <div className="text-xs font-bold text-blue-950 flex items-center justify-between">
+                <div className="text-xs font-bold text-blue-950 flex items-center justify-between gap-2">
                   <span>2. Destination (To Project &amp; Godown)</span>
-                  {selectedToGodown?.village && (
-                    <span className="text-[11px] font-medium text-blue-700">
-                      Location: {selectedToGodown.village}
+                  {selectedToGodown && (
+                    <span className="text-[11px] font-medium text-blue-700 truncate">
+                      {formatTransferGodownScope(selectedToGodown)}
                     </span>
                   )}
                 </div>
@@ -731,8 +797,8 @@ export default function InventoryTransferShifting({
                       {destGodownOptions.map((g) => (
                         <option key={g.id} value={g.id}>
                           {g.code ? `${g.code} — ` : ''}
-                          {g.name} ({g.projectName || g.godownType}
-                          {g.village ? ` · ${g.village}` : ''})
+                          {g.name} ({formatTransferGodownScope(g)}
+                          {g.projectName ? ` · ${g.projectName}` : ''})
                         </option>
                       ))}
                     </select>
@@ -858,6 +924,8 @@ export default function InventoryTransferShifting({
                 selectedFromGodown?.organizationId ||
                 activeOrganization?.id
               }
+              projectId={selectedToGodown?.projectId || selectedFromGodown?.projectId}
+              officeId={selectedToGodown?.officeId || selectedFromGodown?.officeId}
               moduleScope={['All Modules', 'Projects & Activities', 'Finance Only', 'Beneficiary & Inputs']}
               compact={true}
             />
@@ -912,6 +980,21 @@ export default function InventoryTransferShifting({
                   className="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 w-56"
                 />
               </div>
+
+              <select
+                value={filterLocationScope}
+                onChange={(e) => setFilterLocationScope(e.target.value)}
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="ALL">All Location Scopes</option>
+                <option value="Project Village">Project Village</option>
+                <option value="Office Level">All Office Levels</option>
+                {OFFICE_LEVEL_TYPES.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </select>
 
               <select
                 value={filterType}
@@ -973,7 +1056,10 @@ export default function InventoryTransferShifting({
                     </td>
                   </tr>
                 ) : (
-                  filteredTransfers.map((tr) => (
+                  filteredTransfers.map((tr) => {
+                    const fromG = tr.fromGodownId ? godownById.get(tr.fromGodownId) : undefined;
+                    const toG = tr.toGodownId ? godownById.get(tr.toGodownId) : undefined;
+                    return (
                     <tr key={tr.id} className="hover:bg-slate-50/80 transition">
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="font-mono font-semibold text-slate-900">
@@ -993,12 +1079,24 @@ export default function InventoryTransferShifting({
                         <div className="text-[11px] text-slate-500">
                           {tr.fromProjectName || '—'}
                         </div>
+                        {fromG?.locationScopeType === 'Office Level' && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-semibold">
+                            {formatTransferGodownScope(fromG)}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-semibold text-teal-800">{tr.toGodownName}</div>
                         <div className="text-[11px] text-slate-500">
                           {[tr.toProjectName, tr.toVillage].filter(Boolean).join(' · ') || '—'}
                         </div>
+                        {(tr.locationScopeType === 'Office Level' ||
+                          toG?.locationScopeType === 'Office Level') && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-semibold">
+                            {tr.officeLevelType || toG?.officeLevelType}:{' '}
+                            {tr.officeName || toG?.officeName || '—'}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-900">{tr.itemName}</div>
@@ -1054,7 +1152,8 @@ export default function InventoryTransferShifting({
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>

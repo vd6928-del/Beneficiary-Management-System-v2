@@ -20,6 +20,7 @@ export type PortalTopic =
   | 'dropdown_options'
   | 'custom_forms'
   | 'custom_form_submissions'
+  | 'offices'
   | 'records';
 
 const topicListeners = new Map<PortalTopic, Set<() => void>>();

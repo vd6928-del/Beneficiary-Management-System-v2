@@ -56,12 +56,14 @@ import {
   createCustomFormSubmissionSql,
   createLocationDirectoryBatchSql,
   createLocationDirectorySql,
+  createOfficeSql,
   createOrganizationSql,
   createProjectSql,
   deleteCustomFormSql,
   deleteCustomFormSubmissionSql,
   deleteDropdownOptionSql,
   deleteLocationDirectorySql,
+  deleteOfficeSql,
   deleteOrganizationSql,
   deleteProjectLocationSql,
   deleteProjectSql,
@@ -71,6 +73,7 @@ import {
   listCustomFormSubmissionsSql,
   listDropdownOptionsSql,
   listLocationDirectorySql,
+  listOfficesSql,
   listOrganizationsSql,
   listProjectLocationsSql,
   listProjectsBundleSql,
@@ -79,6 +82,7 @@ import {
   syncUserAssignmentToProjectTeamsSql,
   updateCustomFormSql,
   updateLocationDirectorySql,
+  updateOfficeSql,
   updateOrganizationSql,
   updateProjectLocationSql,
   updateProjectSql,
@@ -90,6 +94,7 @@ import {
   isValidAnyModule,
   listAllModulesForActorSql,
   listModuleRecordsSql,
+  receivePurchaseOrderGrnSql,
   seedAllModulesSql,
   updateModuleRecordSql,
 } from './src/db/formsSql.ts';
@@ -690,6 +695,44 @@ app.delete('/api/organizations/:id', requireAuth, async (req: AuthRequest, res: 
   }
 });
 
+// ======================= ORGANIZATION & PROJECT OFFICES =======================
+
+app.get('/api/offices', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const list = await listOfficesSql(req.actor!);
+    res.json({ offices: list });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load offices.');
+  }
+});
+
+app.post('/api/offices', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const created = await createOfficeSql(req.actor!, getBodyObject(req));
+    res.status(201).json({ office: created });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to create office.');
+  }
+});
+
+app.put('/api/offices/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const updated = await updateOfficeSql(req.actor!, req.params.id, getBodyObject(req));
+    res.json({ office: updated });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to update office.');
+  }
+});
+
+app.delete('/api/offices/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const deleted = await deleteOfficeSql(req.actor!, req.params.id);
+    res.json({ deleted });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to delete office.');
+  }
+});
+
 // ======================= PROJECTS, LOCATIONS & TEAM =======================
 
 app.get('/api/projects/bundle', requireAuth, async (req: AuthRequest, res: Response) => {
@@ -1184,6 +1227,23 @@ app.delete('/api/records/:module/:id', requireAuth, async (req: AuthRequest, res
     handleRouteError(res, error, 'Failed to delete module record.');
   }
 });
+
+app.post(
+  '/api/finance/purchase-orders/:id/receive-grn',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const result = await receivePurchaseOrderGrnSql(
+        req.actor!,
+        req.params.id,
+        getBodyObject(req)
+      );
+      res.json(result);
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to receive purchase order stock into godown.');
+    }
+  }
+);
 
 app.post('/api/seed', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
