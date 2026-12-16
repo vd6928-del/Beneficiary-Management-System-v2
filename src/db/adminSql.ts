@@ -35,12 +35,14 @@ import {
   portalAuditLogs,
   portalCustomForms,
   portalProjects,
+  rabiCropSurveys,
   rainfallLogs,
   roleInvitations,
   sprinklers,
   trainingsMeetings,
   users,
   waterBudgets,
+  zaidCropSurveys,
   type SqlRoleInvitationRow,
   type SqlPortalAuditLogRow,
 } from './schema.ts';
@@ -602,6 +604,8 @@ export async function backfillLegacyTenantOwnershipSql(actor: BackendActor): Pro
     financeBeneficiaryAccounts,
     financeVendorAccounts,
     kharifCropSurveys,
+    rabiCropSurveys,
+    zaidCropSurveys,
   ] as const;
 
   let updatedCount = 0;

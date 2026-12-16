@@ -12,6 +12,8 @@ import {
   ensureKharifCropSurveysSchemaOnDemand,
   ensureLandRecordsSchemaOnDemand,
   ensurePortalLoginHistorySchemaOnDemand,
+  ensureRabiCropSurveysSchemaOnDemand,
+  ensureZaidCropSurveysSchemaOnDemand,
   extractSqlErrorCode,
   pool,
   sqlDb,
@@ -40,12 +42,14 @@ import {
   portalLoginHistory,
   portalProjectLocations,
   portalProjects,
+  rabiCropSurveys,
   rainfallLogs,
   roleInvitations,
   sprinklers,
   trainingsMeetings,
   users,
   waterBudgets,
+  zaidCropSurveys,
 } from './schema.ts';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { getAppOwnerEmail, type BackendActor } from '../middleware/auth.ts';
@@ -575,6 +579,8 @@ export async function getOwnerOverviewSql() {
     dugwellCounts,
     cropCutCounts,
     kharifCounts,
+    rabiCounts,
+    zaidCounts,
     customFormCounts,
     customSubCounts,
     grantCounts,
@@ -608,6 +614,8 @@ export async function getOwnerOverviewSql() {
     countGrouped(dugwellLogs),
     countGrouped(cropCuttingLogs),
     countGrouped(kharifCropSurveys, true, ensureKharifCropSurveysSchemaOnDemand),
+    countGrouped(rabiCropSurveys, true, ensureRabiCropSurveysSchemaOnDemand),
+    countGrouped(zaidCropSurveys, true, ensureZaidCropSurveysSchemaOnDemand),
     countGrouped(portalCustomForms),
     countGrouped(portalCustomFormSubmissions),
     countGrouped(financeGrants, true, ensureFinanceSchemaOnDemand),
@@ -683,6 +691,8 @@ export async function getOwnerOverviewSql() {
   addCounts(dugwellCounts, 'predefinedForms');
   addCounts(cropCutCounts, 'predefinedForms');
   addCounts(kharifCounts, 'surveys');
+  addCounts(rabiCounts, 'surveys');
+  addCounts(zaidCounts, 'surveys');
   addCounts(customFormCounts, 'customForms');
   addCounts(customSubCounts, 'customForms');
   addCounts(grantCounts, 'financeInventory');

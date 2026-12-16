@@ -89,6 +89,10 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
   inventoryAllocations: 'inventoryAllocations',
   kharif_crop_surveys: 'kharifCropSurveys',
   kharifCropSurveys: 'kharifCropSurveys',
+  rabi_crop_surveys: 'rabiCropSurveys',
+  rabiCropSurveys: 'rabiCropSurveys',
+  zaid_crop_surveys: 'zaidCropSurveys',
+  zaidCropSurveys: 'zaidCropSurveys',
 };
 
 export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
@@ -119,6 +123,8 @@ export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   inventoryTransfers: 'Inventory: Stock & Asset Transfers',
   inventoryAllocations: 'Inventory: Village & Beneficiary Allocations',
   kharifCropSurveys: 'Kharif Crop & Area Survey',
+  rabiCropSurveys: 'Rabi Crop & Area Survey',
+  zaidCropSurveys: 'Zaid Crop & Area Survey',
 };
 
 export interface LocalStorageSyncCandidate {
@@ -317,6 +323,10 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
       return `${String(row.handoverDate || '')}|${String(row.godownId || '')}|${String(row.itemId || '')}|${String(row.recipientName || '').trim().toLowerCase()}`;
     case 'kharifCropSurveys':
       return `${village}|${String(row.uniqueId || '').trim().toLowerCase()}|${String(row.khasraNumber || '').trim().toLowerCase()}|${String(row.surveyYear || '').trim()}`;
+    case 'rabiCropSurveys':
+      return `${village}|${String(row.uniqueId || '').trim().toLowerCase()}|${String(row.khasraNumber || '').trim().toLowerCase()}|${String(row.surveyYear || '').trim()}`;
+    case 'zaidCropSurveys':
+      return `${village}|${String(row.uniqueId || '').trim().toLowerCase()}|${String(row.khasraNumber || '').trim().toLowerCase()}|${String(row.surveyYear || '').trim()}`;
   }
 }
 
@@ -431,6 +441,8 @@ export async function buildFullFirestoreBackup(
     inventoryTransfers?: unknown[];
     inventoryAllocations?: unknown[];
     kharifCropSurveys?: unknown[];
+    rabiCropSurveys?: unknown[];
+    zaidCropSurveys?: unknown[];
   },
   actor: UserProfile
 ): Promise<Record<string, unknown>> {
@@ -517,6 +529,8 @@ export async function buildFullFirestoreBackup(
     inventory_transfers: domainData.inventoryTransfers || [],
     inventory_allocations: domainData.inventoryAllocations || [],
     kharif_crop_surveys: domainData.kharifCropSurveys || [],
+    rabi_crop_surveys: domainData.rabiCropSurveys || [],
+    zaid_crop_surveys: domainData.zaidCropSurveys || [],
     projects: projectsBundle.projects,
     projects_locations: projectsBundle.locations,
     projects_team: projectsBundle.teamMembers,

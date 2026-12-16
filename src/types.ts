@@ -63,7 +63,9 @@ export type ModuleKey =
   | 'inventoryStockEntries'
   | 'inventoryTransfers'
   | 'inventoryAllocations'
-  | 'kharifCropSurveys';
+  | 'kharifCropSurveys'
+  | 'rabiCropSurveys'
+  | 'zaidCropSurveys';
 
 export type AccountMode = 'own_admin' | 'assigned_role';
 
@@ -1106,6 +1108,7 @@ export interface LandRecord extends RecordAuditGeoMetadata {
 export interface KharifCropEntry {
   cropName: string;
   otherCropName?: string;
+  areaHa?: number;
 }
 
 export interface KharifCropSurveyRecord extends RecordAuditGeoMetadata {
@@ -1135,6 +1138,122 @@ export interface KharifCropSurveyRecord extends RecordAuditGeoMetadata {
   numberOfCropsSown: number;
   cropEntries: KharifCropEntry[];
   cropNamesSummary: string;
+  totalProductionQuintal: number;
+  grossValueOfProduce: number;
+  costOfCultivation: number;
+  netIncome: number;
+}
+
+export type RabiCropEntry = KharifCropEntry;
+
+export type RabiIrrigationSystem =
+  | 'Individual'
+  | 'Collective'
+  | 'Unirrigated (Rainfed)'
+  | '';
+
+export interface RabiCropSurveyRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village: VillageType;
+  gramPanchayat?: string;
+  cluster?: string;
+  uniqueId: string;
+  farmerName: string;
+  gender: 'Male' | 'Female' | 'Other' | '';
+  fatherHusbandName: string;
+  category: string;
+  aadhaarNo: string;
+  mobileNo: string;
+  surveySeason: 'Rabi';
+  surveyYear: string;
+  landRecordId?: string;
+  landOwnership: string;
+  khasraNumber: string;
+  soilType: string;
+  totalAreaHa: number;
+  totalAreaSownHa: number;
+  otherUseTypes: string[];
+  otherUseAreaBreakdown: Record<string, number>;
+  totalAreaInOtherUseHa: number;
+  fallowAreaHa: number;
+  numberOfCropsSown: number;
+  cropEntries: RabiCropEntry[];
+  cropNamesSummary: string;
+  irrigationSystem: RabiIrrigationSystem;
+  irrigationSources: string[];
+  otherIrrigationSourceName: string;
+  irrigatedSprinklerHa: number;
+  irrigatedDripHa: number;
+  irrigatedRaingunHa: number;
+  irrigatedSurfaceFloodHa: number;
+  totalIrrigatedAreaHa: number;
+  sourceDugWellHa: number;
+  sourceTubewellHa: number;
+  sourceRiverHa: number;
+  sourceFarmPondHa: number;
+  sourceCheckDamHa: number;
+  sourceEarthenCheckDamHa: number;
+  sourceOtherStructureHa: number;
+  sourceWiseTotalIrrigatedAreaHa: number;
+  irrigationSupportedBy: string;
+  totalProductionQuintal: number;
+  grossValueOfProduce: number;
+  costOfCultivation: number;
+  netIncome: number;
+}
+
+export type ZaidCropEntry = KharifCropEntry;
+
+export type ZaidIrrigationSystem =
+  | 'Individual'
+  | 'Collective'
+  | 'Unirrigated (Rainfed)'
+  | '';
+
+export interface ZaidCropSurveyRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village: VillageType;
+  gramPanchayat?: string;
+  cluster?: string;
+  uniqueId: string;
+  farmerName: string;
+  gender: 'Male' | 'Female' | 'Other' | '';
+  fatherHusbandName: string;
+  category: string;
+  aadhaarNo: string;
+  mobileNo: string;
+  surveySeason: 'Zaid';
+  surveyYear: string;
+  landRecordId?: string;
+  landOwnership: string;
+  khasraNumber: string;
+  soilType: string;
+  totalAreaHa: number;
+  totalAreaSownHa: number;
+  otherUseTypes: string[];
+  otherUseAreaBreakdown: Record<string, number>;
+  totalAreaInOtherUseHa: number;
+  fallowAreaHa: number;
+  numberOfCropsSown: number;
+  cropEntries: ZaidCropEntry[];
+  cropNamesSummary: string;
+  irrigationSystem: ZaidIrrigationSystem;
+  irrigationSources: string[];
+  otherIrrigationSourceName: string;
+  irrigatedSprinklerHa: number;
+  irrigatedDripHa: number;
+  irrigatedRaingunHa: number;
+  irrigatedSurfaceFloodHa: number;
+  totalIrrigatedAreaHa: number;
+  sourceDugWellHa: number;
+  sourceTubewellHa: number;
+  sourceRiverHa: number;
+  sourceFarmPondHa: number;
+  sourceCheckDamHa: number;
+  sourceEarthenCheckDamHa: number;
+  sourceOtherStructureHa: number;
+  sourceWiseTotalIrrigatedAreaHa: number;
+  irrigationSupportedBy: string;
   totalProductionQuintal: number;
   grossValueOfProduce: number;
   costOfCultivation: number;

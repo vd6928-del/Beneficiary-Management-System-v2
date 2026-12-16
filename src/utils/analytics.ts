@@ -18,6 +18,8 @@ import {
   Form12DugwellRecord,
   Form13CropCuttingRecord,
   KharifCropSurveyRecord,
+  RabiCropSurveyRecord,
+  ZaidCropSurveyRecord,
   LandRecord,
   LocationDirectoryEntry,
   OrganizationRecord,
@@ -64,6 +66,8 @@ export interface AllDomainData {
   dugwellLogs: Form12DugwellRecord[];
   cropCuttingLogs: Form13CropCuttingRecord[];
   kharifCropSurveys?: KharifCropSurveyRecord[];
+  rabiCropSurveys?: RabiCropSurveyRecord[];
+  zaidCropSurveys?: ZaidCropSurveyRecord[];
   projects: ProjectRecord[];
   projectLocations: ProjectLocation[];
   locationDirectory?: LocationDirectoryEntry[];
@@ -86,6 +90,8 @@ export type FormSelectionKey =
   | 'dugwellLogs'
   | 'cropCuttingLogs'
   | 'kharifCropSurveys'
+  | 'rabiCropSurveys'
+  | 'zaidCropSurveys'
   | `custom:${string}`;
 
 export interface FormSummaryItem {
@@ -105,6 +111,8 @@ export interface FormSummaryItem {
     | 'dugwell'
     | 'cropCutting'
     | 'kharifCropSurvey'
+    | 'rabiCropSurvey'
+    | 'zaidCropSurvey'
     | 'tempForms';
   code: string;
   name: string;
@@ -446,6 +454,8 @@ export function buildFilterOptions(
     ...data.dugwellLogs,
     ...data.cropCuttingLogs,
     ...(data.kharifCropSurveys || []),
+    ...(data.rabiCropSurveys || []),
+    ...(data.zaidCropSurveys || []),
   ].filter((r) => recordMatchesOrganization(r, orgCtx));
 
   const tuples: GeoMetaTuple[] = [];
@@ -752,6 +762,8 @@ export interface FilteredAnalyticsResult {
     dugwellLogs: Form12DugwellRecord[];
     cropCuttingLogs: Form13CropCuttingRecord[];
     kharifCropSurveys: KharifCropSurveyRecord[];
+    rabiCropSurveys: RabiCropSurveyRecord[];
+    zaidCropSurveys: ZaidCropSurveyRecord[];
     customForms: CustomForm[];
   };
   totals: {
@@ -871,6 +883,8 @@ export function computeFilteredAnalytics(
   const dugwellLogs = filterList(data.dugwellLogs);
   const cropCuttingLogs = filterList(data.cropCuttingLogs);
   const kharifCropSurveys = filterList(data.kharifCropSurveys || []);
+  const rabiCropSurveys = filterList(data.rabiCropSurveys || []);
+  const zaidCropSurveys = filterList(data.zaidCropSurveys || []);
 
   const customForms = data.customForms.filter((cf) => {
     if (!recordMatchesOrganization(cf, orgCtx)) return false;
@@ -910,6 +924,8 @@ export function computeFilteredAnalytics(
     rows.forEach((row) => registerFarm(undefined, row.farmerName, cc.village));
   });
   kharifCropSurveys.forEach((ks) => registerFarm(ks.uniqueId, ks.farmerName, ks.village));
+  rabiCropSurveys.forEach((rs) => registerFarm(rs.uniqueId, rs.farmerName, rs.village));
+  zaidCropSurveys.forEach((zs) => registerFarm(zs.uniqueId, zs.farmerName, zs.village));
 
   // Villages covered
   const villagesCovered = new Set<string>();
@@ -939,6 +955,8 @@ export function computeFilteredAnalytics(
   const dwVillages = countVillages(dugwellLogs);
   const ccVillages = countVillages(cropCuttingLogs);
   const ksVillages = countVillages(kharifCropSurveys);
+  const rsVillages = countVillages(rabiCropSurveys);
+  const zsVillages = countVillages(zaidCropSurveys);
 
   // Land & Farm Area Calculations
   const cropDemoTotalAreaHa = cropDemoRecords.reduce((s, r) => s + toNum(r.totalAreaHa), 0);
@@ -1058,7 +1076,9 @@ export function computeFilteredAnalytics(
     rainfallLogs.length +
     dugwellLogs.length +
     cropCuttingLogs.length +
-    kharifCropSurveys.length;
+    kharifCropSurveys.length +
+    rabiCropSurveys.length +
+    zaidCropSurveys.length;
 
   const formCounts = [
     landRecords.length,
@@ -1074,6 +1094,8 @@ export function computeFilteredAnalytics(
     dugwellLogs.length,
     cropCuttingLogs.length,
     kharifCropSurveys.length,
+    rabiCropSurveys.length,
+    zaidCropSurveys.length,
   ];
   const formsWithEntriesCount = formCounts.filter((c) => c > 0).length;
 
@@ -1289,6 +1311,42 @@ export function computeFilteredAnalytics(
         kharifCropSurveys.reduce((s, r) => s + toNum(r.fallowAreaHa), 0)
       )}`,
     },
+    {
+      key: 'rabiCropSurveys',
+      tabId: 'rabiCropSurvey',
+      code: 'Survey',
+      name: 'Rabi Crop & Area Survey',
+      shortName: 'Rabi Crop & Area Survey',
+      count: rabiCropSurveys.length,
+      villagesCount: rsVillages,
+      primaryMetricLabel: 'Area Sown',
+      primaryMetricValue: fmtHa(
+        rabiCropSurveys.reduce((s, r) => s + toNum(r.totalAreaSownHa), 0)
+      ),
+      secondaryMetricText: `Irrigated ${fmtHa(
+        rabiCropSurveys.reduce((s, r) => s + toNum(r.totalIrrigatedAreaHa), 0)
+      )} · Net ${fmtRs(
+        rabiCropSurveys.reduce((s, r) => s + toNum(r.netIncome), 0)
+      )}`,
+    },
+    {
+      key: 'zaidCropSurveys',
+      tabId: 'zaidCropSurvey',
+      code: 'Survey',
+      name: 'Zaid Crop & Area Survey',
+      shortName: 'Zaid Crop & Area Survey',
+      count: zaidCropSurveys.length,
+      villagesCount: zsVillages,
+      primaryMetricLabel: 'Area Sown',
+      primaryMetricValue: fmtHa(
+        zaidCropSurveys.reduce((s, r) => s + toNum(r.totalAreaSownHa), 0)
+      ),
+      secondaryMetricText: `Irrigated ${fmtHa(
+        zaidCropSurveys.reduce((s, r) => s + toNum(r.totalIrrigatedAreaHa), 0)
+      )} · Net ${fmtRs(
+        zaidCropSurveys.reduce((s, r) => s + toNum(r.netIncome), 0)
+      )}`,
+    },
   ];
 
   return {
@@ -1307,12 +1365,14 @@ export function computeFilteredAnalytics(
       dugwellLogs,
       cropCuttingLogs,
       kharifCropSurveys,
+      rabiCropSurveys,
+      zaidCropSurveys,
       customForms,
     },
     totals: {
-      predefinedFormCount: 13,
+      predefinedFormCount: 15,
       temporaryFormCount: customForms.length,
-      totalFormsConfigured: 13 + customForms.length,
+      totalFormsConfigured: 15 + customForms.length,
       formsWithEntriesCount,
       totalBeneficiaries: beneficiaries.length,
       totalFormEntries,

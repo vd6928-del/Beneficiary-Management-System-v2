@@ -94,6 +94,8 @@ export const DEFAULT_FORM_CATEGORY_MAP: Record<string, FormCategoryId> = {
   inventoryAllocations: 'inventory_stock_management',
   inventoryReports: 'inventory_stock_management',
   kharifCropSurvey: 'surveys',
+  rabiCropSurvey: 'surveys',
+  zaidCropSurvey: 'surveys',
 };
 
 const STORAGE_KEY = 'cra_portal_form_category_assignments_v1';

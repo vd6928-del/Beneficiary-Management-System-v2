@@ -42,6 +42,8 @@ const ALL_MODULES: ModuleKey[] = [
   'inventoryTransfers',
   'inventoryAllocations',
   'kharifCropSurveys',
+  'rabiCropSurveys',
+  'zaidCropSurveys',
 ];
 
 export function isValidModuleKey(value: string): value is ModuleKey {

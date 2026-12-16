@@ -793,6 +793,148 @@ export default function AllFormsTableView({
           }),
         };
 
+      case 'rabiCropSurveys':
+        return {
+          formTitle: 'Surveys: Rabi Crop & Area Survey',
+          openTabId: 'rabiCropSurvey',
+          exportFileName: 'Table_Rabi_Crop_Area_Survey',
+          columns: [
+            { key: 'surveyYear', label: 'Year' },
+            { key: 'uniqueId', label: 'Unique ID' },
+            { key: 'farmerName', label: 'Beneficiary / Farmer' },
+            { key: 'gender', label: 'Gender' },
+            { key: 'category', label: 'Category' },
+            { key: 'village', label: 'Village' },
+            { key: 'khasraNumber', label: 'Khasra No.' },
+            { key: 'landOwnership', label: 'Land Ownership' },
+            { key: 'soilType', label: 'Soil Type' },
+            { key: 'totalAreaHa', label: 'Total (ha)', align: 'right', numeric: true },
+            { key: 'totalAreaSownHa', label: 'Sown (ha)', align: 'right', numeric: true },
+            { key: 'totalAreaInOtherUseHa', label: 'Other Use (ha)', align: 'right', numeric: true },
+            { key: 'fallowAreaHa', label: 'Fallow (ha)', align: 'right', numeric: true },
+            { key: 'numberOfCropsSown', label: 'No. Crops', align: 'right', numeric: true },
+            { key: 'cropNamesSummary', label: 'Crop Name(s)' },
+            { key: 'irrigationSystem', label: 'Irrigation System' },
+            { key: 'irrigationSources', label: 'Source of Irrigation' },
+            { key: 'totalIrrigatedAreaHa', label: 'Irrigated (ha)', align: 'right', numeric: true },
+            { key: 'sourceWiseTotalIrrigatedAreaHa', label: 'Source-Wise (ha)', align: 'right', numeric: true },
+            { key: 'irrigationSupportedBy', label: 'Supported By' },
+            { key: 'totalProductionQuintal', label: 'Prod (Qtl)', align: 'right', numeric: true },
+            { key: 'grossValueOfProduce', label: 'Gross Value (₹)', align: 'right', numeric: true },
+            { key: 'costOfCultivation', label: 'Cost (₹)', align: 'right', numeric: true },
+            { key: 'netIncome', label: 'Net Income (₹)', align: 'right', numeric: true },
+          ],
+          rows: (filtered.rabiCropSurveys || []).map((r) => {
+            const fy = formatYearFY(r.surveyYear, r.entryDate) || '—';
+            return {
+              _rawRecord: r,
+              _tabId: 'rabiCropSurvey',
+              _title: `Rabi Crop & Area Survey — ${cleanText(r.farmerName)}`,
+              _subtitle: `Khasra ${cleanText(r.khasraNumber)} · ${cleanText(r.village)} · Rabi ${fy}`,
+              surveyYear: fy,
+              uniqueId: cleanText(r.uniqueId),
+              farmerName: cleanText(r.farmerName),
+              gender: cleanText(r.gender),
+              category: cleanText(r.category),
+              village: cleanText(r.village),
+              khasraNumber: cleanText(r.khasraNumber),
+              landOwnership: cleanText(r.landOwnership),
+              soilType: cleanText(r.soilType),
+              totalAreaHa: toNum(r.totalAreaHa),
+              totalAreaSownHa: toNum(r.totalAreaSownHa),
+              totalAreaInOtherUseHa: toNum(r.totalAreaInOtherUseHa),
+              fallowAreaHa: toNum(r.fallowAreaHa),
+              numberOfCropsSown: toNum(r.numberOfCropsSown),
+              cropNamesSummary: cleanText(r.cropNamesSummary || 'Fallow'),
+              irrigationSystem: cleanText(r.irrigationSystem),
+              irrigationSources:
+                Array.isArray(r.irrigationSources) && r.irrigationSources.length > 0
+                  ? r.irrigationSources.join(', ')
+                  : r.irrigationSystem === 'Unirrigated (Rainfed)'
+                    ? 'Rainfed'
+                    : '—',
+              totalIrrigatedAreaHa: toNum(r.totalIrrigatedAreaHa),
+              sourceWiseTotalIrrigatedAreaHa: toNum(r.sourceWiseTotalIrrigatedAreaHa),
+              irrigationSupportedBy: cleanText(r.irrigationSupportedBy),
+              totalProductionQuintal: toNum(r.totalProductionQuintal),
+              grossValueOfProduce: toNum(r.grossValueOfProduce),
+              costOfCultivation: toNum(r.costOfCultivation),
+              netIncome: toNum(r.netIncome),
+            };
+          }),
+        };
+
+      case 'zaidCropSurveys':
+        return {
+          formTitle: 'Surveys: Zaid Crop & Area Survey',
+          openTabId: 'zaidCropSurvey',
+          exportFileName: 'Table_Zaid_Crop_Area_Survey',
+          columns: [
+            { key: 'surveyYear', label: 'Year' },
+            { key: 'uniqueId', label: 'Unique ID' },
+            { key: 'farmerName', label: 'Beneficiary / Farmer' },
+            { key: 'gender', label: 'Gender' },
+            { key: 'category', label: 'Category' },
+            { key: 'village', label: 'Village' },
+            { key: 'khasraNumber', label: 'Khasra No.' },
+            { key: 'landOwnership', label: 'Land Ownership' },
+            { key: 'soilType', label: 'Soil Type' },
+            { key: 'totalAreaHa', label: 'Total (ha)', align: 'right', numeric: true },
+            { key: 'totalAreaSownHa', label: 'Sown (ha)', align: 'right', numeric: true },
+            { key: 'totalAreaInOtherUseHa', label: 'Other Use (ha)', align: 'right', numeric: true },
+            { key: 'fallowAreaHa', label: 'Fallow (ha)', align: 'right', numeric: true },
+            { key: 'numberOfCropsSown', label: 'No. Crops', align: 'right', numeric: true },
+            { key: 'cropNamesSummary', label: 'Crop Name(s)' },
+            { key: 'irrigationSystem', label: 'Irrigation System' },
+            { key: 'irrigationSources', label: 'Source of Irrigation' },
+            { key: 'totalIrrigatedAreaHa', label: 'Irrigated (ha)', align: 'right', numeric: true },
+            { key: 'sourceWiseTotalIrrigatedAreaHa', label: 'Source-Wise (ha)', align: 'right', numeric: true },
+            { key: 'irrigationSupportedBy', label: 'Supported By' },
+            { key: 'totalProductionQuintal', label: 'Prod (Qtl)', align: 'right', numeric: true },
+            { key: 'grossValueOfProduce', label: 'Gross Value (₹)', align: 'right', numeric: true },
+            { key: 'costOfCultivation', label: 'Cost (₹)', align: 'right', numeric: true },
+            { key: 'netIncome', label: 'Net Income (₹)', align: 'right', numeric: true },
+          ],
+          rows: (filtered.zaidCropSurveys || []).map((z) => {
+            const fy = formatYearFY(z.surveyYear, z.entryDate) || '—';
+            return {
+              _rawRecord: z,
+              _tabId: 'zaidCropSurvey',
+              _title: `Zaid Crop & Area Survey — ${cleanText(z.farmerName)}`,
+              _subtitle: `Khasra ${cleanText(z.khasraNumber)} · ${cleanText(z.village)} · Zaid ${fy}`,
+              surveyYear: fy,
+              uniqueId: cleanText(z.uniqueId),
+              farmerName: cleanText(z.farmerName),
+              gender: cleanText(z.gender),
+              category: cleanText(z.category),
+              village: cleanText(z.village),
+              khasraNumber: cleanText(z.khasraNumber),
+              landOwnership: cleanText(z.landOwnership),
+              soilType: cleanText(z.soilType),
+              totalAreaHa: toNum(z.totalAreaHa),
+              totalAreaSownHa: toNum(z.totalAreaSownHa),
+              totalAreaInOtherUseHa: toNum(z.totalAreaInOtherUseHa),
+              fallowAreaHa: toNum(z.fallowAreaHa),
+              numberOfCropsSown: toNum(z.numberOfCropsSown),
+              cropNamesSummary: cleanText(z.cropNamesSummary || 'Fallow'),
+              irrigationSystem: cleanText(z.irrigationSystem),
+              irrigationSources:
+                Array.isArray(z.irrigationSources) && z.irrigationSources.length > 0
+                  ? z.irrigationSources.join(', ')
+                  : z.irrigationSystem === 'Unirrigated (Rainfed)'
+                    ? 'Rainfed'
+                    : '—',
+              totalIrrigatedAreaHa: toNum(z.totalIrrigatedAreaHa),
+              sourceWiseTotalIrrigatedAreaHa: toNum(z.sourceWiseTotalIrrigatedAreaHa),
+              irrigationSupportedBy: cleanText(z.irrigationSupportedBy),
+              totalProductionQuintal: toNum(z.totalProductionQuintal),
+              grossValueOfProduce: toNum(z.grossValueOfProduce),
+              costOfCultivation: toNum(z.costOfCultivation),
+              netIncome: toNum(z.netIncome),
+            };
+          }),
+        };
+
       case 'landRecords': {
         const beneficiaryLookup = new Map<string, (typeof filtered.beneficiaries)[number]>();
         for (const b of filtered.beneficiaries || []) {
@@ -1285,6 +1427,48 @@ export default function AllFormsTableView({
               date: k.entryDate || formatDateShort(k.createdAt),
             };
           }),
+          ...(filtered.rabiCropSurveys || []).map((r) => {
+            const fy = formatYearFY(r.surveyYear, r.entryDate);
+            return {
+              _rawRecord: r,
+              _tabId: 'rabiCropSurvey',
+              _title: `Rabi Crop & Area Survey — ${cleanText(r.farmerName)}`,
+              _subtitle: `Khasra ${cleanText(r.khasraNumber)} · Rabi ${fy}`.trim(),
+              formName: 'Rabi Crop & Area Survey',
+              village: cleanText(r.village),
+              district: cleanText(r.districtName),
+              state: cleanText(r.stateName),
+              entityName: `${cleanText(r.farmerName)} (ID #${cleanText(r.uniqueId)})`,
+              detail: `Khasra ${cleanText(r.khasraNumber)} · ${cleanText(r.cropNamesSummary || 'Fallow')} · ${cleanText(r.irrigationSystem)}`,
+              keyMetric: `Sown ${toNum(r.totalAreaSownHa).toFixed(2)} ha · Irrig ${toNum(r.totalIrrigatedAreaHa).toFixed(2)} ha · Net ₹${Math.round(toNum(r.netIncome)).toLocaleString('en-IN')}`,
+              costCategoryName: '—',
+              costCentreName: '—',
+              areaHa: toNum(r.totalAreaSownHa),
+              amountRs: toNum(r.netIncome),
+              date: r.entryDate || formatDateShort(r.createdAt),
+            };
+          }),
+          ...(filtered.zaidCropSurveys || []).map((z) => {
+            const fy = formatYearFY(z.surveyYear, z.entryDate);
+            return {
+              _rawRecord: z,
+              _tabId: 'zaidCropSurvey',
+              _title: `Zaid Crop & Area Survey — ${cleanText(z.farmerName)}`,
+              _subtitle: `Khasra ${cleanText(z.khasraNumber)} · Zaid ${fy}`.trim(),
+              formName: 'Zaid Crop & Area Survey',
+              village: cleanText(z.village),
+              district: cleanText(z.districtName),
+              state: cleanText(z.stateName),
+              entityName: `${cleanText(z.farmerName)} (ID #${cleanText(z.uniqueId)})`,
+              detail: `Khasra ${cleanText(z.khasraNumber)} · ${cleanText(z.cropNamesSummary || 'Fallow')} · ${cleanText(z.irrigationSystem)}`,
+              keyMetric: `Sown ${toNum(z.totalAreaSownHa).toFixed(2)} ha · Irrig ${toNum(z.totalIrrigatedAreaHa).toFixed(2)} ha · Net ₹${Math.round(toNum(z.netIncome)).toLocaleString('en-IN')}`,
+              costCategoryName: '—',
+              costCentreName: '—',
+              areaHa: toNum(z.totalAreaSownHa),
+              amountRs: toNum(z.netIncome),
+              date: z.entryDate || formatDateShort(z.createdAt),
+            };
+          }),
           ...(filtered.landRecords || []).map((l) => ({
             _rawRecord: l,
             _tabId: 'landRecords',
@@ -1493,6 +1677,12 @@ export default function AllFormsTableView({
               <optgroup label="Surveys">
                 <option value="kharifCropSurveys">
                   Kharif Crop &amp; Area Survey ({(filtered.kharifCropSurveys || []).length})
+                </option>
+                <option value="rabiCropSurveys">
+                  Rabi Crop &amp; Area Survey ({(filtered.rabiCropSurveys || []).length})
+                </option>
+                <option value="zaidCropSurveys">
+                  Zaid Crop &amp; Area Survey ({(filtered.zaidCropSurveys || []).length})
                 </option>
               </optgroup>
               {filtered.customForms.length > 0 && (

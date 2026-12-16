@@ -18,6 +18,8 @@ import {
   Form12DugwellRecord,
   Form13CropCuttingRecord,
   KharifCropSurveyRecord,
+  RabiCropSurveyRecord,
+  ZaidCropSurveyRecord,
   LandRecord,
   FinanceGrantRecord,
   FinanceBudgetRecord,
@@ -137,6 +139,8 @@ import RainfallLogForm from './components/RainfallLogForm';
 import DugwellMonitoringForm from './components/DugwellMonitoringForm';
 import CropCuttingForm from './components/CropCuttingForm';
 import KharifCropSurveyForm from './components/KharifCropSurveyForm';
+import RabiCropSurveyForm from './components/RabiCropSurveyForm';
+import ZaidCropSurveyForm from './components/ZaidCropSurveyForm';
 import LandRecordsForm from './components/LandRecordsForm';
 import FinanceManagementModule from './components/FinanceManagementModule';
 import FinanceHeadActivityMaster from './components/FinanceHeadActivityMaster';
@@ -234,6 +238,8 @@ type ActiveTab =
   | 'dugwell'
   | 'cropCutting'
   | 'kharifCropSurvey'
+  | 'rabiCropSurvey'
+  | 'zaidCropSurvey'
   | 'financeGrants'
   | 'financeMasters'
   | 'financeBudgets'
@@ -370,6 +376,8 @@ export default function App() {
   const [dugwellLogs, setDugwellLogs] = useState<Form12DugwellRecord[]>([]);
   const [cropCuttingLogs, setCropCuttingLogs] = useState<Form13CropCuttingRecord[]>([]);
   const [kharifCropSurveys, setKharifCropSurveys] = useState<KharifCropSurveyRecord[]>([]);
+  const [rabiCropSurveys, setRabiCropSurveys] = useState<RabiCropSurveyRecord[]>([]);
+  const [zaidCropSurveys, setZaidCropSurveys] = useState<ZaidCropSurveyRecord[]>([]);
   const [financeGrants, setFinanceGrants] = useState<FinanceGrantRecord[]>([]);
   const [financeBudgets, setFinanceBudgets] = useState<FinanceBudgetRecord[]>([]);
   const [financeExpenses, setFinanceExpenses] = useState<FinanceExpenseRecord[]>([]);
@@ -608,6 +616,8 @@ export default function App() {
     setDugwellLogs(Array.isArray(data?.dugwellLogs) ? data.dugwellLogs : []);
     setCropCuttingLogs(Array.isArray(data?.cropCuttingLogs) ? data.cropCuttingLogs : []);
     setKharifCropSurveys(Array.isArray(data?.kharifCropSurveys) ? data.kharifCropSurveys : []);
+    setRabiCropSurveys(Array.isArray(data?.rabiCropSurveys) ? data.rabiCropSurveys : []);
+    setZaidCropSurveys(Array.isArray(data?.zaidCropSurveys) ? data.zaidCropSurveys : []);
     setFinanceGrants(Array.isArray(data?.financeGrants) ? data.financeGrants : []);
     setFinanceBudgets(Array.isArray(data?.financeBudgets) ? data.financeBudgets : []);
     setFinanceExpenses(Array.isArray(data?.financeExpenses) ? data.financeExpenses : []);
@@ -815,6 +825,12 @@ export default function App() {
           break;
         case 'kharifCropSurveys':
           setKharifCropSurveys(records);
+          break;
+        case 'rabiCropSurveys':
+          setRabiCropSurveys(records);
+          break;
+        case 'zaidCropSurveys':
+          setZaidCropSurveys(records);
           break;
         case 'financeGrants':
           setFinanceGrants(records);
@@ -1060,6 +1076,14 @@ export default function App() {
     () => kharifCropSurveys.filter(recordMatchesWorkspace),
     [kharifCropSurveys, recordMatchesWorkspace]
   );
+  const orgScopedRabiCropSurveys = useMemo(
+    () => rabiCropSurveys.filter(recordMatchesWorkspace),
+    [rabiCropSurveys, recordMatchesWorkspace]
+  );
+  const orgScopedZaidCropSurveys = useMemo(
+    () => zaidCropSurveys.filter(recordMatchesWorkspace),
+    [zaidCropSurveys, recordMatchesWorkspace]
+  );
   const orgScopedLandRecords = useMemo(
     () => landRecords.filter(recordMatchesWorkspace),
     [landRecords, recordMatchesWorkspace]
@@ -1183,6 +1207,8 @@ export default function App() {
       dugwellLogs,
       cropCuttingLogs,
       kharifCropSurveys,
+      rabiCropSurveys,
+      zaidCropSurveys,
       organizations,
       projects,
       projectLocations,
@@ -1204,6 +1230,8 @@ export default function App() {
       dugwellLogs,
       cropCuttingLogs,
       kharifCropSurveys,
+      rabiCropSurveys,
+      zaidCropSurveys,
       organizations,
       projects,
       projectLocations,
@@ -1246,6 +1274,8 @@ export default function App() {
         'dugwell',
         'cropCutting',
         'kharifCropSurvey',
+        'rabiCropSurvey',
+        'zaidCropSurvey',
         'financeGrants',
         'financeMasters',
         'financeBudgets',
@@ -1440,6 +1470,8 @@ export default function App() {
       'dugwell',
       'cropCutting',
       'kharifCropSurvey',
+      'rabiCropSurvey',
+      'zaidCropSurvey',
       'financeGrants',
       'financeMasters',
       'financeBudgets',
@@ -1921,6 +1953,8 @@ export default function App() {
         dugwellLogs,
         cropCuttingLogs,
         kharifCropSurveys,
+        rabiCropSurveys,
+        zaidCropSurveys,
         financeGrants,
         financeBudgets,
         financeExpenses,
@@ -1989,6 +2023,8 @@ export default function App() {
           dugwellLogs: orgScopedDugwellLogs,
           cropCuttingLogs: orgScopedCropCuttingLogs,
           kharifCropSurveys: orgScopedKharifCropSurveys,
+          rabiCropSurveys: orgScopedRabiCropSurveys,
+          zaidCropSurveys: orgScopedZaidCropSurveys,
           financeGrants: orgScopedFinanceGrants,
           financeBudgets: orgScopedFinanceBudgets,
           financeExpenses: orgScopedFinanceExpenses,
@@ -2275,6 +2311,8 @@ export default function App() {
     'dugwell',
     'cropCutting',
     'kharifCropSurvey',
+    'rabiCropSurvey',
+    'zaidCropSurvey',
     'financeGrants',
     'financeMasters',
     'financeBudgets',
@@ -2301,6 +2339,8 @@ export default function App() {
   const canOpenLandRecords = canAccessForm(profile, 'landRecords');
   const canOpenLocationDirectory = canAccessForm(profile, 'locationDirectory');
   const canOpenKharifCropSurvey = canAccessForm(profile, 'kharifCropSurvey');
+  const canOpenRabiCropSurvey = canAccessForm(profile, 'rabiCropSurvey');
+  const canOpenZaidCropSurvey = canAccessForm(profile, 'zaidCropSurvey');
   const canOpenTempForms = canAccessForm(profile, 'tempForms');
   const canOpenFinanceGrants = canAccessForm(profile, 'financeGrants');
   const canOpenFinanceMasters = canAccessForm(profile, 'financeMasters');
@@ -2404,6 +2444,28 @@ export default function App() {
             icon: ClipboardList,
             kind: 'predefined' as const,
             tabId: 'kharifCropSurvey',
+          },
+        ]
+      : []),
+    ...(canOpenRabiCropSurvey
+      ? [
+          {
+            key: 'rabiCropSurvey',
+            label: 'Rabi Crop & Area Survey',
+            icon: ClipboardList,
+            kind: 'predefined' as const,
+            tabId: 'rabiCropSurvey',
+          },
+        ]
+      : []),
+    ...(canOpenZaidCropSurvey
+      ? [
+          {
+            key: 'zaidCropSurvey',
+            label: 'Zaid Crop & Area Survey',
+            icon: ClipboardList,
+            kind: 'predefined' as const,
+            tabId: 'zaidCropSurvey',
           },
         ]
       : []),
@@ -3925,6 +3987,8 @@ export default function App() {
               {activeTab === 'cropCutting' &&
                 'Form 13: Crop Cutting Data (Demo vs Control Plot)'}
               {activeTab === 'kharifCropSurvey' && 'Surveys — Kharif Crop & Area Survey'}
+              {activeTab === 'rabiCropSurvey' && 'Surveys — Rabi Crop & Area Survey'}
+              {activeTab === 'zaidCropSurvey' && 'Surveys — Zaid Crop & Area Survey'}
               {activeTab === 'financeGrants' && 'Finance Management — Grants & Fund Receipts'}
               {activeTab === 'financeMasters' &&
                 'Finance Management — Budget Head, Sub-Head & Activity Master'}
@@ -4174,6 +4238,8 @@ export default function App() {
                 dugwell: 'dugwellLogs',
                 cropCutting: 'cropCuttingLogs',
                 kharifCropSurvey: 'kharifCropSurveys',
+                rabiCropSurvey: 'rabiCropSurveys',
+                zaidCropSurvey: 'zaidCropSurveys',
                 financeGrants: 'financeGrants',
                 financeMasters: 'financeMasters',
                 financeBudgets: 'financeBudgets',
@@ -4792,6 +4858,64 @@ export default function App() {
                 onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
                 externalEditRecord={
                   pendingEdit?.tab === 'kharifCropSurvey' ? pendingEdit.record : null
+                }
+                onClearExternalEdit={() => setPendingEdit(null)}
+              />
+            )}
+
+            {activeTab === 'rabiCropSurvey' && (
+              <RabiCropSurveyForm
+                rabiCropSurveys={orgScopedRabiCropSurveys}
+                beneficiaries={orgScopedBeneficiaries}
+                landRecords={orgScopedLandRecords}
+                onAdd={async (rec) => {
+                  await handleCreateRecord('rabiCropSurveys', rec, setRabiCropSurveys, {
+                    throwOnError: true,
+                  });
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord('rabiCropSurveys', updated, setRabiCropSurveys, {
+                    throwOnError: true,
+                  });
+                }}
+                onDelete={(id) =>
+                  handleDeleteRecord('rabiCropSurveys', id, setRabiCropSurveys)
+                }
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+                externalEditRecord={
+                  pendingEdit?.tab === 'rabiCropSurvey' ? pendingEdit.record : null
+                }
+                onClearExternalEdit={() => setPendingEdit(null)}
+              />
+            )}
+
+            {activeTab === 'zaidCropSurvey' && (
+              <ZaidCropSurveyForm
+                zaidCropSurveys={orgScopedZaidCropSurveys}
+                beneficiaries={orgScopedBeneficiaries}
+                landRecords={orgScopedLandRecords}
+                onAdd={async (rec) => {
+                  await handleCreateRecord('zaidCropSurveys', rec, setZaidCropSurveys, {
+                    throwOnError: true,
+                  });
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord('zaidCropSurveys', updated, setZaidCropSurveys, {
+                    throwOnError: true,
+                  });
+                }}
+                onDelete={(id) =>
+                  handleDeleteRecord('zaidCropSurveys', id, setZaidCropSurveys)
+                }
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+                externalEditRecord={
+                  pendingEdit?.tab === 'zaidCropSurvey' ? pendingEdit.record : null
                 }
                 onClearExternalEdit={() => setPendingEdit(null)}
               />

@@ -78,6 +78,12 @@ export const KHARIF_SURVEY_CROP_OPTIONS = [
   'Other',
 ] as const;
 
+interface KharifCropEntryDraft {
+  cropName: string;
+  otherCropName?: string;
+  areaInput: string;
+}
+
 interface KharifCropSurveyFormProps {
   kharifCropSurveys: KharifCropSurveyRecord[];
   beneficiaries: Beneficiary[];
@@ -175,7 +181,7 @@ export default function KharifCropSurveyForm({
 
   // 5. Crops Sown & Harvest Economics
   const [numberOfCropsInput, setNumberOfCropsInput] = useState('');
-  const [cropEntries, setCropEntries] = useState<KharifCropEntry[]>([]);
+  const [cropEntries, setCropEntries] = useState<KharifCropEntryDraft[]>([]);
   const [cropDropdownOpen, setCropDropdownOpen] = useState(false);
   const [cropSearchQuery, setCropSearchQuery] = useState('');
   const cropDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -321,6 +327,23 @@ export default function KharifCropSurveyForm({
   const sownExceedsTotal = totalAreaHa > 0 && totalAreaSownHa - totalAreaHa > 1e-6;
   const combinedExceedsTotal = totalAreaHa > 0 && combinedUsedAreaHa - totalAreaHa > 1e-6;
 
+  const totalCropAllocatedAreaHa = useMemo(() => {
+    if (isSownAreaLockedToZero) return 0;
+    let sum = 0;
+    for (const c of cropEntries) {
+      if (!c.cropName.trim() || c.cropName.trim().toLowerCase() === 'fallow') continue;
+      sum += parseNonNegNumber(c.areaInput);
+    }
+    return Number(sum.toFixed(4));
+  }, [cropEntries, isSownAreaLockedToZero]);
+
+  const cropAreasExceedSown =
+    totalAreaSownHa > 0 && totalCropAllocatedAreaHa - totalAreaSownHa > 1e-6;
+  const remainingCropAreaHa = Math.max(
+    0,
+    Number((totalAreaSownHa - totalCropAllocatedAreaHa).toFixed(4))
+  );
+
   const grossValue = parseNonNegNumber(grossValueInput);
   const costOfCultivation = parseNonNegNumber(costOfCultivationInput);
   const netIncome = Number((grossValue - costOfCultivation).toFixed(2));
@@ -442,19 +465,19 @@ export default function KharifCropSurveyForm({
     // If Total Area Sown is explicitly 0, only allow Fallow (1 slot)
     if (totalAreaSownInput.trim() !== '' && parseNonNegNumber(totalAreaSownInput) === 0) {
       setNumberOfCropsInput('1');
-      setCropEntries([{ cropName: 'Fallow' }]);
+      setCropEntries([{ cropName: 'Fallow', areaInput: '0' }]);
       return;
     }
 
-    // Resize cropEntries to exact `count`, preserving existing selections
+    // Resize cropEntries to exact `count`, preserving existing selections & areas
     setCropEntries((prev) => {
-      const next: KharifCropEntry[] = [];
+      const next: KharifCropEntryDraft[] = [];
       for (let i = 0; i < count; i++) {
         const existing = prev[i];
         if (existing && existing.cropName !== 'Fallow') {
           next.push(existing);
         } else {
-          next.push({ cropName: '' });
+          next.push({ cropName: '', areaInput: '' });
         }
       }
       return next;
@@ -463,7 +486,7 @@ export default function KharifCropSurveyForm({
 
   const handleCropEntryChange = (
     index: number,
-    field: 'cropName' | 'otherCropName',
+    field: 'cropName' | 'otherCropName' | 'areaInput',
     value: string
   ) => {
     setFormError(null);
@@ -471,27 +494,45 @@ export default function KharifCropSurveyForm({
       // Selecting Fallow limits Kharif Cropped Area (ha) to 0
       setTotalAreaSownInput('0');
       setNumberOfCropsInput('1');
-      setCropEntries([{ cropName: 'Fallow' }]);
+      setCropEntries([{ cropName: 'Fallow', areaInput: '0' }]);
       return;
     }
     setCropEntries((prev) => {
       const next = [...prev];
-      const current = next[index] || { cropName: '' };
+      const current = next[index] || { cropName: '', areaInput: '' };
       if (field === 'cropName') {
         next[index] =
           value === 'Other'
-            ? { cropName: 'Other', otherCropName: current.otherCropName || '' }
-            : { cropName: value };
-      } else {
+            ? {
+                cropName: 'Other',
+                otherCropName: current.otherCropName || '',
+                areaInput: current.areaInput || '',
+              }
+            : {
+                cropName: value,
+                areaInput: value ? current.areaInput || '' : '',
+              };
+      } else if (field === 'otherCropName') {
         next[index] = { ...current, otherCropName: value };
+      } else {
+        next[index] = { ...current, areaInput: value };
       }
       return next;
     });
   };
 
+  const handleCropAreaByNameChange = (cropName: string, value: string) => {
+    setFormError(null);
+    setCropEntries((prev) =>
+      prev.map((entry) =>
+        entry.cropName === cropName ? { ...entry, areaInput: value } : entry
+      )
+    );
+  };
+
   const handleUnlockFromZeroOrFallow = () => {
     setNumberOfCropsInput('1');
-    setCropEntries([{ cropName: '' }]);
+    setCropEntries([{ cropName: '', areaInput: '' }]);
     setTotalAreaSownInput('');
     setFormError(null);
   };
@@ -522,7 +563,7 @@ export default function KharifCropSurveyForm({
       } else {
         setTotalAreaSownInput('0');
         setNumberOfCropsInput('1');
-        setCropEntries([{ cropName: 'Fallow' }]);
+        setCropEntries([{ cropName: 'Fallow', areaInput: '0' }]);
         setCropDropdownOpen(false);
       }
       return;
@@ -538,7 +579,9 @@ export default function KharifCropSurveyForm({
     // Unselect if already selected
     if (existingIdx !== -1) {
       setCropEntries((prev) => {
-        const next = prev.map((e, i) => (i === existingIdx ? { cropName: '' } : e));
+        const next = prev.map((e, i) =>
+          i === existingIdx ? { cropName: '', areaInput: '' } : e
+        );
         // If user hadn't fixed a count > 1, compact empty slots cleanly
         const targetCount = parsedNumCrops ?? 0;
         if (targetCount <= 0) {
@@ -546,7 +589,7 @@ export default function KharifCropSurveyForm({
         }
         // Shift filled items first and keep exact targetCount slots
         const filled = next.filter((e) => e.cropName.trim() !== '');
-        while (filled.length < targetCount) filled.push({ cropName: '' });
+        while (filled.length < targetCount) filled.push({ cropName: '', areaInput: '' });
         return filled.slice(0, targetCount);
       });
       return;
@@ -557,21 +600,25 @@ export default function KharifCropSurveyForm({
       const filled = cropEntries.filter(
         (e) => e.cropName.trim() !== '' && e.cropName !== 'Fallow'
       );
-      const nextEntries: KharifCropEntry[] = [
+      const nextEntries: KharifCropEntryDraft[] = [
         ...filled,
-        crop === 'Other' ? { cropName: 'Other', otherCropName: '' } : { cropName: crop },
+        crop === 'Other'
+          ? { cropName: 'Other', otherCropName: '', areaInput: '' }
+          : { cropName: crop, areaInput: '' },
       ];
       setCropEntries(nextEntries);
       setNumberOfCropsInput(String(nextEntries.length));
       return;
     }
 
-    // If Number of Crops Sown is 1 -> replace single slot cleanly and close dropdown
+    // If Number of Crops Sown is 1 -> set single slot and keep dropdown open so Area (ha) can be entered immediately
     if (parsedNumCrops === 1) {
+      const prevArea = cropEntries[0]?.areaInput || '';
       setCropEntries([
-        crop === 'Other' ? { cropName: 'Other', otherCropName: '' } : { cropName: crop },
+        crop === 'Other'
+          ? { cropName: 'Other', otherCropName: '', areaInput: prevArea }
+          : { cropName: crop, areaInput: prevArea },
       ]);
-      if (crop !== 'Other') setCropDropdownOpen(false);
       return;
     }
 
@@ -583,16 +630,15 @@ export default function KharifCropSurveyForm({
       if (filled.length >= parsedNumCrops) {
         return;
       }
-      const nextFilled: KharifCropEntry[] = [
+      const nextFilled: KharifCropEntryDraft[] = [
         ...filled,
-        crop === 'Other' ? { cropName: 'Other', otherCropName: '' } : { cropName: crop },
+        crop === 'Other'
+          ? { cropName: 'Other', otherCropName: '', areaInput: '' }
+          : { cropName: crop, areaInput: '' },
       ];
       const padded = [...nextFilled];
-      while (padded.length < parsedNumCrops) padded.push({ cropName: '' });
+      while (padded.length < parsedNumCrops) padded.push({ cropName: '', areaInput: '' });
       setCropEntries(padded);
-      if (nextFilled.length >= parsedNumCrops && crop !== 'Other') {
-        setCropDropdownOpen(false);
-      }
     }
   };
 
@@ -717,7 +763,18 @@ export default function KharifCropSurveyForm({
         ? rec.numberOfCropsSown
         : savedEntries.length;
     setNumberOfCropsInput(String(savedCount));
-    setCropEntries(savedEntries);
+    setCropEntries(
+      savedEntries.map((entry) => ({
+        cropName: entry.cropName || '',
+        otherCropName: entry.otherCropName || '',
+        areaInput:
+          typeof entry.areaHa === 'number' && Number.isFinite(entry.areaHa) && entry.areaHa > 0
+            ? String(entry.areaHa)
+            : entry.cropName === 'Fallow'
+              ? '0'
+              : '',
+      }))
+    );
 
     setTotalProductionInput(String(rec.totalProductionQuintal ?? ''));
     setGrossValueInput(String(rec.grossValueOfProduce ?? ''));
@@ -810,6 +867,21 @@ export default function KharifCropSurveyForm({
           setFormError(`Please specify the Other Crop Name for Crop ${i + 1}.`);
           return;
         }
+        const entryArea = parseNonNegNumber(entry.areaInput);
+        if (!String(entry.areaInput ?? '').trim() || entryArea <= 0) {
+          const displayCrop =
+            entry.cropName === 'Other' && entry.otherCropName?.trim()
+              ? entry.otherCropName.trim()
+              : entry.cropName;
+          setFormError(`Please enter Area (ha) > 0 for Crop ${i + 1} (${displayCrop}).`);
+          return;
+        }
+      }
+      if (cropAreasExceedSown) {
+        setFormError(
+          `Sum of crop-wise areas (${formatArea(totalCropAllocatedAreaHa)} ha) cannot exceed Total Area Sown (${formatArea(totalAreaSownHa)} ha).`
+        );
+        return;
       }
     } else {
       // Total Area Sown = 0 -> Number of crops sown must be 0 or crop restricted to Fallow
@@ -827,22 +899,28 @@ export default function KharifCropSurveyForm({
     const finalEntries: KharifCropEntry[] =
       totalAreaSownHa === 0
         ? hasFallowCropSelected
-          ? [{ cropName: 'Fallow' }]
+          ? [{ cropName: 'Fallow', areaHa: 0 }]
           : []
-        : cropEntries.slice(0, effectiveNumCrops).map((c) =>
-            c.cropName === 'Other' && c.otherCropName?.trim()
-              ? { cropName: 'Other', otherCropName: c.otherCropName.trim() }
-              : { cropName: c.cropName.trim() }
-          );
+        : cropEntries.slice(0, effectiveNumCrops).map((c) => {
+            const areaHa = Number(parseNonNegNumber(c.areaInput).toFixed(4));
+            return c.cropName === 'Other' && c.otherCropName?.trim()
+              ? { cropName: 'Other', otherCropName: c.otherCropName.trim(), areaHa }
+              : { cropName: c.cropName.trim(), areaHa };
+          });
 
     const cropNamesSummary =
       finalEntries.length > 0
         ? finalEntries
-            .map((c) =>
-              c.cropName === 'Other' && c.otherCropName
-                ? `Other (${c.otherCropName})`
-                : c.cropName
-            )
+            .map((c) => {
+              const baseLabel =
+                c.cropName === 'Other' && c.otherCropName
+                  ? `Other (${c.otherCropName})`
+                  : c.cropName;
+              if (typeof c.areaHa === 'number' && c.areaHa > 0) {
+                return `${baseLabel} (${c.areaHa.toFixed(2)} ha)`;
+              }
+              return baseLabel;
+            })
             .join(', ')
         : 'Fallow';
 
@@ -1001,6 +1079,19 @@ export default function KharifCropSurveyForm({
       'Fallow Area (ha)': Number(rec.fallowAreaHa ?? 0).toFixed(2),
       'Number of Crops Sown': rec.numberOfCropsSown ?? 0,
       'Crop Name(s)': rec.cropNamesSummary || 'Fallow',
+      'Crop-Wise Area (ha)': Array.isArray(rec.cropEntries) && rec.cropEntries.length > 0
+        ? rec.cropEntries
+            .map((c) => {
+              const label =
+                c.cropName === 'Other' && c.otherCropName
+                  ? `Other (${c.otherCropName})`
+                  : c.cropName;
+              return typeof c.areaHa === 'number'
+                ? `${label}: ${c.areaHa.toFixed(2)}`
+                : label;
+            })
+            .join('; ')
+        : '',
       'Total Production (Quintal)': Number(rec.totalProductionQuintal ?? 0).toFixed(2),
       'Gross Value of Produce (INR)': Number(rec.grossValueOfProduce ?? 0).toFixed(2),
       'Cost of Cultivation (INR)': Number(rec.costOfCultivation ?? 0).toFixed(2),
@@ -1739,9 +1830,14 @@ export default function KharifCropSurveyForm({
                           ? selectedCropNames
                               .map((name) => {
                                 const entry = cropEntries.find((c) => c.cropName === name);
-                                return name === 'Other' && entry?.otherCropName
-                                  ? `Other (${entry.otherCropName})`
-                                  : name;
+                                const baseLabel =
+                                  name === 'Other' && entry?.otherCropName
+                                    ? `Other (${entry.otherCropName})`
+                                    : name;
+                                const areaVal = parseNonNegNumber(entry?.areaInput);
+                                return areaVal > 0
+                                  ? `${baseLabel} (${formatArea(areaVal)} ha)`
+                                  : baseLabel;
                               })
                               .join(', ')
                           : parsedNumCrops === 0
@@ -1778,45 +1874,58 @@ export default function KharifCropSurveyForm({
                               autoFocus
                             />
                           </div>
-                          <div className="flex items-center justify-between text-[11px] text-slate-500 px-0.5">
-                            <span>
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 px-0.5 gap-2">
+                            <span className="truncate">
                               {isSownAreaExplicitlyZero
                                 ? 'Total Area Sown is 0 ha — only Fallow allowed'
                                 : parsedNumCrops === 0
                                   ? '0 crops sown — select Fallow or increase count'
                                   : parsedNumCrops && parsedNumCrops >= 1
-                                    ? `Select ${parsedNumCrops} crop${parsedNumCrops === 1 ? '' : 's'} (${selectedCropNames.length}/${parsedNumCrops} selected)`
-                                    : 'Pick crop(s) — auto-updates Number of Crops Sown'}
+                                    ? `Select ${parsedNumCrops} crop${parsedNumCrops === 1 ? '' : 's'} (${selectedCropNames.length}/${parsedNumCrops}) & enter Area (ha)`
+                                    : 'Pick crop(s) & enter Area (ha) for each selected crop'}
                             </span>
-                            {selectedCropNames.length > 0 && (
+                            <div className="flex items-center gap-2 shrink-0">
+                              {selectedCropNames.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (parsedNumCrops && parsedNumCrops >= 1 && !hasFallowCropSelected) {
+                                      setCropEntries(
+                                        Array.from({ length: parsedNumCrops }, () => ({
+                                          cropName: '',
+                                          areaInput: '',
+                                        }))
+                                      );
+                                    } else {
+                                      setCropEntries([]);
+                                      setNumberOfCropsInput('');
+                                    }
+                                  }}
+                                  className="text-rose-600 hover:underline font-medium"
+                                >
+                                  Clear
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (parsedNumCrops && parsedNumCrops >= 1 && !hasFallowCropSelected) {
-                                    setCropEntries(
-                                      Array.from({ length: parsedNumCrops }, () => ({ cropName: '' }))
-                                    );
-                                  } else {
-                                    setCropEntries([]);
-                                    setNumberOfCropsInput('');
-                                  }
-                                }}
-                                className="text-rose-600 hover:underline font-medium"
+                                onClick={() => setCropDropdownOpen(false)}
+                                className="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-semibold"
                               >
-                                Clear
+                                Done
                               </button>
-                            )}
+                            </div>
                           </div>
                         </div>
 
-                        <div className="max-h-60 overflow-y-auto py-1">
+                        <div className="max-h-64 overflow-y-auto py-1">
                           {filteredCropDropdownOptions.length === 0 ? (
                             <div className="px-3 py-4 text-xs text-slate-500 text-center">
                               No matching crop found.
                             </div>
                           ) : (
                             filteredCropDropdownOptions.map((crop) => {
-                              const isSelected = selectedCropNames.includes(crop);
+                              const matchedEntry = cropEntries.find((e) => e.cropName === crop);
+                              const isSelected = Boolean(matchedEntry);
                               const isLimitReached =
                                 !isSelected &&
                                 crop !== 'Fallow' &&
@@ -1831,30 +1940,60 @@ export default function KharifCropSurveyForm({
                               const disabledOpt = isLimitReached || isBlockedByZero;
 
                               return (
-                                <button
+                                <div
                                   key={crop}
-                                  type="button"
-                                  disabled={disabledOpt}
-                                  onClick={() => handleToggleCropFromDropdown(crop)}
-                                  className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between transition ${
+                                  className={`w-full px-3 py-1.5 text-xs flex items-center justify-between gap-2 transition ${
                                     isSelected
-                                      ? 'bg-emerald-50 text-emerald-900 font-semibold'
+                                      ? 'bg-emerald-50/90 text-emerald-900 font-semibold'
                                       : disabledOpt
-                                        ? 'text-slate-400 cursor-not-allowed bg-slate-50/40'
+                                        ? 'text-slate-400 bg-slate-50/40'
                                         : 'text-slate-700 hover:bg-slate-50'
                                   }`}
                                 >
-                                  <span>{crop}</span>
-                                  <span
-                                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
-                                      isSelected
-                                        ? 'bg-emerald-600 border-emerald-600 text-white'
-                                        : 'border-slate-300 bg-white'
+                                  <button
+                                    type="button"
+                                    disabled={disabledOpt}
+                                    onClick={() => handleToggleCropFromDropdown(crop)}
+                                    className={`flex-1 flex items-center gap-2 text-left py-0.5 min-w-0 ${
+                                      disabledOpt ? 'cursor-not-allowed' : 'cursor-pointer'
                                     }`}
                                   >
-                                    {isSelected && <Check className="w-3 h-3" />}
-                                  </span>
-                                </button>
+                                    <span
+                                      className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                                        isSelected
+                                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                                          : 'border-slate-300 bg-white'
+                                      }`}
+                                    >
+                                      {isSelected && <Check className="w-3 h-3" />}
+                                    </span>
+                                    <span className="truncate">{crop}</span>
+                                  </button>
+
+                                  {isSelected && crop !== 'Fallow' && (
+                                    <div
+                                      className="flex items-center gap-1.5 shrink-0"
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        max={totalAreaSownHa > 0 ? totalAreaSownHa : undefined}
+                                        value={matchedEntry?.areaInput ?? ''}
+                                        onChange={(e) =>
+                                          handleCropAreaByNameChange(crop, e.target.value)
+                                        }
+                                        placeholder="Area"
+                                        aria-label={`${crop} Area in hectares`}
+                                        className="w-24 px-2 py-1 text-xs font-mono tabular-nums text-right rounded border border-emerald-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                      />
+                                      <span className="text-[11px] font-medium text-emerald-800">
+                                        ha
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
                               );
                             })
                           )}
@@ -1865,25 +2004,61 @@ export default function KharifCropSurveyForm({
                     <p className="text-[11px] text-slate-500 mt-1">
                       {isSownAreaExplicitlyZero && !hasFallowCropSelected
                         ? 'Total Area Sown is 0 ha — keep 0 crops or select Fallow from dropdown.'
-                        : 'Choose crops directly from the dropdown (or edit individual crop slots below).'}
+                        : 'Select crops from the dropdown and enter Area (ha) for each selected crop.'}
                     </p>
                   </div>
                 </div>
 
-                {/* Dynamic Crop Name Selection Blocks (1..N) */}
+                {/* Dynamic Crop Name & Crop-Wise Area Selection Blocks (1..N) */}
                 {cropEntries.length > 0 && (
                   <div className="p-4 rounded-lg border border-slate-200 bg-slate-50/60 space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-slate-700">
-                        Crop Selection ({cropEntries.length}{' '}
+                        Crop Selection &amp; Area (ha) ({cropEntries.length}{' '}
                         {cropEntries.length === 1 ? 'Crop' : 'Crops'})
                       </span>
-                      {hasFallowCropSelected && (
+                      {hasFallowCropSelected ? (
                         <span className="text-[11px] font-medium text-amber-700">
                           Fallow selected — Kharif Cropped Area locked to 0 ha
                         </span>
+                      ) : (
+                        <span
+                          className={`text-xs font-mono tabular-nums font-semibold ${
+                            cropAreasExceedSown
+                              ? 'text-rose-700'
+                              : totalAreaSownHa > 0 &&
+                                  Math.abs(totalCropAllocatedAreaHa - totalAreaSownHa) <= 1e-4
+                                ? 'text-emerald-700'
+                                : 'text-slate-700'
+                          }`}
+                        >
+                          Crop Area Sum: {formatArea(totalCropAllocatedAreaHa)} ha
+                          {totalAreaSownHa > 0 && (
+                            <>
+                              {' '}
+                              / Sown: {formatArea(totalAreaSownHa)} ha
+                              {!cropAreasExceedSown && remainingCropAreaHa > 0 && (
+                                <span className="text-slate-500 font-normal">
+                                  {' '}
+                                  (Remaining: {formatArea(remainingCropAreaHa)} ha)
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </span>
                       )}
                     </div>
+
+                    {cropAreasExceedSown && (
+                      <div className="p-2.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                        <span>
+                          Sum of crop-wise areas ({formatArea(totalCropAllocatedAreaHa)} ha) exceeds
+                          Total Area Sown ({formatArea(totalAreaSownHa)} ha). Please adjust crop
+                          areas.
+                        </span>
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       {cropEntries.map((entry, idx) => {
@@ -1892,29 +2067,38 @@ export default function KharifCropSurveyForm({
                           parseNonNegNumber(totalAreaSownInput) === 0
                             ? (['Fallow'] as const)
                             : KHARIF_SURVEY_CROP_OPTIONS;
+                        const isFallowSlot =
+                          entry.cropName === 'Fallow' || isSownAreaLockedToZero;
+                        const displayCropLabel =
+                          entry.cropName === 'Other' && entry.otherCropName?.trim()
+                            ? entry.otherCropName.trim()
+                            : entry.cropName || `Crop ${idx + 1}`;
+
                         return (
                           <div
                             key={idx}
-                            className="p-3 rounded-lg border border-slate-200 bg-white space-y-2"
+                            className="p-3 rounded-lg border border-slate-200 bg-white space-y-2.5"
                           >
-                            <label className="block text-xs font-medium text-slate-700">
-                              Crop {idx + 1} Name <span className="text-rose-500">*</span>
-                            </label>
-                            <select
-                              value={entry.cropName}
-                              onChange={(e) =>
-                                handleCropEntryChange(idx, 'cropName', e.target.value)
-                              }
-                              required
-                              className="w-full px-2.5 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                            >
-                              <option value="">-- Select Crop --</option>
-                              {availableCropOptions.map((crop) => (
-                                <option key={crop} value={crop}>
-                                  {crop}
-                                </option>
-                              ))}
-                            </select>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-700 mb-1">
+                                Crop {idx + 1} Name <span className="text-rose-500">*</span>
+                              </label>
+                              <select
+                                value={entry.cropName}
+                                onChange={(e) =>
+                                  handleCropEntryChange(idx, 'cropName', e.target.value)
+                                }
+                                required
+                                className="w-full px-2.5 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                              >
+                                <option value="">-- Select Crop --</option>
+                                {availableCropOptions.map((crop) => (
+                                  <option key={crop} value={crop}>
+                                    {crop}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
 
                             {entry.cropName === 'Other' && (
                               <input
@@ -1927,6 +2111,35 @@ export default function KharifCropSurveyForm({
                                 required
                                 className="w-full px-2.5 py-1.5 text-xs rounded-md border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                               />
+                            )}
+
+                            {entry.cropName && (
+                              <div>
+                                <label className="block text-xs font-medium text-slate-700 mb-1">
+                                  {displayCropLabel} — Area (ha){' '}
+                                  {!isFallowSlot && <span className="text-rose-500">*</span>}
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  max={totalAreaSownHa > 0 ? totalAreaSownHa : undefined}
+                                  value={isFallowSlot ? '0' : entry.areaInput}
+                                  disabled={isFallowSlot}
+                                  required={!isFallowSlot && totalAreaSownHa > 0}
+                                  onChange={(e) =>
+                                    handleCropEntryChange(idx, 'areaInput', e.target.value)
+                                  }
+                                  placeholder="0.00"
+                                  className={`w-full px-2.5 py-1.5 text-sm font-mono tabular-nums rounded-md border focus:outline-none focus:ring-2 ${
+                                    cropAreasExceedSown
+                                      ? 'border-rose-400 bg-rose-50 text-rose-900 focus:ring-rose-500'
+                                      : isFallowSlot
+                                        ? 'border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed'
+                                        : 'border-slate-300 bg-white text-slate-900 focus:ring-emerald-500'
+                                  }`}
+                                />
+                              </div>
                             )}
                           </div>
                         );
@@ -2016,7 +2229,13 @@ export default function KharifCropSurveyForm({
                 )}
                 <button
                   type="submit"
-                  disabled={!canEdit || submitting || sownExceedsTotal || combinedExceedsTotal}
+                  disabled={
+                    !canEdit ||
+                    submitting ||
+                    sownExceedsTotal ||
+                    combinedExceedsTotal ||
+                    cropAreasExceedSown
+                  }
                   className="px-5 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-2 transition"
                 >
                   <Save className="w-4 h-4" />

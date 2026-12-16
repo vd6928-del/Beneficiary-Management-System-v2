@@ -1460,6 +1460,250 @@ export async function ensureKharifCropSurveysSchemaOnDemand(): Promise<boolean> 
   return kharifCropSurveysSchemaEnsureInFlight;
 }
 
+const RABI_CROP_SURVEYS_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "rabi_crop_surveys" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "village" text NOT NULL,
+  "gram_panchayat" text DEFAULT '' NOT NULL,
+  "cluster" text DEFAULT '' NOT NULL,
+  "unique_id" text DEFAULT '' NOT NULL,
+  "farmer_name" text DEFAULT '' NOT NULL,
+  "gender" text DEFAULT '' NOT NULL,
+  "father_husband_name" text DEFAULT '' NOT NULL,
+  "category" text DEFAULT '' NOT NULL,
+  "aadhaar_no" text DEFAULT '' NOT NULL,
+  "mobile_no" text DEFAULT '' NOT NULL,
+  "survey_season" text DEFAULT 'Rabi' NOT NULL,
+  "survey_year" text DEFAULT '' NOT NULL,
+  "land_record_id" text DEFAULT '' NOT NULL,
+  "land_ownership" text DEFAULT '' NOT NULL,
+  "khasra_number" text DEFAULT '' NOT NULL,
+  "soil_type" text DEFAULT '' NOT NULL,
+  "total_area_ha" double precision DEFAULT 0 NOT NULL,
+  "total_area_sown_ha" double precision DEFAULT 0 NOT NULL,
+  "other_use_types" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "other_use_area_breakdown" jsonb DEFAULT '{}'::jsonb NOT NULL,
+  "total_area_in_other_use_ha" double precision DEFAULT 0 NOT NULL,
+  "fallow_area_ha" double precision DEFAULT 0 NOT NULL,
+  "number_of_crops_sown" integer DEFAULT 0 NOT NULL,
+  "crop_entries" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "crop_names_summary" text DEFAULT '' NOT NULL,
+  "irrigation_system" text DEFAULT '' NOT NULL,
+  "irrigation_sources" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "other_irrigation_source_name" text DEFAULT '' NOT NULL,
+  "irrigated_sprinkler_ha" double precision DEFAULT 0 NOT NULL,
+  "irrigated_drip_ha" double precision DEFAULT 0 NOT NULL,
+  "irrigated_raingun_ha" double precision DEFAULT 0 NOT NULL,
+  "irrigated_surface_flood_ha" double precision DEFAULT 0 NOT NULL,
+  "total_irrigated_area_ha" double precision DEFAULT 0 NOT NULL,
+  "source_dug_well_ha" double precision DEFAULT 0 NOT NULL,
+  "source_tubewell_ha" double precision DEFAULT 0 NOT NULL,
+  "source_river_ha" double precision DEFAULT 0 NOT NULL,
+  "source_farm_pond_ha" double precision DEFAULT 0 NOT NULL,
+  "source_check_dam_ha" double precision DEFAULT 0 NOT NULL,
+  "source_earthen_check_dam_ha" double precision DEFAULT 0 NOT NULL,
+  "source_other_structure_ha" double precision DEFAULT 0 NOT NULL,
+  "source_wise_total_irrigated_area_ha" double precision DEFAULT 0 NOT NULL,
+  "irrigation_supported_by" text DEFAULT '' NOT NULL,
+  "total_production_quintal" double precision DEFAULT 0 NOT NULL,
+  "gross_value_of_produce" double precision DEFAULT 0 NOT NULL,
+  "cost_of_cultivation" double precision DEFAULT 0 NOT NULL,
+  "net_income" double precision DEFAULT 0 NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_rabi_crop_surveys_owner_uid" ON "rabi_crop_surveys" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_rabi_crop_surveys_project_id" ON "rabi_crop_surveys" ("project_id");
+CREATE INDEX IF NOT EXISTS "idx_rabi_crop_surveys_unique_id" ON "rabi_crop_surveys" ("unique_id");
+`;
+
+let rabiCropSurveysSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureRabiCropSurveysSchemaOnDemand(): Promise<boolean> {
+  if (rabiCropSurveysSchemaEnsureInFlight) {
+    return rabiCropSurveysSchemaEnsureInFlight;
+  }
+
+  rabiCropSurveysSchemaEnsureInFlight = (async () => {
+    try {
+      await pool.query(RABI_CROP_SURVEYS_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(RABI_CROP_SURVEYS_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "rabi_crop_surveys" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand rabi_crop_surveys admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand rabi_crop_surveys schema ensure failed:', err);
+      return false;
+    } finally {
+      rabiCropSurveysSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return rabiCropSurveysSchemaEnsureInFlight;
+}
+
+const ZAID_CROP_SURVEYS_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "zaid_crop_surveys" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "village" text NOT NULL,
+  "gram_panchayat" text DEFAULT '' NOT NULL,
+  "cluster" text DEFAULT '' NOT NULL,
+  "unique_id" text DEFAULT '' NOT NULL,
+  "farmer_name" text DEFAULT '' NOT NULL,
+  "gender" text DEFAULT '' NOT NULL,
+  "father_husband_name" text DEFAULT '' NOT NULL,
+  "category" text DEFAULT '' NOT NULL,
+  "aadhaar_no" text DEFAULT '' NOT NULL,
+  "mobile_no" text DEFAULT '' NOT NULL,
+  "survey_season" text DEFAULT 'Zaid' NOT NULL,
+  "survey_year" text DEFAULT '' NOT NULL,
+  "land_record_id" text DEFAULT '' NOT NULL,
+  "land_ownership" text DEFAULT '' NOT NULL,
+  "khasra_number" text DEFAULT '' NOT NULL,
+  "soil_type" text DEFAULT '' NOT NULL,
+  "total_area_ha" double precision DEFAULT 0 NOT NULL,
+  "total_area_sown_ha" double precision DEFAULT 0 NOT NULL,
+  "other_use_types" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "other_use_area_breakdown" jsonb DEFAULT '{}'::jsonb NOT NULL,
+  "total_area_in_other_use_ha" double precision DEFAULT 0 NOT NULL,
+  "fallow_area_ha" double precision DEFAULT 0 NOT NULL,
+  "number_of_crops_sown" integer DEFAULT 0 NOT NULL,
+  "crop_entries" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "crop_names_summary" text DEFAULT '' NOT NULL,
+  "irrigation_system" text DEFAULT '' NOT NULL,
+  "irrigation_sources" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "other_irrigation_source_name" text DEFAULT '' NOT NULL,
+  "irrigated_sprinkler_ha" double precision DEFAULT 0 NOT NULL,
+  "irrigated_drip_ha" double precision DEFAULT 0 NOT NULL,
+  "irrigated_raingun_ha" double precision DEFAULT 0 NOT NULL,
+  "irrigated_surface_flood_ha" double precision DEFAULT 0 NOT NULL,
+  "total_irrigated_area_ha" double precision DEFAULT 0 NOT NULL,
+  "source_dug_well_ha" double precision DEFAULT 0 NOT NULL,
+  "source_tubewell_ha" double precision DEFAULT 0 NOT NULL,
+  "source_river_ha" double precision DEFAULT 0 NOT NULL,
+  "source_farm_pond_ha" double precision DEFAULT 0 NOT NULL,
+  "source_check_dam_ha" double precision DEFAULT 0 NOT NULL,
+  "source_earthen_check_dam_ha" double precision DEFAULT 0 NOT NULL,
+  "source_other_structure_ha" double precision DEFAULT 0 NOT NULL,
+  "source_wise_total_irrigated_area_ha" double precision DEFAULT 0 NOT NULL,
+  "irrigation_supported_by" text DEFAULT '' NOT NULL,
+  "total_production_quintal" double precision DEFAULT 0 NOT NULL,
+  "gross_value_of_produce" double precision DEFAULT 0 NOT NULL,
+  "cost_of_cultivation" double precision DEFAULT 0 NOT NULL,
+  "net_income" double precision DEFAULT 0 NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_zaid_crop_surveys_owner_uid" ON "zaid_crop_surveys" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_zaid_crop_surveys_project_id" ON "zaid_crop_surveys" ("project_id");
+CREATE INDEX IF NOT EXISTS "idx_zaid_crop_surveys_unique_id" ON "zaid_crop_surveys" ("unique_id");
+`;
+
+let zaidCropSurveysSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureZaidCropSurveysSchemaOnDemand(): Promise<boolean> {
+  if (zaidCropSurveysSchemaEnsureInFlight) {
+    return zaidCropSurveysSchemaEnsureInFlight;
+  }
+
+  zaidCropSurveysSchemaEnsureInFlight = (async () => {
+    try {
+      await pool.query(ZAID_CROP_SURVEYS_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(ZAID_CROP_SURVEYS_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "zaid_crop_surveys" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand zaid_crop_surveys admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand zaid_crop_surveys schema ensure failed:', err);
+      return false;
+    } finally {
+      zaidCropSurveysSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return zaidCropSurveysSchemaEnsureInFlight;
+}
+
 export async function closeDatabasePool(): Promise<void> {
   if (global._postgresPool) {
     const p = global._postgresPool;

@@ -1464,7 +1464,7 @@ export const kharifCropSurveys = pgTable(
     fallowAreaHa: doublePrecision('fallow_area_ha').notNull().default(0),
     numberOfCropsSown: integer('number_of_crops_sown').notNull().default(0),
     cropEntries: jsonb('crop_entries')
-      .$type<Array<{ cropName: string; otherCropName?: string }>>()
+      .$type<Array<{ cropName: string; otherCropName?: string; areaHa?: number }>>()
       .notNull()
       .default([]),
     cropNamesSummary: text('crop_names_summary').notNull().default(''),
@@ -1477,6 +1477,141 @@ export const kharifCropSurveys = pgTable(
     index('idx_kharif_crop_surveys_owner_uid').on(table.ownerUid),
     index('idx_kharif_crop_surveys_project_id').on(table.projectId),
     index('idx_kharif_crop_surveys_unique_id').on(table.uniqueId),
+  ]
+);
+
+// Surveys: Rabi Crop & Area Survey
+export const rabiCropSurveys = pgTable(
+  'rabi_crop_surveys',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull(),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    cluster: text('cluster').notNull().default(''),
+    uniqueId: text('unique_id').notNull().default(''),
+    farmerName: text('farmer_name').notNull().default(''),
+    gender: text('gender').notNull().default(''),
+    fatherHusbandName: text('father_husband_name').notNull().default(''),
+    category: text('category').notNull().default(''),
+    aadhaarNo: text('aadhaar_no').notNull().default(''),
+    mobileNo: text('mobile_no').notNull().default(''),
+    surveySeason: text('survey_season').notNull().default('Rabi'),
+    surveyYear: text('survey_year').notNull().default(''),
+    landRecordId: text('land_record_id').notNull().default(''),
+    landOwnership: text('land_ownership').notNull().default(''),
+    khasraNumber: text('khasra_number').notNull().default(''),
+    soilType: text('soil_type').notNull().default(''),
+    totalAreaHa: doublePrecision('total_area_ha').notNull().default(0),
+    totalAreaSownHa: doublePrecision('total_area_sown_ha').notNull().default(0),
+    otherUseTypes: jsonb('other_use_types').$type<string[]>().notNull().default([]),
+    otherUseAreaBreakdown: jsonb('other_use_area_breakdown')
+      .$type<Record<string, number>>()
+      .notNull()
+      .default({}),
+    totalAreaInOtherUseHa: doublePrecision('total_area_in_other_use_ha').notNull().default(0),
+    fallowAreaHa: doublePrecision('fallow_area_ha').notNull().default(0),
+    numberOfCropsSown: integer('number_of_crops_sown').notNull().default(0),
+    cropEntries: jsonb('crop_entries')
+      .$type<Array<{ cropName: string; otherCropName?: string; areaHa?: number }>>()
+      .notNull()
+      .default([]),
+    cropNamesSummary: text('crop_names_summary').notNull().default(''),
+    irrigationSystem: text('irrigation_system').notNull().default(''),
+    irrigationSources: jsonb('irrigation_sources').$type<string[]>().notNull().default([]),
+    otherIrrigationSourceName: text('other_irrigation_source_name').notNull().default(''),
+    irrigatedSprinklerHa: doublePrecision('irrigated_sprinkler_ha').notNull().default(0),
+    irrigatedDripHa: doublePrecision('irrigated_drip_ha').notNull().default(0),
+    irrigatedRaingunHa: doublePrecision('irrigated_raingun_ha').notNull().default(0),
+    irrigatedSurfaceFloodHa: doublePrecision('irrigated_surface_flood_ha').notNull().default(0),
+    totalIrrigatedAreaHa: doublePrecision('total_irrigated_area_ha').notNull().default(0),
+    sourceDugWellHa: doublePrecision('source_dug_well_ha').notNull().default(0),
+    sourceTubewellHa: doublePrecision('source_tubewell_ha').notNull().default(0),
+    sourceRiverHa: doublePrecision('source_river_ha').notNull().default(0),
+    sourceFarmPondHa: doublePrecision('source_farm_pond_ha').notNull().default(0),
+    sourceCheckDamHa: doublePrecision('source_check_dam_ha').notNull().default(0),
+    sourceEarthenCheckDamHa: doublePrecision('source_earthen_check_dam_ha').notNull().default(0),
+    sourceOtherStructureHa: doublePrecision('source_other_structure_ha').notNull().default(0),
+    sourceWiseTotalIrrigatedAreaHa: doublePrecision('source_wise_total_irrigated_area_ha')
+      .notNull()
+      .default(0),
+    irrigationSupportedBy: text('irrigation_supported_by').notNull().default(''),
+    totalProductionQuintal: doublePrecision('total_production_quintal').notNull().default(0),
+    grossValueOfProduce: doublePrecision('gross_value_of_produce').notNull().default(0),
+    costOfCultivation: doublePrecision('cost_of_cultivation').notNull().default(0),
+    netIncome: doublePrecision('net_income').notNull().default(0),
+  },
+  (table) => [
+    index('idx_rabi_crop_surveys_owner_uid').on(table.ownerUid),
+    index('idx_rabi_crop_surveys_project_id').on(table.projectId),
+    index('idx_rabi_crop_surveys_unique_id').on(table.uniqueId),
+  ]
+);
+
+export const zaidCropSurveys = pgTable(
+  'zaid_crop_surveys',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull(),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    cluster: text('cluster').notNull().default(''),
+    uniqueId: text('unique_id').notNull().default(''),
+    farmerName: text('farmer_name').notNull().default(''),
+    gender: text('gender').notNull().default(''),
+    fatherHusbandName: text('father_husband_name').notNull().default(''),
+    category: text('category').notNull().default(''),
+    aadhaarNo: text('aadhaar_no').notNull().default(''),
+    mobileNo: text('mobile_no').notNull().default(''),
+    surveySeason: text('survey_season').notNull().default('Zaid'),
+    surveyYear: text('survey_year').notNull().default(''),
+    landRecordId: text('land_record_id').notNull().default(''),
+    landOwnership: text('land_ownership').notNull().default(''),
+    khasraNumber: text('khasra_number').notNull().default(''),
+    soilType: text('soil_type').notNull().default(''),
+    totalAreaHa: doublePrecision('total_area_ha').notNull().default(0),
+    totalAreaSownHa: doublePrecision('total_area_sown_ha').notNull().default(0),
+    otherUseTypes: jsonb('other_use_types').$type<string[]>().notNull().default([]),
+    otherUseAreaBreakdown: jsonb('other_use_area_breakdown')
+      .$type<Record<string, number>>()
+      .notNull()
+      .default({}),
+    totalAreaInOtherUseHa: doublePrecision('total_area_in_other_use_ha').notNull().default(0),
+    fallowAreaHa: doublePrecision('fallow_area_ha').notNull().default(0),
+    numberOfCropsSown: integer('number_of_crops_sown').notNull().default(0),
+    cropEntries: jsonb('crop_entries')
+      .$type<Array<{ cropName: string; otherCropName?: string; areaHa?: number }>>()
+      .notNull()
+      .default([]),
+    cropNamesSummary: text('crop_names_summary').notNull().default(''),
+    irrigationSystem: text('irrigation_system').notNull().default(''),
+    irrigationSources: jsonb('irrigation_sources').$type<string[]>().notNull().default([]),
+    otherIrrigationSourceName: text('other_irrigation_source_name').notNull().default(''),
+    irrigatedSprinklerHa: doublePrecision('irrigated_sprinkler_ha').notNull().default(0),
+    irrigatedDripHa: doublePrecision('irrigated_drip_ha').notNull().default(0),
+    irrigatedRaingunHa: doublePrecision('irrigated_raingun_ha').notNull().default(0),
+    irrigatedSurfaceFloodHa: doublePrecision('irrigated_surface_flood_ha').notNull().default(0),
+    totalIrrigatedAreaHa: doublePrecision('total_irrigated_area_ha').notNull().default(0),
+    sourceDugWellHa: doublePrecision('source_dug_well_ha').notNull().default(0),
+    sourceTubewellHa: doublePrecision('source_tubewell_ha').notNull().default(0),
+    sourceRiverHa: doublePrecision('source_river_ha').notNull().default(0),
+    sourceFarmPondHa: doublePrecision('source_farm_pond_ha').notNull().default(0),
+    sourceCheckDamHa: doublePrecision('source_check_dam_ha').notNull().default(0),
+    sourceEarthenCheckDamHa: doublePrecision('source_earthen_check_dam_ha').notNull().default(0),
+    sourceOtherStructureHa: doublePrecision('source_other_structure_ha').notNull().default(0),
+    sourceWiseTotalIrrigatedAreaHa: doublePrecision('source_wise_total_irrigated_area_ha')
+      .notNull()
+      .default(0),
+    irrigationSupportedBy: text('irrigation_supported_by').notNull().default(''),
+    totalProductionQuintal: doublePrecision('total_production_quintal').notNull().default(0),
+    grossValueOfProduce: doublePrecision('gross_value_of_produce').notNull().default(0),
+    costOfCultivation: doublePrecision('cost_of_cultivation').notNull().default(0),
+    netIncome: doublePrecision('net_income').notNull().default(0),
+  },
+  (table) => [
+    index('idx_zaid_crop_surveys_owner_uid').on(table.ownerUid),
+    index('idx_zaid_crop_surveys_project_id').on(table.projectId),
+    index('idx_zaid_crop_surveys_unique_id').on(table.uniqueId),
   ]
 );
 
