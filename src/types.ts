@@ -388,12 +388,35 @@ export interface RecordAuditGeoMetadata {
   createdAt: string;
 }
 
+export type RelationWithHead =
+  | 'Self / Head'
+  | 'Spouse'
+  | 'Son'
+  | 'Daughter'
+  | 'Father'
+  | 'Mother'
+  | 'Brother'
+  | 'Sister'
+  | 'Daughter-in-law'
+  | 'Grandchild'
+  | 'Other';
+
 export interface Beneficiary extends RecordAuditGeoMetadata {
   id: string;
   uniqueId: string;
+  familyUniqueId?: string;
+  memberUniqueId?: string;
+  relationWithHead?: RelationWithHead | string;
+  isHeadOfFamily?: boolean;
+  isPrimaryBeneficiary?: boolean;
   name: string;
   fatherHusbandName: string;
   gender: 'Male' | 'Female' | 'Other';
+  dob?: string;
+  age?: string;
+  education?: string;
+  occupation?: string;
+  pinCode?: string;
   village: VillageType;
   cluster: string;
   gramPanchayat: string;

@@ -6,6 +6,7 @@
 import React, { useMemo, useState } from 'react';
 import { Beneficiary } from '../types';
 import { sameGeo } from '../lib/geoHierarchy';
+import { resolveBeneficiaryFamilyUniqueId } from '../lib/beneficiaryId';
 import { AlertCircle, CheckCircle2, Search, UserCheck, X } from 'lucide-react';
 
 interface BeneficiaryGeoFilter {
@@ -101,17 +102,22 @@ export default function BeneficiarySearchSelect({
     const q = searchTerm.trim().toLowerCase();
     const list = !q
       ? geoScopedBeneficiaries
-      : geoScopedBeneficiaries.filter(
-          (b) =>
+      : geoScopedBeneficiaries.filter((b) => {
+          const famId = resolveBeneficiaryFamilyUniqueId(b).toLowerCase();
+          return (
             b.name.toLowerCase().includes(q) ||
             b.uniqueId.toLowerCase().includes(q) ||
+            famId.includes(q) ||
+            (b.memberUniqueId && b.memberUniqueId.toLowerCase().includes(q)) ||
+            (b.relationWithHead && b.relationWithHead.toLowerCase().includes(q)) ||
             (b.fatherHusbandName && b.fatherHusbandName.toLowerCase().includes(q)) ||
             (b.category && b.category.toLowerCase().includes(q)) ||
             (b.mobileNo && b.mobileNo.includes(q)) ||
             (b.aadhaarNo && b.aadhaarNo.toLowerCase().includes(q)) ||
             (b.samagraId && b.samagraId.toLowerCase().includes(q)) ||
             b.village.toLowerCase().includes(q)
-        );
+          );
+        });
     return list.slice(0, 25);
   }, [geoScopedBeneficiaries, searchTerm]);
 
@@ -146,6 +152,18 @@ export default function BeneficiarySearchSelect({
               <span className="text-[11px] font-mono font-bold bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded">
                 ID #{selectedBeneficiary?.uniqueId || selectedUniqueId}
               </span>
+              {selectedBeneficiary && resolveBeneficiaryFamilyUniqueId(selectedBeneficiary) && (
+                <span className="text-[11px] font-mono font-semibold bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded">
+                  Family: {resolveBeneficiaryFamilyUniqueId(selectedBeneficiary)}
+                </span>
+              )}
+              {selectedBeneficiary && (selectedBeneficiary.isHeadOfFamily || selectedBeneficiary.relationWithHead) && (
+                <span className="text-[10px] font-semibold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                  {selectedBeneficiary.isHeadOfFamily
+                    ? 'Head of Family'
+                    : selectedBeneficiary.relationWithHead}
+                </span>
+              )}
             </div>
             {selectedBeneficiary && (
               <p className="text-[11px] text-slate-500 mt-1">
@@ -193,7 +211,7 @@ export default function BeneficiarySearchSelect({
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-emerald-500" />
           <input
             type="text"
-            placeholder="Search by Numeric ID, Beneficiary Name, Village, Mobile, or Aadhaar..."
+            placeholder="Search by Member ID, Family ID, Beneficiary Name, Village, Mobile, or Aadhaar..."
             value={searchTerm}
             onChange={(e) => {
               setSearchTerm(e.target.value);
@@ -218,36 +236,49 @@ export default function BeneficiarySearchSelect({
       {isOpen && (
         <div className="mt-1.5 max-h-60 overflow-y-auto bg-white border border-emerald-200 rounded-lg shadow-xl divide-y divide-slate-100">
           {filtered.length > 0 ? (
-            filtered.map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => {
-                  onSelect(b);
-                  setSearchTerm('');
-                  setIsOpen(false);
-                }}
-                className="w-full text-left px-3.5 py-2.5 hover:bg-emerald-50 transition-colors flex items-center justify-between gap-2 text-sm"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900">
-                      #{b.uniqueId}
-                    </span>
-                    <span className="font-semibold text-gray-900 truncate">{b.name}</span>
+            filtered.map((b) => {
+              const famId = resolveBeneficiaryFamilyUniqueId(b);
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => {
+                    onSelect(b);
+                    setSearchTerm('');
+                    setIsOpen(false);
+                  }}
+                  className="w-full text-left px-3.5 py-2.5 hover:bg-emerald-50 transition-colors flex items-center justify-between gap-2 text-sm"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900">
+                        #{b.uniqueId}
+                      </span>
+                      <span className="font-semibold text-gray-900 truncate">{b.name}</span>
+                      {famId && (
+                        <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
+                          Fam: {famId}
+                        </span>
+                      )}
+                      {(b.isHeadOfFamily || b.relationWithHead) && (
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                          {b.isHeadOfFamily ? 'Head' : b.relationWithHead}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-gray-500 mt-0.5 truncate">
+                      Father/Husband: {b.fatherHusbandName || 'N/A'} · Village:{' '}
+                      <span className="text-emerald-700 font-medium">{b.village}</span>
+                      {b.category ? ` · ${b.category}` : ''}
+                      {b.mobileNo ? ` · ${b.mobileNo}` : ''}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-gray-500 mt-0.5 truncate">
-                    Father/Husband: {b.fatherHusbandName || 'N/A'} · Village:{' '}
-                    <span className="text-emerald-700 font-medium">{b.village}</span>
-                    {b.category ? ` · ${b.category}` : ''}
-                    {b.mobileNo ? ` · ${b.mobileNo}` : ''}
-                  </div>
-                </div>
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 shrink-0">
-                  {b.gender}
-                </span>
-              </button>
-            ))
+                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 shrink-0">
+                    {b.gender}
+                  </span>
+                </button>
+              );
+            })
           ) : (
             <div className="px-4 py-4 text-xs text-slate-600 text-center space-y-1">
               <AlertCircle className="w-4 h-4 text-amber-500 mx-auto" />

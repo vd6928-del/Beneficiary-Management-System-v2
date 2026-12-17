@@ -17,6 +17,7 @@ import {
 import {
   canModifyBeneficiaryRow,
   createBeneficiaryDocumentRecord,
+  createBeneficiaryFamilyBatchForActor,
   createBeneficiaryForActor,
   deleteBeneficiaryDocumentRecord,
   deleteBeneficiaryForActor,
@@ -1271,9 +1272,16 @@ app.get('/api/beneficiaries', requireAuth, async (req: AuthRequest, res: Respons
   try {
     const village = typeof req.query.village === 'string' ? req.query.village : undefined;
     const projectId = typeof req.query.projectId === 'string' ? req.query.projectId : undefined;
+    const familyUniqueId =
+      typeof req.query.familyUniqueId === 'string' ? req.query.familyUniqueId : undefined;
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
 
-    const records = await listBeneficiariesForActor(req.actor!, { village, projectId, search });
+    const records = await listBeneficiariesForActor(req.actor!, {
+      village,
+      projectId,
+      familyUniqueId,
+      search,
+    });
     res.json({ beneficiaries: records });
   } catch (error) {
     handleRouteError(res, error, 'Failed to list beneficiaries.');
@@ -1286,6 +1294,19 @@ app.get('/api/beneficiaries/:id', requireAuth, async (req: AuthRequest, res: Res
     res.json({ beneficiary: serializeBeneficiaryRow(row) });
   } catch (error) {
     handleRouteError(res, error, 'Failed to retrieve beneficiary.');
+  }
+});
+
+app.post('/api/beneficiaries/family-batch', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const body = getBodyObject(req);
+    const members = Array.isArray(body.members)
+      ? (body.members.filter((m) => m && typeof m === 'object') as Record<string, unknown>[])
+      : [];
+    const created = await createBeneficiaryFamilyBatchForActor(req.actor!, members);
+    res.status(201).json({ beneficiaries: created });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to create beneficiary family.');
   }
 });
 

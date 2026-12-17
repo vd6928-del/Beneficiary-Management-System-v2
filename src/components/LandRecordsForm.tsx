@@ -9,6 +9,7 @@ import { generateId } from '../utils';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { canEditRecordForProfile } from '../lib/roles';
+import { resolveBeneficiaryFamilyUniqueId } from '../lib/beneficiaryId';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
 import RecordDetailModal from './RecordDetailModal';
 import {
@@ -478,6 +479,7 @@ export default function LandRecordsForm({
   // Table state
   const [tableSearch, setTableSearch] = useState('');
   const [villageFilter, setVillageFilter] = useState('ALL');
+  const [familyFilter, setFamilyFilter] = useState('ALL');
   const [viewRecord, setViewRecord] = useState<LandRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LandRecord | null>(null);
   const [deleteCaptcha, setDeleteCaptcha] = useState<{ expression: string; answer: number }>(() =>
@@ -928,8 +930,14 @@ export default function LandRecordsForm({
         const matched = r.uniqueId
           ? beneficiaryByUniqueId.get(r.uniqueId.trim().toLowerCase())
           : undefined;
+        const resolvedFamilyId = matched
+          ? resolveBeneficiaryFamilyUniqueId(matched)
+          : r.uniqueId
+            ? resolveBeneficiaryFamilyUniqueId({ uniqueId: r.uniqueId })
+            : '';
         return {
           ...r,
+          familyUniqueId: resolvedFamilyId,
           farmerName: r.farmerName || matched?.name || '',
           fatherHusbandName: r.fatherHusbandName || matched?.fatherHusbandName || '',
           gender: normalizeLinkedGender(r.gender || matched?.gender || '') as
@@ -951,14 +959,28 @@ export default function LandRecordsForm({
     [enrichedRecords]
   );
 
+  const familyOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of enrichedRecords) {
+      if (r.familyUniqueId) {
+        counts.set(r.familyUniqueId, (counts.get(r.familyUniqueId) || 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .map(([familyUniqueId, count]) => ({ familyUniqueId, count }))
+      .sort((a, b) => a.familyUniqueId.localeCompare(b.familyUniqueId));
+  }, [enrichedRecords]);
+
   const filteredRecords = useMemo(() => {
     const q = tableSearch.trim().toLowerCase();
     return enrichedRecords.filter((r) => {
       if (villageFilter !== 'ALL' && (r.village || '').trim() !== villageFilter) return false;
+      if (familyFilter !== 'ALL' && (r.familyUniqueId || '') !== familyFilter) return false;
       if (!q) return true;
       return [
         r.farmerName,
         r.uniqueId,
+        r.familyUniqueId,
         r.fatherHusbandName,
         r.gender,
         r.category,
@@ -979,7 +1001,7 @@ export default function LandRecordsForm({
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q));
     });
-  }, [enrichedRecords, tableSearch, villageFilter]);
+  }, [enrichedRecords, tableSearch, villageFilter, familyFilter]);
 
   const tableTotals = useMemo(
     () => ({
@@ -1787,6 +1809,21 @@ export default function LandRecordsForm({
                     </option>
                   ))}
                 </select>
+                {familyOptions.length > 0 && (
+                  <select
+                    value={familyFilter}
+                    onChange={(e) => setFamilyFilter(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 outline-none max-w-[200px]"
+                    title="Filter by Family Unique ID"
+                  >
+                    <option value="ALL">All Families ({familyOptions.length})</option>
+                    {familyOptions.map((f) => (
+                      <option key={f.familyUniqueId} value={f.familyUniqueId}>
+                        {f.familyUniqueId} ({f.count})
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <button
@@ -1795,6 +1832,7 @@ export default function LandRecordsForm({
                   onExportCSV(
                     filteredRecords.map((r) => ({
                       'Khasra / Survey No.': r.khasraNumber || '',
+                      'Family Unique ID': r.familyUniqueId || '',
                       'Unique ID': r.uniqueId || '',
                       'Beneficiary Name': r.farmerName || '',
                       'Father / Husband Name': r.fatherHusbandName || '',
@@ -1869,7 +1907,7 @@ export default function LandRecordsForm({
                           {rec.forestRevenueLandType}
                         </div>
                       </td>
-                      <td className="px-3 py-2.5 min-w-[200px]">
+                      <td className="px-3 py-2.5 min-w-[215px]">
                         <div className="font-semibold text-slate-800">
                           {rec.farmerName || '—'}
                           {rec.uniqueId && (
@@ -1878,6 +1916,13 @@ export default function LandRecordsForm({
                             </span>
                           )}
                         </div>
+                        {rec.familyUniqueId && (
+                          <div className="mt-0.5">
+                            <span className="inline-block text-[10px] font-mono font-semibold bg-blue-50 text-blue-800 border border-blue-200 px-1.5 py-0.5 rounded">
+                              Fam: {rec.familyUniqueId}
+                            </span>
+                          </div>
+                        )}
                         <div className="text-[10px] text-slate-500 mt-0.5">
                           {[
                             rec.fatherHusbandName ? `S/O W/O: ${rec.fatherHusbandName}` : '',

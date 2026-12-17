@@ -30,6 +30,7 @@ import { generateId } from '../utils';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { canEditRecordForProfile } from '../lib/roles';
+import { resolveBeneficiaryFamilyUniqueId } from '../lib/beneficiaryId';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
 import RecordDetailModal from './RecordDetailModal';
 import {
@@ -198,6 +199,7 @@ export default function KharifCropSurveyForm({
   const [tableSearch, setTableSearch] = useState('');
   const [tableYearFilter, setTableYearFilter] = useState('');
   const [tableVillageFilter, setTableVillageFilter] = useState('');
+  const [tableFamilyFilter, setTableFamilyFilter] = useState('');
 
   // Close multiselect dropdown on outside click / Escape
   useEffect(() => {
@@ -1013,6 +1015,34 @@ export default function KharifCropSurveyForm({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [kharifCropSurveys]);
 
+  const familyByUniqueIdMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const b of beneficiaries) {
+      const uidKey = String(b.uniqueId || '').trim().toLowerCase();
+      if (!uidKey) continue;
+      const fam = resolveBeneficiaryFamilyUniqueId(b);
+      if (fam) map.set(uidKey, fam);
+    }
+    return map;
+  }, [beneficiaries]);
+
+  const getRecordFamilyId = (rec: KharifCropSurveyRecord): string => {
+    const uidKey = String(rec.uniqueId || '').trim().toLowerCase();
+    if (!uidKey) return '';
+    return familyByUniqueIdMap.get(uidKey) || resolveBeneficiaryFamilyUniqueId({ uniqueId: rec.uniqueId });
+  };
+
+  const savedFamilies = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of kharifCropSurveys) {
+      const fam = getRecordFamilyId(r);
+      if (fam) counts.set(fam, (counts.get(fam) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([familyUniqueId, count]) => ({ familyUniqueId, count }))
+      .sort((a, b) => a.familyUniqueId.localeCompare(b.familyUniqueId));
+  }, [kharifCropSurveys, familyByUniqueIdMap]);
+
   const filteredRecords = useMemo(() => {
     const q = tableSearch.trim().toLowerCase();
     return kharifCropSurveys.filter((rec) => {
@@ -1022,9 +1052,14 @@ export default function KharifCropSurveyForm({
       if (tableVillageFilter && rec.village !== tableVillageFilter) {
         return false;
       }
+      const famId = getRecordFamilyId(rec);
+      if (tableFamilyFilter && famId !== tableFamilyFilter) {
+        return false;
+      }
       if (!q) return true;
       return [
         rec.uniqueId,
+        famId,
         rec.farmerName,
         rec.fatherHusbandName,
         rec.category,
@@ -1044,7 +1079,7 @@ export default function KharifCropSurveyForm({
         .toLowerCase()
         .includes(q);
     });
-  }, [kharifCropSurveys, tableSearch, tableYearFilter, tableVillageFilter]);
+  }, [kharifCropSurveys, tableSearch, tableYearFilter, tableVillageFilter, tableFamilyFilter, familyByUniqueIdMap]);
 
   const handleExportTableCSV = () => {
     const rows = filteredRecords.map((rec) => ({
@@ -1057,6 +1092,7 @@ export default function KharifCropSurveyForm({
       'Cluster': rec.cluster || rec.clusterName || '',
       'Gram Panchayat': rec.gramPanchayat || '',
       'Village': rec.village || '',
+      'Family Unique ID': getRecordFamilyId(rec),
       'Unique ID': rec.uniqueId || '',
       'Beneficiary / Farmer Name': rec.farmerName || '',
       'Gender': rec.gender || '',
@@ -2304,6 +2340,21 @@ export default function KharifCropSurveyForm({
                   ))}
                 </select>
               )}
+              {savedFamilies.length > 0 && (
+                <select
+                  value={tableFamilyFilter}
+                  onChange={(e) => setTableFamilyFilter(e.target.value)}
+                  className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 max-w-[200px]"
+                  title="Filter by Family Unique ID"
+                >
+                  <option value="">All Families ({savedFamilies.length})</option>
+                  {savedFamilies.map((f) => (
+                    <option key={f.familyUniqueId} value={f.familyUniqueId}>
+                      {f.familyUniqueId} ({f.count})
+                    </option>
+                  ))}
+                </select>
+              )}
               <button
                 type="button"
                 onClick={handleExportTableCSV}
@@ -2343,6 +2394,7 @@ export default function KharifCropSurveyForm({
                 ) : (
                   filteredRecords.map((rec) => {
                     const rowEditable = canModifyRow(rec);
+                    const famId = getRecordFamilyId(rec);
                     return (
                       <tr key={rec.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="px-4 py-3">
@@ -2350,6 +2402,13 @@ export default function KharifCropSurveyForm({
                           <div className="text-[11px] font-mono text-slate-500">
                             ID #{rec.uniqueId} · {rec.category || '—'} · {rec.gender || '—'}
                           </div>
+                          {famId && (
+                            <div className="mt-0.5">
+                              <span className="inline-block text-[10px] font-mono font-semibold bg-blue-50 text-blue-800 border border-blue-200 px-1.5 py-0.5 rounded">
+                                Fam: {famId}
+                              </span>
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3">
                           <div className="font-medium text-slate-800">{rec.village}</div>

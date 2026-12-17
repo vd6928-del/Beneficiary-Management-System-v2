@@ -134,6 +134,7 @@ export const API_ENDPOINTS = {
   seed: '/api/seed',
 
   beneficiaries: '/api/beneficiaries',
+  beneficiaryFamilyBatch: '/api/beneficiaries/family-batch',
   beneficiaryById: (id: string) => `/api/beneficiaries/${encodeURIComponent(id)}`,
   beneficiaryDocuments: (beneficiaryId: string) =>
     `/api/beneficiaries/${encodeURIComponent(beneficiaryId)}/documents`,

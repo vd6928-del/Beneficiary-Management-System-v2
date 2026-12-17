@@ -38,6 +38,7 @@ export interface BackendCapabilities {
 export interface BeneficiaryQueryFilters {
   village?: string;
   projectId?: string;
+  familyUniqueId?: string;
   search?: string;
 }
 
@@ -102,6 +103,7 @@ export async function fetchBeneficiariesFromApi(
   const params = new URLSearchParams();
   if (filters?.village) params.set('village', filters.village);
   if (filters?.projectId) params.set('projectId', filters.projectId);
+  if (filters?.familyUniqueId) params.set('familyUniqueId', filters.familyUniqueId);
   if (filters?.search) params.set('search', filters.search);
   const query = params.toString();
   const path = query ? `${API_ENDPOINTS.beneficiaries}?${query}` : API_ENDPOINTS.beneficiaries;
@@ -139,6 +141,24 @@ export async function createBeneficiaryViaApi(record: Beneficiary): Promise<Bene
   }
   const payload = (await res.json()) as { beneficiary: Beneficiary };
   return payload.beneficiary;
+}
+
+export async function createBeneficiaryFamilyBatchViaApi(
+  records: Beneficiary[]
+): Promise<Beneficiary[]> {
+  const res = await authorizedFetch(
+    API_ENDPOINTS.beneficiaryFamilyBatch,
+    {
+      method: 'POST',
+      body: JSON.stringify({ members: records }),
+    },
+    { jsonBody: true }
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, 'Failed to save family members.'));
+  }
+  const payload = (await res.json()) as { beneficiaries?: Beneficiary[] };
+  return Array.isArray(payload.beneficiaries) ? payload.beneficiaries : [];
 }
 
 export async function updateBeneficiaryViaApi(record: Beneficiary): Promise<Beneficiary> {

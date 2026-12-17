@@ -69,12 +69,14 @@ import { listProjectsBundle } from './db/projects';
 import { recordAuditLog, resolveTenantAdminUid } from './db/users';
 import { formatApiUserMessage } from './lib/firebase';
 import {
+  createBeneficiaryFamilyBatchViaApi,
   createBeneficiaryViaApi,
   deleteBeneficiaryViaApi,
   fetchBeneficiariesFromApi,
   syncBackendAuth,
   updateBeneficiaryViaApi,
 } from './services/beneficiaryApi';
+import { resolveBeneficiaryFamilyUniqueId } from './lib/beneficiaryId';
 import {
   buildFullFirestoreBackup,
   detectUnsyncedLocalStorageEntries,
@@ -1736,6 +1738,78 @@ export default function App() {
         throw new Error(userMsg);
       }
       return false;
+    } finally {
+      setSavingRecord(false);
+    }
+  };
+
+  const handleCreateBeneficiaryFamilyBatch = async (
+    members: Beneficiary[]
+  ): Promise<boolean> => {
+    if (!profile) {
+      const msg = 'You must be signed in to save records.';
+      showNotice('error', msg);
+      throw new Error(msg);
+    }
+    if (isViewOnlyProfile(profile) || !permissions?.canCreateRecords) {
+      const msg = 'View-Only access: Your account does not have permission to add or edit data.';
+      showNotice('error', msg);
+      throw new Error(msg);
+    }
+    const formKey = MODULE_TO_FORM_KEY.beneficiaries;
+    if (formKey && !canAccessForm(profile, formKey)) {
+      const msg = 'Access restricted: This form is not assigned to your account.';
+      showNotice('error', msg);
+      throw new Error(msg);
+    }
+    if (formKey && !canEditForm(profile, formKey)) {
+      const msg =
+        'View-Only Form: You can view records on this form, but adding new entries is disabled.';
+      showNotice('error', msg);
+      throw new Error(msg);
+    }
+    setSavingRecord(true);
+    try {
+      const scopedMembers = members.map(
+        (m) =>
+          enrichRecordWithOrganization(m as unknown as Record<string, unknown>) as unknown as Beneficiary
+      );
+      const createdList = await createBeneficiaryFamilyBatchViaApi(scopedMembers);
+      setBeneficiaries((prev) => {
+        const createdIds = new Set(createdList.map((c) => c.id));
+        const remaining = prev.filter((row) => !createdIds.has(row.id));
+        return [...createdList, ...remaining];
+      });
+      const primary = createdList[0];
+      if (primary) {
+        void recordAuditLog({
+          actorUid: profile.uid,
+          actorEmail: profile.email,
+          actorRole: profile.role,
+          ownerAdminUid: tenantAdminUid,
+          projectId:
+            String(
+              primary.projectId ||
+                (activeProjectId && activeProjectId !== 'ALL' ? activeProjectId : '') ||
+                ''
+            ) || null,
+          action: 'CREATE',
+          resourceType: 'beneficiaries',
+          resourceId: String(primary.id || ''),
+          village: String(primary.village || '') || null,
+          summary: `Created household family ${primary.familyUniqueId || primary.uniqueId} (${createdList.length} member${createdList.length === 1 ? '' : 's'}) in ${String(primary.village || 'portal')}`,
+        });
+      }
+      showNotice(
+        'success',
+        `Saved family ${primary?.familyUniqueId || ''} with ${createdList.length} member${createdList.length === 1 ? '' : 's'} successfully.`
+      );
+      return true;
+    } catch (err: unknown) {
+      const userMsg =
+        err instanceof Error ? err.message : formatApiUserMessage(err, 'Could not save family.');
+      showNotice('error', userMsg);
+      throw new Error(userMsg);
     } finally {
       setSavingRecord(false);
     }
@@ -4544,6 +4618,7 @@ export default function App() {
                     throwOnError: true,
                   })
                 }
+                onAddFamilyBatch={handleCreateBeneficiaryFamilyBatch}
                 onUpdate={(updated) =>
                   handleUpdateRecord('beneficiaries', updated, setBeneficiaries, {
                     throwOnError: true,
@@ -4553,16 +4628,26 @@ export default function App() {
                 onExportCSV={() =>
                   handleExportCSV(
                     orgScopedBeneficiaries.map((b) => ({
-                      'Unique ID': b.uniqueId || '',
+                      'Family Unique ID': resolveBeneficiaryFamilyUniqueId(b),
+                      'Member / Beneficiary Unique ID': b.uniqueId || '',
+                      'Relation with Head': b.relationWithHead || '',
+                      'Is Head of Family': b.isHeadOfFamily || b.headOfHH === 'Yes' ? 'Yes' : 'No',
+                      'Is Primary Farmer / Beneficiary':
+                        b.isPrimaryBeneficiary === false ? 'No' : 'Yes',
                       'Beneficiary Name': b.name || '',
                       'Father / Husband Name': b.fatherHusbandName || '',
                       Gender: b.gender || '',
+                      DOB: b.dob || '',
+                      Age: b.age || '',
+                      Education: b.education || '',
+                      Occupation: b.occupation || '',
                       Category: b.category || '',
-                      'Head of HH': b.headOfHH || '',
+                      'Head of HH': b.headOfHH || (b.isHeadOfFamily ? 'Yes' : 'No'),
                       'Samagra ID': b.samagraId || '',
                       'Aadhaar Number': b.aadhaarNo || '',
                       'Mobile Number': b.mobileNo || '',
                       'Hamlet / Tola': b.hamletTola || '',
+                      'PIN Code': b.pinCode || '',
                       Village: b.village || b.villageName || '',
                       'Gram Panchayat': b.gramPanchayat || '',
                       Cluster: b.cluster || b.clusterName || '',

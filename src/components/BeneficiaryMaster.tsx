@@ -4,16 +4,24 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Beneficiary, VillageType } from '../types';
+import { Beneficiary, RelationWithHead, VillageType } from '../types';
 import { generateId } from '../utils';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { canEditRecordForProfile } from '../lib/roles';
 import {
   buildCombinationUniqueIdPrefix,
-  computeNextCombinationUniqueId,
+  computeAgeFromDobText,
+  computeNextFamilyUniqueId,
+  computeNextMemberUniqueId,
+  EDUCATION_OPTIONS,
+  formatShortMemberCode,
   getMissingGeoFieldsForUniqueId,
+  OCCUPATION_OPTIONS,
+  RELATION_WITH_HEAD_OPTIONS,
+  resolveBeneficiaryFamilyUniqueId,
   validateBeneficiaryCombinationUniqueId,
+  validateFamilyUniqueId,
 } from '../lib/beneficiaryId';
 import {
   BENEFICIARY_CATEGORY_OPTIONS,
@@ -57,12 +65,18 @@ import {
   Plus,
   X,
   RefreshCw,
+  Crown,
+  Home,
+  UserCheck,
+  Briefcase,
+  GraduationCap,
 } from 'lucide-react';
 
 interface BeneficiaryMasterProps {
   beneficiaries: Beneficiary[];
   allBeneficiaries?: Beneficiary[];
   onAdd: (b: Beneficiary) => boolean | void | Promise<boolean | void>;
+  onAddFamilyBatch?: (members: Beneficiary[]) => boolean | void | Promise<boolean | void>;
   onUpdate: (b: Beneficiary) => boolean | void | Promise<boolean | void>;
   onDelete: (id: string) => void | Promise<void>;
   onExportCSV: () => void;
@@ -73,6 +87,22 @@ interface BeneficiaryMasterProps {
   onClearExternalEdit?: () => void;
 }
 
+interface AdditionalFamilyMemberDraft {
+  localKey: string;
+  name: string;
+  fatherHusbandName: string;
+  relationWithHead: RelationWithHead | string;
+  isHeadOfFamily: boolean;
+  isPrimaryBeneficiary: boolean;
+  gender: 'Male' | 'Female' | 'Other' | '';
+  dob: string;
+  age: string;
+  mobileNo: string;
+  aadhaarNo: string;
+  education: string;
+  occupation: string;
+}
+
 const BENEFICIARY_CATEGORIES = BENEFICIARY_CATEGORY_OPTIONS;
 
 const MAX_PAGE_SIZE = 200;
@@ -80,6 +110,7 @@ const PAGE_SIZE_OPTIONS = [25, 50, 100, 150, 200] as const;
 
 type SortKey =
   | 'default'
+  | 'familyUniqueId'
   | 'uniqueId'
   | 'name'
   | 'fatherHusbandName'
@@ -142,6 +173,7 @@ export default function BeneficiaryMaster({
   beneficiaries,
   allBeneficiaries,
   onAdd,
+  onAddFamilyBatch,
   onUpdate,
   onDelete,
   onExportCSV,
@@ -198,23 +230,54 @@ export default function BeneficiaryMaster({
   }, []);
 
   const [geo, setGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
+  const [familyUniqueId, setFamilyUniqueId] = useState('');
   const [uniqueId, setUniqueId] = useState('');
   const [name, setName] = useState('');
   const [fatherHusbandName, setFatherHusbandName] = useState('');
   const [gender, setGender] = useState<'Male' | 'Female' | 'Other' | ''>('');
+  const [relationWithHead, setRelationWithHead] = useState<RelationWithHead | string>('Self / Head');
+  const [isHeadOfFamily, setIsHeadOfFamily] = useState<boolean>(true);
+  const [isPrimaryBeneficiary, setIsPrimaryBeneficiary] = useState<boolean>(true);
+  const [dob, setDob] = useState('');
+  const [age, setAge] = useState('');
+  const [education, setEducation] = useState('');
+  const [occupation, setOccupation] = useState('');
+  const [pinCode, setPinCode] = useState('');
+  const [samagraId, setSamagraId] = useState('');
   const [village, setVillage] = useState<VillageType>('');
   const [cluster, setCluster] = useState('');
   const [gramPanchayat, setGramPanchayat] = useState('');
   const [aadhaarNo, setAadhaarNo] = useState('');
   const [mobileNo, setMobileNo] = useState('');
   const [hamletTola, setHamletTola] = useState('');
-  const [headOfHH, setHeadOfHH] = useState<'Yes' | 'No' | ''>('');
+  const [headOfHH, setHeadOfHH] = useState<'Yes' | 'No' | ''>('Yes');
   const [category, setCategory] = useState('');
+  const [additionalMembers, setAdditionalMembers] = useState<AdditionalFamilyMemberDraft[]>([]);
+
+  // Family Drawer & "+ Add Family Member" Modal State
+  const [activeFamilyDrawerId, setActiveFamilyDrawerId] = useState<string | null>(null);
+  const [addMemberSource, setAddMemberSource] = useState<Beneficiary | null>(null);
+  const [modalName, setModalName] = useState('');
+  const [modalFatherHusbandName, setModalFatherHusbandName] = useState('');
+  const [modalRelationWithHead, setModalRelationWithHead] = useState<RelationWithHead | string>('Spouse');
+  const [modalIsHeadOfFamily, setModalIsHeadOfFamily] = useState(false);
+  const [modalIsPrimaryBeneficiary, setModalIsPrimaryBeneficiary] = useState(false);
+  const [modalGender, setModalGender] = useState<'Male' | 'Female' | 'Other' | ''>('');
+  const [modalDob, setModalDob] = useState('');
+  const [modalAge, setModalAge] = useState('');
+  const [modalMobileNo, setModalMobileNo] = useState('');
+  const [modalAadhaarNo, setModalAadhaarNo] = useState('');
+  const [modalEducation, setModalEducation] = useState('');
+  const [modalOccupation, setModalOccupation] = useState('');
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [modalSubmitting, setModalSubmitting] = useState(false);
 
   // Directory Search, Dropdown Selection Filters, Sorting & Pagination State
   const [searchTerm, setSearchTerm] = useState('');
+  const [viewMode, setViewMode] = useState<'members' | 'families'>('members');
   const [showDropdownFilters, setShowDropdownFilters] = useState(true);
   const [selectedBeneficiaryId, setSelectedBeneficiaryId] = useState<string>('All');
+  const [familyFilter, setFamilyFilter] = useState<string>('All');
   const [organizationFilter, setOrganizationFilter] = useState<string>('All');
   const [projectFilter, setProjectFilter] = useState<string>('All');
   const [stateFilter, setStateFilter] = useState<string>('All');
@@ -238,6 +301,33 @@ export default function BeneficiaryMaster({
     [allBeneficiaries, beneficiaries]
   );
 
+  // Group beneficiaries by Family Unique ID for counts & drawer
+  const familyMembersByFamilyId = useMemo(() => {
+    const map = new Map<string, Beneficiary[]>();
+    for (const b of beneficiaries) {
+      const famId = resolveBeneficiaryFamilyUniqueId(b);
+      if (!famId) continue;
+      const list = map.get(famId) || [];
+      list.push(b);
+      map.set(famId, list);
+    }
+    for (const [, list] of map) {
+      list.sort((a, b) => {
+        const aHead = Boolean(
+          a.isHeadOfFamily || a.headOfHH === 'Yes' || a.relationWithHead === 'Self / Head'
+        );
+        const bHead = Boolean(
+          b.isHeadOfFamily || b.headOfHH === 'Yes' || b.relationWithHead === 'Self / Head'
+        );
+        if (aHead !== bHead) return aHead ? -1 : 1;
+        return String(a.uniqueId || '').localeCompare(String(b.uniqueId || ''), 'en', {
+          numeric: true,
+        });
+      });
+    }
+    return map;
+  }, [beneficiaries]);
+
   const geoForUniqueId = useMemo(
     () => ({
       stateName: geo.stateName,
@@ -258,15 +348,25 @@ export default function BeneficiaryMaster({
     [geoForUniqueId]
   );
 
-  const nextCombinationUniqueId = useMemo(
-    () =>
-      computeNextCombinationUniqueId(
-        beneficiaryPool,
-        geoForUniqueId,
-        isEditing ? editId : null
-      ),
+  const nextFamilyUniqueId = useMemo(
+    () => computeNextFamilyUniqueId(beneficiaryPool, geoForUniqueId, isEditing && editId ? [editId] : null),
     [beneficiaryPool, geoForUniqueId, isEditing, editId]
   );
+
+  const nextCombinationUniqueId = useMemo(() => {
+    if (!nextFamilyUniqueId) return '';
+    return computeNextMemberUniqueId(beneficiaryPool, nextFamilyUniqueId, isEditing ? editId : null);
+  }, [beneficiaryPool, nextFamilyUniqueId, isEditing, editId]);
+
+  const additionalMemberUniqueIds = useMemo(() => {
+    if (!nextFamilyUniqueId) return additionalMembers.map(() => '');
+    const reserved: string[] = nextCombinationUniqueId ? [nextCombinationUniqueId] : [];
+    return additionalMembers.map(() => {
+      const nextId = computeNextMemberUniqueId(beneficiaryPool, nextFamilyUniqueId, null, reserved);
+      if (nextId) reserved.push(nextId);
+      return nextId;
+    });
+  }, [additionalMembers, beneficiaryPool, nextFamilyUniqueId, nextCombinationUniqueId]);
 
   const duplicateUniqueIdMatch = useMemo(() => {
     const clean = (isEditing ? uniqueId : nextCombinationUniqueId).trim().toUpperCase();
@@ -285,8 +385,20 @@ export default function BeneficiaryMaster({
     if (isEditing && originalEditUniqueId && activeUniqueId === originalEditUniqueId.trim()) {
       return null;
     }
-    return validateBeneficiaryCombinationUniqueId(activeUniqueId, geoForUniqueId);
-  }, [isEditing, uniqueId, nextCombinationUniqueId, originalEditUniqueId, geoForUniqueId]);
+    return validateBeneficiaryCombinationUniqueId(
+      activeUniqueId,
+      geoForUniqueId,
+      isEditing ? familyUniqueId : nextFamilyUniqueId
+    );
+  }, [
+    isEditing,
+    uniqueId,
+    nextCombinationUniqueId,
+    originalEditUniqueId,
+    geoForUniqueId,
+    familyUniqueId,
+    nextFamilyUniqueId,
+  ]);
 
   const duplicateAadhaarMatch = useMemo(() => {
     const clean = aadhaarNo.trim();
@@ -300,12 +412,13 @@ export default function BeneficiaryMaster({
     );
   }, [aadhaarNo, beneficiaryPool, isEditing, editId]);
 
-  // Keep combination Unique ID synchronized when creating a new beneficiary
+  // Keep combination Family Unique ID & Head Member Unique ID synchronized when creating new
   useEffect(() => {
     if (!isEditing) {
+      setFamilyUniqueId(nextFamilyUniqueId);
       setUniqueId(nextCombinationUniqueId);
     }
-  }, [isEditing, nextCombinationUniqueId]);
+  }, [isEditing, nextFamilyUniqueId, nextCombinationUniqueId]);
 
   // Sync geo cluster/gramPanchayat/village selections into fields
   const handleGeoChange = useCallback((next: ProjectGeoSelection) => {
@@ -321,18 +434,29 @@ export default function BeneficiaryMaster({
     setOriginalEditUniqueId(null);
     setFormError(null);
     setGeo(EMPTY_PROJECT_GEO);
+    setFamilyUniqueId('');
     setUniqueId('');
     setName('');
     setFatherHusbandName('');
     setGender('');
+    setRelationWithHead('Self / Head');
+    setIsHeadOfFamily(true);
+    setIsPrimaryBeneficiary(true);
+    setDob('');
+    setAge('');
+    setEducation('');
+    setOccupation('');
+    setPinCode('');
+    setSamagraId('');
     setVillage('');
     setCluster('');
     setGramPanchayat('');
     setAadhaarNo('');
     setMobileNo('');
     setHamletTola('');
-    setHeadOfHH('');
+    setHeadOfHH('Yes');
     setCategory('');
+    setAdditionalMembers([]);
   };
 
   const handleConfirmDelete = async () => {
@@ -366,15 +490,219 @@ export default function BeneficiaryMaster({
     setEditId(null);
     setOriginalEditUniqueId(null);
     setFormError(null);
+    setFamilyUniqueId('');
     setUniqueId('');
     setName('');
     setFatherHusbandName('');
     setGender('');
+    setRelationWithHead('Self / Head');
+    setIsHeadOfFamily(true);
+    setIsPrimaryBeneficiary(true);
+    setDob('');
+    setAge('');
+    setEducation('');
+    setOccupation('');
+    setSamagraId('');
     setAadhaarNo('');
     setMobileNo('');
     setHamletTola('');
-    setHeadOfHH('');
+    setHeadOfHH('Yes');
     setCategory('');
+    setAdditionalMembers([]);
+  };
+
+  const handleAddAdditionalMemberRow = () => {
+    const defaultRel: RelationWithHead =
+      additionalMembers.length === 0 ? 'Spouse' : 'Son';
+    setAdditionalMembers((prev) => [
+      ...prev,
+      {
+        localKey: generateId(),
+        name: '',
+        fatherHusbandName: fatherHusbandName || name || '',
+        relationWithHead: defaultRel,
+        isHeadOfFamily: false,
+        isPrimaryBeneficiary: false,
+        gender: '',
+        dob: '',
+        age: '',
+        mobileNo: '',
+        aadhaarNo: '',
+        education: '',
+        occupation: '',
+      },
+    ]);
+  };
+
+  const handleUpdateAdditionalMemberRow = (
+    localKey: string,
+    patch: Partial<AdditionalFamilyMemberDraft>
+  ) => {
+    setAdditionalMembers((prev) =>
+      prev.map((m) => (m.localKey === localKey ? { ...m, ...patch } : m))
+    );
+  };
+
+  const handleRemoveAdditionalMemberRow = (localKey: string) => {
+    setAdditionalMembers((prev) => prev.filter((m) => m.localKey !== localKey));
+  };
+
+  const handleOpenAddMemberModal = (sourceRecord: Beneficiary) => {
+    const famId = resolveBeneficiaryFamilyUniqueId(sourceRecord);
+    const famList = familyMembersByFamilyId.get(famId) || [sourceRecord];
+    const headMember =
+      famList.find(
+        (m) => m.isHeadOfFamily || m.headOfHH === 'Yes' || m.relationWithHead === 'Self / Head'
+      ) || famList[0];
+
+    setAddMemberSource(headMember || sourceRecord);
+    setModalName('');
+    setModalFatherHusbandName(headMember?.name || sourceRecord.fatherHusbandName || '');
+    setModalRelationWithHead(famList.length === 1 ? 'Spouse' : 'Son');
+    setModalIsHeadOfFamily(false);
+    setModalIsPrimaryBeneficiary(false);
+    setModalGender('');
+    setModalDob('');
+    setModalAge('');
+    setModalMobileNo('');
+    setModalAadhaarNo('');
+    setModalEducation('');
+    setModalOccupation('');
+    setModalError(null);
+  };
+
+  const modalFamilyUniqueId = useMemo(
+    () => (addMemberSource ? resolveBeneficiaryFamilyUniqueId(addMemberSource) : ''),
+    [addMemberSource]
+  );
+
+  const modalNextMemberUniqueId = useMemo(() => {
+    if (!modalFamilyUniqueId) return '';
+    return computeNextMemberUniqueId(beneficiaryPool, modalFamilyUniqueId);
+  }, [beneficiaryPool, modalFamilyUniqueId]);
+
+  const modalExistingFamilyHead = useMemo(() => {
+    if (!modalFamilyUniqueId) return null;
+    const members = familyMembersByFamilyId.get(modalFamilyUniqueId) || [];
+    return (
+      members.find(
+        (m) => m.isHeadOfFamily || m.headOfHH === 'Yes' || m.relationWithHead === 'Self / Head'
+      ) || null
+    );
+  }, [modalFamilyUniqueId, familyMembersByFamilyId]);
+
+  const modalDuplicateAadhaarMatch = useMemo(() => {
+    const clean = modalAadhaarNo.trim();
+    if (!/^\d{12}$/.test(clean)) return null;
+    return beneficiaryPool.find((b) => String(b.aadhaarNo || '').trim() === clean) || null;
+  }, [modalAadhaarNo, beneficiaryPool]);
+
+  const handleSaveModalMember = async (keepOpenForAnother = false) => {
+    if (!addMemberSource || modalSubmitting) return;
+    const cleanName = modalName.trim();
+    if (!cleanName) {
+      setModalError('Please enter the new family member name.');
+      return;
+    }
+    if (!modalRelationWithHead) {
+      setModalError('Please select Relation with Head.');
+      return;
+    }
+    if (!modalGender) {
+      setModalError('Please select Gender.');
+      return;
+    }
+    const cleanAadhaar = modalAadhaarNo.trim();
+    if (cleanAadhaar && !/^\d{12}$/.test(cleanAadhaar)) {
+      setModalError('Aadhaar Number must be exactly 12 digits.');
+      return;
+    }
+    if (modalDuplicateAadhaarMatch) {
+      setModalError(
+        `Duplicate Aadhaar: ${cleanAadhaar} is already registered to ${modalDuplicateAadhaarMatch.name} (ID #${modalDuplicateAadhaarMatch.uniqueId}).`
+      );
+      return;
+    }
+    const cleanMobile = modalMobileNo.trim();
+    if (cleanMobile && !/^\d{10}$/.test(cleanMobile)) {
+      setModalError('Mobile Number must be exactly 10 digits.');
+      return;
+    }
+
+    const famId = resolveBeneficiaryFamilyUniqueId(addMemberSource);
+    const nextMemberUid = computeNextMemberUniqueId(beneficiaryPool, famId);
+    const resolvedVillage = (addMemberSource.village || addMemberSource.villageName || '').trim();
+    if (!famId || !nextMemberUid || !resolvedVillage) {
+      setModalError('Unable to resolve Family Unique ID or Village for this household.');
+      return;
+    }
+
+    setModalError(null);
+    setModalSubmitting(true);
+    try {
+      const memberPayload: Beneficiary = {
+        id: generateId(),
+        organizationId: addMemberSource.organizationId || undefined,
+        organizationName: addMemberSource.organizationName || undefined,
+        projectId: addMemberSource.projectId || undefined,
+        projectName: addMemberSource.projectName || undefined,
+        stateName: addMemberSource.stateName || undefined,
+        districtName: addMemberSource.districtName || undefined,
+        tehsilName: addMemberSource.tehsilName || undefined,
+        blockName: addMemberSource.blockName || undefined,
+        clusterName: addMemberSource.clusterName || addMemberSource.cluster || undefined,
+        villageName: resolvedVillage,
+        village: resolvedVillage,
+        cluster: addMemberSource.cluster || addMemberSource.clusterName || '',
+        gramPanchayat: addMemberSource.gramPanchayat || '',
+        hamletTola: addMemberSource.hamletTola || undefined,
+        pinCode: addMemberSource.pinCode || undefined,
+        category: normalizeLinkedCategory(addMemberSource.category || '') || undefined,
+        familyUniqueId: famId,
+        uniqueId: nextMemberUid,
+        memberUniqueId: nextMemberUid,
+        relationWithHead: modalRelationWithHead,
+        isHeadOfFamily: modalIsHeadOfFamily,
+        headOfHH: modalIsHeadOfFamily ? 'Yes' : 'No',
+        isPrimaryBeneficiary: modalIsPrimaryBeneficiary,
+        name: cleanName,
+        fatherHusbandName: modalFatherHusbandName.trim(),
+        gender: modalGender,
+        dob: modalDob.trim() || undefined,
+        age: modalAge.trim() || undefined,
+        education: modalEducation.trim() || undefined,
+        occupation: modalOccupation.trim() || undefined,
+        aadhaarNo: cleanAadhaar || undefined,
+        mobileNo: cleanMobile || undefined,
+        createdAt: new Date().toISOString(),
+      };
+
+      const res = await onAdd(memberPayload);
+      if (res === false) {
+        setModalError('Unable to save family member. Please check validation or permissions.');
+        return;
+      }
+
+      if (keepOpenForAnother) {
+        setModalName('');
+        setModalRelationWithHead('Son');
+        setModalIsHeadOfFamily(false);
+        setModalIsPrimaryBeneficiary(false);
+        setModalGender('');
+        setModalDob('');
+        setModalAge('');
+        setModalMobileNo('');
+        setModalAadhaarNo('');
+        setModalEducation('');
+        setModalOccupation('');
+      } else {
+        setAddMemberSource(null);
+      }
+    } catch (err: unknown) {
+      setModalError(err instanceof Error ? err.message : 'Unable to save family member.');
+    } finally {
+      setModalSubmitting(false);
+    }
   };
 
   const handleEdit = (b: Beneficiary) => {
@@ -409,18 +737,34 @@ export default function BeneficiaryMaster({
       ...resolvedGeo,
       villageName: resolvedGeo.villageName || recordVillage,
     });
+    const resolvedFam = resolveBeneficiaryFamilyUniqueId(b);
+    const isHead = Boolean(
+      b.isHeadOfFamily || b.headOfHH === 'Yes' || b.relationWithHead === 'Self / Head'
+    );
+    setFamilyUniqueId(resolvedFam);
     setUniqueId(b.uniqueId);
     setName(b.name);
     setFatherHusbandName(b.fatherHusbandName);
     setGender(b.gender);
+    setRelationWithHead(b.relationWithHead || (isHead ? 'Self / Head' : 'Other'));
+    setIsHeadOfFamily(isHead);
+    setIsPrimaryBeneficiary(b.isPrimaryBeneficiary !== false);
+    setDob(b.dob || '');
+    setAge(b.age || '');
+    setEducation(b.education || '');
+    setOccupation(b.occupation || '');
+    setPinCode(b.pinCode || '');
+    setSamagraId(b.samagraId || '');
     setVillage(resolvedGeo.villageName || recordVillage);
     setCluster(resolvedGeo.clusterName || b.cluster);
     setGramPanchayat(resolvedGeo.gramPanchayat || b.gramPanchayat);
     setAadhaarNo(b.aadhaarNo || '');
     setMobileNo(b.mobileNo || '');
     setHamletTola(b.hamletTola || '');
-    setHeadOfHH(b.headOfHH || '');
+    setHeadOfHH(isHead ? 'Yes' : b.headOfHH || 'No');
     setCategory(normalizeLinkedCategory(b.category || ''));
+    setAdditionalMembers([]);
+    setActiveFamilyDrawerId(null);
     onShowEntryForm?.();
 
     formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -437,6 +781,9 @@ export default function BeneficiaryMaster({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    const resolvedFamilyId = (
+      isEditing ? familyUniqueId.trim() : nextFamilyUniqueId.trim()
+    ).toUpperCase();
     const resolvedUniqueId = (
       isEditing ? uniqueId.trim() : nextCombinationUniqueId.trim()
     ).toUpperCase();
@@ -446,9 +793,17 @@ export default function BeneficiaryMaster({
       !isEditing ||
       (originalEditUniqueId && resolvedUniqueId !== originalEditUniqueId.trim().toUpperCase())
     ) {
+      if (resolvedFamilyId && !isEditing) {
+        const famErr = validateFamilyUniqueId(resolvedFamilyId, geoForUniqueId);
+        if (famErr) {
+          reportFormError(famErr);
+          return;
+        }
+      }
       const comboError = validateBeneficiaryCombinationUniqueId(
         resolvedUniqueId,
-        geoForUniqueId
+        geoForUniqueId,
+        isEditing ? undefined : resolvedFamilyId
       );
       if (comboError) {
         reportFormError(comboError);
@@ -487,6 +842,12 @@ export default function BeneficiaryMaster({
       return;
     }
 
+    const cleanPin = pinCode.trim();
+    if (cleanPin && !/^\d{6}$/.test(cleanPin)) {
+      reportFormError('PIN Code must be exactly 6 digits.');
+      return;
+    }
+
     if (duplicateUniqueIdMatch) {
       reportFormError(
         `A beneficiary with Unique ID ${resolvedUniqueId} already exists (${duplicateUniqueIdMatch.name}).`
@@ -494,9 +855,64 @@ export default function BeneficiaryMaster({
       return;
     }
 
+    // Validate repeatable Additional Family Members when registering a family
+    const seenBatchAadhaars = new Set<string>(cleanAadhaar ? [cleanAadhaar] : []);
+    let batchHeadCount = isHeadOfFamily ? 1 : 0;
+
+    if (!isEditing && additionalMembers.length > 0) {
+      for (let i = 0; i < additionalMembers.length; i += 1) {
+        const m = additionalMembers[i];
+        const label = `Family Member #${i + 2}`;
+        if (!m.name.trim()) {
+          reportFormError(`${label}: Member Name is required.`);
+          return;
+        }
+        if (!m.relationWithHead) {
+          reportFormError(`${label}: Please select Relation with Head.`);
+          return;
+        }
+        if (!m.gender) {
+          reportFormError(`${label}: Please select Gender.`);
+          return;
+        }
+        const mAadhaar = m.aadhaarNo.trim();
+        if (mAadhaar && !/^\d{12}$/.test(mAadhaar)) {
+          reportFormError(`${label}: Aadhaar Number must be exactly 12 digits.`);
+          return;
+        }
+        if (mAadhaar) {
+          if (seenBatchAadhaars.has(mAadhaar)) {
+            reportFormError(
+              `${label}: Duplicate Aadhaar Number ${mAadhaar} within this family form.`
+            );
+            return;
+          }
+          const dbDup = beneficiaryPool.find((b) => String(b.aadhaarNo || '').trim() === mAadhaar);
+          if (dbDup) {
+            reportFormError(
+              `${label}: Aadhaar Number ${mAadhaar} is already registered to ${dbDup.name} (ID #${dbDup.uniqueId}).`
+            );
+            return;
+          }
+          seenBatchAadhaars.add(mAadhaar);
+        }
+        const mMobile = m.mobileNo.trim();
+        if (mMobile && !/^\d{10}$/.test(mMobile)) {
+          reportFormError(`${label}: Mobile Number must be exactly 10 digits.`);
+          return;
+        }
+        if (m.isHeadOfFamily) {
+          batchHeadCount += 1;
+        }
+      }
+      if (batchHeadCount > 1) {
+        reportFormError('Only one member in the family can be marked as Head of Family.');
+        return;
+      }
+    }
+
     setFormError(null);
-    const beneficiaryData: Beneficiary = {
-      id: isEditing && editId ? editId : generateId(),
+    const sharedGeoAndCategory = {
       organizationId: geo.organizationId || undefined,
       organizationName: geo.organizationName || undefined,
       projectId: geo.projectId || undefined,
@@ -507,18 +923,34 @@ export default function BeneficiaryMaster({
       blockName: geo.blockName || undefined,
       clusterName: (cluster || geo.clusterName || '').trim() || undefined,
       villageName: resolvedVillage,
-      uniqueId: resolvedUniqueId,
-      name: name.trim(),
-      fatherHusbandName: fatherHusbandName.trim(),
-      gender,
       village: resolvedVillage,
       cluster: (cluster || geo.clusterName || '').trim(),
       gramPanchayat: (gramPanchayat || geo.gramPanchayat || '').trim(),
+      hamletTola: hamletTola.trim() || undefined,
+      pinCode: cleanPin || undefined,
+      category: normalizeLinkedCategory(category) || undefined,
+      familyUniqueId: resolvedFamilyId || undefined,
+    };
+
+    const primaryData: Beneficiary = {
+      id: isEditing && editId ? editId : generateId(),
+      ...sharedGeoAndCategory,
+      uniqueId: resolvedUniqueId,
+      memberUniqueId: resolvedUniqueId,
+      relationWithHead: relationWithHead || (isHeadOfFamily ? 'Self / Head' : undefined),
+      isHeadOfFamily,
+      headOfHH: isHeadOfFamily ? 'Yes' : headOfHH || 'No',
+      isPrimaryBeneficiary,
+      name: name.trim(),
+      fatherHusbandName: fatherHusbandName.trim(),
+      gender,
+      dob: dob.trim() || undefined,
+      age: age.trim() || undefined,
+      education: education.trim() || undefined,
+      occupation: occupation.trim() || undefined,
+      samagraId: samagraId.trim() || undefined,
       aadhaarNo: cleanAadhaar || undefined,
       mobileNo: cleanMobile || undefined,
-      hamletTola: hamletTola.trim() || undefined,
-      headOfHH: headOfHH || undefined,
-      category: normalizeLinkedCategory(category) || undefined,
       createdAt:
         isEditing && editId
           ? beneficiaries.find((b) => b.id === editId)?.createdAt ||
@@ -528,19 +960,67 @@ export default function BeneficiaryMaster({
 
     setSubmitting(true);
     try {
-      const result = isEditing
-        ? await onUpdate(beneficiaryData)
-        : await onAdd(beneficiaryData);
-      if (result !== false) {
-        if (isEditing) {
+      if (isEditing) {
+        const result = await onUpdate(primaryData);
+        if (result !== false) {
           resetForm();
         } else {
+          reportFormError(
+            'Beneficiary entry could not be updated. Please check the alert banner above.'
+          );
+        }
+      } else if (additionalMembers.length > 0) {
+        const nowIso = new Date().toISOString();
+        const extraRecords: Beneficiary[] = additionalMembers.map((m, idx) => {
+          const memberUid =
+            additionalMemberUniqueIds[idx] ||
+            computeNextMemberUniqueId(beneficiaryPool, resolvedFamilyId, null, [resolvedUniqueId]);
+          return {
+            id: generateId(),
+            ...sharedGeoAndCategory,
+            uniqueId: memberUid,
+            memberUniqueId: memberUid,
+            relationWithHead: m.relationWithHead || 'Other',
+            isHeadOfFamily: m.isHeadOfFamily,
+            headOfHH: m.isHeadOfFamily ? 'Yes' : 'No',
+            isPrimaryBeneficiary: m.isPrimaryBeneficiary,
+            name: m.name.trim(),
+            fatherHusbandName: m.fatherHusbandName.trim(),
+            gender: m.gender as 'Male' | 'Female' | 'Other',
+            dob: m.dob.trim() || undefined,
+            age: m.age.trim() || undefined,
+            education: m.education.trim() || undefined,
+            occupation: m.occupation.trim() || undefined,
+            aadhaarNo: m.aadhaarNo.trim() || undefined,
+            mobileNo: m.mobileNo.trim() || undefined,
+            createdAt: nowIso,
+          };
+        });
+        const allMembers = [primaryData, ...extraRecords];
+        if (onAddFamilyBatch) {
+          const result = await onAddFamilyBatch(allMembers);
+          if (result !== false) {
+            resetFarmerFieldsKeepLocation();
+          }
+        } else {
+          for (const member of allMembers) {
+            const r = await onAdd(member);
+            if (r === false) {
+              reportFormError(`Failed saving member ${member.name}.`);
+              return;
+            }
+          }
           resetFarmerFieldsKeepLocation();
         }
       } else {
-        reportFormError(
-          'Beneficiary entry could not be saved. Please check the alert banner above for permission or validation details.'
-        );
+        const result = await onAdd(primaryData);
+        if (result !== false) {
+          resetFarmerFieldsKeepLocation();
+        } else {
+          reportFormError(
+            'Beneficiary entry could not be saved. Please check the alert banner above for permission or validation details.'
+          );
+        }
       }
     } catch (err: unknown) {
       reportFormError(
@@ -845,6 +1325,25 @@ export default function BeneficiaryMaster({
       .slice()
       .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
 
+    const familyFilterMap = new Map<string, { familyId: string; headName: string; count: number }>();
+    for (const b of beneficiaries) {
+      const famId = resolveBeneficiaryFamilyUniqueId(b);
+      if (!famId) continue;
+      const existing = familyFilterMap.get(famId);
+      const isHead = Boolean(
+        b.isHeadOfFamily || b.headOfHH === 'Yes' || b.relationWithHead === 'Self / Head'
+      );
+      if (!existing) {
+        familyFilterMap.set(famId, { familyId: famId, headName: b.name, count: 1 });
+      } else {
+        existing.count += 1;
+        if (isHead) existing.headName = b.name;
+      }
+    }
+    const familyOpts = Array.from(familyFilterMap.values()).sort((a, b) =>
+      a.familyId.localeCompare(b.familyId, 'en', { numeric: true })
+    );
+
     return {
       organizationOpts,
       projectOpts,
@@ -857,6 +1356,7 @@ export default function BeneficiaryMaster({
       villageOpts,
       categoryOpts,
       quickBeneficiaryOpts,
+      familyOpts,
     };
   }, [
     beneficiaries,
@@ -881,6 +1381,7 @@ export default function BeneficiaryMaster({
   const activeDropdownFilterCount = useMemo(() => {
     let count = 0;
     if (selectedBeneficiaryId !== 'All') count += 1;
+    if (familyFilter !== 'All') count += 1;
     if (organizationFilter !== 'All') count += 1;
     if (projectFilter !== 'All') count += 1;
     if (stateFilter !== 'All') count += 1;
@@ -896,6 +1397,7 @@ export default function BeneficiaryMaster({
     return count;
   }, [
     selectedBeneficiaryId,
+    familyFilter,
     organizationFilter,
     projectFilter,
     stateFilter,
@@ -915,6 +1417,7 @@ export default function BeneficiaryMaster({
   const handleClearAllFilters = () => {
     setSearchTerm('');
     setSelectedBeneficiaryId('All');
+    setFamilyFilter('All');
     setOrganizationFilter('All');
     setProjectFilter('All');
     setStateFilter('All');
@@ -949,8 +1452,12 @@ export default function BeneficiaryMaster({
               .filter((p) => sameText(p.name, projectFilter))
               .map((p) => p.id)
           );
-    return beneficiaries.filter((b) => {
+    const memberFiltered = beneficiaries.filter((b) => {
+      const bFamilyId = resolveBeneficiaryFamilyUniqueId(b);
       if (selectedBeneficiaryId !== 'All' && b.id !== selectedBeneficiaryId) {
+        return false;
+      }
+      if (familyFilter !== 'All' && bFamilyId !== familyFilter) {
         return false;
       }
       if (
@@ -997,17 +1504,25 @@ export default function BeneficiaryMaster({
       ) {
         return false;
       }
-      if (headOfHHFilter !== 'All' && (b.headOfHH || '') !== headOfHHFilter) {
-        return false;
+      if (headOfHHFilter !== 'All') {
+        const isHead = Boolean(
+          b.isHeadOfFamily || b.headOfHH === 'Yes' || b.relationWithHead === 'Self / Head'
+        );
+        if (headOfHHFilter === 'Yes' && !isHead) return false;
+        if (headOfHHFilter === 'No' && isHead) return false;
       }
 
       if (!q) return true;
       return (
         b.name.toLowerCase().includes(q) ||
         b.uniqueId.toLowerCase().includes(q) ||
+        bFamilyId.toLowerCase().includes(q) ||
+        (b.relationWithHead && b.relationWithHead.toLowerCase().includes(q)) ||
         (b.fatherHusbandName && b.fatherHusbandName.toLowerCase().includes(q)) ||
         (b.mobileNo && b.mobileNo.includes(q)) ||
         (b.aadhaarNo && b.aadhaarNo.includes(q)) ||
+        (b.pinCode && b.pinCode.includes(q)) ||
+        (b.occupation && b.occupation.toLowerCase().includes(q)) ||
         (b.village && b.village.toLowerCase().includes(q)) ||
         (b.villageName && b.villageName.toLowerCase().includes(q)) ||
         (b.blockName && b.blockName.toLowerCase().includes(q)) ||
@@ -1019,12 +1534,39 @@ export default function BeneficiaryMaster({
         (b.category && b.category.toLowerCase().includes(q))
       );
     });
+
+    if (viewMode === 'members') return memberFiltered;
+
+    // Group by Family mode: 1 representative row per Family Unique ID (prefer Head of Family)
+    const groupedMap = new Map<string, Beneficiary>();
+    for (const b of memberFiltered) {
+      const famId = resolveBeneficiaryFamilyUniqueId(b) || b.id;
+      const existing = groupedMap.get(famId);
+      if (!existing) {
+        groupedMap.set(famId, b);
+      } else {
+        const bIsHead = Boolean(
+          b.isHeadOfFamily || b.headOfHH === 'Yes' || b.relationWithHead === 'Self / Head'
+        );
+        const existingIsHead = Boolean(
+          existing.isHeadOfFamily ||
+            existing.headOfHH === 'Yes' ||
+            existing.relationWithHead === 'Self / Head'
+        );
+        if (bIsHead && !existingIsHead) {
+          groupedMap.set(famId, b);
+        }
+      }
+    }
+    return Array.from(groupedMap.values());
   }, [
     beneficiaries,
     organizations,
     scopedProjects,
     searchTerm,
+    viewMode,
     selectedBeneficiaryId,
+    familyFilter,
     organizationFilter,
     projectFilter,
     stateFilter,
@@ -1039,6 +1581,15 @@ export default function BeneficiaryMaster({
     headOfHHFilter,
   ]);
 
+  const uniqueFamilyCountInView = useMemo(() => {
+    const s = new Set<string>();
+    for (const b of filtered) {
+      const fam = resolveBeneficiaryFamilyUniqueId(b);
+      if (fam) s.add(fam);
+    }
+    return s.size;
+  }, [filtered]);
+
   // Sorted Beneficiaries
   const sortedFiltered = useMemo(() => {
     if (sortKey === 'default') return filtered;
@@ -1047,6 +1598,8 @@ export default function BeneficiaryMaster({
     copy.sort((a, b) => {
       const getVal = (item: Beneficiary): string => {
         switch (sortKey) {
+          case 'familyUniqueId':
+            return resolveBeneficiaryFamilyUniqueId(item);
           case 'uniqueId':
             return normText(item.uniqueId);
           case 'name':
@@ -1113,7 +1666,9 @@ export default function BeneficiaryMaster({
     setCurrentPage(1);
   }, [
     searchTerm,
+    viewMode,
     selectedBeneficiaryId,
+    familyFilter,
     organizationFilter,
     projectFilter,
     stateFilter,
@@ -1220,8 +1775,30 @@ export default function BeneficiaryMaster({
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <label className="text-xs font-semibold text-gray-700 flex items-center gap-1">
+                    <Home className="w-3 h-3 text-blue-600" />
+                    Family Unique ID <span className="text-red-500">*</span>
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  value={isEditing ? familyUniqueId : nextFamilyUniqueId}
+                  readOnly
+                  placeholder="Select State, District, Block & Village (e.g. MP-MAN-BIC-SUK-F0001)"
+                  className="w-full px-3 py-2 border border-blue-200 bg-blue-50/70 text-blue-950 rounded-lg text-sm font-mono font-bold cursor-not-allowed"
+                  title="Auto-generated Household / Family Unique ID stored strictly as TEXT"
+                />
+                <p className="text-[10px] text-blue-700/80 font-medium mt-0.5">
+                  {expectedUniqueIdPrefix
+                    ? `Household series (${expectedUniqueIdPrefix}-F0001)`
+                    : 'Auto-generated from State, District, Block, Village + F0001'}
+                </p>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="text-xs font-semibold text-gray-700 flex items-center gap-1">
                     <Hash className="w-3 h-3 text-emerald-600" />
-                    Beneficiary Unique ID <span className="text-red-500">*</span>
+                    Member / Beneficiary Unique ID <span className="text-red-500">*</span>
                   </label>
                   {isEditing &&
                     expectedUniqueIdPrefix &&
@@ -1231,7 +1808,10 @@ export default function BeneficiaryMaster({
                       !uniqueId.trim().toUpperCase().startsWith(`${expectedUniqueIdPrefix}-`)) && (
                       <button
                         type="button"
-                        onClick={() => setUniqueId(nextCombinationUniqueId)}
+                        onClick={() => {
+                          setFamilyUniqueId(nextFamilyUniqueId);
+                          setUniqueId(nextCombinationUniqueId);
+                        }}
                         className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 underline"
                       >
                         Generate Combination ID
@@ -1242,7 +1822,7 @@ export default function BeneficiaryMaster({
                   type="text"
                   value={isEditing ? uniqueId : nextCombinationUniqueId}
                   readOnly
-                  placeholder="Select State, District, Block & Village (e.g. MP-MAN-BIC-SUK-0001)"
+                  placeholder="Select State, District, Block & Village (e.g. MP-MAN-BIC-SUK-F0001-01)"
                   className={`w-full px-3 py-2 border rounded-lg text-sm font-mono font-bold cursor-not-allowed ${
                     duplicateUniqueIdMatch ||
                     (!isEditing && missingGeoForUniqueId.length > 0) ||
@@ -1250,7 +1830,7 @@ export default function BeneficiaryMaster({
                       ? 'border-amber-300 bg-amber-50/70 text-amber-900'
                       : 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
                   }`}
-                  title="Auto-generated from State, District, Block, Village and 0001 sequence"
+                  title="Auto-generated Member / Beneficiary Unique ID linked to Family Unique ID"
                 />
                 {duplicateUniqueIdMatch ? (
                   <p className="text-[10px] text-rose-600 font-semibold mt-0.5">
@@ -1258,7 +1838,7 @@ export default function BeneficiaryMaster({
                   </p>
                 ) : !isEditing && missingGeoForUniqueId.length > 0 ? (
                   <p className="text-[10px] text-amber-700 font-medium mt-0.5">
-                    Select {missingGeoForUniqueId.join(', ')} above to generate Unique ID.
+                    Select {missingGeoForUniqueId.join(', ')} above to generate Family &amp; Member IDs.
                   </p>
                 ) : uniqueIdValidationError ? (
                   <p className="text-[10px] text-rose-600 font-medium mt-0.5">
@@ -1266,11 +1846,11 @@ export default function BeneficiaryMaster({
                   </p>
                 ) : expectedUniqueIdPrefix ? (
                   <p className="text-[10px] text-emerald-700 font-medium mt-0.5">
-                    Valid combination ID ({expectedUniqueIdPrefix}-0001 series)
+                    Linked Member ID ({formatShortMemberCode(isEditing ? uniqueId : nextCombinationUniqueId) || 'F0001-01'})
                   </p>
                 ) : (
                   <p className="text-[10px] text-slate-400 mt-0.5">
-                    Auto-generated from State, District, Block, Village + 0001 sequence
+                    Linked to Family Unique ID (e.g. F0001-01 for Head, F0001-02 for next member)
                   </p>
                 )}
               </div>
@@ -1288,7 +1868,9 @@ export default function BeneficiaryMaster({
                   required
                 />
               </div>
+            </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
                   Father/Husband Name
@@ -1301,9 +1883,7 @@ export default function BeneficiaryMaster({
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
                   Gender <span className="text-red-500">*</span>
@@ -1323,22 +1903,34 @@ export default function BeneficiaryMaster({
 
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Head of Household?
+                  Relation with Head <span className="text-red-500">*</span>
                 </label>
                 <select
-                  value={headOfHH}
-                  onChange={(e) => setHeadOfHH(e.target.value as 'Yes' | 'No' | '')}
+                  value={relationWithHead}
+                  onChange={(e) => {
+                    const nextRel = e.target.value;
+                    setRelationWithHead(nextRel);
+                    if (nextRel === 'Self / Head') {
+                      setIsHeadOfFamily(true);
+                      setHeadOfHH('Yes');
+                    } else if (isHeadOfFamily) {
+                      setIsHeadOfFamily(false);
+                      setHeadOfHH('No');
+                    }
+                  }}
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 >
-                  <option value="">-- Select --</option>
-                  <option value="Yes">Yes</option>
-                  <option value="No">No</option>
+                  {RELATION_WITH_HEAD_OPTIONS.map((rel) => (
+                    <option key={rel} value={rel}>
+                      {rel}
+                    </option>
+                  ))}
                 </select>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Category
+                  Category (Social Category)
                 </label>
                 <select
                   value={category}
@@ -1355,10 +1947,79 @@ export default function BeneficiaryMaster({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Aadhaar Number
+                  Date of Birth
+                </label>
+                <input
+                  type="date"
+                  value={dob}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setDob(v);
+                    const computed = computeAgeFromDobText(v);
+                    if (computed) setAge(computed);
+                  }}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Age (Years)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={age}
+                  onChange={(e) => setAge(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                  placeholder="e.g., 38"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Education
+                </label>
+                <select
+                  value={education}
+                  onChange={(e) => setEducation(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">-- Select Education --</option>
+                  {EDUCATION_OPTIONS.map((ed) => (
+                    <option key={ed} value={ed}>
+                      {ed}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Occupation
+                </label>
+                <select
+                  value={occupation}
+                  onChange={(e) => setOccupation(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">-- Select Occupation --</option>
+                  {OCCUPATION_OPTIONS.map((occ) => (
+                    <option key={occ} value={occ}>
+                      {occ}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Aadhaar Number (TEXT)
                 </label>
                 <input
                   type="text"
@@ -1401,7 +2062,7 @@ export default function BeneficiaryMaster({
 
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Mobile Number
+                  Mobile Number (TEXT)
                 </label>
                 <input
                   type="tel"
@@ -1446,7 +2107,405 @@ export default function BeneficiaryMaster({
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  PIN Code (TEXT)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={pinCode}
+                  onChange={(e) => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  maxLength={6}
+                  placeholder="6-digit PIN Code"
+                  className={`w-full px-3 py-2 border rounded-lg text-sm font-mono focus:outline-none focus:ring-2 ${
+                    pinCode.length > 0 && pinCode.length !== 6
+                      ? 'border-rose-300 focus:ring-rose-500'
+                      : 'border-gray-200 focus:ring-emerald-500'
+                  }`}
+                />
+                {pinCode.length > 0 && pinCode.length !== 6 && (
+                  <p className="text-[10px] text-rose-600 mt-0.5 font-medium">
+                    Enter 6 digits ({pinCode.length}/6)
+                  </p>
+                )}
+              </div>
             </div>
+
+            {/* Household Role Flags & Samagra ID */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isHeadOfFamily}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setIsHeadOfFamily(checked);
+                    setHeadOfHH(checked ? 'Yes' : 'No');
+                    if (checked) {
+                      setRelationWithHead('Self / Head');
+                      setAdditionalMembers((prev) =>
+                        prev.map((m) => ({ ...m, isHeadOfFamily: false }))
+                      );
+                    } else if (relationWithHead === 'Self / Head') {
+                      setRelationWithHead('Other');
+                    }
+                  }}
+                  className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                />
+                <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                  <Crown className="w-3.5 h-3.5 text-amber-600" />
+                  Is Head of Family
+                </span>
+              </label>
+
+              <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isPrimaryBeneficiary}
+                  onChange={(e) => setIsPrimaryBeneficiary(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                />
+                <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                  <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  Is Primary Farmer / Beneficiary
+                </span>
+              </label>
+
+              <div>
+                <input
+                  type="text"
+                  value={samagraId}
+                  onChange={(e) => setSamagraId(e.target.value.slice(0, 40))}
+                  placeholder="Samagra / Family Card ID (Optional TEXT)"
+                  className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-mono bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            {/* Repeatable "+ Add Family Member" Section (Create Family Mode) */}
+            {!isEditing && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <Users className="w-4 h-4 text-blue-700" />
+                      <span>
+                        Additional Household / Family Members ({additionalMembers.length})
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      Add spouse, children, parents or other household members together under Family ID{' '}
+                      <span className="font-mono font-bold text-blue-900">
+                        {nextFamilyUniqueId || 'STATE-DIST-BLOCK-VILLAGE-F0001'}
+                      </span>
+                      .
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddAdditionalMemberRow}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-900 bg-[#ACC9F8] hover:bg-[#97baf5] border border-[#7ea8f0] shadow-xs inline-flex items-center gap-1.5 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>+ Add Family Member</span>
+                  </button>
+                </div>
+
+                {additionalMembers.length > 0 && (
+                  <div className="space-y-3">
+                    {additionalMembers.map((member, idx) => {
+                      const assignedMemberId = additionalMemberUniqueIds[idx] || '';
+                      const memberCleanAadhaar = member.aadhaarNo.trim();
+                      const memberDupDb =
+                        /^\d{12}$/.test(memberCleanAadhaar) &&
+                        beneficiaryPool.find(
+                          (b) => String(b.aadhaarNo || '').trim() === memberCleanAadhaar
+                        );
+                      return (
+                        <div
+                          key={member.localKey}
+                          className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-bold text-slate-800">
+                                Family Member #{idx + 2}
+                              </span>
+                              {assignedMemberId && (
+                                <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-mono text-[11px] font-bold">
+                                  {assignedMemberId}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveAdditionalMemberRow(member.localKey)}
+                              className="px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 rounded-lg inline-flex items-center gap-1 transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Remove</span>
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                                Member Name <span className="text-red-500">*</span>
+                              </label>
+                              <input
+                                type="text"
+                                value={member.name}
+                                onChange={(e) =>
+                                  handleUpdateAdditionalMemberRow(member.localKey, {
+                                    name: e.target.value,
+                                  })
+                                }
+                                placeholder="Full Name with Surname"
+                                className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                                Relation with Head <span className="text-red-500">*</span>
+                              </label>
+                              <select
+                                value={member.relationWithHead}
+                                onChange={(e) => {
+                                  const nextRel = e.target.value;
+                                  handleUpdateAdditionalMemberRow(member.localKey, {
+                                    relationWithHead: nextRel,
+                                    isHeadOfFamily: nextRel === 'Self / Head',
+                                  });
+                                }}
+                                className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              >
+                                {RELATION_WITH_HEAD_OPTIONS.map((rel) => (
+                                  <option key={rel} value={rel}>
+                                    {rel}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                                Gender <span className="text-red-500">*</span>
+                              </label>
+                              <select
+                                value={member.gender}
+                                onChange={(e) =>
+                                  handleUpdateAdditionalMemberRow(member.localKey, {
+                                    gender: e.target.value as 'Male' | 'Female' | 'Other' | '',
+                                  })
+                                }
+                                className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              >
+                                <option value="">-- Gender --</option>
+                                <option value="Male">Male</option>
+                                <option value="Female">Female</option>
+                                <option value="Other">Other</option>
+                              </select>
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                                Father / Husband Name
+                              </label>
+                              <input
+                                type="text"
+                                value={member.fatherHusbandName}
+                                onChange={(e) =>
+                                  handleUpdateAdditionalMemberRow(member.localKey, {
+                                    fatherHusbandName: e.target.value,
+                                  })
+                                }
+                                placeholder="Father or Husband Name"
+                                className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                                Date of Birth
+                              </label>
+                              <input
+                                type="date"
+                                value={member.dob}
+                                onChange={(e) => {
+                                  const nextDob = e.target.value;
+                                  const computed = computeAgeFromDobText(nextDob);
+                                  handleUpdateAdditionalMemberRow(member.localKey, {
+                                    dob: nextDob,
+                                    ...(computed ? { age: computed } : {}),
+                                  });
+                                }}
+                                className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                                Age (Years)
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={member.age}
+                                onChange={(e) =>
+                                  handleUpdateAdditionalMemberRow(member.localKey, {
+                                    age: e.target.value.replace(/\D/g, '').slice(0, 3),
+                                  })
+                                }
+                                placeholder="Age"
+                                className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                                Mobile Number
+                              </label>
+                              <input
+                                type="tel"
+                                inputMode="numeric"
+                                value={member.mobileNo}
+                                onChange={(e) =>
+                                  handleUpdateAdditionalMemberRow(member.localKey, {
+                                    mobileNo: e.target.value.replace(/\D/g, '').slice(0, 10),
+                                  })
+                                }
+                                maxLength={10}
+                                placeholder="10-digit Mobile"
+                                className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                                Aadhaar Number
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={member.aadhaarNo}
+                                onChange={(e) =>
+                                  handleUpdateAdditionalMemberRow(member.localKey, {
+                                    aadhaarNo: e.target.value.replace(/\D/g, '').slice(0, 12),
+                                  })
+                                }
+                                maxLength={12}
+                                placeholder="12-digit Aadhaar"
+                                className={`w-full px-2.5 py-1.5 border rounded-lg text-xs font-mono focus:outline-none focus:ring-2 ${
+                                  memberDupDb
+                                    ? 'border-rose-400 focus:ring-rose-500'
+                                    : 'border-gray-200 focus:ring-blue-500'
+                                }`}
+                              />
+                              {memberDupDb && (
+                                <p className="text-[10px] text-rose-600 font-semibold mt-0.5">
+                                  Duplicate: {memberDupDb.name} (#{memberDupDb.uniqueId})
+                                </p>
+                              )}
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                                Education
+                              </label>
+                              <select
+                                value={member.education}
+                                onChange={(e) =>
+                                  handleUpdateAdditionalMemberRow(member.localKey, {
+                                    education: e.target.value,
+                                  })
+                                }
+                                className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              >
+                                <option value="">-- Education --</option>
+                                {EDUCATION_OPTIONS.map((ed) => (
+                                  <option key={ed} value={ed}>
+                                    {ed}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                                Occupation
+                              </label>
+                              <select
+                                value={member.occupation}
+                                onChange={(e) =>
+                                  handleUpdateAdditionalMemberRow(member.localKey, {
+                                    occupation: e.target.value,
+                                  })
+                                }
+                                className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              >
+                                <option value="">-- Occupation --</option>
+                                {OCCUPATION_OPTIONS.map((occ) => (
+                                  <option key={occ} value={occ}>
+                                    {occ}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pt-3">
+                              <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">
+                                <input
+                                  type="checkbox"
+                                  checked={member.isPrimaryBeneficiary}
+                                  onChange={(e) =>
+                                    handleUpdateAdditionalMemberRow(member.localKey, {
+                                      isPrimaryBeneficiary: e.target.checked,
+                                    })
+                                  }
+                                  className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                                />
+                                <span>Is Primary Farmer / Beneficiary</span>
+                              </label>
+                              <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">
+                                <input
+                                  type="checkbox"
+                                  checked={member.isHeadOfFamily}
+                                  onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    if (checked) {
+                                      setIsHeadOfFamily(false);
+                                      setHeadOfHH('No');
+                                      setAdditionalMembers((prev) =>
+                                        prev.map((row) => ({
+                                          ...row,
+                                          isHeadOfFamily: row.localKey === member.localKey,
+                                          ...(row.localKey === member.localKey
+                                            ? { relationWithHead: 'Self / Head' }
+                                            : {}),
+                                        }))
+                                      );
+                                    } else {
+                                      handleUpdateAdditionalMemberRow(member.localKey, {
+                                        isHeadOfFamily: false,
+                                      });
+                                    }
+                                  }}
+                                  className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                                />
+                                <span>Head of Family</span>
+                              </label>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {formError && (
               <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800 flex items-start gap-2">
@@ -1468,14 +2527,16 @@ export default function BeneficiaryMaster({
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-6 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-lg text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
+                className="px-6 py-2 bg-[#ACC9F8] hover:bg-[#97baf5] disabled:opacity-60 text-slate-900 border border-[#7ea8f0] rounded-lg text-sm font-bold shadow-sm transition flex items-center justify-center gap-2"
               >
                 <Check className="w-4 h-4" />
                 {submitting
                   ? 'Saving...'
                   : isEditing
                     ? 'Update Beneficiary'
-                    : 'Register Farmer'}
+                    : additionalMembers.length > 0
+                      ? `Register Family (${1 + additionalMembers.length} Members)`
+                      : 'Register Farmer / Family'}
               </button>
             </div>
           </form>
@@ -1507,7 +2568,8 @@ export default function BeneficiaryMaster({
                     Beneficiary Register Entries
                   </h2>
                   <span className="bg-white/90 text-emerald-800 border border-emerald-200 text-xs font-semibold px-2.5 py-0.5 rounded-full font-mono tabular-nums">
-                    {totalEntries} {totalEntries === 1 ? 'entry' : 'entries'}
+                    {totalEntries} {viewMode === 'families' ? (totalEntries === 1 ? 'family' : 'families') : (totalEntries === 1 ? 'member' : 'members')}
+                    {viewMode === 'members' ? ` · ${uniqueFamilyCountInView} families` : ''}
                     {hasAnyFilter && totalEntries !== beneficiaries.length
                       ? ` of ${beneficiaries.length}`
                       : ''}
@@ -1532,12 +2594,37 @@ export default function BeneficiaryMaster({
                 <button
                   type="button"
                   onClick={onShowEntryForm}
-                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                  className="px-3 py-1.5 bg-[#ACC9F8] hover:bg-[#97baf5] text-slate-900 border border-[#7ea8f0] rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Register Beneficiary</span>
                 </button>
               )}
+
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('members')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+                    viewMode === 'members'
+                      ? 'bg-[#ACC9F8] text-slate-900 font-bold'
+                      : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  All Members ({beneficiaries.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('families')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+                    viewMode === 'families'
+                      ? 'bg-[#ACC9F8] text-slate-900 font-bold'
+                      : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Families ({dropdownOptions.familyOpts.length})
+                </button>
+              </div>
 
               <button
                 type="button"
@@ -1574,7 +2661,7 @@ export default function BeneficiaryMaster({
               <button
                 type="button"
                 onClick={onExportCSV}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-gray-50 border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 transition"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#ACC9F8] hover:bg-[#97baf5] border border-[#7ea8f0] rounded-lg text-xs font-bold text-slate-900 transition"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Export CSV</span>
@@ -1588,7 +2675,7 @@ export default function BeneficiaryMaster({
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
               <input
                 type="text"
-                placeholder="Search by Name, Unique ID, Father/Husband, Aadhaar, Mobile, Village..."
+                placeholder="Search by Name, Family ID, Member ID, Aadhaar, Mobile, Village..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
@@ -1596,6 +2683,35 @@ export default function BeneficiaryMaster({
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
+              {/* Family Unique ID Filter */}
+              <div className="flex items-center gap-1.5">
+                <label
+                  htmlFor="beneficiary-family-select"
+                  className="text-[11px] font-semibold text-slate-600 whitespace-nowrap"
+                >
+                  Family ID:
+                </label>
+                <select
+                  id="beneficiary-family-select"
+                  value={familyFilter}
+                  onChange={(e) => setFamilyFilter(e.target.value)}
+                  className={`px-2.5 py-1.5 border rounded-lg text-xs max-w-[250px] focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                    familyFilter !== 'All'
+                      ? 'bg-blue-50 border-blue-300 text-blue-950 font-semibold'
+                      : 'bg-white border-gray-200 text-slate-700'
+                  }`}
+                >
+                  <option value="All">
+                    All Families ({dropdownOptions.familyOpts.length})
+                  </option>
+                  {dropdownOptions.familyOpts.map((f) => (
+                    <option key={f.familyId} value={f.familyId}>
+                      {f.familyId} — {f.headName} ({f.count})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               {/* Quick Beneficiary Dropdown Selector */}
               <div className="flex items-center gap-1.5">
                 <label
@@ -1608,7 +2724,7 @@ export default function BeneficiaryMaster({
                   id="beneficiary-quick-select"
                   value={selectedBeneficiaryId}
                   onChange={(e) => setSelectedBeneficiaryId(e.target.value)}
-                  className={`px-2.5 py-1.5 border rounded-lg text-xs max-w-[260px] focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                  className={`px-2.5 py-1.5 border rounded-lg text-xs max-w-[250px] focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
                     selectedBeneficiaryId !== 'All'
                       ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
                       : 'bg-white border-gray-200 text-slate-700'
@@ -2017,28 +3133,39 @@ export default function BeneficiaryMaster({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-[#E1E9FF] border-b border-[#B8CDFA] text-[11px] font-semibold text-slate-900">
-                  <th className="py-2.5 px-3 text-center w-14">S.N.</th>
-                  <th className="py-2.5 px-3 min-w-[165px]">
+                  <th className="py-2.5 px-3 text-center w-12">S.N.</th>
+                  <th className="py-2.5 px-3 min-w-[175px]">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSort('familyUniqueId')}
+                      className="inline-flex items-center gap-1 hover:text-blue-700 transition"
+                    >
+                      <span>Family Unique ID</span>
+                      {renderSortIcon('familyUniqueId')}
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 min-w-[115px] text-center">Total Members</th>
+                  <th className="py-2.5 px-3 min-w-[175px]">
                     <button
                       type="button"
                       onClick={() => handleToggleSort('uniqueId')}
                       className="inline-flex items-center gap-1 hover:text-blue-700 transition"
                     >
-                      <span>Unique ID</span>
+                      <span>Member / Unique ID</span>
                       {renderSortIcon('uniqueId')}
                     </button>
                   </th>
-                  <th className="py-2.5 px-3 min-w-[175px]">
+                  <th className="py-2.5 px-3 min-w-[185px]">
                     <button
                       type="button"
                       onClick={() => handleToggleSort('name')}
                       className="inline-flex items-center gap-1 hover:text-blue-700 transition"
                     >
-                      <span>Beneficiary Name</span>
+                      <span>Beneficiary Name &amp; Role</span>
                       {renderSortIcon('name')}
                     </button>
                   </th>
-                  <th className="py-2.5 px-3 min-w-[155px]">
+                  <th className="py-2.5 px-3 min-w-[150px]">
                     <button
                       type="button"
                       onClick={() => handleToggleSort('fatherHusbandName')}
@@ -2054,11 +3181,11 @@ export default function BeneficiaryMaster({
                       onClick={() => handleToggleSort('gender')}
                       className="inline-flex items-center gap-1 hover:text-blue-700 transition"
                     >
-                      <span>Gender</span>
+                      <span>Gender / Age</span>
                       {renderSortIcon('gender')}
                     </button>
                   </th>
-                  <th className="py-2.5 px-3 min-w-[145px]">
+                  <th className="py-2.5 px-3 min-w-[140px]">
                     <button
                       type="button"
                       onClick={() => handleToggleSort('category')}
@@ -2068,7 +3195,7 @@ export default function BeneficiaryMaster({
                       {renderSortIcon('category')}
                     </button>
                   </th>
-                  <th className="py-2.5 px-3 min-w-[145px]">
+                  <th className="py-2.5 px-3 min-w-[140px]">
                     <button
                       type="button"
                       onClick={() => handleToggleSort('districtName')}
@@ -2078,7 +3205,7 @@ export default function BeneficiaryMaster({
                       {renderSortIcon('districtName')}
                     </button>
                   </th>
-                  <th className="py-2.5 px-3 min-w-[130px]">
+                  <th className="py-2.5 px-3 min-w-[125px]">
                     <button
                       type="button"
                       onClick={() => handleToggleSort('blockName')}
@@ -2088,7 +3215,7 @@ export default function BeneficiaryMaster({
                       {renderSortIcon('blockName')}
                     </button>
                   </th>
-                  <th className="py-2.5 px-3 min-w-[145px]">
+                  <th className="py-2.5 px-3 min-w-[140px]">
                     <button
                       type="button"
                       onClick={() => handleToggleSort('cluster')}
@@ -2104,19 +3231,19 @@ export default function BeneficiaryMaster({
                       onClick={() => handleToggleSort('village')}
                       className="inline-flex items-center gap-1 hover:text-blue-700 transition"
                     >
-                      <span>Village</span>
+                      <span>Village / PIN</span>
                       {renderSortIcon('village')}
                     </button>
                   </th>
-                  <th className="py-2.5 px-3 min-w-[145px]">Mobile / Aadhaar</th>
-                  <th className="py-2.5 px-3 text-right w-28">Actions</th>
+                  <th className="py-2.5 px-3 min-w-[140px]">Mobile / Aadhaar</th>
+                  <th className="py-2.5 px-3 text-right min-w-[200px]">Actions</th>
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-[#B8CDFA] text-xs">
                 {paginatedRows.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="px-6 py-12 text-center">
+                    <td colSpan={14} className="px-6 py-12 text-center">
                       <Users className="w-8 h-8 text-gray-300 mx-auto mb-2" />
                       <p className="text-sm font-medium text-gray-600">
                         {beneficiaries.length === 0
@@ -2125,7 +3252,7 @@ export default function BeneficiaryMaster({
                       </p>
                       <p className="text-xs text-gray-400 mt-1">
                         {beneficiaries.length === 0
-                          ? 'Use the Beneficiary Register form above to register farmers.'
+                          ? 'Use the Beneficiary Register form above to register farmers & families.'
                           : 'Try adjusting your search or resetting the dropdown filters above.'}
                       </p>
                       {hasAnyFilter && (
@@ -2145,6 +3272,15 @@ export default function BeneficiaryMaster({
                     const rowVillage = b.village || b.villageName || '—';
                     const rowCluster = b.clusterName || b.cluster || '';
                     const isRowEditable = canEditRecordForProfile(profile, b);
+                    const rowFamilyId = resolveBeneficiaryFamilyUniqueId(b);
+                    const familyMembers = rowFamilyId
+                      ? familyMembersByFamilyId.get(rowFamilyId) || [b]
+                      : [b];
+                    const totalFamilyMembers = familyMembers.length;
+                    const isHead = Boolean(
+                      b.isHeadOfFamily || b.headOfHH === 'Yes' || b.relationWithHead === 'Self / Head'
+                    );
+                    const shortMemberCode = formatShortMemberCode(b.uniqueId);
 
                     return (
                       <tr
@@ -2159,36 +3295,73 @@ export default function BeneficiaryMaster({
                           {serialNumber}
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span className="inline-block bg-emerald-100 text-emerald-900 font-mono text-[11px] px-2 py-0.5 rounded font-bold">
-                            {b.uniqueId}
-                          </span>
-                          {b.samagraId && b.samagraId.trim() && (
-                            <div className="text-[10px] font-mono text-slate-600 mt-0.5">
-                              Samagra: {b.samagraId.trim()}
-                            </div>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => rowFamilyId && setActiveFamilyDrawerId(rowFamilyId)}
+                            className="inline-flex items-center gap-1 bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 font-mono text-[11px] px-2 py-0.5 rounded font-bold transition"
+                            title="View all members of this household"
+                          >
+                            <Home className="w-3 h-3 text-blue-700 shrink-0" />
+                            <span>{rowFamilyId || '—'}</span>
+                          </button>
                           {b.projectName && (
                             <div
-                              className="text-[10px] text-blue-700 font-medium mt-0.5 truncate max-w-[165px]"
+                              className="text-[10px] text-blue-700 font-medium mt-0.5 truncate max-w-[175px]"
                               title={b.projectName}
                             >
                               {b.projectName}
                             </div>
                           )}
                         </td>
+                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => rowFamilyId && setActiveFamilyDrawerId(rowFamilyId)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 text-[11px] font-bold font-mono tabular-nums transition"
+                            title={`Click to view all ${totalFamilyMembers} family member(s)`}
+                          >
+                            <Users className="w-3 h-3 text-indigo-600" />
+                            <span>
+                              {totalFamilyMembers}{' '}
+                              {totalFamilyMembers === 1 ? 'Member' : 'Members'}
+                            </span>
+                          </button>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="inline-block bg-emerald-100 text-emerald-900 font-mono text-[11px] px-2 py-0.5 rounded font-bold">
+                            {b.uniqueId}
+                          </span>
+                          {shortMemberCode && shortMemberCode !== b.uniqueId && (
+                            <div className="text-[10px] font-mono text-emerald-700 font-semibold mt-0.5">
+                              Member: {shortMemberCode}
+                            </div>
+                          )}
+                          {b.samagraId && b.samagraId.trim() && (
+                            <div className="text-[10px] font-mono text-slate-600 mt-0.5">
+                              Samagra: {b.samagraId.trim()}
+                            </div>
+                          )}
+                        </td>
                         <td className="py-2.5 px-3">
                           <div className="font-bold text-gray-900">{b.name?.trim() || '—'}</div>
-                          {b.headOfHH && (
-                            <span
-                              className={`inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded ${
-                                b.headOfHH === 'Yes'
-                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                                  : 'bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              HoHH: {b.headOfHH}
-                            </span>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                            {isHead && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                <Crown className="w-2.5 h-2.5" />
+                                Head
+                              </span>
+                            )}
+                            {b.relationWithHead && (
+                              <span className="inline-block text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                                {b.relationWithHead}
+                              </span>
+                            )}
+                            {b.isPrimaryBeneficiary !== false && (
+                              <span className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Primary
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-2.5 px-3 text-slate-700">
                           {b.fatherHusbandName?.trim() || '—'}
@@ -2205,6 +3378,11 @@ export default function BeneficiaryMaster({
                           >
                             {b.gender?.trim() || '—'}
                           </span>
+                          {(b.age || b.dob) && (
+                            <div className="text-[10px] text-slate-500 mt-0.5 font-mono">
+                              {b.age ? `${b.age} yrs` : b.dob}
+                            </div>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 text-slate-700">
                           <span className="line-clamp-2" title={b.category || ''}>
@@ -2247,6 +3425,11 @@ export default function BeneficiaryMaster({
                               Tola: {b.hamletTola.trim()}
                             </div>
                           )}
+                          {b.pinCode?.trim() && (
+                            <div className="text-[10px] font-mono text-slate-500 pl-4">
+                              PIN: {b.pinCode.trim()}
+                            </div>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700 whitespace-nowrap">
                           {b.mobileNo?.trim() ? (
@@ -2266,6 +3449,17 @@ export default function BeneficiaryMaster({
                         </td>
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <span className="inline-flex items-center gap-1">
+                            {isRowEditable && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenAddMemberModal(b)}
+                                className="px-2 py-1 bg-[#ACC9F8] hover:bg-[#97baf5] text-slate-900 border border-[#7ea8f0] rounded text-[11px] font-bold inline-flex items-center gap-1 transition"
+                                title={`Add family member under ${rowFamilyId}`}
+                              >
+                                <UserPlus className="w-3 h-3" />
+                                <span>+ Add Member</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setViewRecord(b)}
@@ -2434,6 +3628,542 @@ export default function BeneficiaryMaster({
         </div>
       )}
 
+      {/* Family Members Slide-Over Drawer (opened by clicking Total Members badge or Family Unique ID) */}
+      {activeFamilyDrawerId && (
+        <div className="fixed inset-0 z-40 bg-slate-900/45 flex justify-end">
+          <div className="bg-white w-full max-w-2xl h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden">
+            {(() => {
+              const drawerMembers = familyMembersByFamilyId.get(activeFamilyDrawerId) || [];
+              const drawerHead = drawerMembers[0];
+              const canAddToDrawer = drawerHead && canEditRecordForProfile(profile, drawerHead);
+              return (
+                <>
+                  <div className="px-6 py-4 bg-[#E1E9FF] border-b border-[#B8CDFA] flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white text-blue-950 font-mono text-xs font-bold border border-blue-200">
+                          <Home className="w-3.5 h-3.5 text-blue-700" />
+                          <span>{activeFamilyDrawerId}</span>
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-900 text-xs font-bold font-mono">
+                          {drawerMembers.length}{' '}
+                          {drawerMembers.length === 1 ? 'Member' : 'Members'}
+                        </span>
+                      </div>
+                      <h3 className="text-base font-bold text-slate-900 mt-1.5 truncate">
+                        Household Members — {drawerHead?.name || activeFamilyDrawerId}
+                      </h3>
+                      {drawerHead && (
+                        <p className="text-xs text-slate-700 mt-0.5">
+                          {[
+                            drawerHead.village || drawerHead.villageName,
+                            drawerHead.gramPanchayat ? `GP: ${drawerHead.gramPanchayat}` : '',
+                            drawerHead.blockName,
+                            drawerHead.districtName,
+                            drawerHead.stateName,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                          {drawerHead.category ? ` · Category: ${drawerHead.category}` : ''}
+                          {drawerHead.pinCode ? ` · PIN: ${drawerHead.pinCode}` : ''}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {canAddToDrawer && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (drawerHead) handleOpenAddMemberModal(drawerHead);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#ACC9F8] hover:bg-[#97baf5] text-slate-900 border border-[#7ea8f0] text-xs font-bold inline-flex items-center gap-1.5 transition"
+                        >
+                          <UserPlus className="w-3.5 h-3.5" />
+                          <span>+ Add Family Member</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setActiveFamilyDrawerId(null)}
+                        className="p-1.5 rounded-lg bg-white/80 hover:bg-white text-slate-600 hover:text-slate-900 border border-slate-200 transition"
+                        title="Close Family Drawer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-slate-50/70">
+                    {drawerMembers.length === 0 ? (
+                      <div className="text-center py-12 text-slate-500 text-xs">
+                        No members currently match this Family Unique ID.
+                      </div>
+                    ) : (
+                      drawerMembers.map((m) => {
+                        const mEditable = canEditRecordForProfile(profile, m);
+                        const mIsHead = Boolean(
+                          m.isHeadOfFamily ||
+                            m.headOfHH === 'Yes' ||
+                            m.relationWithHead === 'Self / Head'
+                        );
+                        return (
+                          <div
+                            key={m.id}
+                            className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-900">
+                                    {m.uniqueId}
+                                  </span>
+                                  {mIsHead && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900">
+                                      <Crown className="w-3 h-3" />
+                                      Head of Family
+                                    </span>
+                                  )}
+                                  {m.relationWithHead && (
+                                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                                      {m.relationWithHead}
+                                    </span>
+                                  )}
+                                  {m.isPrimaryBeneficiary !== false && (
+                                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                      Primary Farmer
+                                    </span>
+                                  )}
+                                </div>
+                                <h4 className="text-sm font-bold text-slate-900 mt-1.5">
+                                  {m.name}
+                                </h4>
+                                <p className="text-[11px] text-slate-500">
+                                  Father / Husband: {m.fatherHusbandName || '—'} · Gender:{' '}
+                                  {m.gender}
+                                  {m.age ? ` · Age: ${m.age} yrs` : ''}
+                                  {m.dob ? ` · DOB: ${m.dob}` : ''}
+                                </p>
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setViewRecord(m)}
+                                  className="px-2 py-1 rounded bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                                  title="View Details"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>View</span>
+                                </button>
+                                {mEditable && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleEdit(m)}
+                                    className="px-2 py-1 rounded bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border border-slate-200 text-[11px] font-semibold inline-flex items-center gap-1"
+                                    title="Edit Member"
+                                  >
+                                    <Edit2 className="w-3 h-3" />
+                                    <span>Edit</span>
+                                  </button>
+                                )}
+                                {permissions?.canDeleteRecords && mEditable && (
+                                  <button
+                                    type="button"
+                                    disabled={deletingId === m.id}
+                                    onClick={() => setDeleteTarget(m)}
+                                    className="px-2 py-1 rounded bg-slate-50 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-50"
+                                    title="Delete Member (Math CAPTCHA)"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    <span>Delete</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-700">
+                              <div className="flex items-center gap-1.5">
+                                <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="font-mono">{m.mobileNo || 'No mobile'}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <FileText className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="font-mono">{m.aadhaarNo || 'No Aadhaar'}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <GraduationCap className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="truncate">{m.education || '—'}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <Briefcase className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="truncate">{m.occupation || '—'}</span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {/* "+ Add Family Member" Modal (Locked Family / Org / Project / Geo / Category) */}
+      {addMemberSource && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden my-auto">
+            <div className="px-6 py-4 bg-[#D1E5FE] border-b border-[#b2d1f7] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-white/90 text-blue-700 flex items-center justify-center">
+                  <UserPlus className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Add Family Member</h3>
+                  <p className="text-xs text-slate-700">
+                    Household, Organization, Project, Geography &amp; Category are locked to this family.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={modalSubmitting}
+                onClick={() => setAddMemberSource(null)}
+                className="p-1.5 rounded-lg bg-white/80 hover:bg-white text-slate-600 hover:text-slate-900"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSaveModalMember(false);
+              }}
+              className="p-6 space-y-4 max-h-[82vh] overflow-y-auto"
+            >
+              {/* Locked Family & Geographic Context */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  <Lock className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Locked Household &amp; Geographic Hierarchy</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <span className="block text-[10px] font-semibold text-slate-500">
+                      Family Unique ID (Locked)
+                    </span>
+                    <input
+                      type="text"
+                      value={modalFamilyUniqueId}
+                      readOnly
+                      className="w-full mt-0.5 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50/70 font-mono font-bold text-blue-950 cursor-not-allowed"
+                    />
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-semibold text-slate-500">
+                      New Member Unique ID (Auto-Generated)
+                    </span>
+                    <input
+                      type="text"
+                      value={modalNextMemberUniqueId}
+                      readOnly
+                      className="w-full mt-0.5 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 font-mono font-bold text-emerald-950 cursor-not-allowed"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] text-slate-700 pt-1">
+                  <div>
+                    <span className="text-slate-400">Organization: </span>
+                    <strong className="text-slate-800">
+                      {addMemberSource.organizationName || '—'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Project: </span>
+                    <strong className="text-slate-800">
+                      {addMemberSource.projectName || '—'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Social Category: </span>
+                    <strong className="text-slate-800">
+                      {addMemberSource.category || '—'}
+                    </strong>
+                  </div>
+                  <div className="col-span-2 sm:col-span-3">
+                    <span className="text-slate-400">Geography: </span>
+                    <strong className="text-slate-800">
+                      {[
+                        addMemberSource.village || addMemberSource.villageName,
+                        addMemberSource.gramPanchayat
+                          ? `GP: ${addMemberSource.gramPanchayat}`
+                          : '',
+                        addMemberSource.blockName,
+                        addMemberSource.districtName,
+                        addMemberSource.stateName,
+                      ]
+                        .filter(Boolean)
+                        .join(', ') || '—'}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* New Member Personal Details */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Member Name with Surname <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={modalName}
+                    onChange={(e) => setModalName(e.target.value)}
+                    placeholder="Enter member full name"
+                    required
+                    autoFocus
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Relation with Head <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    value={modalRelationWithHead}
+                    onChange={(e) => {
+                      const nextRel = e.target.value;
+                      setModalRelationWithHead(nextRel);
+                      if (nextRel === 'Self / Head' && !modalExistingFamilyHead) {
+                        setModalIsHeadOfFamily(true);
+                      }
+                    }}
+                    required
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    {RELATION_WITH_HEAD_OPTIONS.map((rel) => (
+                      <option key={rel} value={rel}>
+                        {rel}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Father / Husband Name
+                  </label>
+                  <input
+                    type="text"
+                    value={modalFatherHusbandName}
+                    onChange={(e) => setModalFatherHusbandName(e.target.value)}
+                    placeholder="Father or Husband's Name"
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Gender <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    value={modalGender}
+                    onChange={(e) =>
+                      setModalGender(e.target.value as 'Male' | 'Female' | 'Other' | '')
+                    }
+                    required
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">-- Select Gender --</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Date of Birth
+                  </label>
+                  <input
+                    type="date"
+                    value={modalDob}
+                    onChange={(e) => {
+                      const nextDob = e.target.value;
+                      setModalDob(nextDob);
+                      const computed = computeAgeFromDobText(nextDob);
+                      if (computed) setModalAge(computed);
+                    }}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Age (Years)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={modalAge}
+                    onChange={(e) => setModalAge(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                    placeholder="Age in years"
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Mobile Number (TEXT)
+                  </label>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    value={modalMobileNo}
+                    onChange={(e) =>
+                      setModalMobileNo(e.target.value.replace(/\D/g, '').slice(0, 10))
+                    }
+                    maxLength={10}
+                    placeholder="10-digit Mobile No."
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Aadhaar Number (TEXT)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={modalAadhaarNo}
+                    onChange={(e) =>
+                      setModalAadhaarNo(e.target.value.replace(/\D/g, '').slice(0, 12))
+                    }
+                    maxLength={12}
+                    placeholder="12-digit Aadhaar Number"
+                    className={`w-full px-3 py-2 border rounded-lg text-sm font-mono focus:outline-none focus:ring-2 ${
+                      modalDuplicateAadhaarMatch
+                        ? 'border-rose-400 focus:ring-rose-500'
+                        : 'border-gray-200 focus:ring-blue-500'
+                    }`}
+                  />
+                  {modalDuplicateAadhaarMatch && (
+                    <p className="text-[10px] text-rose-600 font-semibold mt-0.5">
+                      Duplicate Aadhaar: {modalDuplicateAadhaarMatch.name} (#
+                      {modalDuplicateAadhaarMatch.uniqueId})
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Education
+                  </label>
+                  <select
+                    value={modalEducation}
+                    onChange={(e) => setModalEducation(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">-- Select Education --</option>
+                    {EDUCATION_OPTIONS.map((ed) => (
+                      <option key={ed} value={ed}>
+                        {ed}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Occupation
+                  </label>
+                  <select
+                    value={modalOccupation}
+                    onChange={(e) => setModalOccupation(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">-- Select Occupation --</option>
+                    {OCCUPATION_OPTIONS.map((occ) => (
+                      <option key={occ} value={occ}>
+                        {occ}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={modalIsPrimaryBeneficiary}
+                    onChange={(e) => setModalIsPrimaryBeneficiary(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>Is Primary Farmer / Beneficiary</span>
+                </label>
+
+                <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={modalIsHeadOfFamily}
+                    onChange={(e) => setModalIsHeadOfFamily(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                  />
+                  <span>
+                    Is Head of Family
+                    {modalExistingFamilyHead
+                      ? ` (Current Head: ${modalExistingFamilyHead.name})`
+                      : ''}
+                  </span>
+                </label>
+              </div>
+
+              {modalError && (
+                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{modalError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={modalSubmitting}
+                  onClick={() => setAddMemberSource(null)}
+                  className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={modalSubmitting}
+                  onClick={() => void handleSaveModalMember(true)}
+                  className="px-4 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold transition"
+                >
+                  Save &amp; Add Another
+                </button>
+                <button
+                  type="submit"
+                  disabled={modalSubmitting}
+                  className="px-5 py-2 rounded-lg bg-[#ACC9F8] hover:bg-[#97baf5] text-slate-900 border border-[#7ea8f0] text-xs font-bold inline-flex items-center gap-1.5 transition"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{modalSubmitting ? 'Saving...' : 'Save Family Member'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Delete Confirmation Modal with Math CAPTCHA */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
@@ -2584,7 +4314,7 @@ export default function BeneficiaryMaster({
         title={viewRecord ? `Beneficiary: ${viewRecord.name}` : ''}
         subtitle={
           viewRecord
-            ? `Unique ID #${viewRecord.uniqueId} · ${viewRecord.village || viewRecord.villageName || ''}`
+            ? `Member ID #${viewRecord.uniqueId} · Family ${resolveBeneficiaryFamilyUniqueId(viewRecord)} · ${viewRecord.village || viewRecord.villageName || ''}`
             : ''
         }
         record={viewRecord}

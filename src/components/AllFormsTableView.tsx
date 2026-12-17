@@ -20,6 +20,7 @@ import {
   normalizeLinkedCategory,
   normalizeLinkedGender,
 } from '../lib/landRecordsRules';
+import { resolveBeneficiaryFamilyUniqueId } from '../lib/beneficiaryId';
 import { formatMonthYearFY, formatYearFY } from './FormFieldControls';
 import {
   getDisplayMeetingId,
@@ -107,6 +108,7 @@ export default function AllFormsTableView({
   const { filtered } = analytics;
 
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [familyFilter, setFamilyFilter] = useState<string>('ALL');
   const [sortCol, setSortCol] = useState<string>('');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [viewingItem, setViewingItem] = useState<{
@@ -160,10 +162,11 @@ export default function AllFormsTableView({
     };
   }, [selectedCustomFormId, profile.role, profile.uid, profile.organizationId, profile.assignedProjectIds]);
 
-  // Reset sort column when switching forms
+  // Reset sort column & family filter when switching forms
   useEffect(() => {
     setSortCol('');
     setSortDir('desc');
+    setFamilyFilter('ALL');
   }, [selectedForm]);
 
   const hasActiveFilters =
@@ -175,6 +178,24 @@ export default function AllFormsTableView({
     filters.cluster !== 'ALL' ||
     filters.gramPanchayat !== 'ALL' ||
     filters.village !== 'ALL';
+
+  const beneficiaryFamilyByUid = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const b of filtered.beneficiaries || []) {
+      const uidKey = String(b.uniqueId ?? '').trim().toLowerCase();
+      if (!uidKey) continue;
+      const fam = resolveBeneficiaryFamilyUniqueId(b);
+      if (fam) map.set(uidKey, fam);
+    }
+    return map;
+  }, [filtered.beneficiaries]);
+
+  const supportsFamilyFilter =
+    selectedForm === 'beneficiaries' ||
+    selectedForm === 'landRecords' ||
+    selectedForm === 'kharifCropSurveys' ||
+    selectedForm === 'rabiCropSurveys' ||
+    selectedForm === 'zaidCropSurveys';
 
   const { columns, rows, exportFileName, openTabId, formTitle } = useMemo((): {
     columns: TableColumn[];
@@ -190,10 +211,18 @@ export default function AllFormsTableView({
           openTabId: 'directory',
           exportFileName: 'Table_Master_Beneficiary_Catalog',
           columns: [
-            { key: 'uniqueId', label: 'Unique ID' },
+            { key: 'familyUniqueId', label: 'Family Unique ID' },
+            { key: 'uniqueId', label: 'Member / Beneficiary Unique ID' },
             { key: 'name', label: 'Beneficiary Name' },
+            { key: 'relationWithHead', label: 'Relation with Head' },
+            { key: 'isHeadOfFamily', label: 'Is Head of Family' },
+            { key: 'isPrimaryBeneficiary', label: 'Primary Farmer' },
             { key: 'fatherHusbandName', label: 'Father / Husband' },
             { key: 'gender', label: 'Gender' },
+            { key: 'age', label: 'Age' },
+            { key: 'dob', label: 'DOB' },
+            { key: 'education', label: 'Education' },
+            { key: 'occupation', label: 'Occupation' },
             { key: 'category', label: 'Category' },
             { key: 'village', label: 'Village' },
             { key: 'cluster', label: 'Cluster' },
@@ -201,30 +230,42 @@ export default function AllFormsTableView({
             { key: 'samagraId', label: 'Samagra ID' },
             { key: 'aadhaarNo', label: 'Aadhaar Number' },
             { key: 'mobileNo', label: 'Mobile No' },
-            { key: 'headOfHH', label: 'Head of HH' },
+            { key: 'pinCode', label: 'PIN Code' },
             { key: 'districtName', label: 'District' },
             { key: 'stateName', label: 'State' },
           ],
-          rows: filtered.beneficiaries.map((b) => ({
-            _rawRecord: b,
-            _tabId: 'directory',
-            _title: `Beneficiary #${b.uniqueId} — ${b.name}`,
-            _subtitle: `${cleanText(b.village)} · ${cleanText(b.cluster)}`,
-            uniqueId: cleanText(b.uniqueId),
-            name: cleanText(b.name),
-            fatherHusbandName: cleanText(b.fatherHusbandName),
-            gender: cleanText(b.gender),
-            category: cleanText(b.category),
-            village: cleanText(b.village),
-            cluster: cleanText(b.cluster || b.clusterName),
-            gramPanchayat: cleanText(b.gramPanchayat),
-            samagraId: cleanText(b.samagraId),
-            aadhaarNo: cleanText(b.aadhaarNo),
-            mobileNo: cleanText(b.mobileNo),
-            headOfHH: cleanText(b.headOfHH),
-            districtName: cleanText(b.districtName),
-            stateName: cleanText(b.stateName),
-          })),
+          rows: filtered.beneficiaries.map((b) => {
+            const famId = resolveBeneficiaryFamilyUniqueId(b);
+            const isHead = Boolean(b.isHeadOfFamily || b.headOfHH === 'Yes' || b.relationWithHead === 'Self / Head');
+            return {
+              _rawRecord: b,
+              _tabId: 'directory',
+              _title: `Beneficiary #${b.uniqueId} — ${b.name}`,
+              _subtitle: `${famId ? `Family ${famId} · ` : ''}${cleanText(b.village)} · ${cleanText(b.cluster)}`,
+              familyUniqueId: cleanText(famId),
+              uniqueId: cleanText(b.uniqueId),
+              name: cleanText(b.name),
+              relationWithHead: cleanText(b.relationWithHead || (isHead ? 'Self / Head' : '')),
+              isHeadOfFamily: isHead ? 'Yes' : 'No',
+              isPrimaryBeneficiary: b.isPrimaryBeneficiary !== false ? 'Yes' : 'No',
+              fatherHusbandName: cleanText(b.fatherHusbandName),
+              gender: cleanText(b.gender),
+              age: cleanText(b.age),
+              dob: cleanText(b.dob),
+              education: cleanText(b.education),
+              occupation: cleanText(b.occupation),
+              category: cleanText(b.category),
+              village: cleanText(b.village),
+              cluster: cleanText(b.cluster || b.clusterName),
+              gramPanchayat: cleanText(b.gramPanchayat),
+              samagraId: cleanText(b.samagraId),
+              aadhaarNo: cleanText(b.aadhaarNo),
+              mobileNo: cleanText(b.mobileNo),
+              pinCode: cleanText(b.pinCode),
+              districtName: cleanText(b.districtName),
+              stateName: cleanText(b.stateName),
+            };
+          }),
         };
 
       case 'activities':
@@ -744,6 +785,7 @@ export default function AllFormsTableView({
           exportFileName: 'Table_Kharif_Crop_Area_Survey',
           columns: [
             { key: 'surveyYear', label: 'Year' },
+            { key: 'familyUniqueId', label: 'Family Unique ID' },
             { key: 'uniqueId', label: 'Unique ID' },
             { key: 'farmerName', label: 'Beneficiary / Farmer' },
             { key: 'gender', label: 'Gender' },
@@ -765,12 +807,17 @@ export default function AllFormsTableView({
           ],
           rows: (filtered.kharifCropSurveys || []).map((k) => {
             const fy = formatYearFY(k.surveyYear, k.entryDate) || '—';
+            const uidKey = String(k.uniqueId ?? '').trim().toLowerCase();
+            const famId =
+              (uidKey && beneficiaryFamilyByUid.get(uidKey)) ||
+              resolveBeneficiaryFamilyUniqueId({ uniqueId: k.uniqueId });
             return {
               _rawRecord: k,
               _tabId: 'kharifCropSurvey',
               _title: `Kharif Crop & Area Survey — ${cleanText(k.farmerName)}`,
               _subtitle: `Khasra ${cleanText(k.khasraNumber)} · ${cleanText(k.village)} · Kharif ${fy}`,
               surveyYear: fy,
+              familyUniqueId: cleanText(famId),
               uniqueId: cleanText(k.uniqueId),
               farmerName: cleanText(k.farmerName),
               gender: cleanText(k.gender),
@@ -800,6 +847,7 @@ export default function AllFormsTableView({
           exportFileName: 'Table_Rabi_Crop_Area_Survey',
           columns: [
             { key: 'surveyYear', label: 'Year' },
+            { key: 'familyUniqueId', label: 'Family Unique ID' },
             { key: 'uniqueId', label: 'Unique ID' },
             { key: 'farmerName', label: 'Beneficiary / Farmer' },
             { key: 'gender', label: 'Gender' },
@@ -826,12 +874,17 @@ export default function AllFormsTableView({
           ],
           rows: (filtered.rabiCropSurveys || []).map((r) => {
             const fy = formatYearFY(r.surveyYear, r.entryDate) || '—';
+            const uidKey = String(r.uniqueId ?? '').trim().toLowerCase();
+            const famId =
+              (uidKey && beneficiaryFamilyByUid.get(uidKey)) ||
+              resolveBeneficiaryFamilyUniqueId({ uniqueId: r.uniqueId });
             return {
               _rawRecord: r,
               _tabId: 'rabiCropSurvey',
               _title: `Rabi Crop & Area Survey — ${cleanText(r.farmerName)}`,
               _subtitle: `Khasra ${cleanText(r.khasraNumber)} · ${cleanText(r.village)} · Rabi ${fy}`,
               surveyYear: fy,
+              familyUniqueId: cleanText(famId),
               uniqueId: cleanText(r.uniqueId),
               farmerName: cleanText(r.farmerName),
               gender: cleanText(r.gender),
@@ -871,6 +924,7 @@ export default function AllFormsTableView({
           exportFileName: 'Table_Zaid_Crop_Area_Survey',
           columns: [
             { key: 'surveyYear', label: 'Year' },
+            { key: 'familyUniqueId', label: 'Family Unique ID' },
             { key: 'uniqueId', label: 'Unique ID' },
             { key: 'farmerName', label: 'Beneficiary / Farmer' },
             { key: 'gender', label: 'Gender' },
@@ -897,12 +951,17 @@ export default function AllFormsTableView({
           ],
           rows: (filtered.zaidCropSurveys || []).map((z) => {
             const fy = formatYearFY(z.surveyYear, z.entryDate) || '—';
+            const uidKey = String(z.uniqueId ?? '').trim().toLowerCase();
+            const famId =
+              (uidKey && beneficiaryFamilyByUid.get(uidKey)) ||
+              resolveBeneficiaryFamilyUniqueId({ uniqueId: z.uniqueId });
             return {
               _rawRecord: z,
               _tabId: 'zaidCropSurvey',
               _title: `Zaid Crop & Area Survey — ${cleanText(z.farmerName)}`,
               _subtitle: `Khasra ${cleanText(z.khasraNumber)} · ${cleanText(z.village)} · Zaid ${fy}`,
               surveyYear: fy,
+              familyUniqueId: cleanText(famId),
               uniqueId: cleanText(z.uniqueId),
               farmerName: cleanText(z.farmerName),
               gender: cleanText(z.gender),
@@ -951,8 +1010,14 @@ export default function AllFormsTableView({
             l.fatherHusbandName || matched?.fatherHusbandName || '';
           const resolvedGender = normalizeLinkedGender(l.gender || matched?.gender || '');
           const resolvedCategory = normalizeLinkedCategory(l.category || matched?.category || '');
+          const resolvedFamilyUniqueId = matched
+            ? resolveBeneficiaryFamilyUniqueId(matched)
+            : l.uniqueId
+              ? resolveBeneficiaryFamilyUniqueId({ uniqueId: l.uniqueId })
+              : '';
           return {
             ...l,
+            familyUniqueId: resolvedFamilyUniqueId,
             farmerName: resolvedFarmerName,
             fatherHusbandName: resolvedFatherHusbandName,
             gender: resolvedGender,
@@ -966,6 +1031,7 @@ export default function AllFormsTableView({
           exportFileName: 'Table_Land_Records_Detail',
           columns: [
             { key: 'khasraNumber', label: 'Khasra / Survey No.' },
+            { key: 'familyUniqueId', label: 'Family Unique ID' },
             { key: 'uniqueId', label: 'Unique ID' },
             { key: 'farmerName', label: 'Beneficiary Name' },
             { key: 'fatherHusbandName', label: 'Father / Husband Name' },
@@ -994,6 +1060,7 @@ export default function AllFormsTableView({
             _title: `Land Record — Khasra ${l.khasraNumber || '—'} (${l.village})`,
             _subtitle: [l.farmerName, l.ownershipType, l.projectName].filter(Boolean).join(' · '),
             khasraNumber: l.khasraNumber || '—',
+            familyUniqueId: cleanText(l.familyUniqueId),
             uniqueId: l.uniqueId || '—',
             farmerName: l.farmerName || '—',
             fatherHusbandName: l.fatherHusbandName || '—',
@@ -1511,20 +1578,38 @@ export default function AllFormsTableView({
         };
       }
     }
-  }, [selectedForm, filtered, selectedCustomForm, customSubs, filters, scopedProjects, projectLocations]);
+  }, [selectedForm, filtered, selectedCustomForm, customSubs, filters, scopedProjects, projectLocations, beneficiaryFamilyByUid]);
 
-  // Search + Sort
+  const familyFilterOptions = useMemo(() => {
+    if (!supportsFamilyFilter) return [];
+    const counts = new Map<string, number>();
+    for (const r of rows) {
+      const fam = String(r.familyUniqueId ?? '').trim();
+      if (fam && fam !== '—') {
+        counts.set(fam, (counts.get(fam) || 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .map(([familyUniqueId, count]) => ({ familyUniqueId, count }))
+      .sort((a, b) => a.familyUniqueId.localeCompare(b.familyUniqueId));
+  }, [supportsFamilyFilter, rows]);
+
+  // Search + Family Filter + Sort
   const visibleRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    let list = q
-      ? rows.filter((row) =>
-          columns.some((col) =>
-            String(row[col.key] ?? '')
-              .toLowerCase()
-              .includes(q)
-          )
+    let list = rows;
+    if (supportsFamilyFilter && familyFilter !== 'ALL') {
+      list = list.filter((row) => String(row.familyUniqueId ?? '').trim() === familyFilter);
+    }
+    if (q) {
+      list = list.filter((row) =>
+        columns.some((col) =>
+          String(row[col.key] ?? '')
+            .toLowerCase()
+            .includes(q)
         )
-      : rows;
+      );
+    }
 
     if (sortCol) {
       const colDef = columns.find((c) => c.key === sortCol);
@@ -1540,7 +1625,7 @@ export default function AllFormsTableView({
       });
     }
     return list;
-  }, [rows, searchQuery, sortCol, sortDir, columns]);
+  }, [rows, searchQuery, familyFilter, supportsFamilyFilter, sortCol, sortDir, columns]);
 
   // Numeric column totals for footer
   const columnTotals = useMemo(() => {
@@ -1698,7 +1783,7 @@ export default function AllFormsTableView({
             </select>
           </div>
 
-          <div className="md:col-span-6">
+          <div className={supportsFamilyFilter && familyFilterOptions.length > 0 ? 'md:col-span-3' : 'md:col-span-6'}>
             <label className="block text-[11px] font-semibold text-slate-700 mb-1">
               Search Within Table
             </label>
@@ -1708,11 +1793,31 @@ export default function AllFormsTableView({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter rows by farmer name, village, crop, khasra, scheme..."
+                placeholder="Filter rows by farmer name, family ID, village, crop, khasra..."
                 className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
               />
             </div>
           </div>
+
+          {supportsFamilyFilter && familyFilterOptions.length > 0 && (
+            <div className="md:col-span-3">
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Filter by Family Unique ID
+              </label>
+              <select
+                value={familyFilter}
+                onChange={(e) => setFamilyFilter(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+              >
+                <option value="ALL">All Families ({familyFilterOptions.length})</option>
+                {familyFilterOptions.map((f) => (
+                  <option key={f.familyUniqueId} value={f.familyUniqueId}>
+                    {f.familyUniqueId} ({f.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         {/* Active Scope Summary */}

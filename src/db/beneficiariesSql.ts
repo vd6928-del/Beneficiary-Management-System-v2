@@ -4,7 +4,7 @@
  */
 
 import crypto from 'crypto';
-import { and, desc, eq, isNull, ne, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import { isTransientSqlError, sqlDb } from './sqlPool.ts';
 import {
   beneficiaries,
@@ -13,7 +13,12 @@ import {
   type SqlBeneficiaryRow,
 } from './schema.ts';
 import type { BackendActor } from '../middleware/auth.ts';
-import { validateBeneficiaryCombinationUniqueId } from '../lib/beneficiaryId.ts';
+import {
+  RELATION_WITH_HEAD_OPTIONS,
+  resolveBeneficiaryFamilyUniqueId,
+  validateBeneficiaryCombinationUniqueId,
+  validateFamilyUniqueId,
+} from '../lib/beneficiaryId.ts';
 
 export class HttpStatusError extends Error {
   status: number;
@@ -38,6 +43,25 @@ function normalizeGender(val: unknown): 'Male' | 'Female' | 'Other' {
   const s = cleanStr(val, 20, 'Male');
   if (s === 'Female' || s === 'Other') return s;
   return 'Male';
+}
+
+function parseBoolFlag(val: unknown, fallback: boolean): boolean {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'string') {
+    const s = val.trim().toLowerCase();
+    if (s === 'true' || s === 'yes' || s === '1') return true;
+    if (s === 'false' || s === 'no' || s === '0') return false;
+  }
+  return fallback;
+}
+
+function normalizeRelationWithHead(val: unknown, isHead: boolean): string | null {
+  const clean = cleanOptStr(val, 80);
+  if (!clean) return isHead ? 'Self / Head' : null;
+  const matched = RELATION_WITH_HEAD_OPTIONS.find(
+    (opt) => opt.toLowerCase() === clean.toLowerCase()
+  );
+  return matched || clean;
 }
 
 function canEditDirectoryForm(actor: BackendActor): boolean {
@@ -148,6 +172,15 @@ export function canDeleteBeneficiaryRow(actor: BackendActor, row: SqlBeneficiary
 }
 
 export function serializeBeneficiaryRow(row: SqlBeneficiaryRow) {
+  const resolvedFamilyId =
+    cleanOptStr(row.familyUniqueId, 120)?.toUpperCase() ||
+    resolveBeneficiaryFamilyUniqueId({
+      familyUniqueId: row.familyUniqueId,
+      uniqueId: row.uniqueId,
+    }) ||
+    undefined;
+  const isHead = Boolean(row.isHeadOfFamily || row.headOfHh === 'Yes');
+
   return {
     id: row.id,
     ownerUid: row.ownerUid ?? undefined,
@@ -165,9 +198,19 @@ export function serializeBeneficiaryRow(row: SqlBeneficiaryRow) {
     clusterName: row.clusterName ?? undefined,
     villageName: row.villageName || row.village || undefined,
     uniqueId: row.uniqueId,
+    familyUniqueId: resolvedFamilyId,
+    memberUniqueId: cleanOptStr(row.memberUniqueId, 120)?.toUpperCase() || row.uniqueId,
+    relationWithHead: row.relationWithHead ?? (isHead ? 'Self / Head' : undefined),
+    isHeadOfFamily: isHead,
+    isPrimaryBeneficiary: row.isPrimaryBeneficiary !== false,
     name: row.name,
     fatherHusbandName: row.fatherHusbandName,
     gender: row.gender as 'Male' | 'Female' | 'Other',
+    dob: row.dob ?? undefined,
+    age: row.age ?? undefined,
+    education: row.education ?? undefined,
+    occupation: row.occupation ?? undefined,
+    pinCode: row.pinCode ?? undefined,
     village: row.village || row.villageName || '',
     cluster: row.cluster || row.clusterName || '',
     gramPanchayat: row.gramPanchayat,
@@ -175,7 +218,7 @@ export function serializeBeneficiaryRow(row: SqlBeneficiaryRow) {
     aadhaarNo: row.aadhaarNo ?? undefined,
     mobileNo: row.mobileNo ?? undefined,
     hamletTola: row.hamletTola ?? undefined,
-    headOfHH: (row.headOfHh as 'Yes' | 'No' | undefined) ?? undefined,
+    headOfHH: ((isHead ? 'Yes' : row.headOfHh) as 'Yes' | 'No' | undefined) ?? undefined,
     category: row.category ?? undefined,
     month: row.month ?? undefined,
     entryDate: row.entryDate ?? undefined,
@@ -204,7 +247,7 @@ export function serializeDocumentRow(row: SqlBeneficiaryDocumentRow) {
 
 export async function listBeneficiariesForActor(
   actor: BackendActor,
-  filters: { village?: string; projectId?: string; search?: string } = {}
+  filters: { village?: string; projectId?: string; familyUniqueId?: string; search?: string } = {}
 ) {
   if (!canViewDirectoryForm(actor)) {
     throw new HttpStatusError(403, 'Access denied: Beneficiary directory is not assigned to your role.');
@@ -231,16 +274,35 @@ export async function listBeneficiariesForActor(
     if (filters.projectId && filters.projectId !== 'ALL') {
       scoped = scoped.filter((r) => r.projectId === filters.projectId);
     }
-    if (filters.search && filters.search.trim()) {
-      const q = filters.search.trim().toLowerCase();
+    if (filters.familyUniqueId && filters.familyUniqueId !== 'ALL') {
+      const targetFam = filters.familyUniqueId.trim().toUpperCase();
       scoped = scoped.filter(
         (r) =>
+          resolveBeneficiaryFamilyUniqueId({
+            familyUniqueId: r.familyUniqueId,
+            uniqueId: r.uniqueId,
+          }) === targetFam
+      );
+    }
+    if (filters.search && filters.search.trim()) {
+      const q = filters.search.trim().toLowerCase();
+      scoped = scoped.filter((r) => {
+        const fam = resolveBeneficiaryFamilyUniqueId({
+          familyUniqueId: r.familyUniqueId,
+          uniqueId: r.uniqueId,
+        }).toLowerCase();
+        return (
           r.name.toLowerCase().includes(q) ||
           r.uniqueId.toLowerCase().includes(q) ||
+          fam.includes(q) ||
+          (r.memberUniqueId && r.memberUniqueId.toLowerCase().includes(q)) ||
           (r.aadhaarNo && r.aadhaarNo.includes(q)) ||
           (r.mobileNo && r.mobileNo.includes(q)) ||
+          (r.pinCode && r.pinCode.includes(q)) ||
+          (r.relationWithHead && r.relationWithHead.toLowerCase().includes(q)) ||
           r.village.toLowerCase().includes(q)
-      );
+        );
+      });
     }
 
     return scoped.map(serializeBeneficiaryRow);
@@ -287,14 +349,11 @@ export async function getBeneficiaryForActor(actor: BackendActor, id: string): P
   return row;
 }
 
-export async function createBeneficiaryForActor(
+function prepareBeneficiaryInsertValues(
   actor: BackendActor,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  now: Date
 ) {
-  if (!canEditDirectoryForm(actor)) {
-    throw new HttpStatusError(403, 'Access denied: Your role cannot create beneficiary records.');
-  }
-
   const name = cleanStr(body.name, 160);
   const village = cleanStr(body.village, 120) || cleanStr(body.villageName, 120);
   const uniqueId = cleanStr(body.uniqueId, 120).toUpperCase();
@@ -318,13 +377,37 @@ export async function createBeneficiaryForActor(
   const stateName = cleanOptStr(body.stateName, 120) || actor.stateName;
   const districtName = cleanOptStr(body.districtName, 120) || actor.districtName;
   const blockName = cleanOptStr(body.blockName, 120);
+  const rawFamilyUniqueId = cleanOptStr(body.familyUniqueId, 120)?.toUpperCase() || null;
+  const resolvedFamilyUniqueId =
+    rawFamilyUniqueId ||
+    resolveBeneficiaryFamilyUniqueId({
+      familyUniqueId: rawFamilyUniqueId,
+      uniqueId,
+    }) ||
+    null;
+
   if (stateName && districtName && blockName) {
-    const comboErr = validateBeneficiaryCombinationUniqueId(uniqueId, {
-      stateName,
-      districtName,
-      blockName,
-      villageName: village,
-    });
+    if (rawFamilyUniqueId) {
+      const famErr = validateFamilyUniqueId(rawFamilyUniqueId, {
+        stateName,
+        districtName,
+        blockName,
+        villageName: village,
+      });
+      if (famErr) {
+        throw new HttpStatusError(400, famErr);
+      }
+    }
+    const comboErr = validateBeneficiaryCombinationUniqueId(
+      uniqueId,
+      {
+        stateName,
+        districtName,
+        blockName,
+        villageName: village,
+      },
+      rawFamilyUniqueId
+    );
     if (comboErr) {
       throw new HttpStatusError(400, comboErr);
     }
@@ -340,84 +423,214 @@ export async function createBeneficiaryForActor(
     throw new HttpStatusError(400, 'Mobile Number must be exactly 10 digits.');
   }
 
+  const pinCode = cleanOptStr(body.pinCode, 16);
+  if (pinCode && !/^\d{6}$/.test(pinCode)) {
+    throw new HttpStatusError(400, 'PIN Code must be exactly 6 digits.');
+  }
+
+  const isHeadOfFamily = parseBoolFlag(
+    body.isHeadOfFamily,
+    body.headOfHH === 'Yes' || body.relationWithHead === 'Self / Head'
+  );
+  const headOfHh = isHeadOfFamily ? 'Yes' : cleanOptStr(body.headOfHH, 20) || 'No';
+  const relationWithHead = normalizeRelationWithHead(body.relationWithHead, isHeadOfFamily);
+  const isPrimaryBeneficiary = parseBoolFlag(body.isPrimaryBeneficiary, true);
+  const memberUniqueId = cleanOptStr(body.memberUniqueId, 120)?.toUpperCase() || uniqueId;
+
   const id = cleanStr(body.id, 128).replace(/[^a-zA-Z0-9_-]/g, '_') || crypto.randomUUID();
+
+  return {
+    id,
+    ownerUid: actor.ownerUid,
+    createdByUid: actor.uid,
+    createdByEmail: actor.email,
+    role: actor.role,
+    organizationId,
+    organizationName: cleanOptStr(body.organizationName, 200),
+    projectId,
+    projectName: cleanOptStr(body.projectName, 200),
+    stateName,
+    districtName,
+    tehsilName: cleanOptStr(body.tehsilName, 120),
+    blockName,
+    clusterName: cleanOptStr(body.clusterName, 120) || cleanOptStr(body.cluster, 120),
+    villageName: village,
+    uniqueId,
+    familyUniqueId: resolvedFamilyUniqueId,
+    memberUniqueId,
+    relationWithHead,
+    isHeadOfFamily,
+    isPrimaryBeneficiary,
+    name,
+    fatherHusbandName: cleanStr(body.fatherHusbandName, 160, ''),
+    gender: normalizeGender(body.gender),
+    dob: cleanOptStr(body.dob, 32),
+    age: cleanOptStr(body.age, 20),
+    education: cleanOptStr(body.education, 120),
+    occupation: cleanOptStr(body.occupation, 120),
+    pinCode,
+    village,
+    cluster: cleanStr(body.cluster, 120, '') || cleanStr(body.clusterName, 120, ''),
+    gramPanchayat: cleanStr(body.gramPanchayat, 120, ''),
+    samagraId: cleanOptStr(body.samagraId, 100),
+    aadhaarNo,
+    mobileNo,
+    hamletTola: cleanOptStr(body.hamletTola, 120),
+    headOfHh,
+    category: cleanOptStr(body.category, 120),
+    month: cleanOptStr(body.month, 40),
+    entryDate: cleanOptStr(body.entryDate, 40),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export async function createBeneficiaryForActor(
+  actor: BackendActor,
+  body: Record<string, unknown>
+) {
+  if (!canEditDirectoryForm(actor)) {
+    throw new HttpStatusError(403, 'Access denied: Your role cannot create beneficiary records.');
+  }
+
+  const now = new Date();
+  const rowValues = prepareBeneficiaryInsertValues(actor, body, now);
 
   try {
     const existingUid = await sqlDb
       .select({ id: beneficiaries.id, name: beneficiaries.name })
       .from(beneficiaries)
-      .where(eq(beneficiaries.uniqueId, uniqueId))
+      .where(eq(beneficiaries.uniqueId, rowValues.uniqueId))
       .limit(1);
     if (existingUid[0]) {
       throw new HttpStatusError(
         409,
-        `Duplicate Unique ID: ${uniqueId} is already assigned to ${existingUid[0].name}.`
+        `Duplicate Unique ID: ${rowValues.uniqueId} is already assigned to ${existingUid[0].name}.`
       );
     }
 
-    if (aadhaarNo) {
+    if (rowValues.aadhaarNo) {
       const existingAadhaar = await sqlDb
         .select({ id: beneficiaries.id, name: beneficiaries.name, uniqueId: beneficiaries.uniqueId })
         .from(beneficiaries)
         .where(
           and(
             eq(beneficiaries.ownerUid, actor.ownerUid),
-            eq(beneficiaries.aadhaarNo, aadhaarNo)
+            eq(beneficiaries.aadhaarNo, rowValues.aadhaarNo)
           )
         )
         .limit(1);
       if (existingAadhaar[0]) {
         throw new HttpStatusError(
           409,
-          `Duplicate Beneficiary: Aadhaar Number ${aadhaarNo} is already registered to ${existingAadhaar[0].name} (ID #${existingAadhaar[0].uniqueId}).`
+          `Duplicate Beneficiary: Aadhaar Number ${rowValues.aadhaarNo} is already registered to ${existingAadhaar[0].name} (ID #${existingAadhaar[0].uniqueId}).`
         );
       }
     }
 
-    const now = new Date();
-    const [inserted] = await sqlDb
-      .insert(beneficiaries)
-      .values({
-        id,
-        ownerUid: actor.ownerUid,
-        createdByUid: actor.uid,
-        createdByEmail: actor.email,
-        role: actor.role,
-        organizationId,
-        organizationName: cleanOptStr(body.organizationName, 200),
-        projectId,
-        projectName: cleanOptStr(body.projectName, 200),
-        stateName,
-        districtName,
-        tehsilName: cleanOptStr(body.tehsilName, 120),
-        blockName,
-        clusterName: cleanOptStr(body.clusterName, 120) || cleanOptStr(body.cluster, 120),
-        villageName: village,
-        uniqueId,
-        name,
-        fatherHusbandName: cleanStr(body.fatherHusbandName, 160, ''),
-        gender: normalizeGender(body.gender),
-        village,
-        cluster: cleanStr(body.cluster, 120, '') || cleanStr(body.clusterName, 120, ''),
-        gramPanchayat: cleanStr(body.gramPanchayat, 120, ''),
-        samagraId: cleanOptStr(body.samagraId, 100),
-        aadhaarNo,
-        mobileNo,
-        hamletTola: cleanOptStr(body.hamletTola, 120),
-        headOfHh: cleanOptStr(body.headOfHH, 20),
-        category: cleanOptStr(body.category, 120),
-        month: cleanOptStr(body.month, 40),
-        entryDate: cleanOptStr(body.entryDate, 40),
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
-
+    const [inserted] = await sqlDb.insert(beneficiaries).values(rowValues).returning();
     return serializeBeneficiaryRow(inserted);
   } catch (error) {
     if (error instanceof HttpStatusError) throw error;
     console.error('Database insert failed in createBeneficiaryForActor:', error);
     throw new HttpStatusError(500, 'Failed to save beneficiary in Cloud SQL.', { cause: error });
+  }
+}
+
+export async function createBeneficiaryFamilyBatchForActor(
+  actor: BackendActor,
+  members: Record<string, unknown>[]
+) {
+  if (!canEditDirectoryForm(actor)) {
+    throw new HttpStatusError(403, 'Access denied: Your role cannot create beneficiary records.');
+  }
+  if (!Array.isArray(members) || members.length === 0) {
+    throw new HttpStatusError(400, 'At least one family member is required.');
+  }
+  if (members.length > 30) {
+    throw new HttpStatusError(400, 'At most 30 family members can be saved in one batch.');
+  }
+
+  const now = new Date();
+  const preparedRows = members.map((m, idx) =>
+    prepareBeneficiaryInsertValues(actor, m, new Date(now.getTime() + idx))
+  );
+
+  const seenUids = new Set<string>();
+  const seenAadhaars = new Set<string>();
+  let headCount = 0;
+
+  for (const row of preparedRows) {
+    if (seenUids.has(row.uniqueId)) {
+      throw new HttpStatusError(400, `Duplicate Member Unique ID in family batch: ${row.uniqueId}.`);
+    }
+    seenUids.add(row.uniqueId);
+
+    if (row.aadhaarNo) {
+      if (seenAadhaars.has(row.aadhaarNo)) {
+        throw new HttpStatusError(
+          400,
+          `Duplicate Aadhaar Number in family batch: ${row.aadhaarNo} (${row.name}).`
+        );
+      }
+      seenAadhaars.add(row.aadhaarNo);
+    }
+
+    if (row.isHeadOfFamily) {
+      headCount += 1;
+    }
+  }
+
+  if (headCount > 1) {
+    throw new HttpStatusError(400, 'Only one member in a family can be marked as Head of Family.');
+  }
+
+  try {
+    const existingUids = await sqlDb
+      .select({ id: beneficiaries.id, name: beneficiaries.name, uniqueId: beneficiaries.uniqueId })
+      .from(beneficiaries)
+      .where(inArray(beneficiaries.uniqueId, Array.from(seenUids)));
+    if (existingUids[0]) {
+      throw new HttpStatusError(
+        409,
+        `Duplicate Unique ID: ${existingUids[0].uniqueId} is already assigned to ${existingUids[0].name}.`
+      );
+    }
+
+    if (seenAadhaars.size > 0) {
+      const existingAadhaars = await sqlDb
+        .select({
+          id: beneficiaries.id,
+          name: beneficiaries.name,
+          uniqueId: beneficiaries.uniqueId,
+          aadhaarNo: beneficiaries.aadhaarNo,
+        })
+        .from(beneficiaries)
+        .where(
+          and(
+            eq(beneficiaries.ownerUid, actor.ownerUid),
+            inArray(beneficiaries.aadhaarNo, Array.from(seenAadhaars))
+          )
+        );
+      if (existingAadhaars[0]) {
+        throw new HttpStatusError(
+          409,
+          `Duplicate Beneficiary: Aadhaar Number ${existingAadhaars[0].aadhaarNo} is already registered to ${existingAadhaars[0].name} (ID #${existingAadhaars[0].uniqueId}).`
+        );
+      }
+    }
+
+    const insertedRows = await sqlDb.transaction(async (tx) => {
+      return tx.insert(beneficiaries).values(preparedRows).returning();
+    });
+
+    return insertedRows.map(serializeBeneficiaryRow);
+  } catch (error) {
+    if (error instanceof HttpStatusError) throw error;
+    console.error('Database batch insert failed in createBeneficiaryFamilyBatchForActor:', error);
+    throw new HttpStatusError(500, 'Failed to save family members in Cloud SQL.', {
+      cause: error,
+    });
   }
 }
 
@@ -477,6 +690,50 @@ export async function updateBeneficiaryForActor(
   if (mobileNo && !/^\d{10}$/.test(mobileNo)) {
     throw new HttpStatusError(400, 'Mobile Number must be exactly 10 digits.');
   }
+
+  const pinCode =
+    body.pinCode !== undefined ? cleanOptStr(body.pinCode, 16) : existing.pinCode;
+  if (pinCode && !/^\d{6}$/.test(pinCode)) {
+    throw new HttpStatusError(400, 'PIN Code must be exactly 6 digits.');
+  }
+
+  const nextFamilyUniqueId =
+    body.familyUniqueId !== undefined
+      ? cleanOptStr(body.familyUniqueId, 120)?.toUpperCase() || null
+      : existing.familyUniqueId ||
+        resolveBeneficiaryFamilyUniqueId({
+          familyUniqueId: existing.familyUniqueId,
+          uniqueId,
+        }) ||
+        null;
+
+  const nextIsHeadOfFamily =
+    body.isHeadOfFamily !== undefined
+      ? parseBoolFlag(body.isHeadOfFamily, existing.isHeadOfFamily)
+      : body.headOfHH !== undefined
+        ? body.headOfHH === 'Yes'
+        : body.relationWithHead === 'Self / Head'
+          ? true
+          : Boolean(existing.isHeadOfFamily || existing.headOfHh === 'Yes');
+
+  const nextHeadOfHh =
+    body.isHeadOfFamily !== undefined
+      ? nextIsHeadOfFamily
+        ? 'Yes'
+        : 'No'
+      : body.headOfHH !== undefined
+        ? cleanOptStr(body.headOfHH, 20)
+        : existing.headOfHh;
+
+  const nextRelationWithHead =
+    body.relationWithHead !== undefined
+      ? normalizeRelationWithHead(body.relationWithHead, nextIsHeadOfFamily)
+      : existing.relationWithHead ?? (nextIsHeadOfFamily ? 'Self / Head' : null);
+
+  const nextIsPrimaryBeneficiary =
+    body.isPrimaryBeneficiary !== undefined
+      ? parseBoolFlag(body.isPrimaryBeneficiary, existing.isPrimaryBeneficiary)
+      : existing.isPrimaryBeneficiary;
 
   try {
     if (uniqueId !== existing.uniqueId.toUpperCase()) {
@@ -543,12 +800,27 @@ export async function updateBeneficiaryForActor(
             : existing.clusterName,
         villageName: village,
         uniqueId,
+        familyUniqueId: nextFamilyUniqueId,
+        memberUniqueId:
+          body.memberUniqueId !== undefined
+            ? cleanOptStr(body.memberUniqueId, 120)?.toUpperCase() || uniqueId
+            : existing.memberUniqueId || uniqueId,
+        relationWithHead: nextRelationWithHead,
+        isHeadOfFamily: nextIsHeadOfFamily,
+        isPrimaryBeneficiary: nextIsPrimaryBeneficiary,
         name,
         fatherHusbandName:
           body.fatherHusbandName !== undefined
             ? cleanStr(body.fatherHusbandName, 160, '')
             : existing.fatherHusbandName,
         gender: body.gender !== undefined ? normalizeGender(body.gender) : existing.gender,
+        dob: body.dob !== undefined ? cleanOptStr(body.dob, 32) : existing.dob,
+        age: body.age !== undefined ? cleanOptStr(body.age, 20) : existing.age,
+        education:
+          body.education !== undefined ? cleanOptStr(body.education, 120) : existing.education,
+        occupation:
+          body.occupation !== undefined ? cleanOptStr(body.occupation, 120) : existing.occupation,
+        pinCode,
         village,
         cluster:
           body.cluster !== undefined || body.clusterName !== undefined
@@ -564,8 +836,7 @@ export async function updateBeneficiaryForActor(
         mobileNo,
         hamletTola:
           body.hamletTola !== undefined ? cleanOptStr(body.hamletTola, 120) : existing.hamletTola,
-        headOfHh:
-          body.headOfHH !== undefined ? cleanOptStr(body.headOfHH, 20) : existing.headOfHh,
+        headOfHh: nextHeadOfHh,
         category:
           body.category !== undefined ? cleanOptStr(body.category, 120) : existing.category,
         month: body.month !== undefined ? cleanOptStr(body.month, 40) : existing.month,
