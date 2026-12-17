@@ -1955,6 +1955,208 @@ export async function ensureOrganizationOfficesSchemaOnDemand(): Promise<boolean
   return portalOfficesSchemaEnsureInFlight;
 }
 
+const BENEFICIARIES_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "beneficiaries" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "unique_id" text NOT NULL UNIQUE,
+  "family_unique_id" text,
+  "member_unique_id" text,
+  "relation_with_head" text,
+  "is_head_of_family" boolean DEFAULT false NOT NULL,
+  "is_primary_beneficiary" boolean DEFAULT true NOT NULL,
+  "name" text NOT NULL,
+  "father_husband_name" text DEFAULT '' NOT NULL,
+  "gender" text NOT NULL,
+  "dob" text,
+  "age" text,
+  "education" text,
+  "occupation" text,
+  "pin_code" text,
+  "village" text NOT NULL,
+  "cluster" text DEFAULT '' NOT NULL,
+  "gram_panchayat" text DEFAULT '' NOT NULL,
+  "samagra_id" text,
+  "aadhaar_no" text,
+  "mobile_no" text,
+  "hamlet_tola" text,
+  "head_of_hh" text,
+  "category" text
+);
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "owner_uid" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "created_by_uid" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "created_by_email" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "role" text DEFAULT 'field_worker';
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "organization_id" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "organization_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "project_id" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "project_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "state_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "district_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "tehsil_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "block_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "cluster_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "village_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "month" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "entry_date" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "family_unique_id" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "member_unique_id" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "relation_with_head" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "is_head_of_family" boolean DEFAULT false NOT NULL;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "is_primary_beneficiary" boolean DEFAULT true NOT NULL;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "dob" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "age" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "education" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "occupation" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "pin_code" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "samagra_id" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "aadhaar_no" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "mobile_no" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "hamlet_tola" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "head_of_hh" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "category" text;
+CREATE INDEX IF NOT EXISTS "idx_beneficiaries_owner_uid" ON "beneficiaries" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_beneficiaries_owner_village" ON "beneficiaries" ("owner_uid", "village");
+CREATE INDEX IF NOT EXISTS "idx_beneficiaries_family_unique_id" ON "beneficiaries" ("family_unique_id");
+CREATE INDEX IF NOT EXISTS "idx_beneficiaries_aadhaar_no" ON "beneficiaries" ("aadhaar_no");
+CREATE INDEX IF NOT EXISTS "idx_beneficiaries_created_at" ON "beneficiaries" ("created_at");
+
+CREATE TABLE IF NOT EXISTS "beneficiary_documents" (
+  "id" text PRIMARY KEY NOT NULL,
+  "beneficiary_id" text NOT NULL REFERENCES "beneficiaries"("id") ON DELETE CASCADE,
+  "owner_uid" text NOT NULL,
+  "uploaded_by_uid" text NOT NULL,
+  "uploaded_by_email" text NOT NULL,
+  "uploaded_by_role" text DEFAULT 'field_worker' NOT NULL,
+  "village" text NOT NULL,
+  "document_type" text DEFAULT 'supporting_document' NOT NULL,
+  "original_filename" text NOT NULL,
+  "content_type" text NOT NULL,
+  "size_bytes" integer NOT NULL,
+  "gcs_bucket" text NOT NULL,
+  "gcs_object_path" text NOT NULL,
+  "created_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp without time zone DEFAULT now() NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_beneficiary_documents_beneficiary_id" ON "beneficiary_documents" ("beneficiary_id");
+CREATE INDEX IF NOT EXISTS "idx_beneficiary_documents_owner_uid" ON "beneficiary_documents" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_beneficiary_documents_owner_village" ON "beneficiary_documents" ("owner_uid", "village");
+CREATE INDEX IF NOT EXISTS "idx_beneficiary_documents_gcs_path" ON "beneficiary_documents" ("gcs_bucket", "gcs_object_path");
+`;
+
+const BENEFICIARIES_ALTER_DDL = `
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "owner_uid" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "created_by_uid" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "created_by_email" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "role" text DEFAULT 'field_worker';
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "organization_id" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "organization_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "project_id" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "project_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "state_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "district_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "tehsil_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "block_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "cluster_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "village_name" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "month" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "entry_date" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "family_unique_id" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "member_unique_id" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "relation_with_head" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "is_head_of_family" boolean DEFAULT false NOT NULL;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "is_primary_beneficiary" boolean DEFAULT true NOT NULL;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "dob" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "age" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "education" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "occupation" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "pin_code" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "samagra_id" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "aadhaar_no" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "mobile_no" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "hamlet_tola" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "head_of_hh" text;
+ALTER TABLE "beneficiaries" ADD COLUMN IF NOT EXISTS "category" text;
+CREATE INDEX IF NOT EXISTS "idx_beneficiaries_owner_uid" ON "beneficiaries" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_beneficiaries_owner_village" ON "beneficiaries" ("owner_uid", "village");
+CREATE INDEX IF NOT EXISTS "idx_beneficiaries_family_unique_id" ON "beneficiaries" ("family_unique_id");
+CREATE INDEX IF NOT EXISTS "idx_beneficiaries_aadhaar_no" ON "beneficiaries" ("aadhaar_no");
+CREATE INDEX IF NOT EXISTS "idx_beneficiaries_created_at" ON "beneficiaries" ("created_at");
+`;
+
+let beneficiariesSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureBeneficiariesSchemaOnDemand(): Promise<boolean> {
+  if (beneficiariesSchemaEnsureInFlight) {
+    return beneficiariesSchemaEnsureInFlight;
+  }
+
+  beneficiariesSchemaEnsureInFlight = (async () => {
+    try {
+      const { rows } = await pool.query<{ exists: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.tables
+           WHERE table_schema = 'public' AND table_name = 'beneficiaries'
+         ) AS exists`
+      );
+      const tableExists = Boolean(rows[0]?.exists);
+      await pool.query(tableExists ? BENEFICIARIES_ALTER_DDL : BENEFICIARIES_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(BENEFICIARIES_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "beneficiaries", "beneficiary_documents" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand beneficiaries admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand beneficiaries schema ensure failed:', err);
+      return false;
+    } finally {
+      beneficiariesSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return beneficiariesSchemaEnsureInFlight;
+}
+
 export async function closeDatabasePool(): Promise<void> {
   if (global._postgresPool) {
     const p = global._postgresPool;

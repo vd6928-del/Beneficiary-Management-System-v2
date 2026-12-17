@@ -4,8 +4,14 @@
  */
 
 import crypto from 'crypto';
-import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
-import { isTransientSqlError, sqlDb } from './sqlPool.ts';
+import { and, desc, eq, getTableColumns, inArray, isNull, ne, or } from 'drizzle-orm';
+import {
+  ensureBeneficiariesSchemaOnDemand,
+  extractSqlErrorCode,
+  isTransientSqlError,
+  pool,
+  sqlDb,
+} from './sqlPool.ts';
 import {
   beneficiaries,
   beneficiaryDocuments,
@@ -26,6 +32,103 @@ export class HttpStatusError extends Error {
     super(message, options);
     this.status = status;
   }
+}
+
+async function withBeneficiariesSchemaRecovery<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (err) {
+    if (isTransientSqlError(err)) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      try {
+        return await operation();
+      } catch (retryErr) {
+        err = retryErr;
+      }
+    }
+    const code = extractSqlErrorCode(err);
+    if (code === '42P01' || code === '42703') {
+      const healed = await ensureBeneficiariesSchemaOnDemand();
+      if (healed) {
+        return await operation();
+      }
+    }
+    throw err;
+  }
+}
+
+async function selectExistingBeneficiaryColumnsFallback(
+  scopeFilter: any
+): Promise<SqlBeneficiaryRow[] | null> {
+  const { rows: colRows } = await pool.query<{ column_name: string }>(
+    `SELECT column_name
+     FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'beneficiaries'`
+  );
+  const existingCols = new Set(colRows.map((r) => r.column_name));
+  if (existingCols.size === 0) return null;
+
+  const allCols = getTableColumns(beneficiaries) as Record<string, any>;
+  const selectShape: Record<string, any> = {};
+  for (const [propKey, colDef] of Object.entries(allCols)) {
+    if (colDef && typeof colDef.name === 'string' && existingCols.has(colDef.name)) {
+      selectShape[propKey] = colDef;
+    }
+  }
+  if (Object.keys(selectShape).length === 0) return null;
+
+  const query = sqlDb.select(selectShape).from(beneficiaries);
+  const filteredQuery = selectShape.ownerUid ? query.where(scopeFilter) : query;
+  const rawRows = selectShape.createdAt
+    ? await filteredQuery.orderBy(desc(beneficiaries.createdAt))
+    : await filteredQuery;
+
+  const now = new Date();
+  return (rawRows as Record<string, any>[]).map((r) => ({
+    id: r.id ?? '',
+    ownerUid: r.ownerUid ?? null,
+    createdByUid: r.createdByUid ?? null,
+    createdByEmail: r.createdByEmail ?? null,
+    role: r.role ?? 'field_worker',
+    organizationId: r.organizationId ?? null,
+    organizationName: r.organizationName ?? null,
+    projectId: r.projectId ?? null,
+    projectName: r.projectName ?? null,
+    stateName: r.stateName ?? null,
+    districtName: r.districtName ?? null,
+    tehsilName: r.tehsilName ?? null,
+    blockName: r.blockName ?? null,
+    clusterName: r.clusterName ?? null,
+    villageName: r.villageName ?? null,
+    month: r.month ?? null,
+    entryDate: r.entryDate ?? null,
+    createdAt: r.createdAt instanceof Date ? r.createdAt : now,
+    updatedAt: r.updatedAt instanceof Date ? r.updatedAt : now,
+    uniqueId: r.uniqueId ?? '',
+    familyUniqueId: r.familyUniqueId ?? null,
+    memberUniqueId: r.memberUniqueId ?? null,
+    relationWithHead: r.relationWithHead ?? null,
+    isHeadOfFamily: typeof r.isHeadOfFamily === 'boolean' ? r.isHeadOfFamily : r.headOfHh === 'Yes',
+    isPrimaryBeneficiary:
+      typeof r.isPrimaryBeneficiary === 'boolean' ? r.isPrimaryBeneficiary : true,
+    name: r.name ?? '',
+    fatherHusbandName: r.fatherHusbandName ?? '',
+    gender: r.gender ?? 'Male',
+    dob: r.dob ?? null,
+    age: r.age ?? null,
+    education: r.education ?? null,
+    occupation: r.occupation ?? null,
+    pinCode: r.pinCode ?? null,
+    village: r.village ?? r.villageName ?? '',
+    cluster: r.cluster ?? r.clusterName ?? '',
+    gramPanchayat: r.gramPanchayat ?? '',
+    samagraId: r.samagraId ?? null,
+    aadhaarNo: r.aadhaarNo ?? null,
+    mobileNo: r.mobileNo ?? null,
+    hamletTola: r.hamletTola ?? null,
+    headOfHh: r.headOfHh ?? null,
+    category: r.category ?? null,
+  }));
 }
 
 function cleanStr(val: unknown, maxLen = 200, fallback = ''): string {
@@ -253,23 +356,42 @@ export async function listBeneficiariesForActor(
     throw new HttpStatusError(403, 'Access denied: Beneficiary directory is not assigned to your role.');
   }
 
-  try {
-    const scopeFilter =
-      actor.role === 'admin' && actor.ownerUid === actor.uid
-        ? or(eq(beneficiaries.ownerUid, actor.ownerUid), isNull(beneficiaries.ownerUid))
-        : eq(beneficiaries.ownerUid, actor.ownerUid);
+  const scopeFilter =
+    actor.role === 'admin' && actor.ownerUid === actor.uid
+      ? or(eq(beneficiaries.ownerUid, actor.ownerUid), isNull(beneficiaries.ownerUid))
+      : eq(beneficiaries.ownerUid, actor.ownerUid);
 
-    const rows = await sqlDb
-      .select()
-      .from(beneficiaries)
-      .where(scopeFilter)
-      .orderBy(desc(beneficiaries.createdAt));
+  try {
+    let rows: SqlBeneficiaryRow[];
+    try {
+      rows = await withBeneficiariesSchemaRecovery(() =>
+        sqlDb
+          .select()
+          .from(beneficiaries)
+          .where(scopeFilter)
+          .orderBy(desc(beneficiaries.createdAt))
+      );
+    } catch (innerErr) {
+      if (extractSqlErrorCode(innerErr) === '42703') {
+        const fallbackRows = await selectExistingBeneficiaryColumnsFallback(scopeFilter);
+        if (fallbackRows) {
+          console.warn(
+            'Loaded beneficiaries using existing-column fallback because new schema columns are pending migration.'
+          );
+          rows = fallbackRows;
+        } else {
+          throw innerErr;
+        }
+      } else {
+        throw innerErr;
+      }
+    }
 
     let scoped = rows.filter((r) => canReadBeneficiaryRow(actor, r));
 
     if (filters.village && filters.village !== 'All') {
       const targetVillage = filters.village.trim().toLowerCase();
-      scoped = scoped.filter((r) => r.village.trim().toLowerCase() === targetVillage);
+      scoped = scoped.filter((r) => (r.village || '').trim().toLowerCase() === targetVillage);
     }
     if (filters.projectId && filters.projectId !== 'ALL') {
       scoped = scoped.filter((r) => r.projectId === filters.projectId);
@@ -292,15 +414,15 @@ export async function listBeneficiariesForActor(
           uniqueId: r.uniqueId,
         }).toLowerCase();
         return (
-          r.name.toLowerCase().includes(q) ||
-          r.uniqueId.toLowerCase().includes(q) ||
+          (r.name || '').toLowerCase().includes(q) ||
+          (r.uniqueId || '').toLowerCase().includes(q) ||
           fam.includes(q) ||
           (r.memberUniqueId && r.memberUniqueId.toLowerCase().includes(q)) ||
           (r.aadhaarNo && r.aadhaarNo.includes(q)) ||
           (r.mobileNo && r.mobileNo.includes(q)) ||
           (r.pinCode && r.pinCode.includes(q)) ||
           (r.relationWithHead && r.relationWithHead.toLowerCase().includes(q)) ||
-          r.village.toLowerCase().includes(q)
+          (r.village || '').toLowerCase().includes(q)
         );
       });
     }
@@ -308,6 +430,23 @@ export async function listBeneficiariesForActor(
     return scoped.map(serializeBeneficiaryRow);
   } catch (error) {
     if (error instanceof HttpStatusError) throw error;
+    const code = extractSqlErrorCode(error);
+    if (code === '42P01' || code === '42703') {
+      console.error(`Missing table or column in listBeneficiariesForActor (${code}):`, error);
+      throw new HttpStatusError(
+        503,
+        'Beneficiaries Cloud SQL schema needs initialization. Please grant CREATE/ALTER permission or run schema setup and retry.',
+        { cause: error }
+      );
+    }
+    if (code === '42501') {
+      console.error('Permission denied in listBeneficiariesForActor:', error);
+      throw new HttpStatusError(
+        503,
+        'Cloud SQL permission denied while reading beneficiaries. Grant SELECT privilege to the database user.',
+        { cause: error }
+      );
+    }
     if (isTransientSqlError(error)) {
       console.warn('Transient Cloud SQL error in listBeneficiariesForActor:', error);
       throw new HttpStatusError(
@@ -329,13 +468,34 @@ export async function getBeneficiaryForActor(actor: BackendActor, id: string): P
 
   let row: SqlBeneficiaryRow | undefined;
   try {
-    const rows = await sqlDb
-      .select()
-      .from(beneficiaries)
-      .where(eq(beneficiaries.id, cleanId))
-      .limit(1);
+    let rows: SqlBeneficiaryRow[];
+    try {
+      rows = await withBeneficiariesSchemaRecovery(() =>
+        sqlDb.select().from(beneficiaries).where(eq(beneficiaries.id, cleanId)).limit(1)
+      );
+    } catch (innerErr) {
+      if (extractSqlErrorCode(innerErr) === '42703') {
+        const fallbackRows = await selectExistingBeneficiaryColumnsFallback(
+          eq(beneficiaries.id, cleanId)
+        );
+        if (fallbackRows) {
+          rows = fallbackRows.slice(0, 1);
+        } else {
+          throw innerErr;
+        }
+      } else {
+        throw innerErr;
+      }
+    }
     row = rows[0];
   } catch (error) {
+    if (isTransientSqlError(error)) {
+      throw new HttpStatusError(
+        503,
+        'Cloud SQL connection was temporarily interrupted. Please retry in a moment.',
+        { cause: error }
+      );
+    }
     console.error('Database query failed in getBeneficiaryForActor:', error);
     throw new HttpStatusError(500, 'Failed to load beneficiary record.', { cause: error });
   }
@@ -497,41 +657,59 @@ export async function createBeneficiaryForActor(
   const rowValues = prepareBeneficiaryInsertValues(actor, body, now);
 
   try {
-    const existingUid = await sqlDb
-      .select({ id: beneficiaries.id, name: beneficiaries.name })
-      .from(beneficiaries)
-      .where(eq(beneficiaries.uniqueId, rowValues.uniqueId))
-      .limit(1);
-    if (existingUid[0]) {
-      throw new HttpStatusError(
-        409,
-        `Duplicate Unique ID: ${rowValues.uniqueId} is already assigned to ${existingUid[0].name}.`
-      );
-    }
-
-    if (rowValues.aadhaarNo) {
-      const existingAadhaar = await sqlDb
-        .select({ id: beneficiaries.id, name: beneficiaries.name, uniqueId: beneficiaries.uniqueId })
+    const inserted = await withBeneficiariesSchemaRecovery(async () => {
+      const existingUid = await sqlDb
+        .select({ id: beneficiaries.id, name: beneficiaries.name })
         .from(beneficiaries)
-        .where(
-          and(
-            eq(beneficiaries.ownerUid, actor.ownerUid),
-            eq(beneficiaries.aadhaarNo, rowValues.aadhaarNo)
-          )
-        )
+        .where(eq(beneficiaries.uniqueId, rowValues.uniqueId))
         .limit(1);
-      if (existingAadhaar[0]) {
+      if (existingUid[0]) {
         throw new HttpStatusError(
           409,
-          `Duplicate Beneficiary: Aadhaar Number ${rowValues.aadhaarNo} is already registered to ${existingAadhaar[0].name} (ID #${existingAadhaar[0].uniqueId}).`
+          `Duplicate Unique ID: ${rowValues.uniqueId} is already assigned to ${existingUid[0].name}.`
         );
       }
-    }
 
-    const [inserted] = await sqlDb.insert(beneficiaries).values(rowValues).returning();
+      if (rowValues.aadhaarNo) {
+        const existingAadhaar = await sqlDb
+          .select({ id: beneficiaries.id, name: beneficiaries.name, uniqueId: beneficiaries.uniqueId })
+          .from(beneficiaries)
+          .where(
+            and(
+              eq(beneficiaries.ownerUid, actor.ownerUid),
+              eq(beneficiaries.aadhaarNo, rowValues.aadhaarNo)
+            )
+          )
+          .limit(1);
+        if (existingAadhaar[0]) {
+          throw new HttpStatusError(
+            409,
+            `Duplicate Beneficiary: Aadhaar Number ${rowValues.aadhaarNo} is already registered to ${existingAadhaar[0].name} (ID #${existingAadhaar[0].uniqueId}).`
+          );
+        }
+      }
+
+      const [row] = await sqlDb.insert(beneficiaries).values(rowValues).returning();
+      return row;
+    });
     return serializeBeneficiaryRow(inserted);
   } catch (error) {
     if (error instanceof HttpStatusError) throw error;
+    const code = extractSqlErrorCode(error);
+    if (code === '42P01' || code === '42703') {
+      throw new HttpStatusError(
+        503,
+        'Beneficiaries Cloud SQL schema needs initialization. Please grant CREATE/ALTER permission or run schema setup and retry.',
+        { cause: error }
+      );
+    }
+    if (isTransientSqlError(error)) {
+      throw new HttpStatusError(
+        503,
+        'Cloud SQL connection was temporarily interrupted. Please retry in a moment.',
+        { cause: error }
+      );
+    }
     console.error('Database insert failed in createBeneficiaryForActor:', error);
     throw new HttpStatusError(500, 'Failed to save beneficiary in Cloud SQL.', { cause: error });
   }
@@ -586,47 +764,64 @@ export async function createBeneficiaryFamilyBatchForActor(
   }
 
   try {
-    const existingUids = await sqlDb
-      .select({ id: beneficiaries.id, name: beneficiaries.name, uniqueId: beneficiaries.uniqueId })
-      .from(beneficiaries)
-      .where(inArray(beneficiaries.uniqueId, Array.from(seenUids)));
-    if (existingUids[0]) {
-      throw new HttpStatusError(
-        409,
-        `Duplicate Unique ID: ${existingUids[0].uniqueId} is already assigned to ${existingUids[0].name}.`
-      );
-    }
-
-    if (seenAadhaars.size > 0) {
-      const existingAadhaars = await sqlDb
-        .select({
-          id: beneficiaries.id,
-          name: beneficiaries.name,
-          uniqueId: beneficiaries.uniqueId,
-          aadhaarNo: beneficiaries.aadhaarNo,
-        })
+    const insertedRows = await withBeneficiariesSchemaRecovery(async () => {
+      const existingUids = await sqlDb
+        .select({ id: beneficiaries.id, name: beneficiaries.name, uniqueId: beneficiaries.uniqueId })
         .from(beneficiaries)
-        .where(
-          and(
-            eq(beneficiaries.ownerUid, actor.ownerUid),
-            inArray(beneficiaries.aadhaarNo, Array.from(seenAadhaars))
-          )
-        );
-      if (existingAadhaars[0]) {
+        .where(inArray(beneficiaries.uniqueId, Array.from(seenUids)));
+      if (existingUids[0]) {
         throw new HttpStatusError(
           409,
-          `Duplicate Beneficiary: Aadhaar Number ${existingAadhaars[0].aadhaarNo} is already registered to ${existingAadhaars[0].name} (ID #${existingAadhaars[0].uniqueId}).`
+          `Duplicate Unique ID: ${existingUids[0].uniqueId} is already assigned to ${existingUids[0].name}.`
         );
       }
-    }
 
-    const insertedRows = await sqlDb.transaction(async (tx) => {
-      return tx.insert(beneficiaries).values(preparedRows).returning();
+      if (seenAadhaars.size > 0) {
+        const existingAadhaars = await sqlDb
+          .select({
+            id: beneficiaries.id,
+            name: beneficiaries.name,
+            uniqueId: beneficiaries.uniqueId,
+            aadhaarNo: beneficiaries.aadhaarNo,
+          })
+          .from(beneficiaries)
+          .where(
+            and(
+              eq(beneficiaries.ownerUid, actor.ownerUid),
+              inArray(beneficiaries.aadhaarNo, Array.from(seenAadhaars))
+            )
+          );
+        if (existingAadhaars[0]) {
+          throw new HttpStatusError(
+            409,
+            `Duplicate Beneficiary: Aadhaar Number ${existingAadhaars[0].aadhaarNo} is already registered to ${existingAadhaars[0].name} (ID #${existingAadhaars[0].uniqueId}).`
+          );
+        }
+      }
+
+      return sqlDb.transaction(async (tx) => {
+        return tx.insert(beneficiaries).values(preparedRows).returning();
+      });
     });
 
     return insertedRows.map(serializeBeneficiaryRow);
   } catch (error) {
     if (error instanceof HttpStatusError) throw error;
+    const code = extractSqlErrorCode(error);
+    if (code === '42P01' || code === '42703') {
+      throw new HttpStatusError(
+        503,
+        'Beneficiaries Cloud SQL schema needs initialization. Please grant CREATE/ALTER permission or run schema setup and retry.',
+        { cause: error }
+      );
+    }
+    if (isTransientSqlError(error)) {
+      throw new HttpStatusError(
+        503,
+        'Cloud SQL connection was temporarily interrupted. Please retry in a moment.',
+        { cause: error }
+      );
+    }
     console.error('Database batch insert failed in createBeneficiaryFamilyBatchForActor:', error);
     throw new HttpStatusError(500, 'Failed to save family members in Cloud SQL.', {
       cause: error,
@@ -736,120 +931,138 @@ export async function updateBeneficiaryForActor(
       : existing.isPrimaryBeneficiary;
 
   try {
-    if (uniqueId !== existing.uniqueId.toUpperCase()) {
-      const dupUid = await sqlDb
-        .select({ id: beneficiaries.id, name: beneficiaries.name })
-        .from(beneficiaries)
-        .where(and(eq(beneficiaries.uniqueId, uniqueId), ne(beneficiaries.id, existing.id)))
-        .limit(1);
-      if (dupUid[0]) {
-        throw new HttpStatusError(
-          409,
-          `Duplicate Unique ID: ${uniqueId} is already assigned to ${dupUid[0].name}.`
-        );
+    const updated = await withBeneficiariesSchemaRecovery(async () => {
+      if (uniqueId !== existing.uniqueId.toUpperCase()) {
+        const dupUid = await sqlDb
+          .select({ id: beneficiaries.id, name: beneficiaries.name })
+          .from(beneficiaries)
+          .where(and(eq(beneficiaries.uniqueId, uniqueId), ne(beneficiaries.id, existing.id)))
+          .limit(1);
+        if (dupUid[0]) {
+          throw new HttpStatusError(
+            409,
+            `Duplicate Unique ID: ${uniqueId} is already assigned to ${dupUid[0].name}.`
+          );
+        }
       }
-    }
 
-    if (aadhaarNo) {
-      const dupAadhaar = await sqlDb
-        .select({ id: beneficiaries.id, name: beneficiaries.name, uniqueId: beneficiaries.uniqueId })
-        .from(beneficiaries)
-        .where(
-          and(
-            eq(beneficiaries.ownerUid, existing.ownerUid || actor.ownerUid),
-            eq(beneficiaries.aadhaarNo, aadhaarNo),
-            ne(beneficiaries.id, existing.id)
+      if (aadhaarNo) {
+        const dupAadhaar = await sqlDb
+          .select({ id: beneficiaries.id, name: beneficiaries.name, uniqueId: beneficiaries.uniqueId })
+          .from(beneficiaries)
+          .where(
+            and(
+              eq(beneficiaries.ownerUid, existing.ownerUid || actor.ownerUid),
+              eq(beneficiaries.aadhaarNo, aadhaarNo),
+              ne(beneficiaries.id, existing.id)
+            )
           )
-        )
-        .limit(1);
-      if (dupAadhaar[0]) {
-        throw new HttpStatusError(
-          409,
-          `Duplicate Beneficiary: Aadhaar Number ${aadhaarNo} is already registered to ${dupAadhaar[0].name} (ID #${dupAadhaar[0].uniqueId}).`
-        );
+          .limit(1);
+        if (dupAadhaar[0]) {
+          throw new HttpStatusError(
+            409,
+            `Duplicate Beneficiary: Aadhaar Number ${aadhaarNo} is already registered to ${dupAadhaar[0].name} (ID #${dupAadhaar[0].uniqueId}).`
+          );
+        }
       }
-    }
 
-    const [updated] = await sqlDb
-      .update(beneficiaries)
-      .set({
-        ownerUid: existing.ownerUid || actor.ownerUid,
-        organizationId,
-        organizationName:
-          body.organizationName !== undefined
-            ? cleanOptStr(body.organizationName, 200)
-            : existing.organizationName,
-        projectId,
-        projectName:
-          body.projectName !== undefined
-            ? cleanOptStr(body.projectName, 200)
-            : existing.projectName,
-        stateName:
-          body.stateName !== undefined ? cleanOptStr(body.stateName, 120) : existing.stateName,
-        districtName:
-          body.districtName !== undefined
-            ? cleanOptStr(body.districtName, 120)
-            : existing.districtName,
-        tehsilName:
-          body.tehsilName !== undefined ? cleanOptStr(body.tehsilName, 120) : existing.tehsilName,
-        blockName:
-          body.blockName !== undefined ? cleanOptStr(body.blockName, 120) : existing.blockName,
-        clusterName:
-          body.clusterName !== undefined || body.cluster !== undefined
-            ? cleanOptStr(body.clusterName, 120) || cleanOptStr(body.cluster, 120)
-            : existing.clusterName,
-        villageName: village,
-        uniqueId,
-        familyUniqueId: nextFamilyUniqueId,
-        memberUniqueId:
-          body.memberUniqueId !== undefined
-            ? cleanOptStr(body.memberUniqueId, 120)?.toUpperCase() || uniqueId
-            : existing.memberUniqueId || uniqueId,
-        relationWithHead: nextRelationWithHead,
-        isHeadOfFamily: nextIsHeadOfFamily,
-        isPrimaryBeneficiary: nextIsPrimaryBeneficiary,
-        name,
-        fatherHusbandName:
-          body.fatherHusbandName !== undefined
-            ? cleanStr(body.fatherHusbandName, 160, '')
-            : existing.fatherHusbandName,
-        gender: body.gender !== undefined ? normalizeGender(body.gender) : existing.gender,
-        dob: body.dob !== undefined ? cleanOptStr(body.dob, 32) : existing.dob,
-        age: body.age !== undefined ? cleanOptStr(body.age, 20) : existing.age,
-        education:
-          body.education !== undefined ? cleanOptStr(body.education, 120) : existing.education,
-        occupation:
-          body.occupation !== undefined ? cleanOptStr(body.occupation, 120) : existing.occupation,
-        pinCode,
-        village,
-        cluster:
-          body.cluster !== undefined || body.clusterName !== undefined
-            ? cleanStr(body.cluster, 120, '') || cleanStr(body.clusterName, 120, '')
-            : existing.cluster,
-        gramPanchayat:
-          body.gramPanchayat !== undefined
-            ? cleanStr(body.gramPanchayat, 120, '')
-            : existing.gramPanchayat,
-        samagraId:
-          body.samagraId !== undefined ? cleanOptStr(body.samagraId, 100) : existing.samagraId,
-        aadhaarNo,
-        mobileNo,
-        hamletTola:
-          body.hamletTola !== undefined ? cleanOptStr(body.hamletTola, 120) : existing.hamletTola,
-        headOfHh: nextHeadOfHh,
-        category:
-          body.category !== undefined ? cleanOptStr(body.category, 120) : existing.category,
-        month: body.month !== undefined ? cleanOptStr(body.month, 40) : existing.month,
-        entryDate:
-          body.entryDate !== undefined ? cleanOptStr(body.entryDate, 40) : existing.entryDate,
-        updatedAt: new Date(),
-      })
-      .where(eq(beneficiaries.id, existing.id))
-      .returning();
+      const [row] = await sqlDb
+        .update(beneficiaries)
+        .set({
+          ownerUid: existing.ownerUid || actor.ownerUid,
+          organizationId,
+          organizationName:
+            body.organizationName !== undefined
+              ? cleanOptStr(body.organizationName, 200)
+              : existing.organizationName,
+          projectId,
+          projectName:
+            body.projectName !== undefined
+              ? cleanOptStr(body.projectName, 200)
+              : existing.projectName,
+          stateName:
+            body.stateName !== undefined ? cleanOptStr(body.stateName, 120) : existing.stateName,
+          districtName:
+            body.districtName !== undefined
+              ? cleanOptStr(body.districtName, 120)
+              : existing.districtName,
+          tehsilName:
+            body.tehsilName !== undefined ? cleanOptStr(body.tehsilName, 120) : existing.tehsilName,
+          blockName:
+            body.blockName !== undefined ? cleanOptStr(body.blockName, 120) : existing.blockName,
+          clusterName:
+            body.clusterName !== undefined || body.cluster !== undefined
+              ? cleanOptStr(body.clusterName, 120) || cleanOptStr(body.cluster, 120)
+              : existing.clusterName,
+          villageName: village,
+          uniqueId,
+          familyUniqueId: nextFamilyUniqueId,
+          memberUniqueId:
+            body.memberUniqueId !== undefined
+              ? cleanOptStr(body.memberUniqueId, 120)?.toUpperCase() || uniqueId
+              : existing.memberUniqueId || uniqueId,
+          relationWithHead: nextRelationWithHead,
+          isHeadOfFamily: nextIsHeadOfFamily,
+          isPrimaryBeneficiary: nextIsPrimaryBeneficiary,
+          name,
+          fatherHusbandName:
+            body.fatherHusbandName !== undefined
+              ? cleanStr(body.fatherHusbandName, 160, '')
+              : existing.fatherHusbandName,
+          gender: body.gender !== undefined ? normalizeGender(body.gender) : existing.gender,
+          dob: body.dob !== undefined ? cleanOptStr(body.dob, 32) : existing.dob,
+          age: body.age !== undefined ? cleanOptStr(body.age, 20) : existing.age,
+          education:
+            body.education !== undefined ? cleanOptStr(body.education, 120) : existing.education,
+          occupation:
+            body.occupation !== undefined ? cleanOptStr(body.occupation, 120) : existing.occupation,
+          pinCode,
+          village,
+          cluster:
+            body.cluster !== undefined || body.clusterName !== undefined
+              ? cleanStr(body.cluster, 120, '') || cleanStr(body.clusterName, 120, '')
+              : existing.cluster,
+          gramPanchayat:
+            body.gramPanchayat !== undefined
+              ? cleanStr(body.gramPanchayat, 120, '')
+              : existing.gramPanchayat,
+          samagraId:
+            body.samagraId !== undefined ? cleanOptStr(body.samagraId, 100) : existing.samagraId,
+          aadhaarNo,
+          mobileNo,
+          hamletTola:
+            body.hamletTola !== undefined ? cleanOptStr(body.hamletTola, 120) : existing.hamletTola,
+          headOfHh: nextHeadOfHh,
+          category:
+            body.category !== undefined ? cleanOptStr(body.category, 120) : existing.category,
+          month: body.month !== undefined ? cleanOptStr(body.month, 40) : existing.month,
+          entryDate:
+            body.entryDate !== undefined ? cleanOptStr(body.entryDate, 40) : existing.entryDate,
+          updatedAt: new Date(),
+        })
+        .where(eq(beneficiaries.id, existing.id))
+        .returning();
+      return row;
+    });
 
     return serializeBeneficiaryRow(updated);
   } catch (error) {
     if (error instanceof HttpStatusError) throw error;
+    const code = extractSqlErrorCode(error);
+    if (code === '42P01' || code === '42703') {
+      throw new HttpStatusError(
+        503,
+        'Beneficiaries Cloud SQL schema needs initialization. Please grant CREATE/ALTER permission or run schema setup and retry.',
+        { cause: error }
+      );
+    }
+    if (isTransientSqlError(error)) {
+      throw new HttpStatusError(
+        503,
+        'Cloud SQL connection was temporarily interrupted. Please retry in a moment.',
+        { cause: error }
+      );
+    }
     console.error('Database update failed in updateBeneficiaryForActor:', error);
     throw new HttpStatusError(500, 'Failed to update beneficiary in Cloud SQL.', { cause: error });
   }
@@ -861,11 +1074,13 @@ export async function listBeneficiaryDocumentsForActor(
 ) {
   const beneficiary = await getBeneficiaryForActor(actor, beneficiaryId);
   try {
-    const rows = await sqlDb
-      .select()
-      .from(beneficiaryDocuments)
-      .where(eq(beneficiaryDocuments.beneficiaryId, beneficiary.id))
-      .orderBy(desc(beneficiaryDocuments.createdAt));
+    const rows = await withBeneficiariesSchemaRecovery(() =>
+      sqlDb
+        .select()
+        .from(beneficiaryDocuments)
+        .where(eq(beneficiaryDocuments.beneficiaryId, beneficiary.id))
+        .orderBy(desc(beneficiaryDocuments.createdAt))
+    );
 
     return rows
       .filter((d) => matchesOwnerScope(actor, d.ownerUid, d.uploadedByUid))
@@ -888,16 +1103,18 @@ export async function getBeneficiaryDocumentForActor(
   }
 
   try {
-    const rows = await sqlDb
-      .select()
-      .from(beneficiaryDocuments)
-      .where(
-        and(
-          eq(beneficiaryDocuments.id, cleanDocId),
-          eq(beneficiaryDocuments.beneficiaryId, beneficiary.id)
+    const rows = await withBeneficiariesSchemaRecovery(() =>
+      sqlDb
+        .select()
+        .from(beneficiaryDocuments)
+        .where(
+          and(
+            eq(beneficiaryDocuments.id, cleanDocId),
+            eq(beneficiaryDocuments.beneficiaryId, beneficiary.id)
+          )
         )
-      )
-      .limit(1);
+        .limit(1)
+    );
 
     const docRow = rows[0];
     if (!docRow) {
@@ -931,14 +1148,16 @@ export async function createBeneficiaryDocumentRecord(params: {
 }) {
   try {
     const now = new Date();
-    const [inserted] = await sqlDb
-      .insert(beneficiaryDocuments)
-      .values({
-        ...params,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
+    const [inserted] = await withBeneficiariesSchemaRecovery(() =>
+      sqlDb
+        .insert(beneficiaryDocuments)
+        .values({
+          ...params,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning()
+    );
     return serializeDocumentRow(inserted);
   } catch (error) {
     console.error('Database insert failed in createBeneficiaryDocumentRecord:', error);
@@ -950,7 +1169,9 @@ export async function createBeneficiaryDocumentRecord(params: {
 
 export async function deleteBeneficiaryDocumentRecord(docId: string): Promise<void> {
   try {
-    await sqlDb.delete(beneficiaryDocuments).where(eq(beneficiaryDocuments.id, docId));
+    await withBeneficiariesSchemaRecovery(() =>
+      sqlDb.delete(beneficiaryDocuments).where(eq(beneficiaryDocuments.id, docId))
+    );
   } catch (error) {
     console.error('Database delete failed in deleteBeneficiaryDocumentRecord:', error);
     throw new HttpStatusError(500, 'Failed to remove document metadata from Cloud SQL.', {
@@ -969,13 +1190,15 @@ export async function deleteBeneficiaryForActor(
   }
 
   try {
-    const docs = await sqlDb
-      .select()
-      .from(beneficiaryDocuments)
-      .where(eq(beneficiaryDocuments.beneficiaryId, existing.id));
+    return await withBeneficiariesSchemaRecovery(async () => {
+      const docs = await sqlDb
+        .select()
+        .from(beneficiaryDocuments)
+        .where(eq(beneficiaryDocuments.beneficiaryId, existing.id));
 
-    await sqlDb.delete(beneficiaries).where(eq(beneficiaries.id, existing.id));
-    return { deletedDocs: docs };
+      await sqlDb.delete(beneficiaries).where(eq(beneficiaries.id, existing.id));
+      return { deletedDocs: docs };
+    });
   } catch (error) {
     console.error('Database delete failed in deleteBeneficiaryForActor:', error);
     throw new HttpStatusError(500, 'Failed to delete beneficiary from Cloud SQL.', { cause: error });

@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { and, desc, eq, getTableColumns, gte, lte, sql } from 'drizzle-orm';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import {
+  ensureBeneficiariesSchemaOnDemand,
   ensureFinanceSchemaOnDemand,
   ensureInventorySchemaOnDemand,
   ensureKharifCropSurveysSchemaOnDemand,
@@ -604,7 +605,7 @@ export async function getOwnerOverviewSql() {
     safeSelectTable<typeof users.$inferSelect>(users, { orderByCol: users.createdAt }),
     safeSelectTable<typeof roleInvitations.$inferSelect>(roleInvitations),
     countRecentLogins24h(since24h),
-    countGrouped(beneficiaries),
+    countGrouped(beneficiaries, true, ensureBeneficiariesSchemaOnDemand),
     countGrouped(landRecords, true, ensureLandRecordsSchemaOnDemand),
     countGrouped(craActivities),
     countGrouped(trainingsMeetings),
