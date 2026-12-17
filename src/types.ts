@@ -250,6 +250,20 @@ export interface LocationDirectoryEntry {
   updatedAt: string;
 }
 
+export interface OrgOfficeLocationEntry {
+  id: string;
+  stateName: string;
+  districtName: string;
+  tehsilName: string;
+  blockName: string;
+  cityTownName: string;
+  ownerAdminUid?: string;
+  createdByUid: string;
+  createdByEmail: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ProjectLocation {
   id: string;
   projectId: string;

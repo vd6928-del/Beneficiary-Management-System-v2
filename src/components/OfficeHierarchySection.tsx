@@ -74,9 +74,8 @@ export default function OfficeHierarchySection({
   const { profile } = useAuth();
   const {
     offices,
-    locationDirectory,
-    allStates,
-    allDistricts,
+    orgOfficeLocations,
+    dropdownOptions,
     userAssignedProjectIds,
     refreshConfig,
   } = usePortalConfig();
@@ -113,44 +112,65 @@ export default function OfficeHierarchySection({
     return projects.filter((p) => !orgId || p.organizationId === orgId);
   }, [projects, organizationId, singleLockedOrgId]);
 
-  const orderedDir = useMemo(() => sortByEntryOrder(locationDirectory), [locationDirectory]);
+  // New Office creation is linked strictly to Location Directory -> Organizations & Office Locations tab
+  const orderedOrgOfficeLocations = useMemo(
+    () => sortByEntryOrder(orgOfficeLocations),
+    [orgOfficeLocations]
+  );
 
   const stateOptions = useMemo(() => {
-    const base = orderedDir.length > 0 ? orderedDir.map((e) => e.stateName) : allStates;
-    return uniqueStrings(base, stateName);
-  }, [orderedDir, allStates, stateName]);
+    const dirStates = orderedOrgOfficeLocations.map((e) => e.stateName);
+    const customStates = dropdownOptions
+      .filter((opt) => opt.fieldKey === 'org_office_state_name')
+      .map((opt) => opt.value);
+    return uniqueStrings([...dirStates, ...customStates], stateName);
+  }, [orderedOrgOfficeLocations, dropdownOptions, stateName]);
 
   const districtOptions = useMemo(() => {
-    const matched = orderedDir.filter(
-      (e) => !stateName || e.stateName.trim().toLowerCase() === stateName.trim().toLowerCase()
+    const cleanState = stateName.trim().toLowerCase();
+    const matchedDir = orderedOrgOfficeLocations.filter(
+      (e) => !cleanState || e.stateName.trim().toLowerCase() === cleanState
     );
-    const base =
-      matched.length > 0
-        ? matched.map((e) => e.districtName)
-        : orderedDir.length > 0
-          ? orderedDir.map((e) => e.districtName)
-          : allDistricts;
+    const customDistricts = dropdownOptions
+      .filter((opt) => {
+        if (opt.fieldKey === 'org_office_district_name' || opt.fieldKey === 'hq_district_name') {
+          return true;
+        }
+        if (opt.fieldKey.startsWith('hq_district_name::')) {
+          const optState = opt.fieldKey.slice('hq_district_name::'.length).trim().toLowerCase();
+          return !cleanState || optState === cleanState;
+        }
+        return false;
+      })
+      .map((opt) => opt.value);
+    const base = [...matchedDir.map((e) => e.districtName), ...customDistricts];
     return uniqueStrings(base, districtName);
-  }, [orderedDir, stateName, districtName, allDistricts]);
+  }, [orderedOrgOfficeLocations, dropdownOptions, stateName, districtName]);
 
   const tehsilOptions = useMemo(() => {
-    const matched = orderedDir.filter(
+    const matched = orderedOrgOfficeLocations.filter(
       (e) =>
         (!stateName || e.stateName.trim().toLowerCase() === stateName.trim().toLowerCase()) &&
         (!districtName || e.districtName.trim().toLowerCase() === districtName.trim().toLowerCase())
     );
-    return uniqueStrings(matched.map((e) => e.tehsilName), tehsilName);
-  }, [orderedDir, stateName, districtName, tehsilName]);
+    const customTehsils = dropdownOptions
+      .filter((opt) => opt.fieldKey === 'org_office_tehsil_name')
+      .map((opt) => opt.value);
+    return uniqueStrings([...matched.map((e) => e.tehsilName), ...customTehsils], tehsilName);
+  }, [orderedOrgOfficeLocations, dropdownOptions, stateName, districtName, tehsilName]);
 
   const blockOptions = useMemo(() => {
-    const matched = orderedDir.filter(
+    const matched = orderedOrgOfficeLocations.filter(
       (e) =>
         (!stateName || e.stateName.trim().toLowerCase() === stateName.trim().toLowerCase()) &&
         (!districtName || e.districtName.trim().toLowerCase() === districtName.trim().toLowerCase()) &&
         (!tehsilName || e.tehsilName.trim().toLowerCase() === tehsilName.trim().toLowerCase())
     );
-    return uniqueStrings(matched.map((e) => e.blockName), blockName);
-  }, [orderedDir, stateName, districtName, tehsilName, blockName]);
+    const customBlocks = dropdownOptions
+      .filter((opt) => opt.fieldKey === 'org_office_block_name')
+      .map((opt) => opt.value);
+    return uniqueStrings([...matched.map((e) => e.blockName), ...customBlocks], blockName);
+  }, [orderedOrgOfficeLocations, dropdownOptions, stateName, districtName, tehsilName, blockName]);
 
   const resetForm = (closeDrawer = true) => {
     setEditingOffice(null);
@@ -161,15 +181,31 @@ export default function OfficeHierarchySection({
       (p) =>
         p.id === selectedProjectFilter && (!defaultOrgId || p.organizationId === defaultOrgId)
     );
+    const defaultOrg = organizations.find((o) => o.id === defaultOrgId);
+    const candidateState = defaultOrg?.stateName || '';
+    const candidateDistrict = defaultOrg?.districtName || '';
+    const hasStateInOrgDir =
+      candidateState &&
+      orderedOrgOfficeLocations.some(
+        (e) => e.stateName.trim().toLowerCase() === candidateState.trim().toLowerCase()
+      );
+    const hasDistInOrgDir =
+      candidateDistrict &&
+      orderedOrgOfficeLocations.some(
+        (e) =>
+          (!candidateState ||
+            e.stateName.trim().toLowerCase() === candidateState.trim().toLowerCase()) &&
+          e.districtName.trim().toLowerCase() === candidateDistrict.trim().toLowerCase()
+      );
     setOrganizationId(defaultOrgId);
     setOfficeLevelType('Project Office');
     setProjectId(matchingProj?.id || (hasOrgWideProjectAccess ? ALL_PROJECTS_SCOPE_ID : ''));
     setOfficeCode('');
     setOfficeName('');
-    setStateName(matchingProj?.stateName || organizations.find((o) => o.id === defaultOrgId)?.stateName || '');
-    setDistrictName(matchingProj?.districtName || organizations.find((o) => o.id === defaultOrgId)?.districtName || '');
-    setTehsilName(matchingProj?.tehsil || '');
-    setBlockName(matchingProj?.blockName || '');
+    setStateName(hasStateInOrgDir ? candidateState : '');
+    setDistrictName(hasDistInOrgDir ? candidateDistrict : '');
+    setTehsilName('');
+    setBlockName('');
     setAddress('');
     setInchargeName('');
     setInchargePhone('');
@@ -208,10 +244,29 @@ export default function OfficeHierarchySection({
     if (nextProjId && nextProjId !== ALL_PROJECTS_SCOPE_ID) {
       const proj = projects.find((p) => p.id === nextProjId);
       if (proj) {
-        if (proj.stateName) setStateName(proj.stateName);
-        if (proj.districtName) setDistrictName(proj.districtName);
-        if (proj.tehsil) setTehsilName(proj.tehsil);
-        if (proj.blockName) setBlockName(proj.blockName);
+        const matchedEntry = orderedOrgOfficeLocations.find(
+          (e) =>
+            proj.stateName &&
+            proj.districtName &&
+            e.stateName.trim().toLowerCase() === proj.stateName.trim().toLowerCase() &&
+            e.districtName.trim().toLowerCase() === proj.districtName.trim().toLowerCase()
+        );
+        if (matchedEntry) {
+          setStateName(matchedEntry.stateName);
+          setDistrictName(matchedEntry.districtName);
+          if (
+            proj.tehsil &&
+            matchedEntry.tehsilName.trim().toLowerCase() === proj.tehsil.trim().toLowerCase()
+          ) {
+            setTehsilName(matchedEntry.tehsilName);
+          }
+          if (
+            proj.blockName &&
+            matchedEntry.blockName.trim().toLowerCase() === proj.blockName.trim().toLowerCase()
+          ) {
+            setBlockName(matchedEntry.blockName);
+          }
+        }
       }
     }
   };
@@ -556,6 +611,11 @@ export default function OfficeHierarchySection({
                     </option>
                   ))}
                 </select>
+                {orderedOrgOfficeLocations.length === 0 && (
+                  <p className="text-[10px] text-indigo-700 mt-1">
+                    Linked to Location Directory → Organizations & Office Locations tab.
+                  </p>
+                )}
               </div>
 
               <div>

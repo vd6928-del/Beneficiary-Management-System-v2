@@ -339,6 +339,24 @@ export const locationDirectory = pgTable(
   (table) => [index('idx_location_directory_owner_uid').on(table.ownerUid)]
 );
 
+export const orgOfficeLocationDirectory = pgTable(
+  'org_office_location_directory',
+  {
+    id: text('id').primaryKey(),
+    ownerUid: text('owner_uid').notNull(),
+    stateName: text('state_name').notNull(),
+    districtName: text('district_name').notNull(),
+    tehsilName: text('tehsil_name').notNull().default(''),
+    blockName: text('block_name').notNull().default(''),
+    cityTownName: text('city_town_name').notNull().default(''),
+    createdByUid: text('created_by_uid').notNull(),
+    createdByEmail: text('created_by_email').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [index('idx_org_office_loc_dir_owner_uid').on(table.ownerUid)]
+);
+
 export const dropdownOptions = pgTable(
   'dropdown_options',
   {
@@ -1806,6 +1824,7 @@ export type SqlPortalProjectRow = typeof portalProjects.$inferSelect;
 export type SqlPortalProjectLocationRow = typeof portalProjectLocations.$inferSelect;
 export type SqlPortalProjectTeamMemberRow = typeof portalProjectTeamMembers.$inferSelect;
 export type SqlLocationDirectoryRow = typeof locationDirectory.$inferSelect;
+export type SqlOrgOfficeLocationDirectoryRow = typeof orgOfficeLocationDirectory.$inferSelect;
 export type SqlDropdownOptionRow = typeof dropdownOptions.$inferSelect;
 export type SqlPortalCustomFormRow = typeof portalCustomForms.$inferSelect;
 export type SqlPortalCustomFormSubmissionRow = typeof portalCustomFormSubmissions.$inferSelect;

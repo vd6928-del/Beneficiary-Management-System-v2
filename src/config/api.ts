@@ -112,6 +112,10 @@ export const API_ENDPOINTS = {
   locationDirectoryBatch: '/api/location-directory/batch',
   locationDirectoryById: (id: string) => `/api/location-directory/${encodeURIComponent(id)}`,
 
+  orgOfficeLocations: '/api/org-office-locations',
+  orgOfficeLocationsBatch: '/api/org-office-locations/batch',
+  orgOfficeLocationById: (id: string) => `/api/org-office-locations/${encodeURIComponent(id)}`,
+
   dropdownOptions: '/api/dropdown-options',
   dropdownOptionById: (id: string) => `/api/dropdown-options/${encodeURIComponent(id)}`,
 

@@ -2157,6 +2157,106 @@ export async function ensureBeneficiariesSchemaOnDemand(): Promise<boolean> {
   return beneficiariesSchemaEnsureInFlight;
 }
 
+const ORG_OFFICE_LOCATIONS_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "org_office_location_directory" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text NOT NULL,
+  "state_name" text NOT NULL,
+  "district_name" text NOT NULL,
+  "tehsil_name" text DEFAULT '' NOT NULL,
+  "block_name" text DEFAULT '' NOT NULL,
+  "city_town_name" text DEFAULT '' NOT NULL,
+  "created_by_uid" text NOT NULL,
+  "created_by_email" text NOT NULL,
+  "created_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp without time zone DEFAULT now() NOT NULL
+);
+ALTER TABLE "org_office_location_directory" ADD COLUMN IF NOT EXISTS "tehsil_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "org_office_location_directory" ADD COLUMN IF NOT EXISTS "block_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "org_office_location_directory" ADD COLUMN IF NOT EXISTS "city_town_name" text DEFAULT '' NOT NULL;
+CREATE INDEX IF NOT EXISTS "idx_org_office_loc_dir_owner_uid" ON "org_office_location_directory" ("owner_uid");
+`;
+
+const ORG_OFFICE_LOCATIONS_ALTER_DDL = `
+ALTER TABLE "org_office_location_directory" ADD COLUMN IF NOT EXISTS "tehsil_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "org_office_location_directory" ADD COLUMN IF NOT EXISTS "block_name" text DEFAULT '' NOT NULL;
+ALTER TABLE "org_office_location_directory" ADD COLUMN IF NOT EXISTS "city_town_name" text DEFAULT '' NOT NULL;
+CREATE INDEX IF NOT EXISTS "idx_org_office_loc_dir_owner_uid" ON "org_office_location_directory" ("owner_uid");
+`;
+
+let orgOfficeLocationsSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureOrgOfficeLocationsSchemaOnDemand(): Promise<boolean> {
+  if (orgOfficeLocationsSchemaEnsureInFlight) {
+    return orgOfficeLocationsSchemaEnsureInFlight;
+  }
+
+  orgOfficeLocationsSchemaEnsureInFlight = (async () => {
+    try {
+      const { rows } = await pool.query<{ column_name: string }>(
+        `SELECT column_name
+         FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'org_office_location_directory'`
+      );
+      const existingCols = new Set(rows.map((r) => r.column_name));
+      const requiredCols = [
+        'id',
+        'owner_uid',
+        'state_name',
+        'district_name',
+        'tehsil_name',
+        'block_name',
+        'city_town_name',
+        'created_by_uid',
+        'created_by_email',
+        'created_at',
+        'updated_at',
+      ];
+      if (requiredCols.every((c) => existingCols.has(c))) {
+        return true;
+      }
+      await pool.query(
+        existingCols.size > 0 ? ORG_OFFICE_LOCATIONS_ALTER_DDL : ORG_OFFICE_LOCATIONS_ON_DEMAND_DDL
+      );
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(ORG_OFFICE_LOCATIONS_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "org_office_location_directory" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand org_office_location_directory admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand org_office_location_directory schema ensure failed:', err);
+      return false;
+    } finally {
+      orgOfficeLocationsSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return orgOfficeLocationsSchemaEnsureInFlight;
+}
+
 export async function closeDatabasePool(): Promise<void> {
   if (global._postgresPool) {
     const p = global._postgresPool;

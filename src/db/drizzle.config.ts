@@ -40,6 +40,7 @@ export default defineConfig({
     'portal_project_locations',
     'portal_project_team_members',
     'location_directory',
+    'org_office_location_directory',
     'dropdown_options',
     'portal_custom_forms',
     'portal_custom_form_submissions',

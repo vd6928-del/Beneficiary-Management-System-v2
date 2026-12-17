@@ -180,8 +180,11 @@ export default function ProjectManagement({
     userAssignedProjectIds,
     offices,
     locationDirectory,
-    allStates,
-    allDistricts,
+    orgOfficeLocations,
+    dropdownOptions,
+    canManageDropdowns,
+    addDropdownOption,
+    removeDropdownOption,
     allVillages,
     refreshConfig,
   } = usePortalConfig();
@@ -296,6 +299,10 @@ export default function ProjectManagement({
   const [orgStatus, setOrgStatus] = useState<'Active' | 'Inactive'>('Active');
   const [orgDesc, setOrgDesc] = useState('');
   const [savingOrg, setSavingOrg] = useState(false);
+  const [addingHqDistrict, setAddingHqDistrict] = useState(false);
+  const [newHqDistrictInput, setNewHqDistrictInput] = useState('');
+  const [savingHqDistrict, setSavingHqDistrict] = useState(false);
+  const [hqDistrictError, setHqDistrictError] = useState<string | null>(null);
 
   // Create / Edit Project Form State (Organization -> Project Name, State, District, Tehsil, Block, Cluster)
   const [showProjectForm, setShowProjectForm] = useState(false);
@@ -743,38 +750,63 @@ export default function ProjectManagement({
     );
   }, [selectedProjectId, selectedProject?.stateName, selectedProject?.districtName, selectedProject?.tehsil, selectedProject?.blockName, selectedProject?.clusterName]);
 
-  // Location Directory in exact chronological entry order for Organization & Project creation (no "+ Add Option")
+  // Project Creation is linked STRICTLY to Location Directory — Bulk Table Entry Form (locationDirectory)
   const orderedLocationDirectory = useMemo(
     () => sortByEntryOrder(locationDirectory),
     [locationDirectory]
   );
 
-  const dirStateOptions = useMemo(() => {
-    const fromDir = orderedLocationDirectory.map((e) => e.stateName);
-    return uniqueSortedStrings(fromDir.length > 0 ? fromDir : allStates);
-  }, [orderedLocationDirectory, allStates]);
-
-  const orgStateOptions = useMemo(
-    () => uniqueSortedStrings(dirStateOptions, orgState),
-    [dirStateOptions, orgState]
+  // Organization Creation is linked STRICTLY to Location Directory — Organizations & Office Locations tab
+  const orderedOrgOfficeLocations = useMemo(
+    () => sortByEntryOrder(orgOfficeLocations),
+    [orgOfficeLocations]
   );
 
+  const orgStateOptions = useMemo(() => {
+    const fromOrgOffice = orderedOrgOfficeLocations.map((e) => e.stateName);
+    const customStates = dropdownOptions
+      .filter((opt) => opt.fieldKey === 'org_office_state_name')
+      .map((opt) => opt.value);
+    return uniqueSortedStrings([...fromOrgOffice, ...customStates], orgState);
+  }, [orderedOrgOfficeLocations, dropdownOptions, orgState]);
+
+  const hqDistrictFieldKey = useMemo(() => {
+    const cleanState = orgState.trim().toLowerCase();
+    return cleanState ? `hq_district_name::${cleanState}` : 'hq_district_name';
+  }, [orgState]);
+
+  const customHqDistrictOptions = useMemo(() => {
+    const cleanState = orgState.trim().toLowerCase();
+    return dropdownOptions.filter((opt) => {
+      if (opt.fieldKey === 'hq_district_name') return true;
+      if (opt.fieldKey.startsWith('hq_district_name::')) {
+        const optState = opt.fieldKey.slice('hq_district_name::'.length).trim().toLowerCase();
+        return !cleanState || optState === cleanState;
+      }
+      if (opt.fieldKey === 'org_office_district_name') return true;
+      return false;
+    });
+  }, [dropdownOptions, orgState]);
+
   const orgDistrictOptions = useMemo(() => {
-    const matched = orderedLocationDirectory.filter(
-      (e) => !orgState || e.stateName.trim().toLowerCase() === orgState.trim().toLowerCase()
+    const cleanState = orgState.trim().toLowerCase();
+    const matchedDir = orderedOrgOfficeLocations.filter(
+      (e) => !cleanState || e.stateName.trim().toLowerCase() === cleanState
     );
-    const source =
-      matched.length > 0
-        ? matched.map((e) => e.districtName)
-        : orderedLocationDirectory.length > 0
-          ? orderedLocationDirectory.map((e) => e.districtName)
-          : allDistricts;
+    const source = [
+      ...matchedDir.map((e) => e.districtName),
+      ...customHqDistrictOptions.map((o) => o.value),
+    ];
     return uniqueSortedStrings(source, orgDistrict);
-  }, [orderedLocationDirectory, orgState, orgDistrict, allDistricts]);
+  }, [orderedOrgOfficeLocations, customHqDistrictOptions, orgState, orgDistrict]);
 
   const projStateOptions = useMemo(
-    () => uniqueSortedStrings(dirStateOptions, projState),
-    [dirStateOptions, projState]
+    () =>
+      uniqueSortedStrings(
+        orderedLocationDirectory.map((e) => e.stateName),
+        projState
+      ),
+    [orderedLocationDirectory, projState]
   );
 
   const projDistrictOptions = useMemo(() => {
@@ -784,11 +816,9 @@ export default function ProjectManagement({
     const source =
       matched.length > 0
         ? matched.map((e) => e.districtName)
-        : orderedLocationDirectory.length > 0
-          ? orderedLocationDirectory.map((e) => e.districtName)
-          : allDistricts;
+        : orderedLocationDirectory.map((e) => e.districtName);
     return uniqueSortedStrings(source, projDistrict);
-  }, [orderedLocationDirectory, projState, projDistrict, allDistricts]);
+  }, [orderedLocationDirectory, projState, projDistrict]);
 
   const projTehsilOptions = useMemo(() => {
     const matched = orderedLocationDirectory.filter(
@@ -1065,6 +1095,9 @@ export default function ProjectManagement({
     setOrgContactPhone('');
     setOrgStatus('Active');
     setOrgDesc('');
+    setAddingHqDistrict(false);
+    setNewHqDistrictInput('');
+    setHqDistrictError(null);
     setShowOrgForm(false);
   };
 
@@ -1079,8 +1112,50 @@ export default function ProjectManagement({
     setOrgContactPhone(org.contactPhone || '');
     setOrgStatus(org.status);
     setOrgDesc(org.description);
+    setAddingHqDistrict(false);
+    setNewHqDistrictInput('');
+    setHqDistrictError(null);
     setShowProjectForm(false);
     setShowOrgForm(true);
+  };
+
+  const handleAddHqDistrictOption = async () => {
+    const clean = newHqDistrictInput.trim();
+    if (!clean) {
+      setHqDistrictError('Please enter a Headquarters District name.');
+      return;
+    }
+    const existingMatch = orgDistrictOptions.find(
+      (opt) => opt.trim().toLowerCase() === clean.toLowerCase()
+    );
+    if (existingMatch) {
+      setOrgDistrict(existingMatch);
+      setNewHqDistrictInput('');
+      setHqDistrictError(null);
+      setAddingHqDistrict(false);
+      return;
+    }
+    setSavingHqDistrict(true);
+    setHqDistrictError(null);
+    try {
+      const ok = await addDropdownOption(hqDistrictFieldKey, clean);
+      if (ok) {
+        setOrgDistrict(clean);
+        setNewHqDistrictInput('');
+        setAddingHqDistrict(false);
+      } else {
+        setHqDistrictError('Unable to save Headquarters District option.');
+      }
+    } finally {
+      setSavingHqDistrict(false);
+    }
+  };
+
+  const handleRemoveHqDistrictOption = async (id: string, value: string) => {
+    await removeDropdownOption(id);
+    if (orgDistrict.trim().toLowerCase() === value.trim().toLowerCase()) {
+      setOrgDistrict('');
+    }
   };
 
   const handleSaveOrganization = async (e: React.FormEvent) => {
@@ -2872,18 +2947,29 @@ export default function ProjectManagement({
                   onChange={(e) => {
                     const nextState = e.target.value;
                     setOrgState(nextState);
-                    if (
-                      orgDistrict &&
-                      locationDirectory.length > 0 &&
-                      !locationDirectory.some(
+                    if (orgDistrict) {
+                      const nextLower = nextState.trim().toLowerCase();
+                      const distLower = orgDistrict.trim().toLowerCase();
+                      const stillValidInOrgDir = orderedOrgOfficeLocations.some(
                         (entry) =>
-                          entry.stateName.trim().toLowerCase() ===
-                            nextState.trim().toLowerCase() &&
-                          entry.districtName.trim().toLowerCase() ===
-                            orgDistrict.trim().toLowerCase()
-                      )
-                    ) {
-                      setOrgDistrict('');
+                          entry.stateName.trim().toLowerCase() === nextLower &&
+                          entry.districtName.trim().toLowerCase() === distLower
+                      );
+                      const stillValidInCustom = dropdownOptions.some(
+                        (opt) =>
+                          (opt.fieldKey === 'hq_district_name' ||
+                            opt.fieldKey === `hq_district_name::${nextLower}` ||
+                            opt.fieldKey === 'org_office_district_name') &&
+                          opt.value.trim().toLowerCase() === distLower
+                      );
+                      if (
+                        nextLower &&
+                        orderedOrgOfficeLocations.length > 0 &&
+                        !stillValidInOrgDir &&
+                        !stillValidInCustom
+                      ) {
+                        setOrgDistrict('');
+                      }
                     }
                   }}
                   className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -2895,11 +2981,32 @@ export default function ProjectManagement({
                     </option>
                   ))}
                 </select>
+                {orderedOrgOfficeLocations.length === 0 && (
+                  <p className="text-[10px] text-indigo-700 mt-1">
+                    Linked to Location Directory → Organizations & Office Locations tab.
+                  </p>
+                )}
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Headquarters District
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Headquarters District
+                  </label>
+                  {(canManageDropdowns || canManageOrgs) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddingHqDistrict((prev) => !prev);
+                        setHqDistrictError(null);
+                      }}
+                      className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-0.5 shrink-0"
+                      title="Add or manage custom Headquarters District options"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>{addingHqDistrict ? 'Close' : 'Add Option'}</span>
+                    </button>
+                  )}
+                </div>
                 <select
                   value={orgDistrict}
                   onChange={(e) => setOrgDistrict(e.target.value)}
@@ -2912,6 +3019,73 @@ export default function ProjectManagement({
                     </option>
                   ))}
                 </select>
+                {addingHqDistrict && (canManageDropdowns || canManageOrgs) && (
+                  <div className="mt-1.5 space-y-2 p-2.5 bg-indigo-50/80 border border-indigo-200 rounded-lg">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={newHqDistrictInput}
+                        onChange={(e) => {
+                          setNewHqDistrictInput(e.target.value);
+                          setHqDistrictError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleAddHqDistrictOption();
+                          }
+                        }}
+                        placeholder={
+                          orgState
+                            ? `Add district under ${orgState}...`
+                            : 'Enter Headquarters District...'
+                        }
+                        className="flex-1 min-w-0 px-2.5 py-1.5 border border-indigo-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingHqDistrict}
+                        onClick={() => void handleAddHqDistrictOption()}
+                        className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md text-xs font-semibold transition disabled:opacity-50 shrink-0"
+                      >
+                        {savingHqDistrict ? 'Adding...' : 'Add'}
+                      </button>
+                    </div>
+                    {hqDistrictError && (
+                      <p className="text-[11px] font-medium text-rose-600">{hqDistrictError}</p>
+                    )}
+                    {customHqDistrictOptions.filter(
+                      (opt) =>
+                        opt.fieldKey === 'hq_district_name' ||
+                        opt.fieldKey.startsWith('hq_district_name::')
+                    ).length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-1 border-t border-indigo-200/70">
+                        {customHqDistrictOptions
+                          .filter(
+                            (opt) =>
+                              opt.fieldKey === 'hq_district_name' ||
+                              opt.fieldKey.startsWith('hq_district_name::')
+                          )
+                          .map((opt) => (
+                            <span
+                              key={opt.id}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-indigo-200 text-[11px] font-medium text-slate-700"
+                            >
+                              <span>{opt.value}</span>
+                              <button
+                                type="button"
+                                onClick={() => void handleRemoveHqDistrictOption(opt.id, opt.value)}
+                                className="text-slate-400 hover:text-rose-600"
+                                title={`Remove ${opt.value}`}
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </span>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Status</label>
@@ -3103,6 +3277,11 @@ export default function ProjectManagement({
                     </option>
                   ))}
                 </select>
+                {orderedLocationDirectory.length === 0 && (
+                  <p className="text-[10px] text-blue-700 mt-1">
+                    Linked strictly to Location Directory — Bulk Table Entry Form.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">

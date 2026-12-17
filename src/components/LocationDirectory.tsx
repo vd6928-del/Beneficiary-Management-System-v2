@@ -9,6 +9,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Building2,
   CalendarDays,
   Check,
   CheckCircle2,
@@ -45,6 +46,7 @@ import {
 } from '../data/indiaLocations';
 import { DropdownManagerButton } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
+import OrgOfficeLocationTab from './OrgOfficeLocationTab';
 import { formatApiUserMessage } from '../lib/firebase';
 import { sortByEntryOrder } from '../lib/geoHierarchy';
 
@@ -252,11 +254,16 @@ export default function LocationDirectory({
   const { profile, permissions } = useAuth();
   const {
     locationDirectory,
+    orgOfficeLocations,
     canManageDropdowns,
     getCustomOptionsForField,
     addDropdownOption,
     removeDropdownOption,
   } = usePortalConfig();
+
+  const [activeTab, setActiveTab] = useState<'project_locations' | 'org_office_locations'>(
+    'project_locations'
+  );
 
   // Multi-row tabular entry state
   const [draftRows, setDraftRows] = useState<LocationDraftRow[]>(() =>
@@ -1281,7 +1288,71 @@ export default function LocationDirectory({
 
   return (
     <div className="space-y-6">
-      {/* Inline Notice Banner */}
+      {/* Location Directory Tabs: Project Locations (Bulk Table Entry) vs Organizations & Office Locations */}
+      <div className="bg-white rounded-xl border border-slate-200 p-1.5 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab('project_locations')}
+          className={`flex-1 min-w-[230px] px-4 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 transition ${
+            activeTab === 'project_locations'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : 'text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2">
+            <MapPinned className="w-4 h-4 shrink-0" />
+            <span className="text-left">
+              Project Locations — Bulk Table Entry Form
+            </span>
+          </span>
+          <span
+            className={`px-2 py-0.5 rounded-full text-[11px] font-mono tabular-nums ${
+              activeTab === 'project_locations'
+                ? 'bg-blue-500/70 text-white'
+                : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {locationDirectory.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('org_office_locations')}
+          className={`flex-1 min-w-[230px] px-4 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 transition ${
+            activeTab === 'org_office_locations'
+              ? 'bg-indigo-600 text-white shadow-xs'
+              : 'text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2">
+            <Building2 className="w-4 h-4 shrink-0" />
+            <span className="text-left">
+              Organizations & Office Locations
+            </span>
+          </span>
+          <span
+            className={`px-2 py-0.5 rounded-full text-[11px] font-mono tabular-nums ${
+              activeTab === 'org_office_locations'
+                ? 'bg-indigo-500/70 text-white'
+                : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {orgOfficeLocations.length}
+          </span>
+        </button>
+      </div>
+
+      {activeTab === 'org_office_locations' ? (
+        <OrgOfficeLocationTab
+          onExportCSV={onExportCSV}
+          hideSummaryTable={hideSummaryTable}
+          hideEntryForm={hideEntryForm}
+          onShowEntryForm={onShowEntryForm}
+        />
+      ) : (
+        <>
+          {/* Inline Notice Banner */}
       {notice && (
         <div
           className={`p-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-3 ${
@@ -1338,7 +1409,7 @@ export default function LocationDirectory({
                 <p className="text-xs text-slate-700 mt-0.5">
                   {editingId
                     ? 'Update all 7 mandatory fields of the selected village hierarchy and save changes.'
-                    : 'All 7 fields (State, District, Tehsil, Block, Cluster, Gram Panchayat, and Village) are mandatory and drive every dropdown across the portal.'}
+                    : 'All 7 fields (State, District, Tehsil, Block, Cluster, Gram Panchayat, and Village) are mandatory and linked exclusively to Project Creation & Project Villages.'}
                 </p>
               </div>
             </div>
@@ -2537,6 +2608,8 @@ export default function LocationDirectory({
             : undefined
         }
       />
+        </>
+      )}
     </div>
   );
 }

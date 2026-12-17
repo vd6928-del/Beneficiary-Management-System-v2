@@ -7,12 +7,14 @@ import crypto from 'crypto';
 import { and, asc, desc, eq, isNull, or } from 'drizzle-orm';
 import {
   ensureOrganizationOfficesSchemaOnDemand,
+  ensureOrgOfficeLocationsSchemaOnDemand,
   extractSqlErrorCode,
   sqlDb,
 } from './sqlPool.ts';
 import {
   dropdownOptions,
   locationDirectory,
+  orgOfficeLocationDirectory,
   organizationOffices,
   organizations,
   portalCustomForms,
@@ -22,6 +24,7 @@ import {
   portalProjectTeamMembers,
   type SqlDropdownOptionRow,
   type SqlLocationDirectoryRow,
+  type SqlOrgOfficeLocationDirectoryRow,
   type SqlOrganizationOfficeRow,
   type SqlOrganizationRow,
   type SqlPortalCustomFormRow,
@@ -356,6 +359,24 @@ function serializeLocationDirectoryRow(row: SqlLocationDirectoryRow) {
     clusterName: row.clusterName || '',
     gramPanchayat: row.gramPanchayat || '',
     villageName: row.villageName,
+    createdByUid: row.createdByUid,
+    createdByEmail: row.createdByEmail,
+    createdAt:
+      row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt || ''),
+    updatedAt:
+      row.updatedAt instanceof Date ? row.updatedAt.toISOString() : String(row.updatedAt || ''),
+  };
+}
+
+function serializeOrgOfficeLocationRow(row: SqlOrgOfficeLocationDirectoryRow) {
+  return {
+    id: row.id,
+    ownerAdminUid: row.ownerUid,
+    stateName: row.stateName,
+    districtName: row.districtName,
+    tehsilName: row.tehsilName || '',
+    blockName: row.blockName || '',
+    cityTownName: row.cityTownName || '',
     createdByUid: row.createdByUid,
     createdByEmail: row.createdByEmail,
     createdAt:
@@ -1934,6 +1955,241 @@ export async function deleteLocationDirectorySql(
     .delete(locationDirectory)
     .where(and(eq(locationDirectory.id, cleanId), eq(locationDirectory.ownerUid, actor.ownerUid)))
     .returning({ id: locationDirectory.id });
+  return deleted.length > 0;
+}
+
+// ======================= ORG & OFFICE LOCATIONS DIRECTORY =======================
+
+async function withOrgOfficeLocationsSchemaRecovery<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (err) {
+    const code = extractSqlErrorCode(err);
+    if (code === '42P01' || code === '42703') {
+      const healed = await ensureOrgOfficeLocationsSchemaOnDemand();
+      if (healed) {
+        return await operation();
+      }
+      throw new HttpStatusError(
+        503,
+        'Organizations & Office Locations table is initializing. Please retry in a few seconds.'
+      );
+    }
+    throw err;
+  }
+}
+
+export async function listOrgOfficeLocationsSql(actor: BackendActor) {
+  const rows = await withOrgOfficeLocationsSchemaRecovery(() =>
+    sqlDb
+      .select()
+      .from(orgOfficeLocationDirectory)
+      .where(eq(orgOfficeLocationDirectory.ownerUid, actor.ownerUid))
+      .orderBy(desc(orgOfficeLocationDirectory.createdAt))
+  );
+  return rows.map(serializeOrgOfficeLocationRow);
+}
+
+export async function createOrgOfficeLocationSql(
+  actor: BackendActor,
+  body: Record<string, unknown>
+) {
+  const perms = getEffectivePermissions(actor);
+  if (!perms.canManageProjects && !perms.canManageOrganizations && actor.role !== 'admin') {
+    throw new HttpStatusError(
+      403,
+      'Access denied: Cannot add Organizations & Office Location entries.'
+    );
+  }
+  const stateName = cleanStr(body.stateName, 120);
+  const districtName = cleanStr(body.districtName, 120);
+  const tehsilName = cleanStr(body.tehsilName, 120);
+  const blockName = cleanStr(body.blockName, 120);
+  const cityTownName = cleanStr(body.cityTownName, 120);
+
+  const missing: string[] = [];
+  if (!stateName) missing.push('State');
+  if (!districtName) missing.push('District');
+  if (missing.length > 0) {
+    throw new HttpStatusError(
+      400,
+      `State and District are mandatory for Organization & Office locations. Missing: ${missing.join(', ')}.`
+    );
+  }
+
+  const now = new Date();
+  const [inserted] = await withOrgOfficeLocationsSchemaRecovery(() =>
+    sqlDb
+      .insert(orgOfficeLocationDirectory)
+      .values({
+        id: crypto.randomUUID(),
+        ownerUid: actor.ownerUid,
+        stateName,
+        districtName,
+        tehsilName,
+        blockName,
+        cityTownName,
+        createdByUid: actor.uid,
+        createdByEmail: actor.email,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning()
+  );
+  return serializeOrgOfficeLocationRow(inserted);
+}
+
+export async function createOrgOfficeLocationsBatchSql(
+  actor: BackendActor,
+  body: Record<string, unknown>
+) {
+  const perms = getEffectivePermissions(actor);
+  if (!perms.canManageProjects && !perms.canManageOrganizations && actor.role !== 'admin') {
+    throw new HttpStatusError(
+      403,
+      'Access denied: Cannot add Organizations & Office Location entries.'
+    );
+  }
+  const rawEntries = Array.isArray(body.entries) ? body.entries : [];
+  if (rawEntries.length === 0) return [];
+
+  const now = new Date();
+  const values: Array<typeof orgOfficeLocationDirectory.$inferInsert> = [];
+
+  for (let i = 0; i < Math.min(rawEntries.length, 500); i += 1) {
+    const e = rawEntries[i];
+    if (!e || typeof e !== 'object') continue;
+    const item = e as Record<string, unknown>;
+    const stateName = cleanStr(item.stateName, 120);
+    const districtName = cleanStr(item.districtName, 120);
+    const tehsilName = cleanStr(item.tehsilName, 120);
+    const blockName = cleanStr(item.blockName, 120);
+    const cityTownName = cleanStr(item.cityTownName, 120);
+
+    if (!stateName && !districtName && !tehsilName && !blockName && !cityTownName) {
+      continue;
+    }
+
+    const missing: string[] = [];
+    if (!stateName) missing.push('State');
+    if (!districtName) missing.push('District');
+    if (missing.length > 0) {
+      throw new HttpStatusError(
+        400,
+        `Row #${i + 1}: State and District are mandatory. Missing: ${missing.join(', ')}.`
+      );
+    }
+
+    values.push({
+      id: crypto.randomUUID(),
+      ownerUid: actor.ownerUid,
+      stateName,
+      districtName,
+      tehsilName,
+      blockName,
+      cityTownName,
+      createdByUid: actor.uid,
+      createdByEmail: actor.email,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  if (values.length === 0) return [];
+  const inserted = await withOrgOfficeLocationsSchemaRecovery(() =>
+    sqlDb.insert(orgOfficeLocationDirectory).values(values).returning()
+  );
+  return inserted.map(serializeOrgOfficeLocationRow);
+}
+
+export async function updateOrgOfficeLocationSql(
+  actor: BackendActor,
+  id: string,
+  updates: Record<string, unknown>
+) {
+  const perms = getEffectivePermissions(actor);
+  if (!perms.canManageProjects && !perms.canManageOrganizations && actor.role !== 'admin') {
+    throw new HttpStatusError(403, 'Access denied.');
+  }
+  const cleanId = cleanStr(id, 128);
+  const rows = await withOrgOfficeLocationsSchemaRecovery(() =>
+    sqlDb
+      .select()
+      .from(orgOfficeLocationDirectory)
+      .where(
+        and(
+          eq(orgOfficeLocationDirectory.id, cleanId),
+          eq(orgOfficeLocationDirectory.ownerUid, actor.ownerUid)
+        )
+      )
+      .limit(1)
+  );
+  const current = rows[0];
+  if (!current) throw new HttpStatusError(404, 'Organization / Office location entry not found.');
+
+  const stateName =
+    updates.stateName !== undefined ? cleanStr(updates.stateName, 120) : current.stateName;
+  const districtName =
+    updates.districtName !== undefined
+      ? cleanStr(updates.districtName, 120)
+      : current.districtName;
+  const tehsilName =
+    updates.tehsilName !== undefined ? cleanStr(updates.tehsilName, 120) : current.tehsilName;
+  const blockName =
+    updates.blockName !== undefined ? cleanStr(updates.blockName, 120) : current.blockName;
+  const cityTownName =
+    updates.cityTownName !== undefined
+      ? cleanStr(updates.cityTownName, 120)
+      : current.cityTownName;
+
+  const missing: string[] = [];
+  if (!stateName) missing.push('State');
+  if (!districtName) missing.push('District');
+  if (missing.length > 0) {
+    throw new HttpStatusError(
+      400,
+      `State and District are mandatory. Missing: ${missing.join(', ')}.`
+    );
+  }
+
+  const [updated] = await withOrgOfficeLocationsSchemaRecovery(() =>
+    sqlDb
+      .update(orgOfficeLocationDirectory)
+      .set({
+        stateName,
+        districtName,
+        tehsilName,
+        blockName,
+        cityTownName,
+        updatedAt: new Date(),
+      })
+      .where(eq(orgOfficeLocationDirectory.id, current.id))
+      .returning()
+  );
+
+  return serializeOrgOfficeLocationRow(updated);
+}
+
+export async function deleteOrgOfficeLocationSql(
+  actor: BackendActor,
+  id: string
+): Promise<boolean> {
+  const perms = getEffectivePermissions(actor);
+  if (!perms.canManageProjects && !perms.canManageOrganizations && actor.role !== 'admin') {
+    throw new HttpStatusError(403, 'Access denied.');
+  }
+  const cleanId = cleanStr(id, 128);
+  const deleted = await withOrgOfficeLocationsSchemaRecovery(() =>
+    sqlDb
+      .delete(orgOfficeLocationDirectory)
+      .where(
+        and(
+          eq(orgOfficeLocationDirectory.id, cleanId),
+          eq(orgOfficeLocationDirectory.ownerUid, actor.ownerUid)
+        )
+      )
+      .returning({ id: orgOfficeLocationDirectory.id })
+  );
   return deleted.length > 0;
 }
 

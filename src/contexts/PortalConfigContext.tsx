@@ -15,6 +15,7 @@ import { useAuth } from './AuthContext';
 import {
   type DropdownOptionRecord,
   type LocationDirectoryEntry,
+  type OrgOfficeLocationEntry,
   type OrganizationOfficeRecord,
   type OrganizationRecord,
   type ProjectLocation,
@@ -33,6 +34,7 @@ import {
   subscribeDropdownOptions,
 } from '../db/dropdownOptions';
 import { subscribeLocationDirectory } from '../db/locationDirectory';
+import { subscribeOrgOfficeLocations } from '../db/orgOfficeLocations';
 import { resolveTenantAdminUid } from '../db/users';
 import { getEffectiveAssignedOrgIds } from '../lib/roles';
 
@@ -131,6 +133,7 @@ interface PortalConfigContextValue {
   isProjectLocked: boolean;
   setActiveProjectId: (projectId: string) => void;
   locationDirectory: LocationDirectoryEntry[];
+  orgOfficeLocations: OrgOfficeLocationEntry[];
   dropdownOptions: DropdownOptionRecord[];
   canManageDropdowns: boolean;
   refreshConfig: () => Promise<void>;
@@ -204,6 +207,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [projectLocations, setProjectLocations] = useState<ProjectLocation[]>([]);
   const [locationDirectory, setLocationDirectory] = useState<LocationDirectoryEntry[]>([]);
+  const [orgOfficeLocations, setOrgOfficeLocations] = useState<OrgOfficeLocationEntry[]>([]);
   const [dropdownOptions, setDropdownOptions] = useState<DropdownOptionRecord[]>([]);
   const [selectedOrgIdState, setSelectedOrgIdState] = useState<string>('ALL');
   const [selectedProjectIdState, setSelectedProjectIdState] = useState<string>('ALL');
@@ -387,6 +391,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       setProjects([]);
       setProjectLocations([]);
       setLocationDirectory([]);
+      setOrgOfficeLocations([]);
       return;
     }
     try {
@@ -410,6 +415,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       setProjects([]);
       setProjectLocations([]);
       setLocationDirectory([]);
+      setOrgOfficeLocations([]);
       setDropdownOptions([]);
       setSelectedOrgIdState('ALL');
       setSelectedProjectIdState('ALL');
@@ -422,6 +428,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
     setProjects([]);
     setProjectLocations([]);
     setLocationDirectory([]);
+    setOrgOfficeLocations([]);
     setDropdownOptions(loadLocalDropdownFallback(tenantAdminUid));
     setSelectedOrgIdState(loadStoredActiveOrgId(tenantAdminUid));
     setSelectedProjectIdState(loadStoredActiveProjectId(tenantAdminUid));
@@ -503,12 +510,21 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
       }
     );
 
+    const unsubOrgOfficeLocations = subscribeOrgOfficeLocations(
+      tenantAdminUid,
+      (entries) => setOrgOfficeLocations(entries),
+      () => {
+        // Non-blocking
+      }
+    );
+
     return () => {
       unsubOrgs();
       unsubOffices();
       unsubProjects();
       unsubDropdowns();
       unsubLocationDirectory();
+      unsubOrgOfficeLocations();
     };
   }, [
     profile,
@@ -653,7 +669,13 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
         ...orderedProjects.map((p) => p.districtName),
         ...orderedOrganizations.map((o) => o.districtName),
         ...dropdownOptions
-          .filter((d) => d.fieldKey === 'district_name')
+          .filter(
+            (d) =>
+              d.fieldKey === 'district_name' ||
+              d.fieldKey.startsWith('district_name::') ||
+              d.fieldKey === 'hq_district_name' ||
+              d.fieldKey.startsWith('hq_district_name::')
+          )
           .map((d) => d.value),
       ]),
     [
@@ -747,6 +769,7 @@ export function PortalConfigProvider({ children }: { children: React.ReactNode }
     isProjectLocked,
     setActiveProjectId,
     locationDirectory,
+    orgOfficeLocations,
     dropdownOptions,
     canManageDropdowns,
     refreshConfig,

@@ -17,6 +17,7 @@ export type PortalTopic =
   | 'project_locations'
   | 'project_team'
   | 'location_directory'
+  | 'org_office_locations'
   | 'dropdown_options'
   | 'custom_forms'
   | 'custom_form_submissions'

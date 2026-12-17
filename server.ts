@@ -58,6 +58,8 @@ import {
   createLocationDirectoryBatchSql,
   createLocationDirectorySql,
   createOfficeSql,
+  createOrgOfficeLocationsBatchSql,
+  createOrgOfficeLocationSql,
   createOrganizationSql,
   createProjectSql,
   deleteCustomFormSql,
@@ -65,6 +67,7 @@ import {
   deleteDropdownOptionSql,
   deleteLocationDirectorySql,
   deleteOfficeSql,
+  deleteOrgOfficeLocationSql,
   deleteOrganizationSql,
   deleteProjectLocationSql,
   deleteProjectSql,
@@ -75,6 +78,7 @@ import {
   listDropdownOptionsSql,
   listLocationDirectorySql,
   listOfficesSql,
+  listOrgOfficeLocationsSql,
   listOrganizationsSql,
   listProjectLocationsSql,
   listProjectsBundleSql,
@@ -84,6 +88,7 @@ import {
   updateCustomFormSql,
   updateLocationDirectorySql,
   updateOfficeSql,
+  updateOrgOfficeLocationSql,
   updateOrganizationSql,
   updateProjectLocationSql,
   updateProjectSql,
@@ -990,6 +995,65 @@ app.delete('/api/location-directory/:id', requireAuth, async (req: AuthRequest, 
     handleRouteError(res, error, 'Failed to delete location directory entry.');
   }
 });
+
+// ======================= ORG & OFFICE LOCATIONS DIRECTORY =======================
+
+app.get('/api/org-office-locations', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const entries = await listOrgOfficeLocationsSql(req.actor!);
+    res.json({ entries });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load Organizations & Office locations.');
+  }
+});
+
+app.post('/api/org-office-locations', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const entry = await createOrgOfficeLocationSql(req.actor!, getBodyObject(req));
+    res.status(201).json({ entry });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to create Organization / Office location.');
+  }
+});
+
+app.post(
+  '/api/org-office-locations/batch',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const entries = await createOrgOfficeLocationsBatchSql(req.actor!, getBodyObject(req));
+      res.status(201).json({ entries });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to import Organizations & Office locations.');
+    }
+  }
+);
+
+app.put('/api/org-office-locations/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const entry = await updateOrgOfficeLocationSql(
+      req.actor!,
+      req.params.id,
+      getBodyObject(req)
+    );
+    res.json({ entry });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to update Organization / Office location.');
+  }
+});
+
+app.delete(
+  '/api/org-office-locations/:id',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const deleted = await deleteOrgOfficeLocationSql(req.actor!, req.params.id);
+      res.json({ deleted });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to delete Organization / Office location.');
+    }
+  }
+);
 
 // ======================= DROPDOWN OPTIONS =======================
 
