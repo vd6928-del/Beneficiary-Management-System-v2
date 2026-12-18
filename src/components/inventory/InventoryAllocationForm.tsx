@@ -44,6 +44,7 @@ import {
 } from '../FormFieldControls';
 import CostAllocationFields, { EMPTY_COST_ALLOCATION } from '../CostAllocationFields';
 import ArithmeticCaptchaDeleteModal from '../ArithmeticCaptchaDeleteModal';
+import CaptchaLockIndicator from '../CaptchaLockIndicator';
 import {
   computeInventoryBalances,
   exportInventoryToExcel,
@@ -1177,10 +1178,11 @@ export default function InventoryAllocationForm({
                             <button
                               type="button"
                               onClick={() => setDeleteTarget(al)}
-                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition"
-                              title="Delete Allocation"
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 inline-flex items-center gap-0.5 transition"
+                              title="Delete Allocation (Arithmetic CAPTCHA Protected)"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
+                              <CaptchaLockIndicator size="xs" />
                             </button>
                           )}
                         </div>

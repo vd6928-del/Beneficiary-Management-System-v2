@@ -470,6 +470,7 @@ export default function PortalTopBanner({
   return (
     <div
       ref={bannerRef}
+      data-ui-header="true"
       role="region"
       aria-label="Organization, Project, Working Coverage and Live Clock"
       className="w-full bg-[#99B1FF] text-slate-900 border-b border-[#7894F2] shrink-0 z-40 relative select-none"

@@ -22,6 +22,7 @@ import {
   Warehouse,
   X,
 } from 'lucide-react';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import {
   OFFICE_LEVEL_TYPES,
   type CostAllocationSelection,
@@ -1517,6 +1518,10 @@ export default function FinanceWorkOrderBook({
                       ? 'Update Work Order'
                       : 'Issue & Save Work Order'}
                 </span>
+                {orderStatus === 'Cancelled' &&
+                  (!editingRecord || editingRecord.orderStatus !== 'Cancelled') && (
+                    <CaptchaLockIndicator />
+                  )}
               </button>
             </div>
           </div>
@@ -1842,20 +1847,22 @@ export default function FinanceWorkOrderBook({
                             <button
                               type="button"
                               onClick={() => setCaptchaAction({ kind: 'cancel', record: r })}
-                              className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700"
+                              className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 inline-flex items-center gap-0.5"
                               title="Cancel Work Order (CAPTCHA Protected)"
                             >
                               <Ban className="w-3.5 h-3.5" />
+                              <CaptchaLockIndicator size="xs" />
                             </button>
                           )}
                           {canDelete && (
                             <button
                               type="button"
                               onClick={() => setCaptchaAction({ kind: 'delete', record: r })}
-                              className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700"
+                              className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center gap-0.5"
                               title="Delete Work Order (CAPTCHA Protected)"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
+                              <CaptchaLockIndicator size="xs" />
                             </button>
                           )}
                         </div>

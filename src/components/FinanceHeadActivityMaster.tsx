@@ -19,6 +19,7 @@ import {
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import ArithmeticCaptchaDeleteModal from './ArithmeticCaptchaDeleteModal';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import {
   AlertTriangle,
   ArrowRight,
@@ -1337,10 +1338,15 @@ export default function FinanceHeadActivityMaster({
                           <button
                             type="button"
                             onClick={() => handleRemoveDraftRow(row.tempKey)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded"
-                            title="Remove Row"
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded inline-flex items-center gap-0.5"
+                            title={
+                              isDraftRowFilled(row)
+                                ? 'Remove Row (Arithmetic CAPTCHA Protected)'
+                                : 'Remove Row'
+                            }
                           >
                             <Trash2 className="w-3.5 h-3.5" />
+                            {isDraftRowFilled(row) && <CaptchaLockIndicator size="xs" />}
                           </button>
                         </td>
                       </tr>
@@ -1369,6 +1375,7 @@ export default function FinanceHeadActivityMaster({
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Clear Table</span>
+                  {currentDraftRows.some(isDraftRowFilled) && <CaptchaLockIndicator size="xs" />}
                 </button>
                 <button
                   type="submit"
@@ -1577,10 +1584,11 @@ export default function FinanceHeadActivityMaster({
                               <button
                                 type="button"
                                 onClick={() => openDeleteModal(h)}
-                                className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
-                                title="Delete Budget Head"
+                                className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded inline-flex items-center gap-0.5"
+                                title="Delete Budget Head (Arithmetic CAPTCHA Protected)"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
+                                <CaptchaLockIndicator size="xs" />
                               </button>
                             )}
                           </div>
@@ -1658,10 +1666,11 @@ export default function FinanceHeadActivityMaster({
                               <button
                                 type="button"
                                 onClick={() => openDeleteModal(s)}
-                                className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
-                                title="Delete Sub-Head"
+                                className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded inline-flex items-center gap-0.5"
+                                title="Delete Sub-Head (Arithmetic CAPTCHA Protected)"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
+                                <CaptchaLockIndicator size="xs" />
                               </button>
                             )}
                           </div>
@@ -1743,10 +1752,11 @@ export default function FinanceHeadActivityMaster({
                               <button
                                 type="button"
                                 onClick={() => openDeleteModal(a)}
-                                className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
-                                title="Delete Activity"
+                                className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded inline-flex items-center gap-0.5"
+                                title="Delete Activity (Arithmetic CAPTCHA Protected)"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
+                                <CaptchaLockIndicator size="xs" />
                               </button>
                             )}
                           </div>

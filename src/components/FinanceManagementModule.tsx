@@ -32,6 +32,7 @@ import {
 } from './FormFieldControls';
 import CostAllocationFields from './CostAllocationFields';
 import ArithmeticCaptchaDeleteModal from './ArithmeticCaptchaDeleteModal';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import {
   AlertTriangle,
   Building2,
@@ -4836,10 +4837,11 @@ export default function FinanceManagementModule({
                                       warning
                                     );
                                   }}
-                                  className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
-                                  title="Delete Grant"
+                                  className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded inline-flex items-center gap-0.5"
+                                  title="Delete Grant (Arithmetic CAPTCHA Protected)"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
+                                  <CaptchaLockIndicator size="xs" />
                                 </button>
                               )}
                             </div>
@@ -4993,10 +4995,11 @@ export default function FinanceManagementModule({
                                       warning
                                     );
                                   }}
-                                  className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
-                                  title="Delete Budget Line"
+                                  className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded inline-flex items-center gap-0.5"
+                                  title="Delete Budget Line (Arithmetic CAPTCHA Protected)"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
+                                  <CaptchaLockIndicator size="xs" />
                                 </button>
                               )}
                             </div>
@@ -5191,10 +5194,11 @@ export default function FinanceManagementModule({
                                     `${e.budgetHead} | Net: ${formatINR(e.netAmount)}`
                                   )
                                 }
-                                className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
-                                title="Delete Voucher"
+                                className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded inline-flex items-center gap-0.5"
+                                title="Delete Voucher (Arithmetic CAPTCHA Protected)"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
+                                <CaptchaLockIndicator size="xs" />
                               </button>
                             )}
                           </div>

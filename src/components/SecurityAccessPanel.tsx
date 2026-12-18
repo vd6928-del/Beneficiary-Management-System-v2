@@ -27,6 +27,7 @@ import {
   FileCheck2,
   FileX2,
 } from 'lucide-react';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import {
   ASSIGNABLE_FORMS,
   ROLE_HIERARCHY,
@@ -2902,6 +2903,7 @@ export default function SecurityAccessPanel({
                                       >
                                         <Power className="w-3 h-3" />
                                         {u.isActive ? 'Deactivate Portal' : 'Activate Portal'}
+                                        <CaptchaLockIndicator size="xs" />
                                       </button>
                                       {canControlDataEntry && (
                                         <button
@@ -2915,8 +2917,8 @@ export default function SecurityAccessPanel({
                                           }`}
                                           title={
                                             isDataEntryActive
-                                              ? 'Deactivate Data Entry Permission (sets user to View Only)'
-                                              : 'Activate Data Entry Permission (enables form creation & editing)'
+                                              ? 'Deactivate Data Entry Permission (sets user to View Only) · Arithmetic CAPTCHA Protected'
+                                              : 'Activate Data Entry Permission (enables form creation & editing) · Arithmetic CAPTCHA Protected'
                                           }
                                         >
                                           {isDataEntryActive ? (
@@ -2930,6 +2932,7 @@ export default function SecurityAccessPanel({
                                               Activate Data Entry
                                             </>
                                           )}
+                                          <CaptchaLockIndicator size="xs" />
                                         </button>
                                       )}
                                     </div>
@@ -2959,10 +2962,11 @@ export default function SecurityAccessPanel({
                                         disabled={isRowBusy}
                                         onClick={() => setUnassignTarget({ type: 'user', user: u })}
                                         className="px-2.5 py-1 bg-slate-50 hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200 hover:border-amber-200 rounded-md text-[11px] font-semibold transition inline-flex items-center gap-1 disabled:opacity-50"
-                                        title="Unassign projects, themes, forms & villages from this user"
+                                        title="Unassign projects, themes, forms & villages from this user (Arithmetic CAPTCHA Protected)"
                                       >
                                         <UserX className="w-3 h-3" />
                                         {isUnassigning ? 'Unassigning...' : 'Unassign'}
+                                        <CaptchaLockIndicator size="xs" />
                                       </button>
                                     </div>
                                   )}
@@ -3576,10 +3580,11 @@ export default function SecurityAccessPanel({
                                       setUnassignTarget({ type: 'invitation', invitation: inv })
                                     }
                                     className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-md text-[11px] font-semibold transition inline-flex items-center gap-1"
-                                    title="Unassign & remove this pre-authorized role invitation"
+                                    title="Unassign & remove this pre-authorized role invitation (Arithmetic CAPTCHA Protected)"
                                   >
                                     <UserX className="w-3 h-3" />
                                     {isBusy ? 'Removing...' : 'Unassign'}
+                                    <CaptchaLockIndicator size="xs" />
                                   </button>
                                 </div>
                               ) : (

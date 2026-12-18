@@ -15,6 +15,131 @@
   animation: toastSnackbarEnter 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* ========================================================================= */
+/* Owner-Controlled Dynamic UI CSS Variables (Instant Live Apply)            */
+/* Activated selectively via data-ui-custom-* attributes on <html>           */
+/* ========================================================================= */
+
+[data-ui-custom-sidebar="true"] [data-ui-sidebar="true"] {
+  background-color: var(--ui-sidebar-bg) !important;
+  color: var(--ui-sidebar-text) !important;
+}
+
+[data-ui-custom-sidebar="true"] [data-ui-sidebar="true"] h1,
+[data-ui-custom-sidebar="true"] [data-ui-sidebar="true"] p,
+[data-ui-custom-sidebar="true"] [data-ui-sidebar="true"] span,
+[data-ui-custom-sidebar="true"] [data-ui-sidebar="true"] button:not([data-ui-sidebar-active="true"]) {
+  color: var(--ui-sidebar-text) !important;
+}
+
+[data-ui-custom-sidebar="true"] [data-ui-sidebar="true"] [data-ui-sidebar-footer="true"] {
+  background-color: var(--ui-sidebar-bg) !important;
+}
+
+[data-ui-custom-sidebar="true"] [data-ui-sidebar="true"] [data-ui-sidebar-active="true"] {
+  background-color: var(--ui-sidebar-active-bg) !important;
+  color: var(--ui-sidebar-active-text) !important;
+  border-color: var(--ui-sidebar-active-bg) !important;
+}
+
+[data-ui-custom-sidebar="true"] [data-ui-sidebar="true"] [data-ui-sidebar-active="true"] * {
+  color: var(--ui-sidebar-active-text) !important;
+}
+
+[data-ui-custom-header="true"] [data-ui-header="true"],
+[data-ui-custom-header="true"] [data-ui-shell] .bg-\[\#DCE5FC\] {
+  background-color: var(--ui-header-bg) !important;
+  color: var(--ui-header-text) !important;
+}
+
+[data-ui-custom-header="true"] [data-ui-header="true"] h1,
+[data-ui-custom-header="true"] [data-ui-header="true"] h2,
+[data-ui-custom-header="true"] [data-ui-shell] .bg-\[\#DCE5FC\] h1,
+[data-ui-custom-header="true"] [data-ui-shell] .bg-\[\#DCE5FC\] h2,
+[data-ui-custom-header="true"] [data-ui-shell] .bg-\[\#DCE5FC\] p {
+  color: var(--ui-header-text) !important;
+}
+
+[data-ui-custom-field="true"] [data-ui-shell] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),
+[data-ui-custom-field="true"] [data-ui-shell] select,
+[data-ui-custom-field="true"] [data-ui-shell] textarea {
+  background-color: var(--ui-field-bg) !important;
+  color: var(--ui-field-text) !important;
+  border-color: var(--ui-field-border) !important;
+}
+
+[data-ui-custom-field="true"] [data-ui-shell] label {
+  color: var(--ui-field-label) !important;
+}
+
+[data-ui-custom-font-heading="true"] [data-ui-shell] h1,
+[data-ui-custom-font-heading="true"] [data-ui-shell] h2,
+[data-ui-custom-font-heading="true"] [data-ui-shell] h3 {
+  font-size: var(--ui-font-heading) !important;
+}
+
+[data-ui-custom-font-body="true"] [data-ui-shell] p {
+  font-size: var(--ui-font-body) !important;
+}
+
+[data-ui-custom-font-label="true"] [data-ui-shell] label {
+  font-size: var(--ui-font-label) !important;
+}
+
+[data-ui-custom-font-cell="true"] [data-ui-shell] th,
+[data-ui-custom-font-cell="true"] [data-ui-shell] td {
+  font-size: var(--ui-font-cell) !important;
+}
+
+[data-ui-custom-pad-card="true"] [data-ui-shell] .bg-white.rounded-xl,
+[data-ui-custom-pad-card="true"] [data-ui-shell] .bg-white.rounded-2xl {
+  padding: var(--ui-pad-card) !important;
+}
+
+[data-ui-custom-pad-input="true"] [data-ui-shell] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),
+[data-ui-custom-pad-input="true"] [data-ui-shell] select,
+[data-ui-custom-pad-input="true"] [data-ui-shell] textarea {
+  padding: var(--ui-pad-input) !important;
+}
+
+[data-ui-custom-pad-cell="true"] [data-ui-shell] th,
+[data-ui-custom-pad-cell="true"] [data-ui-shell] td {
+  padding: var(--ui-pad-cell) !important;
+}
+
+[data-ui-custom-gap-field="true"] [data-ui-shell] form .space-y-1,
+[data-ui-custom-gap-field="true"] [data-ui-shell] form .space-y-1\.5 {
+  gap: var(--ui-gap-field) !important;
+}
+
+[data-ui-custom-gap-row="true"] [data-ui-shell] .grid {
+  gap: var(--ui-gap-row) !important;
+}
+
+[data-ui-custom-gap-section="true"] [data-ui-shell] [data-ui-form] > .space-y-6,
+[data-ui-custom-gap-section="true"] [data-ui-shell] form.space-y-6 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-section) !important;
+}
+
+.ui-dynamic-req-badge {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.ui-dynamic-req-badge--required {
+  color: #dc2626;
+}
+
+.ui-dynamic-req-badge--optional {
+  color: #64748b;
+  font-weight: 500;
+}
+
 @media print {
   html,
   body {

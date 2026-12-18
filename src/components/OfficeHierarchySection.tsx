@@ -33,6 +33,7 @@ import { recordAuditLog, resolveTenantAdminUid } from '../db/users';
 import { formatApiUserMessage } from '../lib/firebase';
 import { dedupeInEntryOrder, sortByEntryOrder } from '../lib/geoHierarchy';
 import ArithmeticCaptchaDeleteModal from './ArithmeticCaptchaDeleteModal';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 
 const ALL_PROJECTS_SCOPE_ID = 'ALL_PROJECTS';
 const ALL_PROJECTS_SCOPE_LABEL = 'All Projects';
@@ -914,10 +915,11 @@ export default function OfficeHierarchySection({
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(o)}
-                            className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition"
-                            title="Delete office"
+                            className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded inline-flex items-center gap-0.5 transition"
+                            title="Delete office (Arithmetic CAPTCHA Protected)"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
+                            <CaptchaLockIndicator size="xs" />
                           </button>
                         </div>
                       </td>

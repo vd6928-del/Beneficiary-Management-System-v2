@@ -46,6 +46,7 @@ import {
   type SecurityRole,
 } from '../lib/roles.ts';
 import { OFFICE_LEVEL_TYPES, type CustomFormField, type OfficeLevelType } from '../types.ts';
+import { enforceFormAccessAndValidationSql } from './uiConfigSql.ts';
 
 const VALID_CUSTOM_FIELD_TYPES = new Set([
   'text',
@@ -1054,6 +1055,11 @@ export async function createProjectSql(actor: BackendActor, body: Record<string,
   if (!perms.canManageProjects) {
     throw new HttpStatusError(403, 'Access denied: Your role cannot create projects.');
   }
+  await enforceFormAccessAndValidationSql({
+    actor,
+    formKey: 'projects',
+    payload: body,
+  });
   const name = cleanStr(body.name, 200);
   if (!name) {
     throw new HttpStatusError(400, 'Project name is required.');
@@ -1107,6 +1113,12 @@ export async function updateProjectSql(
   if (!perms.canManageProjects) {
     throw new HttpStatusError(403, 'Access denied: Your role cannot edit projects.');
   }
+  await enforceFormAccessAndValidationSql({
+    actor,
+    formKey: 'projects',
+    payload: updates,
+    isPartialUpdate: true,
+  });
   const current = await loadProjectForActor(actor, id);
   const nextOrgId =
     updates.organizationId !== undefined
@@ -1752,6 +1764,11 @@ export async function createLocationDirectorySql(
   if (!perms.canManageProjects && actor.role !== 'admin') {
     throw new HttpStatusError(403, 'Access denied: Cannot add Location Directory entries.');
   }
+  await enforceFormAccessAndValidationSql({
+    actor,
+    formKey: 'locationDirectory',
+    payload: body,
+  });
   const stateName = cleanStr(body.stateName, 120);
   const districtName = cleanStr(body.districtName, 120);
   const tehsilName = cleanStr(body.tehsilName, 120);
@@ -1805,6 +1822,12 @@ export async function createLocationDirectoryBatchSql(
   if (!perms.canManageProjects && actor.role !== 'admin') {
     throw new HttpStatusError(403, 'Access denied: Cannot add Location Directory entries.');
   }
+  await enforceFormAccessAndValidationSql({
+    actor,
+    formKey: 'locationDirectory',
+    payload: body,
+    isPartialUpdate: true,
+  });
   const rawEntries = Array.isArray(body.entries) ? body.entries : [];
   if (rawEntries.length === 0) return [];
 
@@ -1881,6 +1904,12 @@ export async function updateLocationDirectorySql(
   if (!perms.canManageProjects && actor.role !== 'admin') {
     throw new HttpStatusError(403, 'Access denied.');
   }
+  await enforceFormAccessAndValidationSql({
+    actor,
+    formKey: 'locationDirectory',
+    payload: updates,
+    isPartialUpdate: true,
+  });
   const cleanId = cleanStr(id, 128);
   const rows = await sqlDb
     .select()
@@ -2552,6 +2581,12 @@ export async function createCustomFormSubmissionSql(
     throw new HttpStatusError(403, 'Access denied: View-only role cannot submit responses.');
   }
   const form = await loadCustomFormForActor(actor, formId);
+  await enforceFormAccessAndValidationSql({
+    actor,
+    formKey: 'tempForms',
+    payload: body,
+    isPartialUpdate: false,
+  });
   const village = cleanStr(body.village, 120);
   if (!villageAllowedForActor(actor, village)) {
     throw new HttpStatusError(
@@ -2606,6 +2641,10 @@ export async function bulkCreateCustomFormSubmissionsSql(
     throw new HttpStatusError(403, 'Access denied.');
   }
   const form = await loadCustomFormForActor(actor, formId);
+  await enforceFormAccessAndValidationSql({
+    actor,
+    formKey: 'tempForms',
+  });
   const fields: CustomFormField[] = Array.isArray(form.fields)
     ? form.fields
     : sanitizeFormFields(body.fields);

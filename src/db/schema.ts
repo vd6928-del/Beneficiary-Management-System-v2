@@ -1816,6 +1816,32 @@ export const portalLoginHistory = pgTable(
   ]
 );
 
+// Owner-Only Dynamic UI & Form Control Configuration (single PostgreSQL configuration table)
+export const platformUiConfig = pgTable('platform_ui_config', {
+  id: text('id').primaryKey().default('default'),
+  version: integer('version').notNull().default(1),
+  colorsConfig: jsonb('colors_config')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  layoutTypographyConfig: jsonb('layout_typography_config')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  formVisibilityConfig: jsonb('form_visibility_config')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  fieldValidationConfig: jsonb('field_validation_config')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  updatedByUid: text('updated_by_uid').notNull().default(''),
+  updatedByEmail: text('updated_by_email').notNull().default(''),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
 export type SqlUserRow = typeof users.$inferSelect;
 export type SqlRoleInvitationRow = typeof roleInvitations.$inferSelect;
 export type SqlOrganizationRow = typeof organizations.$inferSelect;
@@ -1833,3 +1859,4 @@ export type SqlPortalLoginHistoryRow = typeof portalLoginHistory.$inferSelect;
 export type SqlBeneficiaryRow = typeof beneficiaries.$inferSelect;
 export type SqlBeneficiaryDocumentRow = typeof beneficiaryDocuments.$inferSelect;
 export type SqlDashboardConfigRow = typeof dashboardConfigs.$inferSelect;
+export type SqlPlatformUiConfigRow = typeof platformUiConfig.$inferSelect;

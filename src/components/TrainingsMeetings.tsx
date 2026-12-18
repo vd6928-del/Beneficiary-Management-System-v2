@@ -24,6 +24,7 @@ import {
 import { sameGeo } from '../lib/geoHierarchy';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { EMPTY_COST_ALLOCATION } from './CostAllocationFields';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import {
   DatePeriodPicker,
   DropdownManagerButton,
@@ -1951,10 +1952,11 @@ export default function TrainingsMeetings({
                         <button
                           type="button"
                           onClick={() => openDeleteModal(meeting)}
-                          className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-700 transition"
+                          className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-700 inline-flex items-center gap-0.5 transition"
                           title="Delete Meeting (requires Arithmetic CAPTCHA)"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
+                          <CaptchaLockIndicator size="xs" />
                         </button>
                       </div>
                     </div>
@@ -2178,10 +2180,11 @@ export default function TrainingsMeetings({
                             <button
                               type="button"
                               onClick={() => openDeleteModal(t)}
-                              className="p-1.5 bg-slate-50 hover:bg-rose-50 text-slate-500 hover:text-rose-700 rounded transition"
+                              className="p-1.5 bg-slate-50 hover:bg-rose-50 text-slate-500 hover:text-rose-700 rounded inline-flex items-center gap-0.5 transition"
                               title="Delete Meeting (requires Arithmetic CAPTCHA)"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
+                              <CaptchaLockIndicator size="xs" />
                             </button>
                           </div>
                         </td>

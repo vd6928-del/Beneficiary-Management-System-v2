@@ -12,6 +12,7 @@ import { canEditRecordForProfile } from '../lib/roles';
 import { resolveBeneficiaryFamilyUniqueId } from '../lib/beneficiaryId';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
 import RecordDetailModal from './RecordDetailModal';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import {
   DropdownManagerButton,
   EMPTY_PROJECT_GEO,
@@ -1995,10 +1996,11 @@ export default function LandRecordsForm({
                             <button
                               type="button"
                               onClick={() => openDeleteModal(rec)}
-                              title="Delete Record"
-                              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition"
+                              title="Delete Record (Arithmetic CAPTCHA Protected)"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50 inline-flex items-center gap-0.5 transition"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
+                              <CaptchaLockIndicator size="xs" />
                             </button>
                           )}
                         </div>

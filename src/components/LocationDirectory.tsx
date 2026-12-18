@@ -30,6 +30,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { useToast } from '../contexts/ToastContext';
@@ -2425,10 +2426,11 @@ export default function LocationDirectory({
                                 type="button"
                                 disabled={deletingId === entry.id}
                                 onClick={() => setDeleteTarget(entry)}
-                                className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-50 rounded transition"
+                                className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-50 rounded inline-flex items-center gap-0.5 transition"
                                 title="Delete location (requires Math CAPTCHA)"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
+                                <CaptchaLockIndicator size="xs" />
                               </button>
                             )}
                           </span>

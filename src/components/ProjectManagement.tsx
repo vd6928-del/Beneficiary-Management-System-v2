@@ -21,6 +21,7 @@ import {
   ExternalLink,
   Search,
 } from 'lucide-react';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { useToast } from '../contexts/ToastContext';
@@ -3677,10 +3678,11 @@ export default function ProjectManagement({
                                       label: org.name,
                                     })
                                   }
-                                  className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition"
-                                  title="Delete organization"
+                                  className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded inline-flex items-center gap-0.5 transition"
+                                  title="Delete organization (Arithmetic CAPTCHA Protected)"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
+                                  <CaptchaLockIndicator size="xs" />
                                 </button>
                               </>
                             )}
@@ -3864,10 +3866,11 @@ export default function ProjectManagement({
                                     label: p.name,
                                   })
                                 }
-                                className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition"
-                                title="Delete project"
+                                className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded inline-flex items-center gap-0.5 transition"
+                                title="Delete project (Arithmetic CAPTCHA Protected)"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
+                                <CaptchaLockIndicator size="xs" />
                               </button>
                             )}
                           </div>
@@ -4231,10 +4234,11 @@ export default function ProjectManagement({
                                   label: `${loc.village} (${loc.tehsil})`,
                                 })
                               }
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
-                              title="Remove geographic entry"
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded inline-flex items-center gap-0.5 transition"
+                              title="Remove geographic entry (Arithmetic CAPTCHA Protected)"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
+                              <CaptchaLockIndicator size="xs" />
                             </button>
                           </td>
                         )}

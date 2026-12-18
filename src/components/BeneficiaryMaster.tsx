@@ -36,6 +36,7 @@ import {
 } from './FormFieldControls';
 import RecordDetailModal from './RecordDetailModal';
 import BeneficiaryDocumentsPanel from './BeneficiaryDocumentsPanel';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import {
   UserPlus,
   Search,
@@ -3490,10 +3491,11 @@ export default function BeneficiaryMaster({
                                 type="button"
                                 disabled={deletingId === b.id}
                                 onClick={() => setDeleteTarget(b)}
-                                className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 disabled:opacity-50 rounded transition"
+                                className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-700 disabled:opacity-50 rounded inline-flex items-center gap-0.5 transition"
                                 title="Delete Beneficiary (requires Math CAPTCHA)"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
+                                <CaptchaLockIndicator size="xs" />
                               </button>
                             )}
                           </span>
@@ -3777,6 +3779,7 @@ export default function BeneficiaryMaster({
                                   >
                                     <Trash2 className="w-3 h-3" />
                                     <span>Delete</span>
+                                    <CaptchaLockIndicator size="xs" />
                                   </button>
                                 )}
                               </div>

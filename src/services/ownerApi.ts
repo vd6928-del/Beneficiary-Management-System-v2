@@ -4,7 +4,8 @@
  */
 
 import { API_ENDPOINTS, apiUrl } from '../config/api';
-import { apiRequestJson } from './apiClient';
+import type { PlatformUiConfig } from '../data/uiControlCatalog';
+import { apiRequestJson, notifyPortalTopic } from './apiClient';
 
 export interface OwnerGeoVillageNode {
   name: string;
@@ -296,4 +297,45 @@ export function recordAuthenticatedLoginEvent(
     method: 'POST',
     body: JSON.stringify({ status, authMethod, failureReason: failureReason || '' }),
   }).catch(() => undefined);
+}
+
+export async function fetchPlatformUiConfig(): Promise<PlatformUiConfig> {
+  const res = await apiRequestJson<{ config: PlatformUiConfig }>(API_ENDPOINTS.uiConfig, {
+    method: 'GET',
+  });
+  return res.config;
+}
+
+export async function updateOwnerUiConfig(
+  payload: Partial<
+    Pick<
+      PlatformUiConfig,
+      'colorsConfig' | 'layoutTypographyConfig' | 'formVisibilityConfig' | 'fieldValidationConfig'
+    >
+  > & { changeSummary?: string }
+): Promise<PlatformUiConfig> {
+  const res = await apiRequestJson<{ config: PlatformUiConfig }>(
+    API_ENDPOINTS.ownerUiConfig,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }
+  );
+  notifyPortalTopic('ui_config');
+  return res.config;
+}
+
+export async function resetOwnerUiConfig(
+  scope: 'all' | 'colors' | 'layout' | 'visibility' | 'validation' | 'form' = 'all',
+  formKey?: string
+): Promise<PlatformUiConfig> {
+  const res = await apiRequestJson<{ config: PlatformUiConfig }>(
+    API_ENDPOINTS.ownerUiConfigReset,
+    {
+      method: 'POST',
+      body: JSON.stringify({ scope, formKey }),
+    }
+  );
+  notifyPortalTopic('ui_config');
+  return res.config;
 }

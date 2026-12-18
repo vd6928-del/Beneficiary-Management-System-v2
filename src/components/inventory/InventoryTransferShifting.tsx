@@ -36,6 +36,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { usePortalConfig } from '../../contexts/PortalConfigContext';
 import CostAllocationFields, { EMPTY_COST_ALLOCATION } from '../CostAllocationFields';
 import ArithmeticCaptchaDeleteModal from '../ArithmeticCaptchaDeleteModal';
+import CaptchaLockIndicator from '../CaptchaLockIndicator';
 import {
   computeInventoryBalances,
   exportInventoryToExcel,
@@ -1143,10 +1144,11 @@ export default function InventoryTransferShifting({
                             <button
                               type="button"
                               onClick={() => setDeleteTarget(tr)}
-                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition"
-                              title="Reverse / Delete Transfer"
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 inline-flex items-center gap-0.5 transition"
+                              title="Reverse / Delete Transfer (Arithmetic CAPTCHA Protected)"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
+                              <CaptchaLockIndicator size="xs" />
                             </button>
                           )}
                         </div>

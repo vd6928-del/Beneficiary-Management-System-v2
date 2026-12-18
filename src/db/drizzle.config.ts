@@ -81,6 +81,7 @@ export default defineConfig({
     'rabi_crop_surveys',
     'zaid_crop_surveys',
     'portal_login_history',
+    'platform_ui_config',
   ],
   dbCredentials: {
     host: sqlHost,

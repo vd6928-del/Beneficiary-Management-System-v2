@@ -25,6 +25,7 @@ import {
   validateBeneficiaryCombinationUniqueId,
   validateFamilyUniqueId,
 } from '../lib/beneficiaryId.ts';
+import { enforceFormAccessAndValidationSql } from './uiConfigSql.ts';
 
 export class HttpStatusError extends Error {
   status: number;
@@ -653,6 +654,13 @@ export async function createBeneficiaryForActor(
     throw new HttpStatusError(403, 'Access denied: Your role cannot create beneficiary records.');
   }
 
+  await enforceFormAccessAndValidationSql({
+    actor,
+    formKey: 'directory',
+    payload: body,
+    isPartialUpdate: false,
+  });
+
   const now = new Date();
   const rowValues = prepareBeneficiaryInsertValues(actor, body, now);
 
@@ -727,6 +735,15 @@ export async function createBeneficiaryFamilyBatchForActor(
   }
   if (members.length > 30) {
     throw new HttpStatusError(400, 'At most 30 family members can be saved in one batch.');
+  }
+
+  for (const m of members) {
+    await enforceFormAccessAndValidationSql({
+      actor,
+      formKey: 'directory',
+      payload: m,
+      isPartialUpdate: false,
+    });
   }
 
   const now = new Date();
@@ -838,6 +855,13 @@ export async function updateBeneficiaryForActor(
   if (!canModifyBeneficiaryRow(actor, existing)) {
     throw new HttpStatusError(403, 'Access denied: You cannot edit this beneficiary record.');
   }
+
+  await enforceFormAccessAndValidationSql({
+    actor,
+    formKey: 'directory',
+    payload: body,
+    isPartialUpdate: true,
+  });
 
   const village =
     cleanStr(body.village, 120) || cleanStr(body.villageName, 120) || existing.village;

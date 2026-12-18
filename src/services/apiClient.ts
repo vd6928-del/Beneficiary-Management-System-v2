@@ -22,7 +22,8 @@ export type PortalTopic =
   | 'custom_forms'
   | 'custom_form_submissions'
   | 'offices'
-  | 'records';
+  | 'records'
+  | 'ui_config';
 
 const topicListeners = new Map<PortalTopic, Set<() => void>>();
 

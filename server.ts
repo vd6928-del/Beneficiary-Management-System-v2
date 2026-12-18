@@ -123,6 +123,11 @@ import {
   setOwnerUserStatusSql,
 } from './src/db/ownerSql.ts';
 import {
+  getPlatformUiConfigSql,
+  resetPlatformUiConfigSql,
+  updatePlatformUiConfigSql,
+} from './src/db/uiConfigSql.ts';
+import {
   requireAuth,
   requireFirebaseUser,
   requireSuperAdmin,
@@ -1769,6 +1774,39 @@ app.get('/api/owner/login-history', requireSuperAdmin, async (req: AuthRequest, 
     handleRouteError(res, error, 'Failed to load login history and audit logs.');
   }
 });
+
+// ======================= DYNAMIC UI & FORM CONTROL CONFIG =======================
+
+app.get('/api/ui-config', requireAuth, async (_req: AuthRequest, res: Response) => {
+  try {
+    const config = await getPlatformUiConfigSql();
+    res.json({ config });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load platform UI configuration.');
+  }
+});
+
+app.put('/api/owner/ui-config', requireSuperAdmin, async (req: AuthRequest, res: Response) => {
+  try {
+    const config = await updatePlatformUiConfigSql(req.actor!, getBodyObject(req));
+    res.json({ config });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to update platform UI configuration.');
+  }
+});
+
+app.post(
+  '/api/owner/ui-config/reset',
+  requireSuperAdmin,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const config = await resetPlatformUiConfigSql(req.actor!, getBodyObject(req));
+      res.json({ config });
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to reset platform UI configuration.');
+    }
+  }
+);
 
 // Guard any unknown /api/* route so it returns JSON 404 instead of index.html
 app.all('/api/*', (_req, res) => {

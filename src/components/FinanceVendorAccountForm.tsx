@@ -19,6 +19,7 @@ import {
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import ArithmeticCaptchaDeleteModal from './ArithmeticCaptchaDeleteModal';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import {
   formatBankAccountLengthRule,
   getBankRuleByName,
@@ -2249,10 +2250,11 @@ export default function FinanceVendorAccountForm({
                               <button
                                 type="button"
                                 onClick={() => setDeleteTarget(r)}
-                                className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
+                                className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded inline-flex items-center gap-0.5"
                                 title="Delete Vendor (Arithmetic CAPTCHA Protected)"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
+                                <CaptchaLockIndicator size="xs" />
                               </button>
                             )}
                           </div>
@@ -2450,6 +2452,7 @@ export default function FinanceVendorAccountForm({
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Delete (CAPTCHA)</span>
+                  <CaptchaLockIndicator />
                 </button>
               ) : (
                 <span />

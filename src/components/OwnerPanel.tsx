@@ -26,6 +26,7 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Table2,
   UserCheck,
   UserX,
@@ -47,13 +48,14 @@ import {
   type OwnerOverviewResponse,
   type OwnerUsersResponse,
 } from '../services/ownerApi';
+import OwnerDynamicUiControlPanel from './OwnerDynamicUiControlPanel';
 
 interface OwnerPanelProps {
   currentUserEmail: string;
   onExportCSV?: (rows: Record<string, any>[], filename: string) => void;
 }
 
-type OwnerSubTab = 'organizations' | 'users' | 'logs';
+type OwnerSubTab = 'organizations' | 'users' | 'logs' | 'uiControls';
 type OrgViewMode = 'table' | 'tree';
 type LogSubView = 'login_history' | 'audit_trail';
 
@@ -596,6 +598,21 @@ export default function OwnerPanel({ currentUserEmail, onExportCSV }: OwnerPanel
           >
             <History className="w-3.5 h-3.5" />
             <span>Login History &amp; Audit Log</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'uiControls'}
+            onClick={() => setActiveSubTab('uiControls')}
+            className={`px-3.5 py-2 rounded-md text-xs font-semibold inline-flex items-center gap-2 transition ${
+              activeSubTab === 'uiControls'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>UI &amp; Form Controls</span>
           </button>
         </div>
 
@@ -1437,6 +1454,13 @@ export default function OwnerPanel({ currentUserEmail, onExportCSV }: OwnerPanel
             </div>
           )}
         </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 4: DYNAMIC UI & FORM CONTROL PANEL                                */}
+      {/* ===================================================================== */}
+      {activeSubTab === 'uiControls' && (
+        <OwnerDynamicUiControlPanel currentUserEmail={currentUserEmail} />
       )}
 
       {/* Password Reset Link / Confirmation Modal */}

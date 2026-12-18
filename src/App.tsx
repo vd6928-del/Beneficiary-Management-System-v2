@@ -54,6 +54,8 @@ import {
 import { useAuth } from './contexts/AuthContext';
 import { usePortalConfig } from './contexts/PortalConfigContext';
 import { useToast } from './contexts/ToastContext';
+import { useUiConfig } from './contexts/UiConfigContext';
+import { useDynamicUiDomSync } from './hooks/useDynamicUiDomSync';
 import {
   createModuleRecord,
   deleteModuleRecord,
@@ -300,6 +302,7 @@ export default function App() {
     setActiveProjectId,
     locationDirectory,
   } = usePortalConfig();
+  const { uiConfig, isFormHiddenForUser, getFormDisabledState } = useUiConfig();
 
   const { profile, activeScopedAssignment } = useMemo(
     () =>
@@ -612,6 +615,20 @@ export default function App() {
     },
     [showToast]
   );
+
+  const activeFormKeyForUi =
+    activeTab === 'cra'
+      ? `cra:${activeCraSelection?.formKey || CROP_ROTATION_FORM_KEY}`
+      : activeTab;
+  const ownerDisabledState = getFormDisabledState(activeFormKeyForUi, isAppOwner);
+
+  useDynamicUiDomSync({
+    activeFormKey: activeFormKeyForUi,
+    uiConfig,
+    isOwnerDisabled: ownerDisabledState.disabled,
+    disabledMessage: ownerDisabledState.message,
+    onValidationError: (msg) => showNotice('error', msg),
+  });
 
   const applyServerPayload = useCallback((data: any, includeBeneficiaries = false) => {
     if (includeBeneficiaries) {
@@ -1325,6 +1342,10 @@ export default function App() {
         'inventoryAllocations',
         'inventoryReports',
       ];
+      if (isFormHiddenForUser(tabId, isAppOwner)) {
+        showNotice('error', 'This module is currently hidden by the Administrator.');
+        return;
+      }
       if (formGatedTabs.includes(tabId as ActiveTab) && !canAccessForm(profile, tabId)) {
         showNotice(
           'error',
@@ -1335,11 +1356,15 @@ export default function App() {
       setActiveTab(tabId as ActiveTab);
       setActiveSidebarFlyout(null);
     },
-    [profile, showNotice]
+    [profile, isAppOwner, isFormHiddenForUser, showNotice]
   );
 
   const handleOpenCraRelatedForm = useCallback(
     (themeLabel: string, formKey: string) => {
+      if (isFormHiddenForUser(`cra:${formKey}`, isAppOwner)) {
+        showNotice('error', 'This form is currently hidden by the Administrator.');
+        return;
+      }
       if (!canAccessForm(profile, `cra:${formKey}`)) {
         showNotice(
           'error',
@@ -1352,7 +1377,7 @@ export default function App() {
       setActiveTab('cra');
       setActiveSidebarFlyout(null);
     },
-    [profile, showNotice]
+    [profile, isAppOwner, isFormHiddenForUser, showNotice]
   );
 
   const handleOpenAndEditRecord = useCallback(
@@ -1365,6 +1390,15 @@ export default function App() {
         return;
       }
       const permFormKey = tabId === 'cra' ? resolveCraSubFormKeyFromRecord(record) : tabId;
+      if (isFormHiddenForUser(permFormKey, isAppOwner)) {
+        showNotice('error', 'This form is currently hidden by the Administrator.');
+        return;
+      }
+      const lockState = getFormDisabledState(permFormKey, isAppOwner);
+      if (lockState.disabled) {
+        showNotice('error', lockState.message);
+        return;
+      }
       if (!canAccessForm(profile, permFormKey)) {
         showNotice(
           'error',
@@ -1390,7 +1424,7 @@ export default function App() {
       handleOpenFormTab(tabId);
       setPendingEdit({ tab: tabId as ActiveTab, record });
     },
-    [profile, showNotice, showEntryForm, handleOpenFormTab]
+    [profile, isAppOwner, isFormHiddenForUser, getFormDisabledState, showNotice, showEntryForm, handleOpenFormTab]
   );
 
   const { activeScopedTempForms, archivedScopedTempFormsCount } = useMemo(() => {
@@ -1525,8 +1559,18 @@ export default function App() {
     ];
     if (profile && formGatedTabs.includes(activeTab) && !canAccessForm(profile, activeTab)) {
       setActiveTab('dashboard');
+      return;
     }
-  }, [activeTab, isAppOwner, permissions, profile]);
+    if (profile && !isAppOwner && isFormHiddenForUser(activeFormKeyForUi, false)) {
+      const fallbackOrder: ActiveTab[] = ['dashboard', 'myDashboard', 'allRecords', 'directory'];
+      const nextFallback = fallbackOrder.find(
+        (candidate) => candidate !== activeTab && !isFormHiddenForUser(candidate, false)
+      );
+      if (nextFallback) {
+        setActiveTab(nextFallback);
+      }
+    }
+  }, [activeTab, activeFormKeyForUi, isAppOwner, isFormHiddenForUser, permissions, profile]);
 
   const refreshSingleModule = useCallback(
     async <T,>(
@@ -1675,6 +1719,20 @@ export default function App() {
       module === 'activities'
         ? resolveCraSubFormKeyFromRecord(item)
         : MODULE_TO_FORM_KEY[module];
+    if (formKey && isFormHiddenForUser(formKey, isAppOwner)) {
+      const msg = 'This form is currently hidden by the Administrator.';
+      showNotice('error', msg);
+      if (throwOnError) throw new Error(msg);
+      return false;
+    }
+    if (formKey) {
+      const lockState = getFormDisabledState(formKey, isAppOwner);
+      if (lockState.disabled) {
+        showNotice('error', lockState.message);
+        if (throwOnError) throw new Error(lockState.message);
+        return false;
+      }
+    }
     if (formKey && !canAccessForm(profile, formKey)) {
       const msg = 'Access restricted: This form is not assigned to your account.';
       showNotice('error', msg);
@@ -1757,6 +1815,18 @@ export default function App() {
       throw new Error(msg);
     }
     const formKey = MODULE_TO_FORM_KEY.beneficiaries;
+    if (formKey && isFormHiddenForUser(formKey, isAppOwner)) {
+      const msg = 'This form is currently hidden by the Administrator.';
+      showNotice('error', msg);
+      throw new Error(msg);
+    }
+    if (formKey) {
+      const lockState = getFormDisabledState(formKey, isAppOwner);
+      if (lockState.disabled) {
+        showNotice('error', lockState.message);
+        throw new Error(lockState.message);
+      }
+    }
     if (formKey && !canAccessForm(profile, formKey)) {
       const msg = 'Access restricted: This form is not assigned to your account.';
       showNotice('error', msg);
@@ -1838,6 +1908,20 @@ export default function App() {
       module === 'activities'
         ? resolveCraSubFormKeyFromRecord(updated)
         : MODULE_TO_FORM_KEY[module];
+    if (formKey && isFormHiddenForUser(formKey, isAppOwner)) {
+      const msg = 'This form is currently hidden by the Administrator.';
+      showNotice('error', msg);
+      if (throwOnError) throw new Error(msg);
+      return false;
+    }
+    if (formKey) {
+      const lockState = getFormDisabledState(formKey, isAppOwner);
+      if (lockState.disabled) {
+        showNotice('error', lockState.message);
+        if (throwOnError) throw new Error(lockState.message);
+        return false;
+      }
+    }
     if (formKey && !canAccessForm(profile, formKey)) {
       const msg = 'Access restricted: This form is not assigned to your account.';
       showNotice('error', msg);
@@ -1922,6 +2006,21 @@ export default function App() {
       showNotice('error', msg);
       if (throwOnError) throw new Error(msg);
       return;
+    }
+    const delFormKey = MODULE_TO_FORM_KEY[module];
+    if (delFormKey) {
+      if (isFormHiddenForUser(delFormKey, isAppOwner)) {
+        const msg = 'This form is currently hidden by the Administrator.';
+        showNotice('error', msg);
+        if (throwOnError) throw new Error(msg);
+        return;
+      }
+      const lockState = getFormDisabledState(delFormKey, isAppOwner);
+      if (lockState.disabled) {
+        showNotice('error', lockState.message);
+        if (throwOnError) throw new Error(lockState.message);
+        return;
+      }
     }
     setSavingRecord(true);
     try {
@@ -2289,10 +2388,14 @@ export default function App() {
     () =>
       DYNAMIC_CONSOLE_THEMES.flatMap((theme) =>
         theme.forms
-          .filter((form) => canAccessForm(profile, `cra:${form.key}`))
+          .filter(
+            (form) =>
+              canAccessForm(profile, `cra:${form.key}`) &&
+              !isFormHiddenForUser(`cra:${form.key}`, isAppOwner)
+          )
           .map((form) => form.key)
       ),
-    [profile]
+    [profile, isAppOwner, isFormHiddenForUser]
   );
 
   // Authentication Gates
@@ -2449,27 +2552,63 @@ export default function App() {
       : activeTab;
   const isCurrentFormViewOnly =
     allFormTabIds.includes(activeTab) && !canEditForm(profile, activeFormPermissionKey);
-  const effectiveIsViewOnly = isViewOnly || isCurrentFormViewOnly;
+  const effectiveIsViewOnly =
+    isViewOnly || isCurrentFormViewOnly || ownerDisabledState.disabled;
   const effectiveHideEntryForm = effectiveIsViewOnly ? true : hideEntryForm;
-  const canOpenDirectory = canAccessForm(profile, 'directory');
-  const canOpenLandRecords = canAccessForm(profile, 'landRecords');
-  const canOpenLocationDirectory = canAccessForm(profile, 'locationDirectory');
-  const canOpenKharifCropSurvey = canAccessForm(profile, 'kharifCropSurvey');
-  const canOpenRabiCropSurvey = canAccessForm(profile, 'rabiCropSurvey');
-  const canOpenZaidCropSurvey = canAccessForm(profile, 'zaidCropSurvey');
-  const canOpenTempForms = canAccessForm(profile, 'tempForms');
-  const canOpenFinanceGrants = canAccessForm(profile, 'financeGrants');
-  const canOpenFinanceMasters = canAccessForm(profile, 'financeMasters');
-  const canOpenFinanceBudgets = canAccessForm(profile, 'financeBudgets');
-  const canOpenFinanceExpenses = canAccessForm(profile, 'financeExpenses');
-  const canOpenFinanceBeneficiaryAccounts = canAccessForm(
-    profile,
-    'financeBeneficiaryAccounts'
-  );
-  const canOpenFinanceVendorAccounts = canAccessForm(profile, 'financeVendorAccounts');
-  const canOpenFinanceCostCentres = canAccessForm(profile, 'financeCostCentres');
-  const canOpenFinanceWorkOrders = canAccessForm(profile, 'financeWorkOrders');
-  const canOpenFinancePurchaseOrders = canAccessForm(profile, 'financePurchaseOrders');
+  const canOpenDashboard = !isFormHiddenForUser('dashboard', isAppOwner);
+  const canOpenMyDashboard = !isFormHiddenForUser('myDashboard', isAppOwner);
+  const canOpenAllRecords = !isFormHiddenForUser('allRecords', isAppOwner);
+  const canOpenProjectsNav =
+    Boolean(permissions.canManageProjects) && !isFormHiddenForUser('projects', isAppOwner);
+  const canOpenUserDirectoryNav =
+    Boolean(permissions.canViewUsers) && !isFormHiddenForUser('userDirectory', isAppOwner);
+  const canOpenSecurityNav =
+    Boolean(permissions.canViewUsers) && !isFormHiddenForUser('security', isAppOwner);
+
+  const canOpenDirectory =
+    canAccessForm(profile, 'directory') && !isFormHiddenForUser('directory', isAppOwner);
+  const canOpenLandRecords =
+    canAccessForm(profile, 'landRecords') && !isFormHiddenForUser('landRecords', isAppOwner);
+  const canOpenLocationDirectory =
+    canAccessForm(profile, 'locationDirectory') &&
+    !isFormHiddenForUser('locationDirectory', isAppOwner);
+  const canOpenKharifCropSurvey =
+    canAccessForm(profile, 'kharifCropSurvey') &&
+    !isFormHiddenForUser('kharifCropSurvey', isAppOwner);
+  const canOpenRabiCropSurvey =
+    canAccessForm(profile, 'rabiCropSurvey') &&
+    !isFormHiddenForUser('rabiCropSurvey', isAppOwner);
+  const canOpenZaidCropSurvey =
+    canAccessForm(profile, 'zaidCropSurvey') &&
+    !isFormHiddenForUser('zaidCropSurvey', isAppOwner);
+  const canOpenTempForms =
+    canAccessForm(profile, 'tempForms') && !isFormHiddenForUser('tempForms', isAppOwner);
+  const canOpenFinanceGrants =
+    canAccessForm(profile, 'financeGrants') && !isFormHiddenForUser('financeGrants', isAppOwner);
+  const canOpenFinanceMasters =
+    canAccessForm(profile, 'financeMasters') &&
+    !isFormHiddenForUser('financeMasters', isAppOwner);
+  const canOpenFinanceBudgets =
+    canAccessForm(profile, 'financeBudgets') &&
+    !isFormHiddenForUser('financeBudgets', isAppOwner);
+  const canOpenFinanceExpenses =
+    canAccessForm(profile, 'financeExpenses') &&
+    !isFormHiddenForUser('financeExpenses', isAppOwner);
+  const canOpenFinanceBeneficiaryAccounts =
+    canAccessForm(profile, 'financeBeneficiaryAccounts') &&
+    !isFormHiddenForUser('financeBeneficiaryAccounts', isAppOwner);
+  const canOpenFinanceVendorAccounts =
+    canAccessForm(profile, 'financeVendorAccounts') &&
+    !isFormHiddenForUser('financeVendorAccounts', isAppOwner);
+  const canOpenFinanceCostCentres =
+    canAccessForm(profile, 'financeCostCentres') &&
+    !isFormHiddenForUser('financeCostCentres', isAppOwner);
+  const canOpenFinanceWorkOrders =
+    canAccessForm(profile, 'financeWorkOrders') &&
+    !isFormHiddenForUser('financeWorkOrders', isAppOwner);
+  const canOpenFinancePurchaseOrders =
+    canAccessForm(profile, 'financePurchaseOrders') &&
+    !isFormHiddenForUser('financePurchaseOrders', isAppOwner);
   const financeModuleCount =
     (canOpenFinanceGrants ? 1 : 0) +
     (canOpenFinanceMasters ? 1 : 0) +
@@ -2481,11 +2620,21 @@ export default function App() {
     (canOpenFinanceWorkOrders ? 1 : 0) +
     (canOpenFinancePurchaseOrders ? 1 : 0);
 
-  const canOpenInventoryGodowns = canAccessForm(profile, 'inventoryGodowns');
-  const canOpenInventoryCatalog = canAccessForm(profile, 'inventoryCatalog');
-  const canOpenInventoryTransfers = canAccessForm(profile, 'inventoryTransfers');
-  const canOpenInventoryAllocations = canAccessForm(profile, 'inventoryAllocations');
-  const canOpenInventoryReports = canAccessForm(profile, 'inventoryReports');
+  const canOpenInventoryGodowns =
+    canAccessForm(profile, 'inventoryGodowns') &&
+    !isFormHiddenForUser('inventoryGodowns', isAppOwner);
+  const canOpenInventoryCatalog =
+    canAccessForm(profile, 'inventoryCatalog') &&
+    !isFormHiddenForUser('inventoryCatalog', isAppOwner);
+  const canOpenInventoryTransfers =
+    canAccessForm(profile, 'inventoryTransfers') &&
+    !isFormHiddenForUser('inventoryTransfers', isAppOwner);
+  const canOpenInventoryAllocations =
+    canAccessForm(profile, 'inventoryAllocations') &&
+    !isFormHiddenForUser('inventoryAllocations', isAppOwner);
+  const canOpenInventoryReports =
+    canAccessForm(profile, 'inventoryReports') &&
+    !isFormHiddenForUser('inventoryReports', isAppOwner);
   const inventoryModuleCount =
     (canOpenInventoryGodowns ? 1 : 0) +
     (canOpenInventoryCatalog ? 1 : 0) +
@@ -2495,7 +2644,7 @@ export default function App() {
   const visiblePredefinedTabs = tabs
     .slice(2)
     .map((tab) => ({ tab, formNumber: tab.formNumber ?? 0 }))
-    .filter(({ tab }) => canAccessForm(profile, tab.id));
+    .filter(({ tab }) => canAccessForm(profile, tab.id) && !isFormHiddenForUser(tab.id, isAppOwner));
 
   const categorizablePredefinedItems: CategorizableFormItem[] = [
     ...(canOpenDirectory
@@ -2533,7 +2682,11 @@ export default function App() {
       : []),
     ...DYNAMIC_CONSOLE_THEMES.flatMap((theme) =>
       theme.forms
-        .filter((form) => canAccessForm(profile, `cra:${form.key}`))
+        .filter(
+          (form) =>
+            canAccessForm(profile, `cra:${form.key}`) &&
+            !isFormHiddenForUser(`cra:${form.key}`, isAppOwner)
+        )
         .map((form) => ({
           key: `cra:${form.key}`,
           label: form.label,
@@ -2750,10 +2903,12 @@ export default function App() {
   ];
 
   const coreSystemCount =
-    2 +
+    (canOpenDashboard ? 1 : 0) +
     (canOpenLocationDirectory ? 1 : 0) +
-    (permissions.canManageProjects ? 1 : 0) +
-    (permissions.canViewUsers ? 2 : 0);
+    (canOpenAllRecords ? 1 : 0) +
+    (canOpenProjectsNav ? 1 : 0) +
+    (canOpenUserDirectoryNav ? 1 : 0) +
+    (canOpenSecurityNav ? 1 : 0);
 
   const villageScopeLabel =
     profile.role === 'field_worker' && profile.assignedVillages.length > 0
@@ -2763,7 +2918,10 @@ export default function App() {
         : `${profile.assignedVillages.length} Village${profile.assignedVillages.length > 1 ? 's' : ''}`;
 
   return (
-    <div className="h-screen w-screen bg-slate-100 flex flex-col overflow-hidden font-sans text-slate-800">
+    <div
+      data-ui-shell="true"
+      className="h-screen w-screen bg-slate-100 flex flex-col overflow-hidden font-sans text-slate-800"
+    >
       {/* Static & Interactive Top Portal Header */}
       <PortalTopBanner
         domainData={domainData}
@@ -2795,6 +2953,7 @@ export default function App() {
       {/* Sidebar Navigation */}
       <aside
         ref={sidebarAsideRef}
+        data-ui-sidebar="true"
         className="w-64 bg-[#99B1FF] text-slate-900 flex flex-col shrink-0 h-full border-r border-[#7894F2]"
       >
         <div className="p-5 border-b border-[#7894F2]">
@@ -2946,6 +3105,7 @@ export default function App() {
             <div className="px-3">
               <button
                 type="button"
+                data-ui-sidebar-active={activeTab === 'ownerPanel' ? 'true' : undefined}
                 onClick={() => {
                   setActiveTab('ownerPanel');
                   setActiveSidebarFlyout(null);
@@ -2979,40 +3139,44 @@ export default function App() {
           )}
 
           {/* Standalone Entry: My Dashboard (Above Core Systems) */}
-          <div className="px-3">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('myDashboard');
-                setActiveSidebarFlyout(null);
-              }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-left transition-colors ${
-                activeTab === 'myDashboard'
-                  ? 'bg-blue-600 border-blue-700 text-white shadow-sm'
-                  : 'border-[#7894F2] bg-white/60 text-slate-900 hover:bg-white/85'
-              }`}
-            >
-              <span className="flex items-center gap-2.5 min-w-0">
-                <BarChart3
-                  className={`w-4 h-4 shrink-0 ${
-                    activeTab === 'myDashboard' ? 'text-white' : 'text-blue-800'
-                  }`}
-                />
-                <span className="text-xs font-bold truncate">My Dashboard</span>
-              </span>
-              <span
-                className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold shrink-0 ${
+          {canOpenMyDashboard && (
+            <div className="px-3">
+              <button
+                type="button"
+                data-ui-sidebar-active={activeTab === 'myDashboard' ? 'true' : undefined}
+                onClick={() => {
+                  setActiveTab('myDashboard');
+                  setActiveSidebarFlyout(null);
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-left transition-colors ${
                   activeTab === 'myDashboard'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-white text-slate-800 border border-[#7894F2]/60'
+                    ? 'bg-blue-600 border-blue-700 text-white shadow-sm'
+                    : 'border-[#7894F2] bg-white/60 text-slate-900 hover:bg-white/85'
                 }`}
               >
-                BI
-              </span>
-            </button>
-          </div>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <BarChart3
+                    className={`w-4 h-4 shrink-0 ${
+                      activeTab === 'myDashboard' ? 'text-white' : 'text-blue-800'
+                    }`}
+                  />
+                  <span className="text-xs font-bold truncate">My Dashboard</span>
+                </span>
+                <span
+                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold shrink-0 ${
+                    activeTab === 'myDashboard'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-white text-slate-800 border border-[#7894F2]/60'
+                  }`}
+                >
+                  BI
+                </span>
+              </button>
+            </div>
+          )}
 
           {/* CATEGORY 1: Core Systems (Forms open on right side) */}
+          {coreSystemCount > 0 && (
           <div className="px-3">
             <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
               <button
@@ -3020,6 +3184,19 @@ export default function App() {
                   sidebarCategoryTriggerRefs.current.core = el;
                 }}
                 type="button"
+                data-ui-sidebar-active={
+                  activeSidebarFlyout === 'core' ||
+                  ([
+                    'dashboard',
+                    'locationDirectory',
+                    'allRecords',
+                    'projects',
+                    'userDirectory',
+                    'security',
+                  ] as ActiveTab[]).includes(activeTab)
+                    ? 'true'
+                    : undefined
+                }
                 onClick={() => setActiveSidebarFlyout((prev) => (prev === 'core' ? null : 'core'))}
                 aria-expanded={activeSidebarFlyout === 'core'}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
@@ -3066,6 +3243,7 @@ export default function App() {
               </button>
             </div>
           </div>
+          )}
 
           {/* CATEGORY 2: Baseline & Household Data (Forms open on right side) */}
           {(canOpenDirectory || canOpenLandRecords) && (
@@ -3076,6 +3254,13 @@ export default function App() {
                     sidebarCategoryTriggerRefs.current.baseline = el;
                   }}
                   type="button"
+                  data-ui-sidebar-active={
+                    activeSidebarFlyout === 'baseline' ||
+                    activeTab === 'directory' ||
+                    activeTab === 'landRecords'
+                      ? 'true'
+                      : undefined
+                  }
                   onClick={() =>
                     setActiveSidebarFlyout((prev) => (prev === 'baseline' ? null : 'baseline'))
                   }
@@ -3128,6 +3313,12 @@ export default function App() {
                     sidebarCategoryTriggerRefs.current.predefined = el;
                   }}
                   type="button"
+                  data-ui-sidebar-active={
+                    activeSidebarFlyout === 'predefined' ||
+                    visiblePredefinedTabs.some(({ tab }) => tab.id === activeTab)
+                      ? 'true'
+                      : undefined
+                  }
                   onClick={() =>
                     setActiveSidebarFlyout((prev) => (prev === 'predefined' ? null : 'predefined'))
                   }
@@ -3180,6 +3371,11 @@ export default function App() {
                     sidebarCategoryTriggerRefs.current.temporary = el;
                   }}
                   type="button"
+                  data-ui-sidebar-active={
+                    activeSidebarFlyout === 'temporary' || activeTab === 'tempForms'
+                      ? 'true'
+                      : undefined
+                  }
                   onClick={() =>
                     setActiveSidebarFlyout((prev) => (prev === 'temporary' ? null : 'temporary'))
                   }
@@ -3232,6 +3428,20 @@ export default function App() {
                     sidebarCategoryTriggerRefs.current.finance = el;
                   }}
                   type="button"
+                  data-ui-sidebar-active={
+                    activeSidebarFlyout === 'finance' ||
+                    activeTab === 'financeGrants' ||
+                    activeTab === 'financeMasters' ||
+                    activeTab === 'financeCostCentres' ||
+                    activeTab === 'financeBudgets' ||
+                    activeTab === 'financeExpenses' ||
+                    activeTab === 'financeBeneficiaryAccounts' ||
+                    activeTab === 'financeVendorAccounts' ||
+                    activeTab === 'financeWorkOrders' ||
+                    activeTab === 'financePurchaseOrders'
+                      ? 'true'
+                      : undefined
+                  }
                   onClick={() =>
                     setActiveSidebarFlyout((prev) => (prev === 'finance' ? null : 'finance'))
                   }
@@ -3291,6 +3501,16 @@ export default function App() {
                     sidebarCategoryTriggerRefs.current.inventory = el;
                   }}
                   type="button"
+                  data-ui-sidebar-active={
+                    activeSidebarFlyout === 'inventory' ||
+                    activeTab === 'inventoryGodowns' ||
+                    activeTab === 'inventoryCatalog' ||
+                    activeTab === 'inventoryTransfers' ||
+                    activeTab === 'inventoryAllocations' ||
+                    activeTab === 'inventoryReports'
+                      ? 'true'
+                      : undefined
+                  }
                   onClick={() =>
                     setActiveSidebarFlyout((prev) =>
                       prev === 'inventory' ? null : 'inventory'
@@ -3342,7 +3562,10 @@ export default function App() {
         </nav>
 
         {/* Sidebar Footer */}
-        <div className="p-4 bg-[#99B1FF] border-t border-[#7894F2] space-y-2">
+        <div
+          data-ui-sidebar-footer="true"
+          className="p-4 bg-[#99B1FF] border-t border-[#7894F2] space-y-2"
+        >
           <button
             onClick={logout}
             className="w-full py-2 bg-white/75 hover:bg-white text-slate-900 border border-[#7894F2] rounded text-xs font-semibold transition-colors flex items-center justify-center gap-2"
@@ -3432,7 +3655,7 @@ export default function App() {
 
             {activeSidebarFlyout === 'core' && (
               <>
-                {tabs.slice(0, 1).map((tab) => {
+                {canOpenDashboard && tabs.slice(0, 1).map((tab) => {
                   const Icon = tab.icon;
                   const isActive = activeTab === tab.id;
                   return (
@@ -3467,31 +3690,33 @@ export default function App() {
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => selectTabFromFlyout('allRecords')}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
-                    activeTab === 'allRecords'
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'text-slate-800 hover:bg-slate-100'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Table2 className="w-3.5 h-3.5 shrink-0" />
-                    <span className="text-xs font-medium truncate">All Form Records</span>
-                  </span>
-                  <span
-                    className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                {canOpenAllRecords && (
+                  <button
+                    type="button"
+                    onClick={() => selectTabFromFlyout('allRecords')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
                       activeTab === 'allRecords'
-                        ? 'bg-blue-700 text-white'
-                        : 'bg-slate-100 text-slate-700'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-800 hover:bg-slate-100'
                     }`}
                   >
-                    {analytics.totals.totalFormEntries}
-                  </span>
-                </button>
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Table2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-xs font-medium truncate">All Form Records</span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 ${
+                        activeTab === 'allRecords'
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {analytics.totals.totalFormEntries}
+                    </span>
+                  </button>
+                )}
 
-                {permissions.canManageProjects && (
+                {canOpenProjectsNav && (
                   <button
                     type="button"
                     onClick={() => selectTabFromFlyout('projects')}
@@ -3508,41 +3733,45 @@ export default function App() {
                   </button>
                 )}
 
-                {permissions.canViewUsers && (
+                {(canOpenUserDirectoryNav || canOpenSecurityNav) && (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => selectTabFromFlyout('userDirectory')}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
-                        activeTab === 'userDirectory'
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'text-slate-800 hover:bg-slate-100'
-                      }`}
-                    >
-                      <Users className="w-3.5 h-3.5 shrink-0" />
-                      <span className="text-xs font-medium truncate">User Directory</span>
-                    </button>
+                    {canOpenUserDirectoryNav && (
+                      <button
+                        type="button"
+                        onClick={() => selectTabFromFlyout('userDirectory')}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
+                          activeTab === 'userDirectory'
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-800 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Users className="w-3.5 h-3.5 shrink-0" />
+                        <span className="text-xs font-medium truncate">User Directory</span>
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => selectTabFromFlyout('security')}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
-                        activeTab === 'security'
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'text-slate-800 hover:bg-slate-100'
-                      }`}
-                    >
-                      <Shield className="w-3.5 h-3.5 shrink-0" />
-                      <span className="text-xs font-medium truncate">
-                        {profile.role === 'project_manager'
-                          ? 'Team & Field Workers'
-                          : profile.role === 'team_member'
-                            ? 'Team Directory & Audit Logs'
-                            : profile.role === 'state_incharge'
-                              ? 'Team & Role Access'
-                              : 'Security & Team Access'}
-                      </span>
-                    </button>
+                    {canOpenSecurityNav && (
+                      <button
+                        type="button"
+                        onClick={() => selectTabFromFlyout('security')}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${
+                          activeTab === 'security'
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-800 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Shield className="w-3.5 h-3.5 shrink-0" />
+                        <span className="text-xs font-medium truncate">
+                          {profile.role === 'project_manager'
+                            ? 'Team & Field Workers'
+                            : profile.role === 'team_member'
+                              ? 'Team Directory & Audit Logs'
+                              : profile.role === 'state_incharge'
+                                ? 'Team & Role Access'
+                                : 'Security & Team Access'}
+                        </span>
+                      </button>
+                    )}
                   </>
                 )}
               </>
@@ -4088,7 +4317,10 @@ export default function App() {
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col h-full overflow-hidden">
         {/* Header Bar */}
-        <header className="h-16 bg-[#99B1FF] text-slate-900 border-b border-[#7894F2] flex items-center justify-between px-6 lg:px-8 shrink-0">
+        <header
+          data-ui-header="true"
+          className="h-16 bg-[#99B1FF] text-slate-900 border-b border-[#7894F2] flex items-center justify-between px-6 lg:px-8 shrink-0"
+        >
           <div className="flex items-center space-x-3 min-w-0">
             <span className="bg-white/75 text-slate-900 border border-[#7894F2] px-2.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider shrink-0">
               {activeTab === 'ownerPanel'
@@ -4360,7 +4592,34 @@ export default function App() {
         {/* Workspace Split: Main Content + Right Farms & Calculations Sidebar */}
         <div className="flex-1 flex min-h-0 overflow-hidden">
           <div className="flex-1 overflow-y-auto p-6 lg:p-8 bg-slate-50 min-w-0">
-            <div className="max-w-6xl mx-auto pb-12">
+            <div data-ui-form={activeFormKeyForUi} className="max-w-6xl mx-auto pb-12">
+            {isAppOwner &&
+              (uiConfig.formVisibilityConfig[activeFormKeyForUi]?.hidden ||
+                uiConfig.formVisibilityConfig[activeFormKeyForUi]?.disabled) && (
+                <div className="mb-4 px-4 py-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900 flex items-center gap-2.5">
+                  <Shield className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>
+                    <strong>Owner Preview Notice:</strong> This module is currently{' '}
+                    {[
+                      uiConfig.formVisibilityConfig[activeFormKeyForUi]?.hidden ? 'Hidden' : '',
+                      uiConfig.formVisibilityConfig[activeFormKeyForUi]?.disabled
+                        ? 'Disabled (Read-Only)'
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' & ')}{' '}
+                    for regular users via Owner UI Controls. Platform Owner retains full access.
+                  </span>
+                </div>
+              )}
+            {ownerDisabledState.disabled && (
+              <div className="mb-4 px-4 py-3 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-900 flex items-center gap-2.5">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>
+                  <strong>Form Locked / Read-Only:</strong> {ownerDisabledState.message}
+                </span>
+              </div>
+            )}
             {isViewOnly && (
               <div className="mb-4 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2.5">
                 <Eye className="w-4 h-4 text-amber-600 shrink-0" />
@@ -4369,7 +4628,7 @@ export default function App() {
                 </span>
               </div>
             )}
-            {!isViewOnly && isCurrentFormViewOnly && (
+            {!isViewOnly && isCurrentFormViewOnly && !ownerDisabledState.disabled && (
               <div className="mb-4 px-4 py-2.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900 flex items-center gap-2.5">
                 <Eye className="w-4 h-4 text-sky-600 shrink-0" />
                 <span>
@@ -5291,10 +5550,13 @@ export default function App() {
                   if (
                     isViewOnlyProfile(profile) ||
                     !permissions?.canCreateRecords ||
-                    !canEditForm(profile, 'financePurchaseOrders')
+                    !canEditForm(profile, 'financePurchaseOrders') ||
+                    getFormDisabledState('financePurchaseOrders', isAppOwner).disabled
                   ) {
-                    const msg =
-                      'Permission denied: Your account does not have edit permission on Purchase Order Book.';
+                    const poLock = getFormDisabledState('financePurchaseOrders', isAppOwner);
+                    const msg = poLock.disabled
+                      ? poLock.message
+                      : 'Permission denied: Your account does not have edit permission on Purchase Order Book.';
                     showNotice('error', msg);
                     throw new Error(msg);
                   }

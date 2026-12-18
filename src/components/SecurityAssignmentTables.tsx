@@ -17,6 +17,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import {
   ROLE_HIERARCHY,
   createEmptyScopedRoleAssignment,
@@ -1373,10 +1374,11 @@ export function ScopedRoleAssignmentsTable({
                         type="button"
                         disabled={disabled}
                         onClick={() => requestDeleteRow(row)}
-                        className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                        className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded inline-flex items-center gap-0.5 transition"
                         title="Delete scope role row (Math CAPTCHA required)"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
+                        <CaptchaLockIndicator size="xs" />
                       </button>
                     </td>
                   </tr>

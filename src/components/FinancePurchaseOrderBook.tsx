@@ -23,6 +23,7 @@ import {
   Warehouse,
   X,
 } from 'lucide-react';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import {
   OFFICE_LEVEL_TYPES,
   type CostAllocationSelection,
@@ -1696,6 +1697,10 @@ export default function FinancePurchaseOrderBook({
                       ? 'Update Purchase Order'
                       : 'Create & Save Purchase Order'}
                 </span>
+                {poStatus === 'Cancelled' &&
+                  (!editingRecord || editingRecord.poStatus !== 'Cancelled') && (
+                    <CaptchaLockIndicator />
+                  )}
               </button>
             </div>
           </div>
@@ -2053,10 +2058,11 @@ export default function FinancePurchaseOrderBook({
                                 <button
                                   type="button"
                                   onClick={() => setCaptchaAction({ kind: 'cancel', record: r })}
-                                  className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700"
+                                  className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 inline-flex items-center gap-0.5"
                                   title="Cancel Purchase Order (CAPTCHA Protected)"
                                 >
                                   <Ban className="w-3.5 h-3.5" />
+                                  <CaptchaLockIndicator size="xs" />
                                 </button>
                               )}
                             {canDelete && (
@@ -2064,7 +2070,7 @@ export default function FinancePurchaseOrderBook({
                                 type="button"
                                 disabled={hasAnyReceived}
                                 onClick={() => setCaptchaAction({ kind: 'delete', record: r })}
-                                className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 disabled:opacity-35 text-rose-700"
+                                className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 disabled:opacity-35 text-rose-700 inline-flex items-center gap-0.5"
                                 title={
                                   hasAnyReceived
                                     ? 'Cannot delete PO with stock already received via GRN'
@@ -2072,6 +2078,7 @@ export default function FinancePurchaseOrderBook({
                                 }
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
+                                {!hasAnyReceived && <CaptchaLockIndicator size="xs" />}
                               </button>
                             )}
                           </div>

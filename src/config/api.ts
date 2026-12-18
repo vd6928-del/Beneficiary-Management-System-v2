@@ -76,6 +76,9 @@ export const API_ENDPOINTS = {
   ownerOrganizationStatus: (id: string) =>
     `/api/owner/organizations/${encodeURIComponent(id)}/status`,
   ownerLoginHistory: '/api/owner/login-history',
+  uiConfig: '/api/ui-config',
+  ownerUiConfig: '/api/owner/ui-config',
+  ownerUiConfigReset: '/api/owner/ui-config/reset',
 
   users: '/api/users',
   userById: (uid: string) => `/api/users/${encodeURIComponent(uid)}`,

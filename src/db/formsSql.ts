@@ -22,6 +22,7 @@ import {
   pool,
   sqlDb,
 } from './sqlPool.ts';
+import { enforceFormAccessAndValidationSql } from './uiConfigSql.ts';
 import {
   normalizeLinkedCategory,
   normalizeLinkedGender,
@@ -4307,6 +4308,15 @@ export async function createModuleRecordSql(
     );
   }
 
+  const effectiveUiFormKey =
+    module === 'activities'
+      ? String(body.theme || '').toLowerCase().includes('soil')
+        ? 'cra:soil_health_card_reports'
+        : String(body.theme || '').toLowerCase().includes('mixed')
+          ? 'cra:mixed_intercropping'
+          : 'cra:crop_rotation'
+      : formKey;
+
   const requestedOrderScope = isOrderModule(module)
     ? normalizeLocationScopeType(body.locationScopeType, 'Project Village')
     : 'Project Village';
@@ -4314,6 +4324,14 @@ export async function createModuleRecordSql(
     (isFinanceModule(module) && !isOrderModule(module)) ||
     isInventoryModule(module) ||
     (isOrderModule(module) && requestedOrderScope === 'Office Level');
+
+  await enforceFormAccessAndValidationSql({
+    actor,
+    formKey: effectiveUiFormKey,
+    payload: body,
+    isPartialUpdate: false,
+    skipFields: skipMandatoryVillage ? ['village', 'villageName'] : undefined,
+  });
   const village = asString(body.village ?? body.villageName, '', 120);
   if (!skipMandatoryVillage && !village) {
     throw new HttpStatusError(400, 'A valid village must be selected.');
@@ -4941,6 +4959,15 @@ export async function updateModuleRecordSql(
     );
   }
 
+  const effectiveUiFormKey =
+    module === 'activities'
+      ? String(body.theme || existing.theme || '').toLowerCase().includes('soil')
+        ? 'cra:soil_health_card_reports'
+        : String(body.theme || existing.theme || '').toLowerCase().includes('mixed')
+          ? 'cra:mixed_intercropping'
+          : 'cra:crop_rotation'
+      : formKey;
+
   const requestedOrderScope = isOrderModule(module)
     ? normalizeLocationScopeType(
         body.locationScopeType,
@@ -4951,6 +4978,14 @@ export async function updateModuleRecordSql(
     (isFinanceModule(module) && !isOrderModule(module)) ||
     isInventoryModule(module) ||
     (isOrderModule(module) && requestedOrderScope === 'Office Level');
+
+  await enforceFormAccessAndValidationSql({
+    actor,
+    formKey: effectiveUiFormKey,
+    payload: body,
+    isPartialUpdate: true,
+    skipFields: skipMandatoryVillage ? ['village', 'villageName'] : undefined,
+  });
   const skipExistingVillageCheck =
     skipMandatoryVillage ||
     (isOrderModule(module) && String(existing.locationScopeType || '') === 'Office Level');
@@ -5214,6 +5249,11 @@ export async function deleteModuleRecordSql(
       'Access denied. Your role does not have permission to delete records.'
     );
   }
+
+  await enforceFormAccessAndValidationSql({
+    actor,
+    formKey: MODULE_TO_FORM_KEY[module],
+  });
 
   const table = FORM_MODULE_TABLES[module] as any;
   const cleanId = asString(id, '', 128);
@@ -6548,6 +6588,11 @@ export async function receivePurchaseOrderGrnSql(
   if (parsedInputs.length === 0) {
     throw new HttpStatusError(400, 'Enter a positive Receive Qty for at least one pending item.');
   }
+
+  await enforceFormAccessAndValidationSql({
+    actor,
+    formKey: 'financePurchaseOrders',
+  });
 
   await ensureFinanceSchemaOnDemand();
   await ensureInventorySchemaOnDemand();

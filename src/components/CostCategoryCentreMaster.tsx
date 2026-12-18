@@ -41,6 +41,7 @@ import {
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import ArithmeticCaptchaDeleteModal from './ArithmeticCaptchaDeleteModal';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 
 interface CostCategoryCentreMasterProps {
   costCategories: CostCategoryRecord[];
@@ -1412,10 +1413,11 @@ export default function CostCategoryCentreMaster({
                                       linkedCount,
                                     })
                                   }
-                                  className="p-1.5 rounded hover:bg-rose-50 text-rose-600"
-                                  title="Delete Cost Category"
+                                  className="p-1.5 rounded hover:bg-rose-50 text-rose-600 inline-flex items-center gap-0.5"
+                                  title="Delete Cost Category (Arithmetic CAPTCHA Protected)"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
+                                  <CaptchaLockIndicator size="xs" />
                                 </button>
                               )}
                             </div>
@@ -1523,10 +1525,11 @@ export default function CostCategoryCentreMaster({
                                       record: centre,
                                     })
                                   }
-                                  className="p-1.5 rounded hover:bg-rose-50 text-rose-600"
-                                  title="Delete Cost Centre"
+                                  className="p-1.5 rounded hover:bg-rose-50 text-rose-600 inline-flex items-center gap-0.5"
+                                  title="Delete Cost Centre (Arithmetic CAPTCHA Protected)"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
+                                  <CaptchaLockIndicator size="xs" />
                                 </button>
                               )}
                             </div>

@@ -22,6 +22,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import CaptchaLockIndicator from '../CaptchaLockIndicator';
 import {
   OFFICE_LEVEL_TYPES,
   type AssetCondition,
@@ -1981,10 +1982,11 @@ export default function InventoryItemStockInward({
                                 <button
                                   type="button"
                                   onClick={() => setDeleteTarget({ kind: 'item', record: it })}
-                                  className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition"
-                                  title="Delete Item"
+                                  className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 inline-flex items-center gap-0.5 transition"
+                                  title="Delete Item (Arithmetic CAPTCHA Protected)"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
+                                  <CaptchaLockIndicator size="xs" />
                                 </button>
                               )}
                             </div>
@@ -2119,10 +2121,11 @@ export default function InventoryItemStockInward({
                               <button
                                 type="button"
                                 onClick={() => setDeleteTarget({ kind: 'entry', record: entry })}
-                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition"
-                                title="Delete Entry"
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 inline-flex items-center gap-0.5 transition"
+                                title="Delete Entry (Arithmetic CAPTCHA Protected)"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
+                                <CaptchaLockIndicator size="xs" />
                               </button>
                             )}
                           </div>

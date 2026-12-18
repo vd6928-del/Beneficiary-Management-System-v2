@@ -47,7 +47,7 @@ function resolveSqlConfig() {
   return { host, port, user, password, database };
 }
 
-function buildPgPoolConfig(maxConnections = 10): PoolConfig {
+export function buildPgPoolConfig(maxConnections = 10): PoolConfig {
   const resolved = resolveSqlConfig();
   const isUnixSocket = resolved.host.startsWith('/');
   const sslConfig =
@@ -2255,6 +2255,91 @@ export async function ensureOrgOfficeLocationsSchemaOnDemand(): Promise<boolean>
   })();
 
   return orgOfficeLocationsSchemaEnsureInFlight;
+}
+
+const PLATFORM_UI_CONFIG_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "platform_ui_config" (
+  "id" text PRIMARY KEY DEFAULT 'default' NOT NULL,
+  "version" integer DEFAULT 1 NOT NULL,
+  "colors_config" jsonb DEFAULT '{}'::jsonb NOT NULL,
+  "layout_typography_config" jsonb DEFAULT '{}'::jsonb NOT NULL,
+  "form_visibility_config" jsonb DEFAULT '{}'::jsonb NOT NULL,
+  "field_validation_config" jsonb DEFAULT '{}'::jsonb NOT NULL,
+  "updated_by_uid" text DEFAULT '' NOT NULL,
+  "updated_by_email" text DEFAULT '' NOT NULL,
+  "created_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp without time zone DEFAULT now() NOT NULL
+);
+`;
+
+let platformUiConfigSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensurePlatformUiConfigSchemaOnDemand(): Promise<boolean> {
+  if (platformUiConfigSchemaEnsureInFlight) {
+    return platformUiConfigSchemaEnsureInFlight;
+  }
+
+  platformUiConfigSchemaEnsureInFlight = (async () => {
+    try {
+      const { rows } = await pool.query<{ column_name: string }>(
+        `SELECT column_name
+         FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'platform_ui_config'`
+      );
+      const existingCols = new Set(rows.map((r) => r.column_name));
+      const requiredCols = [
+        'id',
+        'version',
+        'colors_config',
+        'layout_typography_config',
+        'form_visibility_config',
+        'field_validation_config',
+        'updated_by_uid',
+        'updated_by_email',
+        'created_at',
+        'updated_at',
+      ];
+      if (requiredCols.every((c) => existingCols.has(c))) {
+        return true;
+      }
+      await pool.query(PLATFORM_UI_CONFIG_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(PLATFORM_UI_CONFIG_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "platform_ui_config" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand platform_ui_config admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand platform_ui_config schema ensure failed:', err);
+      return false;
+    } finally {
+      platformUiConfigSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return platformUiConfigSchemaEnsureInFlight;
 }
 
 export async function closeDatabasePool(): Promise<void> {

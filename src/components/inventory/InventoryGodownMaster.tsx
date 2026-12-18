@@ -44,6 +44,7 @@ import {
   useGeoSelectionResolver,
 } from '../FormFieldControls';
 import ArithmeticCaptchaDeleteModal from '../ArithmeticCaptchaDeleteModal';
+import CaptchaLockIndicator from '../CaptchaLockIndicator';
 import {
   computeInventoryBalances,
   exportInventoryToExcel,
@@ -948,10 +949,11 @@ export default function InventoryGodownMaster({
                                     linkedStockUnits: stat?.totalUnits || 0,
                                   })
                                 }
-                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition"
-                                title="Delete Godown"
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 inline-flex items-center gap-0.5 transition"
+                                title="Delete Godown (Arithmetic CAPTCHA Protected)"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
+                                <CaptchaLockIndicator size="xs" />
                               </button>
                             )}
                           </div>
