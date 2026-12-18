@@ -10,6 +10,7 @@ import {
   Check,
   ChevronDown,
   FolderKanban,
+  HelpCircle,
   Layers,
   Lock,
   MapPin,
@@ -29,6 +30,7 @@ import SidebarCategoryDropdown, {
   type CategorizableFormItem,
 } from './SidebarCategoryDropdown';
 import HeaderFavoriteFormsDropdown from './HeaderFavoriteFormsDropdown';
+import PortalHelpDataFlowModal from './PortalHelpDataFlowModal';
 
 interface PortalTopBannerProps {
   domainData: AllDomainData;
@@ -112,6 +114,7 @@ export default function PortalTopBanner({
 
   const selectedOrgId = geoFilters.organization || activeOrganizationId || 'ALL';
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [now, setNow] = useState<Date>(() => new Date());
   const [use24Hour, setUse24Hour] = useState<boolean>(() => {
     try {
@@ -987,90 +990,122 @@ export default function PortalTopBanner({
           )}
         </div>
 
-        {/* Right: Live Date & Time (Interactive 12h/24h toggle & period summary) */}
-        <div className="relative shrink-0">
+        {/* Right: Help (Live Data Flow Guide) + Live Date & Time */}
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setOpenMenu((m) => (m === 'clock' ? null : 'clock'))}
-            className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-right transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700/50 ${
-              openMenu === 'clock'
-                ? 'bg-blue-900/15 text-slate-950'
+            onClick={() => {
+              setOpenMenu(null);
+              setIsHelpOpen(true);
+            }}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700/50 ${
+              isHelpOpen
+                ? 'bg-blue-900/20 text-slate-950'
                 : 'hover:bg-blue-900/10 text-slate-900'
             }`}
-            title="Live Date & Time — Click to switch 12h / 24h format"
+            title="Help — All Forms & Cell-to-Cell Data Flow Diagram (PDF / Word Export)"
+            aria-label="Open Help and Data Flow Architecture"
           >
-            <CalendarClock className="w-4 h-4 text-blue-800 shrink-0" />
-            <div className="whitespace-nowrap leading-tight">
-              <div className="text-xs font-semibold text-slate-900 font-mono tabular-nums">
-                {formattedTime}
-              </div>
-              <div className="text-[11px] text-slate-700 font-mono tabular-nums">
-                {formattedDate}
-              </div>
-            </div>
+            <HelpCircle className="w-4 h-4 text-blue-800 shrink-0" />
+            <span>Help</span>
           </button>
 
-          {openMenu === 'clock' && (
-            <div className="absolute right-0 top-full mt-1.5 w-64 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl p-3.5 z-50 space-y-3">
-              <div>
-                <div className="text-[11px] font-semibold text-slate-500">
-                  Current Date &amp; Time
-                </div>
-                <div className="text-lg font-bold text-slate-900 font-mono tabular-nums mt-0.5">
+          <span className="h-6 w-px bg-blue-900/20 shrink-0" aria-hidden="true" />
+
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setOpenMenu((m) => (m === 'clock' ? null : 'clock'))}
+              className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-right transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700/50 ${
+                openMenu === 'clock'
+                  ? 'bg-blue-900/15 text-slate-950'
+                  : 'hover:bg-blue-900/10 text-slate-900'
+              }`}
+              title="Live Date & Time — Click to switch 12h / 24h format"
+            >
+              <CalendarClock className="w-4 h-4 text-blue-800 shrink-0" />
+              <div className="whitespace-nowrap leading-tight">
+                <div className="text-xs font-semibold text-slate-900 font-mono tabular-nums">
                   {formattedTime}
                 </div>
-                <div className="text-xs text-slate-600 mt-0.5">
-                  {now.toLocaleDateString('en-IN', {
-                    weekday: 'long',
-                    day: '2-digit',
-                    month: 'long',
-                    year: 'numeric',
-                  })}
+                <div className="text-[11px] text-slate-700 font-mono tabular-nums">
+                  {formattedDate}
                 </div>
               </div>
+            </button>
 
-              <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
-                <span>Reporting Year</span>
-                <span className="font-mono font-semibold text-slate-900">
-                  {getFinancialYearLabel(now)}
-                </span>
-              </div>
+            {openMenu === 'clock' && (
+              <div className="absolute right-0 top-full mt-1.5 w-64 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl p-3.5 z-50 space-y-3">
+                <div>
+                  <div className="text-[11px] font-semibold text-slate-500">
+                    Current Date &amp; Time
+                  </div>
+                  <div className="text-lg font-bold text-slate-900 font-mono tabular-nums mt-0.5">
+                    {formattedTime}
+                  </div>
+                  <div className="text-xs text-slate-600 mt-0.5">
+                    {now.toLocaleDateString('en-IN', {
+                      weekday: 'long',
+                      day: '2-digit',
+                      month: 'long',
+                      year: 'numeric',
+                    })}
+                  </div>
+                </div>
 
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-xs text-slate-600">Clock Format</span>
-                <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (use24Hour) toggleClockFormat();
-                    }}
-                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ${
-                      !use24Hour
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    12-Hour
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!use24Hour) toggleClockFormat();
-                    }}
-                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ${
-                      use24Hour
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    24-Hour
-                  </button>
+                <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+                  <span>Reporting Year</span>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {getFinancialYearLabel(now)}
+                  </span>
+                </div>
+
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                  <span className="text-xs text-slate-600">Clock Format</span>
+                  <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (use24Hour) toggleClockFormat();
+                      }}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+                        !use24Hour
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      12-Hour
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!use24Hour) toggleClockFormat();
+                      }}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+                        use24Hour
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      24-Hour
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
+
+      <PortalHelpDataFlowModal
+        isOpen={isHelpOpen}
+        onClose={() => setIsHelpOpen(false)}
+        domainData={domainData}
+        tempForms={tempForms}
+        activeTab={activeTab}
+        activeTempFormId={activeTempFormId}
+        activeCraSelection={activeCraSelection}
+      />
     </div>
   );
 }
