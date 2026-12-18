@@ -714,7 +714,9 @@ interface ProjectGeoLinkSelectorProps {
       | 'officeId'
       | 'stateName'
       | 'districtName'
+      | 'tehsilName'
       | 'blockName'
+      | 'clusterName'
       | 'gramPanchayat'
       | 'villageName',
       boolean
@@ -1944,7 +1946,7 @@ export function ProjectGeoLinkSelector({
             {showTehsil && (
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Tehsil
+                  Tehsil {requiredFields.tehsilName && <span className="text-red-500">*</span>}
                 </label>
                 <select
                   value={currentGeoState.tehsilName}
@@ -1984,7 +1986,7 @@ export function ProjectGeoLinkSelector({
             {showCluster && (
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Cluster
+                  Cluster {requiredFields.clusterName && <span className="text-red-500">*</span>}
                 </label>
                 <select
                   value={currentGeoState.clusterName}

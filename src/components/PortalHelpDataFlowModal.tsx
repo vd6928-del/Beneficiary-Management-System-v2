@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Database,
@@ -11,18 +11,15 @@ import {
   FileText,
   GitBranch,
   HelpCircle,
-  Layers,
-  RefreshCw,
   Search,
   Table2,
   X,
 } from 'lucide-react';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { useUiConfig } from '../contexts/UiConfigContext';
-import { apiRequestJson, subscribePortalTopic } from '../services/apiClient';
+import { subscribePortalTopic } from '../services/apiClient';
 import {
   buildLiveDataFlowSnapshot,
-  type DataFlowAuditEntry,
   type DataFlowFormEntry,
 } from '../data/dataFlowCatalog';
 import type { CustomForm } from '../types';
@@ -43,7 +40,7 @@ interface PortalHelpDataFlowModalProps {
   activeCraSelection?: { theme: string; formKey: string } | null;
 }
 
-type HelpViewTab = 'diagram' | 'matrix' | 'changes';
+type HelpViewTab = 'diagram' | 'matrix';
 
 function resolveCurrentFormKey(
   activeTab: string,
@@ -84,34 +81,18 @@ export default function PortalHelpDataFlowModal({
   const [selectedFormKey, setSelectedFormKey] = useState<string>('ALL');
   const [viewTab, setViewTab] = useState<HelpViewTab>('diagram');
   const [searchQuery, setSearchQuery] = useState('');
-  const [auditLogs, setAuditLogs] = useState<DataFlowAuditEntry[]>([]);
-  const [loadingLogs, setLoadingLogs] = useState(false);
   const [exportingKind, setExportingKind] = useState<'pdf' | 'word' | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>(() => new Date().toISOString());
 
   const svgRef = useRef<SVGSVGElement | null>(null);
 
-  const loadRecentAuditLogs = useCallback(async () => {
-    setLoadingLogs(true);
-    try {
-      const res = await apiRequestJson<{ logs?: DataFlowAuditEntry[] }>('/api/audit-logs?limit=40');
-      setAuditLogs(Array.isArray(res?.logs) ? res.logs : []);
-      setLastSyncedAt(new Date().toISOString());
-    } catch {
-      // Keep previous logs if offline or restricted
-    } finally {
-      setLoadingLogs(false);
-    }
-  }, []);
-
-  // Load & subscribe to real-time portal changes while open
+  // Subscribe to real-time portal changes while Help modal is open
   useEffect(() => {
     if (!isOpen) return;
-    void loadRecentAuditLogs();
+    setLastSyncedAt(new Date().toISOString());
 
     const topics = [
-      'audit_logs',
       'ui_config',
       'custom_forms',
       'custom_form_submissions',
@@ -127,7 +108,6 @@ export default function PortalHelpDataFlowModal({
     const unsubscribers = topics.map((topic) =>
       subscribePortalTopic(topic, () => {
         setLastSyncedAt(new Date().toISOString());
-        void loadRecentAuditLogs();
       })
     );
 
@@ -140,7 +120,7 @@ export default function PortalHelpDataFlowModal({
       unsubscribers.forEach((u) => u());
       window.removeEventListener('keydown', handleEsc);
     };
-  }, [isOpen, loadRecentAuditLogs, onClose]);
+  }, [isOpen, onClose]);
 
   const snapshot = useMemo(
     () =>
@@ -154,7 +134,6 @@ export default function PortalHelpDataFlowModal({
         projectLocations,
         locationDirectory,
         orgOfficeLocations,
-        recentAuditLogs: auditLogs,
       }),
     [
       uiConfig,
@@ -166,7 +145,6 @@ export default function PortalHelpDataFlowModal({
       projectLocations,
       locationDirectory,
       orgOfficeLocations,
-      auditLogs,
     ]
   );
 
@@ -443,18 +421,6 @@ export default function PortalHelpDataFlowModal({
                 <Table2 className="w-3.5 h-3.5" />
                 <span>Table &amp; Cell Matrix</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setViewTab('changes')}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                  viewTab === 'changes'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Live Changes ({snapshot.liveChanges.length})</span>
-              </button>
             </div>
           </div>
         </div>
@@ -718,73 +684,6 @@ export default function PortalHelpDataFlowModal({
             </div>
           )}
 
-          {/* Tab 3: Live Changes & Sync Log */}
-          {viewTab === 'changes' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900">
-                    Real-Time Website Changes &amp; Schema Sync Feed
-                  </h4>
-                  <p className="text-xs text-slate-600">
-                    Automatically captures Owner Panel validation/visibility updates, newly created or edited Custom Forms, Master Hierarchy changes, and database submissions as soon as they occur.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void loadRecentAuditLogs()}
-                  disabled={loadingLogs}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loadingLogs ? 'animate-spin' : ''}`} />
-                  <span>Refresh Live Feed</span>
-                </button>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 overflow-hidden">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                      <th className="py-2 px-3">Timestamp</th>
-                      <th className="py-2 px-3">Category</th>
-                      <th className="py-2 px-3">Change Event</th>
-                      <th className="py-2 px-3">Data / Schema Impact</th>
-                      <th className="py-2 px-3">Updated By</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {snapshot.liveChanges.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="py-6 text-center text-slate-500">
-                          No recent audit or configuration changes recorded yet.
-                        </td>
-                      </tr>
-                    ) : (
-                      snapshot.liveChanges.map((item) => (
-                        <tr key={item.id} className="hover:bg-slate-50">
-                          <td className="py-2 px-3 font-mono tabular-nums text-[11px] text-slate-600 whitespace-nowrap align-top">
-                            {item.timestamp
-                              ? new Date(item.timestamp).toLocaleString('en-IN')
-                              : 'Live'}
-                          </td>
-                          <td className="py-2 px-3 font-semibold text-slate-800 whitespace-nowrap align-top">
-                            {item.category}
-                          </td>
-                          <td className="py-2 px-3 font-semibold text-slate-900 align-top">
-                            {item.title}
-                          </td>
-                          <td className="py-2 px-3 text-slate-600 align-top">{item.detail}</td>
-                          <td className="py-2 px-3 font-mono text-[11px] text-slate-600 align-top">
-                            {item.actor || 'System'}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>

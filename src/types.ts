@@ -403,17 +403,30 @@ export interface RecordAuditGeoMetadata {
 }
 
 export type RelationWithHead =
-  | 'Self / Head'
-  | 'Spouse'
-  | 'Son'
-  | 'Daughter'
-  | 'Father'
-  | 'Mother'
-  | 'Brother'
-  | 'Sister'
-  | 'Daughter-in-law'
-  | 'Grandchild'
-  | 'Other';
+  | 'Self - Head (Mukhiya / Swayam)'
+  | 'Husband (Pati)'
+  | 'Wife (Patni)'
+  | 'Son (Putra / Beta)'
+  | 'Daughter (Putri / Beti)'
+  | 'Father (Pita)'
+  | 'Mother (Mata)'
+  | 'Daughter-in-law (Bahu / Putravadhu)'
+  | 'Son-in-law (Damad)'
+  | 'Father-in-law (Sasur)'
+  | 'Mother-in-law (Saas)'
+  | 'Brother (Bhai)'
+  | 'Sister (Behen)'
+  | 'Brother-in-law (Devar / Jeth / Sala / Jija)'
+  | 'Sister-in-law (Bhabhi / Nanad / Sali)'
+  | 'Grandson (Pota / Nati)'
+  | 'Granddaughter (Poti / Natin)'
+  | 'Grandfather (Dada / Nana)'
+  | 'Grandmother (Dadi / Nani)'
+  | 'Uncle (Chacha / Tau / Mama / Fufa)'
+  | 'Aunty (Chachi / Tai / Mami / Bua)'
+  | 'Nephew (Bhatija / Bhanja)'
+  | 'Niece (Bhatiji / Bhanji)'
+  | 'Other Relative (Anya Rishtedar)';
 
 export interface Beneficiary extends RecordAuditGeoMetadata {
   id: string;

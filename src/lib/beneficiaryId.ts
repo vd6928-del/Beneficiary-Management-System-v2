@@ -17,19 +17,72 @@ export const LEGACY_BENEFICIARY_UNIQUE_ID_REGEX =
 export const BENEFICIARY_UNIQUE_ID_REGEX =
   /^[A-Z0-9]{2,6}-[A-Z0-9]{2,6}-[A-Z0-9]{2,6}-[A-Z0-9]{2,6}-(?:F\d{4,}-\d{2,}|\d{4,})$/;
 
+export const SELF_HEAD_RELATION_VALUE: RelationWithHead = 'Self - Head (Mukhiya / Swayam)';
+export const DEFAULT_OTHER_RELATION_VALUE: RelationWithHead = 'Other Relative (Anya Rishtedar)';
+
 export const RELATION_WITH_HEAD_OPTIONS: RelationWithHead[] = [
-  'Self / Head',
-  'Spouse',
-  'Son',
-  'Daughter',
-  'Father',
-  'Mother',
-  'Brother',
-  'Sister',
-  'Daughter-in-law',
-  'Grandchild',
-  'Other',
+  'Self - Head (Mukhiya / Swayam)',
+  'Husband (Pati)',
+  'Wife (Patni)',
+  'Son (Putra / Beta)',
+  'Daughter (Putri / Beti)',
+  'Father (Pita)',
+  'Mother (Mata)',
+  'Daughter-in-law (Bahu / Putravadhu)',
+  'Son-in-law (Damad)',
+  'Father-in-law (Sasur)',
+  'Mother-in-law (Saas)',
+  'Brother (Bhai)',
+  'Sister (Behen)',
+  'Brother-in-law (Devar / Jeth / Sala / Jija)',
+  'Sister-in-law (Bhabhi / Nanad / Sali)',
+  'Grandson (Pota / Nati)',
+  'Granddaughter (Poti / Natin)',
+  'Grandfather (Dada / Nana)',
+  'Grandmother (Dadi / Nani)',
+  'Uncle (Chacha / Tau / Mama / Fufa)',
+  'Aunty (Chachi / Tai / Mami / Bua)',
+  'Nephew (Bhatija / Bhanja)',
+  'Niece (Bhatiji / Bhanji)',
+  'Other Relative (Anya Rishtedar)',
 ];
+
+const LEGACY_RELATION_MAP: Record<string, RelationWithHead> = {
+  'self / head': 'Self - Head (Mukhiya / Swayam)',
+  spouse: 'Wife (Patni)',
+  son: 'Son (Putra / Beta)',
+  daughter: 'Daughter (Putri / Beti)',
+  father: 'Father (Pita)',
+  mother: 'Mother (Mata)',
+  brother: 'Brother (Bhai)',
+  sister: 'Sister (Behen)',
+  'daughter-in-law': 'Daughter-in-law (Bahu / Putravadhu)',
+  grandchild: 'Grandson (Pota / Nati)',
+  other: 'Other Relative (Anya Rishtedar)',
+};
+
+export function isSelfHeadRelation(val?: string | null): boolean {
+  const clean = String(val || '').trim().toLowerCase();
+  return (
+    clean === SELF_HEAD_RELATION_VALUE.toLowerCase() ||
+    clean === 'self / head'
+  );
+}
+
+export function normalizeLegacyRelationOption(
+  val?: string | null,
+  fallbackIsHead = false
+): string {
+  const clean = String(val || '').trim();
+  if (!clean) {
+    return fallbackIsHead ? SELF_HEAD_RELATION_VALUE : DEFAULT_OTHER_RELATION_VALUE;
+  }
+  const exact = RELATION_WITH_HEAD_OPTIONS.find(
+    (opt) => opt.toLowerCase() === clean.toLowerCase()
+  );
+  if (exact) return exact;
+  return LEGACY_RELATION_MAP[clean.toLowerCase()] || clean;
+}
 
 export const EDUCATION_OPTIONS: string[] = [
   'Non-Literate / Illiterate',

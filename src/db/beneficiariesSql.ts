@@ -20,8 +20,11 @@ import {
 } from './schema.ts';
 import type { BackendActor } from '../middleware/auth.ts';
 import {
+  isSelfHeadRelation,
+  normalizeLegacyRelationOption,
   RELATION_WITH_HEAD_OPTIONS,
   resolveBeneficiaryFamilyUniqueId,
+  SELF_HEAD_RELATION_VALUE,
   validateBeneficiaryCombinationUniqueId,
   validateFamilyUniqueId,
 } from '../lib/beneficiaryId.ts';
@@ -161,11 +164,11 @@ function parseBoolFlag(val: unknown, fallback: boolean): boolean {
 
 function normalizeRelationWithHead(val: unknown, isHead: boolean): string | null {
   const clean = cleanOptStr(val, 80);
-  if (!clean) return isHead ? 'Self / Head' : null;
+  if (!clean) return isHead ? SELF_HEAD_RELATION_VALUE : null;
   const matched = RELATION_WITH_HEAD_OPTIONS.find(
     (opt) => opt.toLowerCase() === clean.toLowerCase()
   );
-  return matched || clean;
+  return matched || normalizeLegacyRelationOption(clean, isHead);
 }
 
 function canEditDirectoryForm(actor: BackendActor): boolean {
@@ -304,7 +307,7 @@ export function serializeBeneficiaryRow(row: SqlBeneficiaryRow) {
     uniqueId: row.uniqueId,
     familyUniqueId: resolvedFamilyId,
     memberUniqueId: cleanOptStr(row.memberUniqueId, 120)?.toUpperCase() || row.uniqueId,
-    relationWithHead: row.relationWithHead ?? (isHead ? 'Self / Head' : undefined),
+    relationWithHead: row.relationWithHead ?? (isHead ? SELF_HEAD_RELATION_VALUE : undefined),
     isHeadOfFamily: isHead,
     isPrimaryBeneficiary: row.isPrimaryBeneficiary !== false,
     name: row.name,
@@ -591,7 +594,8 @@ function prepareBeneficiaryInsertValues(
 
   const isHeadOfFamily = parseBoolFlag(
     body.isHeadOfFamily,
-    body.headOfHH === 'Yes' || body.relationWithHead === 'Self / Head'
+    body.headOfHH === 'Yes' ||
+      isSelfHeadRelation(typeof body.relationWithHead === 'string' ? body.relationWithHead : '')
   );
   const headOfHh = isHeadOfFamily ? 'Yes' : cleanOptStr(body.headOfHH, 20) || 'No';
   const relationWithHead = normalizeRelationWithHead(body.relationWithHead, isHeadOfFamily);
@@ -931,7 +935,9 @@ export async function updateBeneficiaryForActor(
       ? parseBoolFlag(body.isHeadOfFamily, existing.isHeadOfFamily)
       : body.headOfHH !== undefined
         ? body.headOfHH === 'Yes'
-        : body.relationWithHead === 'Self / Head'
+        : isSelfHeadRelation(
+              typeof body.relationWithHead === 'string' ? body.relationWithHead : ''
+            )
           ? true
           : Boolean(existing.isHeadOfFamily || existing.headOfHh === 'Yes');
 
@@ -947,7 +953,7 @@ export async function updateBeneficiaryForActor(
   const nextRelationWithHead =
     body.relationWithHead !== undefined
       ? normalizeRelationWithHead(body.relationWithHead, nextIsHeadOfFamily)
-      : existing.relationWithHead ?? (nextIsHeadOfFamily ? 'Self / Head' : null);
+      : existing.relationWithHead ?? (nextIsHeadOfFamily ? SELF_HEAD_RELATION_VALUE : null);
 
   const nextIsPrimaryBeneficiary =
     body.isPrimaryBeneficiary !== undefined

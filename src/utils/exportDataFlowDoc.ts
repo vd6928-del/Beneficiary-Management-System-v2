@@ -210,33 +210,6 @@ export async function exportDataFlowToPdf(
     cursorY = lastY + 20;
   });
 
-  // Live Website Changes
-  if (snapshot.liveChanges.length > 0) {
-    if (cursorY > pageHeight - 130) {
-      doc.addPage();
-      cursorY = 36;
-    }
-    doc.setTextColor(15, 23, 42);
-    doc.setFontSize(11);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Live Website Changes & Configuration Sync Log', margin, cursorY);
-
-    autoTable(doc, {
-      startY: cursorY + 10,
-      margin: { left: margin, right: margin },
-      styles: { fontSize: 7.5, cellPadding: 3.5, overflow: 'linebreak' },
-      headStyles: { fillColor: [51, 65, 85], textColor: 255, fontStyle: 'bold' },
-      head: [['Timestamp', 'Category', 'Change Title', 'Details', 'Actor']],
-      body: snapshot.liveChanges.slice(0, 25).map((ch) => [
-        ch.timestamp ? new Date(ch.timestamp).toLocaleString('en-IN') : '—',
-        ch.category,
-        ch.title,
-        ch.detail,
-        ch.actor || 'System',
-      ]),
-    });
-  }
-
   const slug = isAll ? 'all_forms' : sanitizeFileSlug(forms[0]?.shortLabel || selectedFormKey);
   doc.save(`portal_data_flow_${slug}.pdf`);
 }
@@ -437,51 +410,6 @@ export async function exportDataFlowToWord(
       })
     );
   });
-
-  // Live Website Changes
-  if (snapshot.liveChanges.length > 0) {
-    children.push(
-      new Paragraph({
-        heading: HeadingLevel.HEADING_2,
-        spacing: { before: 240, after: 100 },
-        children: [
-          new TextRun({
-            text: 'Live Website Changes & Configuration Sync Log',
-            bold: true,
-          }),
-        ],
-      }),
-      new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        rows: [
-          new TableRow({
-            tableHeader: true,
-            children: [
-              makeBorderedCell('Timestamp', { header: true, widthPct: 18 }),
-              makeBorderedCell('Category', { header: true, widthPct: 15 }),
-              makeBorderedCell('Change Title', { header: true, widthPct: 25 }),
-              makeBorderedCell('Details', { header: true, widthPct: 28 }),
-              makeBorderedCell('Actor', { header: true, widthPct: 14 }),
-            ],
-          }),
-          ...snapshot.liveChanges.slice(0, 25).map(
-            (ch) =>
-              new TableRow({
-                children: [
-                  makeBorderedCell(
-                    ch.timestamp ? new Date(ch.timestamp).toLocaleString('en-IN') : '—'
-                  ),
-                  makeBorderedCell(ch.category),
-                  makeBorderedCell(ch.title, { bold: true }),
-                  makeBorderedCell(ch.detail),
-                  makeBorderedCell(ch.actor || 'System'),
-                ],
-              })
-          ),
-        ],
-      })
-    );
-  }
 
   const doc = new Document({
     sections: [

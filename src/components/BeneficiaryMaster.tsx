@@ -14,11 +14,15 @@ import {
   computeAgeFromDobText,
   computeNextFamilyUniqueId,
   computeNextMemberUniqueId,
+  DEFAULT_OTHER_RELATION_VALUE,
   EDUCATION_OPTIONS,
   getMissingGeoFieldsForUniqueId,
+  isSelfHeadRelation,
+  normalizeLegacyRelationOption,
   OCCUPATION_OPTIONS,
   RELATION_WITH_HEAD_OPTIONS,
   resolveBeneficiaryFamilyUniqueId,
+  SELF_HEAD_RELATION_VALUE,
   validateBeneficiaryCombinationUniqueId,
   validateFamilyUniqueId,
 } from '../lib/beneficiaryId';
@@ -230,7 +234,9 @@ export default function BeneficiaryMaster({
   const [name, setName] = useState('');
   const [fatherHusbandName, setFatherHusbandName] = useState('');
   const [gender, setGender] = useState<'Male' | 'Female' | 'Other' | ''>('');
-  const [relationWithHead, setRelationWithHead] = useState<RelationWithHead | string>('Self / Head');
+  const [relationWithHead, setRelationWithHead] = useState<RelationWithHead | string>(
+    SELF_HEAD_RELATION_VALUE
+  );
   const [isHeadOfFamily, setIsHeadOfFamily] = useState<boolean>(true);
   const [isPrimaryBeneficiary, setIsPrimaryBeneficiary] = useState<boolean>(true);
   const [dob, setDob] = useState('');
@@ -297,10 +303,10 @@ export default function BeneficiaryMaster({
     for (const [, list] of map) {
       list.sort((a, b) => {
         const aHead = Boolean(
-          a.isHeadOfFamily || a.headOfHH === 'Yes' || a.relationWithHead === 'Self / Head'
+          a.isHeadOfFamily || a.headOfHH === 'Yes' || isSelfHeadRelation(a.relationWithHead)
         );
         const bHead = Boolean(
-          b.isHeadOfFamily || b.headOfHH === 'Yes' || b.relationWithHead === 'Self / Head'
+          b.isHeadOfFamily || b.headOfHH === 'Yes' || isSelfHeadRelation(b.relationWithHead)
         );
         if (aHead !== bHead) return aHead ? -1 : 1;
         return String(a.uniqueId || '').localeCompare(String(b.uniqueId || ''), 'en', {
@@ -422,7 +428,7 @@ export default function BeneficiaryMaster({
     setName('');
     setFatherHusbandName('');
     setGender('');
-    setRelationWithHead('Self / Head');
+    setRelationWithHead(SELF_HEAD_RELATION_VALUE);
     setIsHeadOfFamily(true);
     setIsPrimaryBeneficiary(true);
     setDob('');
@@ -478,7 +484,7 @@ export default function BeneficiaryMaster({
     setName('');
     setFatherHusbandName('');
     setGender('');
-    setRelationWithHead('Self / Head');
+    setRelationWithHead(SELF_HEAD_RELATION_VALUE);
     setIsHeadOfFamily(true);
     setIsPrimaryBeneficiary(true);
     setDob('');
@@ -495,7 +501,10 @@ export default function BeneficiaryMaster({
   };
 
   const createBlankMemberDraft = useCallback(
-    (defaultFatherHusband = '', defaultRelation: RelationWithHead = 'Spouse'): AdditionalFamilyMemberDraft => ({
+    (
+      defaultFatherHusband = '',
+      defaultRelation: RelationWithHead = 'Wife (Patni)'
+    ): AdditionalFamilyMemberDraft => ({
       localKey: generateId(),
       name: '',
       fatherHusbandName: defaultFatherHusband,
@@ -515,7 +524,7 @@ export default function BeneficiaryMaster({
 
   const handleAddAdditionalMemberRow = () => {
     const defaultRel: RelationWithHead =
-      additionalMembers.length === 0 ? 'Spouse' : 'Son';
+      additionalMembers.length === 0 ? 'Wife (Patni)' : 'Son (Putra / Beta)';
     setAdditionalMembers((prev) => [
       ...prev,
       createBlankMemberDraft(fatherHusbandName || name || '', defaultRel),
@@ -541,14 +550,16 @@ export default function BeneficiaryMaster({
       const famList = familyMembersByFamilyId.get(famId) || [];
       const headMember =
         famList.find(
-          (m) => m.isHeadOfFamily || m.headOfHH === 'Yes' || m.relationWithHead === 'Self / Head'
+          (m) =>
+            m.isHeadOfFamily || m.headOfHH === 'Yes' || isSelfHeadRelation(m.relationWithHead)
         ) || famList[0];
 
       setSelectedHouseholdId(famId);
       setViewMode('family');
       setFamilyInlineError(null);
       if (startAddRow) {
-        const defaultRel: RelationWithHead = famList.length <= 1 ? 'Spouse' : 'Son';
+        const defaultRel: RelationWithHead =
+          famList.length <= 1 ? 'Wife (Patni)' : 'Son (Putra / Beta)';
         setFamilyInlineRows((prev) =>
           prev.length > 0
             ? prev
@@ -566,10 +577,11 @@ export default function BeneficiaryMaster({
     const famList = familyMembersByFamilyId.get(famId) || [];
     const headMember =
       famList.find(
-        (m) => m.isHeadOfFamily || m.headOfHH === 'Yes' || m.relationWithHead === 'Self / Head'
+        (m) =>
+          m.isHeadOfFamily || m.headOfHH === 'Yes' || isSelfHeadRelation(m.relationWithHead)
       ) || famList[0];
     const defaultRel: RelationWithHead =
-      famList.length + familyInlineRows.length <= 1 ? 'Spouse' : 'Son';
+      famList.length + familyInlineRows.length <= 1 ? 'Wife (Patni)' : 'Son (Putra / Beta)';
     setFamilyInlineError(null);
     setFamilyInlineRows((prev) => [
       ...prev,
@@ -624,7 +636,8 @@ export default function BeneficiaryMaster({
     }
 
     const existingHead = famMembers.find(
-      (m) => m.isHeadOfFamily || m.headOfHH === 'Yes' || m.relationWithHead === 'Self / Head'
+      (m) =>
+        m.isHeadOfFamily || m.headOfHH === 'Yes' || isSelfHeadRelation(m.relationWithHead)
     );
     let newHeadCount = 0;
     const seenAadhaars = new Set<string>();
@@ -717,7 +730,7 @@ export default function BeneficiaryMaster({
           familyUniqueId: selectedHouseholdId,
           uniqueId: nextMemberUid,
           memberUniqueId: nextMemberUid,
-          relationWithHead: row.relationWithHead || 'Other',
+          relationWithHead: row.relationWithHead || DEFAULT_OTHER_RELATION_VALUE,
           isHeadOfFamily: row.isHeadOfFamily,
           headOfHH: row.isHeadOfFamily ? 'Yes' : 'No',
           isPrimaryBeneficiary: row.isPrimaryBeneficiary,
@@ -792,14 +805,14 @@ export default function BeneficiaryMaster({
     });
     const resolvedFam = resolveBeneficiaryFamilyUniqueId(b);
     const isHead = Boolean(
-      b.isHeadOfFamily || b.headOfHH === 'Yes' || b.relationWithHead === 'Self / Head'
+      b.isHeadOfFamily || b.headOfHH === 'Yes' || isSelfHeadRelation(b.relationWithHead)
     );
     setFamilyUniqueId(resolvedFam);
     setUniqueId(b.uniqueId);
     setName(b.name);
     setFatherHusbandName(b.fatherHusbandName);
     setGender(b.gender);
-    setRelationWithHead(b.relationWithHead || (isHead ? 'Self / Head' : 'Other'));
+    setRelationWithHead(normalizeLegacyRelationOption(b.relationWithHead, isHead));
     setIsHeadOfFamily(isHead);
     setIsPrimaryBeneficiary(b.isPrimaryBeneficiary !== false);
     setDob(b.dob || '');
@@ -839,7 +852,27 @@ export default function BeneficiaryMaster({
     const resolvedUniqueId = (
       isEditing ? uniqueId.trim() : nextCombinationUniqueId.trim()
     ).toUpperCase();
+    const resolvedCluster = (cluster || geo.clusterName || '').trim();
+    const resolvedGp = (gramPanchayat || geo.gramPanchayat || '').trim();
     const resolvedVillage = (village || geo.villageName || '').trim();
+
+    const missingProjectGeoFields: string[] = [];
+    if (!geo.organizationId?.trim()) missingProjectGeoFields.push('Organization');
+    if (!geo.projectId?.trim()) missingProjectGeoFields.push('Project Name');
+    if (!geo.stateName?.trim()) missingProjectGeoFields.push('State');
+    if (!geo.districtName?.trim()) missingProjectGeoFields.push('District');
+    if (!geo.tehsilName?.trim()) missingProjectGeoFields.push('Tehsil');
+    if (!geo.blockName?.trim()) missingProjectGeoFields.push('Block');
+    if (!resolvedCluster) missingProjectGeoFields.push('Cluster');
+    if (!resolvedGp) missingProjectGeoFields.push('Gram Panchayat');
+    if (!resolvedVillage) missingProjectGeoFields.push('Village');
+
+    if (missingProjectGeoFields.length > 0) {
+      reportFormError(
+        `Please select all required Project & Geography Selection fields: ${missingProjectGeoFields.join(', ')}.`
+      );
+      return;
+    }
 
     if (
       !isEditing ||
@@ -989,7 +1022,8 @@ export default function BeneficiaryMaster({
       ...sharedGeoAndCategory,
       uniqueId: resolvedUniqueId,
       memberUniqueId: resolvedUniqueId,
-      relationWithHead: relationWithHead || (isHeadOfFamily ? 'Self / Head' : undefined),
+      relationWithHead:
+        relationWithHead || (isHeadOfFamily ? SELF_HEAD_RELATION_VALUE : undefined),
       isHeadOfFamily,
       headOfHH: isHeadOfFamily ? 'Yes' : headOfHH || 'No',
       isPrimaryBeneficiary,
@@ -1032,7 +1066,7 @@ export default function BeneficiaryMaster({
             ...sharedGeoAndCategory,
             uniqueId: memberUid,
             memberUniqueId: memberUid,
-            relationWithHead: m.relationWithHead || 'Other',
+            relationWithHead: m.relationWithHead || DEFAULT_OTHER_RELATION_VALUE,
             isHeadOfFamily: m.isHeadOfFamily,
             headOfHH: m.isHeadOfFamily ? 'Yes' : 'No',
             isPrimaryBeneficiary: m.isPrimaryBeneficiary,
@@ -1386,7 +1420,7 @@ export default function BeneficiaryMaster({
       if (!famId) continue;
       const existing = familyFilterMap.get(famId);
       const isHead = Boolean(
-        b.isHeadOfFamily || b.headOfHH === 'Yes' || b.relationWithHead === 'Self / Head'
+        b.isHeadOfFamily || b.headOfHH === 'Yes' || isSelfHeadRelation(b.relationWithHead)
       );
       const vName = (b.village || b.villageName || '').trim();
       if (!existing) {
@@ -1570,7 +1604,7 @@ export default function BeneficiaryMaster({
       }
       if (headOfHHFilter !== 'All') {
         const isHead = Boolean(
-          b.isHeadOfFamily || b.headOfHH === 'Yes' || b.relationWithHead === 'Self / Head'
+          b.isHeadOfFamily || b.headOfHH === 'Yes' || isSelfHeadRelation(b.relationWithHead)
         );
         if (headOfHHFilter === 'Yes' && !isHead) return false;
         if (headOfHHFilter === 'No' && isHead) return false;
@@ -1652,7 +1686,7 @@ export default function BeneficiaryMaster({
           (m) =>
             m.isHeadOfFamily ||
             m.headOfHH === 'Yes' ||
-            m.relationWithHead === 'Self / Head'
+            isSelfHeadRelation(m.relationWithHead)
         ) || members[0];
       const primaryMobile =
         head?.mobileNo || members.find((m) => Boolean(m.mobileNo?.trim()))?.mobileNo || '';
@@ -1913,9 +1947,14 @@ export default function BeneficiaryMaster({
               onChange={handleGeoChange}
               compact
               requiredFields={{
+                organizationId: true,
+                projectId: true,
                 stateName: true,
                 districtName: true,
+                tehsilName: true,
                 blockName: true,
+                clusterName: true,
+                gramPanchayat: true,
                 villageName: true,
               }}
             />
@@ -2124,27 +2163,47 @@ export default function BeneficiaryMaster({
                         />
                       </td>
                       <td className="py-2 px-2.5">
-                        <select
-                          value={relationWithHead}
-                          onChange={(e) => {
-                            const nextRel = e.target.value;
-                            setRelationWithHead(nextRel);
-                            if (nextRel === 'Self / Head') {
-                              setIsHeadOfFamily(true);
-                              setHeadOfHH('Yes');
-                            } else if (isHeadOfFamily) {
-                              setIsHeadOfFamily(false);
-                              setHeadOfHH('No');
-                            }
-                          }}
-                          className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                        >
-                          {RELATION_WITH_HEAD_OPTIONS.map((rel) => (
-                            <option key={rel} value={rel}>
-                              {rel}
-                            </option>
-                          ))}
-                        </select>
+                        {(() => {
+                          const hasOtherHead =
+                            !isEditing && additionalMembers.some((m) => m.isHeadOfFamily);
+                          return (
+                            <select
+                              value={relationWithHead}
+                              onChange={(e) => {
+                                const nextRel = e.target.value;
+                                if (nextRel === SELF_HEAD_RELATION_VALUE && hasOtherHead) return;
+                                setRelationWithHead(nextRel);
+                                if (nextRel === SELF_HEAD_RELATION_VALUE) {
+                                  setIsHeadOfFamily(true);
+                                  setHeadOfHH('Yes');
+                                  setAdditionalMembers((prev) =>
+                                    prev.map((m) => ({
+                                      ...m,
+                                      isHeadOfFamily: false,
+                                      ...(isSelfHeadRelation(m.relationWithHead)
+                                        ? { relationWithHead: DEFAULT_OTHER_RELATION_VALUE }
+                                        : {}),
+                                    }))
+                                  );
+                                } else if (isHeadOfFamily) {
+                                  setIsHeadOfFamily(false);
+                                  setHeadOfHH('No');
+                                }
+                              }}
+                              className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                              {RELATION_WITH_HEAD_OPTIONS.map((rel) => (
+                                <option
+                                  key={rel}
+                                  value={rel}
+                                  disabled={rel === SELF_HEAD_RELATION_VALUE && hasOtherHead}
+                                >
+                                  {rel}
+                                </option>
+                              ))}
+                            </select>
+                          );
+                        })()}
                       </td>
                       <td className="py-2 px-2.5 text-center pt-2.5">
                         <input
@@ -2155,12 +2214,18 @@ export default function BeneficiaryMaster({
                             setIsHeadOfFamily(checked);
                             setHeadOfHH(checked ? 'Yes' : 'No');
                             if (checked) {
-                              setRelationWithHead('Self / Head');
+                              setRelationWithHead(SELF_HEAD_RELATION_VALUE);
                               setAdditionalMembers((prev) =>
-                                prev.map((m) => ({ ...m, isHeadOfFamily: false }))
+                                prev.map((m) => ({
+                                  ...m,
+                                  isHeadOfFamily: false,
+                                  ...(isSelfHeadRelation(m.relationWithHead)
+                                    ? { relationWithHead: DEFAULT_OTHER_RELATION_VALUE }
+                                    : {}),
+                                }))
                               );
-                            } else if (relationWithHead === 'Self / Head') {
-                              setRelationWithHead('Other');
+                            } else if (isSelfHeadRelation(relationWithHead)) {
+                              setRelationWithHead(DEFAULT_OTHER_RELATION_VALUE);
                             }
                           }}
                           title="Mark as Head of Family"
@@ -2345,23 +2410,70 @@ export default function BeneficiaryMaster({
                               />
                             </td>
                             <td className="py-2 px-2.5">
-                              <select
-                                value={member.relationWithHead}
-                                onChange={(e) => {
-                                  const nextRel = e.target.value;
-                                  handleUpdateAdditionalMemberRow(member.localKey, {
-                                    relationWithHead: nextRel,
-                                    isHeadOfFamily: nextRel === 'Self / Head',
-                                  });
-                                }}
-                                className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                              >
-                                {RELATION_WITH_HEAD_OPTIONS.map((rel) => (
-                                  <option key={rel} value={rel}>
-                                    {rel}
-                                  </option>
-                                ))}
-                              </select>
+                              {(() => {
+                                const otherRowHasHead =
+                                  isHeadOfFamily ||
+                                  additionalMembers.some(
+                                    (other) =>
+                                      other.localKey !== member.localKey && other.isHeadOfFamily
+                                  );
+                                return (
+                                  <select
+                                    value={member.relationWithHead}
+                                    onChange={(e) => {
+                                      const nextRel = e.target.value;
+                                      if (nextRel === SELF_HEAD_RELATION_VALUE && otherRowHasHead) {
+                                        return;
+                                      }
+                                      if (nextRel === SELF_HEAD_RELATION_VALUE) {
+                                        setIsHeadOfFamily(false);
+                                        setHeadOfHH('No');
+                                        if (isSelfHeadRelation(relationWithHead)) {
+                                          setRelationWithHead(DEFAULT_OTHER_RELATION_VALUE);
+                                        }
+                                        setAdditionalMembers((prev) =>
+                                          prev.map((row) =>
+                                            row.localKey === member.localKey
+                                              ? {
+                                                  ...row,
+                                                  relationWithHead: SELF_HEAD_RELATION_VALUE,
+                                                  isHeadOfFamily: true,
+                                                }
+                                              : {
+                                                  ...row,
+                                                  isHeadOfFamily: false,
+                                                  ...(isSelfHeadRelation(row.relationWithHead)
+                                                    ? {
+                                                        relationWithHead:
+                                                          DEFAULT_OTHER_RELATION_VALUE,
+                                                      }
+                                                    : {}),
+                                                }
+                                          )
+                                        );
+                                      } else {
+                                        handleUpdateAdditionalMemberRow(member.localKey, {
+                                          relationWithHead: nextRel,
+                                          isHeadOfFamily: false,
+                                        });
+                                      }
+                                    }}
+                                    className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                  >
+                                    {RELATION_WITH_HEAD_OPTIONS.map((rel) => (
+                                      <option
+                                        key={rel}
+                                        value={rel}
+                                        disabled={
+                                          rel === SELF_HEAD_RELATION_VALUE && otherRowHasHead
+                                        }
+                                      >
+                                        {rel}
+                                      </option>
+                                    ))}
+                                  </select>
+                                );
+                              })()}
                             </td>
                             <td className="py-2 px-2.5 text-center pt-2.5">
                               <input
@@ -2372,18 +2484,35 @@ export default function BeneficiaryMaster({
                                   if (checked) {
                                     setIsHeadOfFamily(false);
                                     setHeadOfHH('No');
+                                    if (isSelfHeadRelation(relationWithHead)) {
+                                      setRelationWithHead(DEFAULT_OTHER_RELATION_VALUE);
+                                    }
                                     setAdditionalMembers((prev) =>
-                                      prev.map((row) => ({
-                                        ...row,
-                                        isHeadOfFamily: row.localKey === member.localKey,
-                                        ...(row.localKey === member.localKey
-                                          ? { relationWithHead: 'Self / Head' }
-                                          : {}),
-                                      }))
+                                      prev.map((row) =>
+                                        row.localKey === member.localKey
+                                          ? {
+                                              ...row,
+                                              isHeadOfFamily: true,
+                                              relationWithHead: SELF_HEAD_RELATION_VALUE,
+                                            }
+                                          : {
+                                              ...row,
+                                              isHeadOfFamily: false,
+                                              ...(isSelfHeadRelation(row.relationWithHead)
+                                                ? {
+                                                    relationWithHead:
+                                                      DEFAULT_OTHER_RELATION_VALUE,
+                                                  }
+                                                : {}),
+                                            }
+                                      )
                                     );
                                   } else {
                                     handleUpdateAdditionalMemberRow(member.localKey, {
                                       isHeadOfFamily: false,
+                                      ...(isSelfHeadRelation(member.relationWithHead)
+                                        ? { relationWithHead: DEFAULT_OTHER_RELATION_VALUE }
+                                        : {}),
                                     });
                                   }
                                 }}
@@ -3378,7 +3507,7 @@ export default function BeneficiaryMaster({
                         const isHead = Boolean(
                           b.isHeadOfFamily ||
                             b.headOfHH === 'Yes' ||
-                            b.relationWithHead === 'Self / Head'
+                            isSelfHeadRelation(b.relationWithHead)
                         );
                         const roleParts = [
                           isHead ? 'Head' : null,
@@ -3427,7 +3556,8 @@ export default function BeneficiaryMaster({
                               {b.name?.trim() || '—'}
                             </td>
                             <td className="py-2 px-3 text-slate-700">
-                              {b.relationWithHead?.trim() || (isHead ? 'Self / Head' : '—')}
+                              {b.relationWithHead?.trim() ||
+                                (isHead ? SELF_HEAD_RELATION_VALUE : '—')}
                             </td>
                             <td className="py-2 px-3 text-slate-700 font-medium">
                               {roleLabel}
@@ -3689,7 +3819,7 @@ export default function BeneficiaryMaster({
                   (m) =>
                     m.isHeadOfFamily ||
                     m.headOfHH === 'Yes' ||
-                    m.relationWithHead === 'Self / Head'
+                    isSelfHeadRelation(m.relationWithHead)
                 ) || householdMembers[0];
               const canEditHousehold = Boolean(
                 householdHead && canEditRecordForProfile(profile, householdHead)
@@ -3855,7 +3985,7 @@ export default function BeneficiaryMaster({
                               const mIsHead = Boolean(
                                 m.isHeadOfFamily ||
                                   m.headOfHH === 'Yes' ||
-                                  m.relationWithHead === 'Self / Head'
+                                  isSelfHeadRelation(m.relationWithHead)
                               );
                               return (
                                 <tr
@@ -3876,7 +4006,8 @@ export default function BeneficiaryMaster({
                                     {m.name}
                                   </td>
                                   <td className="py-2 px-3 text-slate-700">
-                                    {m.relationWithHead || (mIsHead ? 'Self / Head' : '—')}
+                                    {m.relationWithHead ||
+                                      (mIsHead ? SELF_HEAD_RELATION_VALUE : '—')}
                                   </td>
                                   <td className="py-2 px-3 text-center">
                                     {mIsHead ? (
@@ -4002,41 +4133,122 @@ export default function BeneficiaryMaster({
                                     />
                                   </td>
                                   <td className="py-2 px-3">
-                                    <select
-                                      value={row.relationWithHead}
-                                      onChange={(e) => {
-                                        const nextRel = e.target.value;
-                                        handleUpdateFamilyInlineRow(row.localKey, {
-                                          relationWithHead: nextRel,
-                                          isHeadOfFamily:
-                                            nextRel === 'Self / Head' &&
-                                            !householdMembers.some(
-                                              (hm) =>
-                                                hm.isHeadOfFamily ||
-                                                hm.headOfHH === 'Yes' ||
-                                                hm.relationWithHead === 'Self / Head'
-                                            ),
-                                        });
-                                      }}
-                                      className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                    >
-                                      {RELATION_WITH_HEAD_OPTIONS.map((rel) => (
-                                        <option key={rel} value={rel}>
-                                          {rel}
-                                        </option>
-                                      ))}
-                                    </select>
+                                    {(() => {
+                                      const householdAlreadyHasHead = householdMembers.some(
+                                        (hm) =>
+                                          hm.isHeadOfFamily ||
+                                          hm.headOfHH === 'Yes' ||
+                                          isSelfHeadRelation(hm.relationWithHead)
+                                      );
+                                      const otherInlineHasHead = familyInlineRows.some(
+                                        (other) =>
+                                          other.localKey !== row.localKey && other.isHeadOfFamily
+                                      );
+                                      const disableSelfHead =
+                                        householdAlreadyHasHead || otherInlineHasHead;
+                                      return (
+                                        <select
+                                          value={row.relationWithHead}
+                                          onChange={(e) => {
+                                            const nextRel = e.target.value;
+                                            if (
+                                              nextRel === SELF_HEAD_RELATION_VALUE &&
+                                              disableSelfHead
+                                            ) {
+                                              return;
+                                            }
+                                            if (nextRel === SELF_HEAD_RELATION_VALUE) {
+                                              setFamilyInlineRows((prev) =>
+                                                prev.map((r) =>
+                                                  r.localKey === row.localKey
+                                                    ? {
+                                                        ...r,
+                                                        relationWithHead:
+                                                          SELF_HEAD_RELATION_VALUE,
+                                                        isHeadOfFamily: true,
+                                                      }
+                                                    : {
+                                                        ...r,
+                                                        isHeadOfFamily: false,
+                                                        ...(isSelfHeadRelation(r.relationWithHead)
+                                                          ? {
+                                                              relationWithHead:
+                                                                DEFAULT_OTHER_RELATION_VALUE,
+                                                            }
+                                                          : {}),
+                                                      }
+                                                )
+                                              );
+                                            } else {
+                                              handleUpdateFamilyInlineRow(row.localKey, {
+                                                relationWithHead: nextRel,
+                                                isHeadOfFamily: false,
+                                              });
+                                            }
+                                          }}
+                                          className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        >
+                                          {RELATION_WITH_HEAD_OPTIONS.map((rel) => (
+                                            <option
+                                              key={rel}
+                                              value={rel}
+                                              disabled={
+                                                rel === SELF_HEAD_RELATION_VALUE &&
+                                                disableSelfHead
+                                              }
+                                            >
+                                              {rel}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      );
+                                    })()}
                                   </td>
                                   <td className="py-2 px-3 text-center pt-2.5">
                                     <input
                                       type="checkbox"
                                       checked={row.isHeadOfFamily}
-                                      onChange={(e) =>
-                                        handleUpdateFamilyInlineRow(row.localKey, {
-                                          isHeadOfFamily: e.target.checked,
-                                        })
-                                      }
-                                      className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                                      disabled={householdMembers.some(
+                                        (hm) =>
+                                          hm.isHeadOfFamily ||
+                                          hm.headOfHH === 'Yes' ||
+                                          isSelfHeadRelation(hm.relationWithHead)
+                                      )}
+                                      onChange={(e) => {
+                                        const checked = e.target.checked;
+                                        if (checked) {
+                                          setFamilyInlineRows((prev) =>
+                                            prev.map((r) =>
+                                              r.localKey === row.localKey
+                                                ? {
+                                                    ...r,
+                                                    isHeadOfFamily: true,
+                                                    relationWithHead: SELF_HEAD_RELATION_VALUE,
+                                                  }
+                                                : {
+                                                    ...r,
+                                                    isHeadOfFamily: false,
+                                                    ...(isSelfHeadRelation(r.relationWithHead)
+                                                      ? {
+                                                          relationWithHead:
+                                                            DEFAULT_OTHER_RELATION_VALUE,
+                                                        }
+                                                      : {}),
+                                                  }
+                                            )
+                                          );
+                                        } else {
+                                          handleUpdateFamilyInlineRow(row.localKey, {
+                                            isHeadOfFamily: false,
+                                            ...(isSelfHeadRelation(row.relationWithHead)
+                                              ? {
+                                                  relationWithHead: DEFAULT_OTHER_RELATION_VALUE,
+                                                }
+                                              : {}),
+                                          });
+                                        }
+                                      }}
+                                      className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 disabled:opacity-40 disabled:cursor-not-allowed"
                                     />
                                   </td>
                                   <td className="py-2 px-3 text-center pt-2.5">
