@@ -1661,6 +1661,24 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
       const rabiFallowLandHa = Math.max(0, Number(asNumber(body.rabiFallowLandHa).toFixed(4)));
       const zayadSownAreaHa = Math.max(0, Number(asNumber(body.zayadSownAreaHa).toFixed(4)));
       const zayadFallowLandHa = Math.max(0, Number(asNumber(body.zayadFallowLandHa).toFixed(4)));
+      const horticulturePlantationAreaHa = Math.max(
+        0,
+        Number(asNumber(body.horticulturePlantationAreaHa).toFixed(4))
+      );
+      const fodderPastureAreaHa = Math.max(
+        0,
+        Number(asNumber(body.fodderPastureAreaHa).toFixed(4))
+      );
+
+      const expectedTotalHoldingHa = Number(
+        (horticulturePlantationAreaHa + fodderPastureAreaHa + cultivableAreaHa).toFixed(4)
+      );
+      if (Math.abs(totalLandHoldingHa - expectedTotalHoldingHa) > 1e-6) {
+        throw new HttpStatusError(
+          400,
+          `Validation failed: Total Land Holding (${totalLandHoldingHa} ha) must equal Horticulture / Plantation (${horticulturePlantationAreaHa} ha) + Fodder / Pasture (${fodderPastureAreaHa} ha) + Cultivable Area (${cultivableAreaHa} ha) = ${expectedTotalHoldingHa} ha.`
+        );
+      }
 
       if (kharifSownAreaHa + kharifFallowLandHa - cultivableAreaHa > 1e-6) {
         throw new HttpStatusError(
@@ -1683,14 +1701,55 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
 
       const ownershipType = asString(body.ownershipType, 'Self-owned Land', 80) || 'Self-owned Land';
       const landType = asString(body.landType, 'Irrigated', 80) || 'Irrigated';
-      const irrigationStatus =
+      let irrigationStatus =
         asString(body.irrigationStatus, 'Fully Irrigated', 80) || 'Fully Irrigated';
+      if (landType.trim().toLowerCase() === 'unirrigated') {
+        irrigationStatus = 'Unirrigated';
+      } else if (
+        landType.trim().toLowerCase() === 'irrigated' &&
+        irrigationStatus.trim().toLowerCase() === 'unirrigated'
+      ) {
+        throw new HttpStatusError(
+          400,
+          'Validation failed: Irrigation Status cannot be "Unirrigated" when Land Type is "Irrigated".'
+        );
+      }
       const landSlope = asString(body.landSlope, 'Flat', 80) || 'Flat';
       const forestRevenueLandType =
         asString(body.forestRevenueLandType, 'Private Revenue Land', 80) || 'Private Revenue Land';
 
       const cleanGender = normalizeLinkedGender(asString(body.gender, '', 40));
       const cleanCategory = normalizeLinkedCategory(asString(body.category, '', 120));
+
+      const normStatus = irrigationStatus.trim().toLowerCase();
+      const isStatusUnirrigated = normStatus === 'unirrigated';
+      const isStatusFullyOrPartially =
+        normStatus === 'fully irrigated' || normStatus === 'partially irrigated';
+      const irrigationSources = isStatusUnirrigated
+        ? ['Rainfed']
+        : sanitizeStringArray(body.irrigationSources);
+      const microIrrigationSystems = isStatusUnirrigated
+        ? ['None']
+        : sanitizeStringArray(body.microIrrigationSystems);
+
+      if (
+        isStatusFullyOrPartially &&
+        irrigationSources.some((item) => item.trim().toLowerCase() === 'rainfed')
+      ) {
+        throw new HttpStatusError(
+          400,
+          `Validation failed: Irrigation Source cannot include "Rainfed" when Irrigation Status is "${irrigationStatus}".`
+        );
+      }
+      if (
+        isStatusFullyOrPartially &&
+        microIrrigationSystems.some((item) => item.trim().toLowerCase() === 'none')
+      ) {
+        throw new HttpStatusError(
+          400,
+          `Validation failed: Micro-Irrigation System cannot include "None" when Irrigation Status is "${irrigationStatus}".`
+        );
+      }
 
       return {
         village: asString(body.village, '', 120),
@@ -1714,20 +1773,17 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         rabiFallowLandHa,
         zayadSownAreaHa,
         zayadFallowLandHa,
-        irrigationSources: sanitizeStringArray(body.irrigationSources),
+        irrigationSources,
         irrigationStatus,
         majorKharifCrops: sanitizeStringArray(body.majorKharifCrops),
         majorRabiCrops: sanitizeStringArray(body.majorRabiCrops),
-        horticulturePlantationAreaHa: Math.max(
-          0,
-          Number(asNumber(body.horticulturePlantationAreaHa).toFixed(4))
-        ),
+        horticulturePlantationAreaHa,
         majorZayadiCrops: sanitizeStringArray(body.majorZayadiCrops),
-        microIrrigationSystems: sanitizeStringArray(body.microIrrigationSystems),
+        microIrrigationSystems,
         landSlope,
         forestRevenueLandType,
         existingTreesCount: Math.max(0, asInt(body.existingTreesCount)),
-        fodderPastureAreaHa: Math.max(0, Number(asNumber(body.fodderPastureAreaHa).toFixed(4))),
+        fodderPastureAreaHa,
         organicFarmingAreaHa: Math.max(0, Number(asNumber(body.organicFarmingAreaHa).toFixed(4))),
         gpsCoordinates: asString(body.gpsCoordinates, '', 120),
       };

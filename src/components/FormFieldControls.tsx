@@ -170,6 +170,7 @@ interface ManagedDropdownProps {
   className?: string;
   accentRingClass?: string;
   parentLink?: ParentThemeLinkConfig;
+  isOptionDisabled?: (option: string) => boolean;
 }
 
 /**
@@ -188,6 +189,7 @@ export function ManagedDropdown({
   className = '',
   accentRingClass = 'focus:ring-blue-500',
   parentLink,
+  isOptionDisabled,
 }: ManagedDropdownProps) {
   const { profile } = useAuth();
   const {
@@ -460,11 +462,14 @@ export function ManagedDropdown({
         className={`w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 ${accentRingClass} disabled:bg-gray-100 disabled:text-gray-500`}
       >
         <option value="">{placeholder}</option>
-        {mergedOptions.map((opt) => (
-          <option key={opt} value={opt}>
-            {opt}
-          </option>
-        ))}
+        {mergedOptions.map((opt) => {
+          const optDisabled = isOptionDisabled ? isOptionDisabled(opt) : false;
+          return (
+            <option key={opt} value={opt} disabled={optDisabled}>
+              {opt}
+            </option>
+          );
+        })}
       </select>
 
       {adding && canManageDropdowns && (

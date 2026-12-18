@@ -41,6 +41,7 @@ import {
   normalizeLinkedGender,
   parseAreaValue,
   validateSeasonalLandAreas,
+  validateTotalLandHolding,
 } from '../lib/landRecordsRules';
 import {
   AlertCircle,
@@ -125,6 +126,8 @@ interface MultiSelectDropdownProps {
   placeholder?: string;
   searchable?: boolean;
   exclusiveOption?: string;
+  disabled?: boolean;
+  isOptionDisabled?: (option: string) => boolean;
 }
 
 function MultiSelectDropdown({
@@ -136,6 +139,8 @@ function MultiSelectDropdown({
   placeholder = '-- Select options --',
   searchable = false,
   exclusiveOption,
+  disabled = false,
+  isOptionDisabled,
 }: MultiSelectDropdownProps) {
   const { getOptions, canManageDropdowns, addDropdownOption } = usePortalConfig();
   const [open, setOpen] = useState(false);
@@ -158,6 +163,12 @@ function MultiSelectDropdown({
     if (!q) return allOptions;
     return allOptions.filter((opt) => opt.toLowerCase().includes(q));
   }, [allOptions, query]);
+
+  useEffect(() => {
+    if (disabled && open) {
+      setOpen(false);
+    }
+  }, [disabled, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -183,6 +194,9 @@ function MultiSelectDropdown({
     const exists = selected.includes(opt);
     if (exists) {
       onChange(selected.filter((item) => item !== opt));
+      return;
+    }
+    if (isOptionDisabled && isOptionDisabled(opt)) {
       return;
     }
     if (exclusiveOption) {
@@ -228,7 +242,7 @@ function MultiSelectDropdown({
               {selected.length} selected
             </span>
           )}
-          {canManageDropdowns && (
+          {canManageDropdowns && !disabled && (
             <button
               type="button"
               onClick={() => {
@@ -247,11 +261,16 @@ function MultiSelectDropdown({
 
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        className={`w-full min-h-[38px] px-3 py-1.5 rounded-lg border text-left text-sm bg-white flex items-center justify-between gap-2 transition ${
-          open
-            ? 'border-blue-500 ring-2 ring-blue-500/20'
-            : 'border-slate-300 hover:border-slate-400'
+        disabled={disabled}
+        onClick={() => {
+          if (!disabled) setOpen((prev) => !prev);
+        }}
+        className={`w-full min-h-[38px] px-3 py-1.5 rounded-lg border text-left text-sm flex items-center justify-between gap-2 transition ${
+          disabled
+            ? 'bg-slate-100 border-slate-200 text-slate-500 cursor-not-allowed'
+            : open
+              ? 'bg-white border-blue-500 ring-2 ring-blue-500/20'
+              : 'bg-white border-slate-300 hover:border-slate-400'
         }`}
       >
         <div className="flex flex-wrap items-center gap-1 min-w-0 flex-1">
@@ -262,28 +281,34 @@ function MultiSelectDropdown({
               {selected.slice(0, 3).map((item) => (
                 <span
                   key={item}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-900 text-xs font-medium max-w-[175px]"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium max-w-[175px] ${
+                    disabled
+                      ? 'bg-slate-200/80 border-slate-300 text-slate-700'
+                      : 'bg-blue-50 border-blue-200 text-blue-900'
+                  }`}
                 >
                   <span className="truncate">{item}</span>
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    onClick={(ev) => {
-                      ev.stopPropagation();
-                      onChange(selected.filter((x) => x !== item));
-                    }}
-                    onKeyDown={(ev) => {
-                      if (ev.key === 'Enter' || ev.key === ' ') {
-                        ev.preventDefault();
+                  {!disabled && (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(ev) => {
                         ev.stopPropagation();
                         onChange(selected.filter((x) => x !== item));
-                      }
-                    }}
-                    className="text-blue-500 hover:text-rose-600 cursor-pointer shrink-0"
-                    title={`Remove ${item}`}
-                  >
-                    <X className="w-3 h-3" />
-                  </span>
+                      }}
+                      onKeyDown={(ev) => {
+                        if (ev.key === 'Enter' || ev.key === ' ') {
+                          ev.preventDefault();
+                          ev.stopPropagation();
+                          onChange(selected.filter((x) => x !== item));
+                        }
+                      }}
+                      className="text-blue-500 hover:text-rose-600 cursor-pointer shrink-0"
+                      title={`Remove ${item}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </span>
+                  )}
                 </span>
               ))}
               {selected.length > 3 && (
@@ -296,12 +321,12 @@ function MultiSelectDropdown({
         </div>
         <ChevronDown
           className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
-            open ? 'rotate-180 text-blue-600' : ''
+            open && !disabled ? 'rotate-180 text-blue-600' : ''
           }`}
         />
       </button>
 
-      {open && (
+      {open && !disabled && (
         <div className="absolute left-0 right-0 mt-1.5 z-30 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
           <div className="p-2.5 bg-slate-50 border-b border-slate-200 space-y-2">
             {showSearch && (
@@ -373,20 +398,24 @@ function MultiSelectDropdown({
           <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 p-1">
             {filteredOptions.map((opt) => {
               const checked = selected.includes(opt);
+              const optBlocked = Boolean(isOptionDisabled && isOptionDisabled(opt) && !checked);
               return (
                 <label
                   key={opt}
-                  className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs cursor-pointer transition select-none ${
-                    checked
-                      ? 'bg-blue-50 text-blue-950 font-semibold'
-                      : 'text-slate-700 hover:bg-slate-50'
+                  className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs transition select-none ${
+                    optBlocked
+                      ? 'opacity-50 text-slate-400 cursor-not-allowed'
+                      : checked
+                        ? 'bg-blue-50 text-blue-950 font-semibold cursor-pointer'
+                        : 'text-slate-700 hover:bg-slate-50 cursor-pointer'
                   }`}
                 >
                   <input
                     type="checkbox"
                     checked={checked}
+                    disabled={optBlocked}
                     onChange={() => toggleItem(opt)}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
+                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed shrink-0"
                   />
                   <span className="leading-snug flex-1">{opt}</span>
                   {checked && <Check className="w-3.5 h-3.5 text-blue-600 shrink-0" />}
@@ -541,6 +570,22 @@ export default function LandRecordsForm({
     ]
   );
 
+  const totalHoldingValidation = useMemo(
+    () =>
+      validateTotalLandHolding({
+        totalLandHoldingHa,
+        cultivableAreaHa,
+        horticulturePlantationAreaHa,
+        fodderPastureAreaHa,
+      }),
+    [
+      totalLandHoldingHa,
+      cultivableAreaHa,
+      horticulturePlantationAreaHa,
+      fodderPastureAreaHa,
+    ]
+  );
+
   // Keep workspace defaults synced when not editing
   useEffect(() => {
     if (editId) return;
@@ -572,6 +617,50 @@ export default function LandRecordsForm({
     } else {
       setZayadSownAreaHa(nextSown);
       setZayadFallowLandHa(autoFallow);
+    }
+  };
+
+  const isLandTypeIrrigated = landType.trim().toLowerCase() === 'irrigated';
+  const isLandTypeUnirrigated = landType.trim().toLowerCase() === 'unirrigated';
+  const effectiveIrrigationStatus = isLandTypeUnirrigated
+    ? 'Unirrigated'
+    : irrigationStatus;
+  const isIrrigationStatusUnirrigated =
+    effectiveIrrigationStatus.trim().toLowerCase() === 'unirrigated';
+  const normEffectiveIrrigationStatus = effectiveIrrigationStatus.trim().toLowerCase();
+  const isIrrigationStatusFullyOrPartially =
+    normEffectiveIrrigationStatus === 'fully irrigated' ||
+    normEffectiveIrrigationStatus === 'partially irrigated';
+
+  const applyIrrigationStatus = (nextStatus: string) => {
+    const nextNorm = nextStatus.trim().toLowerCase();
+    const nextIsUnirrigated = nextNorm === 'unirrigated';
+    const nextIsFullyOrPartially =
+      nextNorm === 'fully irrigated' || nextNorm === 'partially irrigated';
+    setIrrigationStatus(nextStatus);
+    if (nextIsUnirrigated) {
+      setIrrigationSources(['Rainfed']);
+      setMicroIrrigationSystems(['None']);
+    } else if (nextIsFullyOrPartially) {
+      setIrrigationSources((prev) =>
+        prev.filter((item) => item.trim().toLowerCase() !== 'rainfed')
+      );
+      setMicroIrrigationSystems((prev) =>
+        prev.filter((item) => item.trim().toLowerCase() !== 'none')
+      );
+    }
+  };
+
+  const handleLandTypeChange = (nextLandType: string) => {
+    setLandType(nextLandType);
+    const normalized = nextLandType.trim().toLowerCase();
+    if (normalized === 'unirrigated') {
+      applyIrrigationStatus('Unirrigated');
+    } else if (
+      normalized === 'irrigated' &&
+      irrigationStatus.trim().toLowerCase() === 'unirrigated'
+    ) {
+      applyIrrigationStatus('Fully Irrigated');
     }
   };
 
@@ -669,7 +758,8 @@ export default function LandRecordsForm({
     setCategory(normalizeLinkedCategory(matchedMaster?.category || rec.category || ''));
     setOwnershipType(rec.ownershipType || 'Self-owned Land');
     setKhasraNumber(rec.khasraNumber || '');
-    setLandType(rec.landType || 'Irrigated');
+    const recLandType = rec.landType || 'Irrigated';
+    setLandType(recLandType);
     setSoilTypes(Array.isArray(rec.soilTypes) ? rec.soilTypes : []);
     setTotalLandHoldingHa(String(rec.totalLandHoldingHa ?? ''));
     setCultivableAreaHa(String(rec.cultivableAreaHa ?? ''));
@@ -681,14 +771,30 @@ export default function LandRecordsForm({
     setZayadSownAreaHa(String(rec.zayadSownAreaHa ?? ''));
     setZayadFallowLandHa(String(rec.zayadFallowLandHa ?? ''));
     setManualFallow({ kharif: false, rabi: false, zayad: false });
-    setIrrigationSources(Array.isArray(rec.irrigationSources) ? rec.irrigationSources : []);
-    setIrrigationStatus(rec.irrigationStatus || 'Fully Irrigated');
+    const recIrrigationStatus =
+      recLandType.trim().toLowerCase() === 'unirrigated'
+        ? 'Unirrigated'
+        : rec.irrigationStatus || 'Fully Irrigated';
+    const recIsUnirrigated =
+      recIrrigationStatus.trim().toLowerCase() === 'unirrigated';
+    setIrrigationSources(
+      recIsUnirrigated
+        ? ['Rainfed']
+        : Array.isArray(rec.irrigationSources)
+          ? rec.irrigationSources
+          : []
+    );
+    setIrrigationStatus(recIrrigationStatus);
     setMajorKharifCrops(Array.isArray(rec.majorKharifCrops) ? rec.majorKharifCrops : []);
     setMajorRabiCrops(Array.isArray(rec.majorRabiCrops) ? rec.majorRabiCrops : []);
     setHorticulturePlantationAreaHa(String(rec.horticulturePlantationAreaHa ?? ''));
     setMajorZayadiCrops(Array.isArray(rec.majorZayadiCrops) ? rec.majorZayadiCrops : []);
     setMicroIrrigationSystems(
-      Array.isArray(rec.microIrrigationSystems) ? rec.microIrrigationSystems : []
+      recIsUnirrigated
+        ? ['None']
+        : Array.isArray(rec.microIrrigationSystems)
+          ? rec.microIrrigationSystems
+          : []
     );
     setLandSlope(rec.landSlope || 'Flat');
     setForestRevenueLandType(rec.forestRevenueLandType || 'Private Revenue Land');
@@ -810,21 +916,66 @@ export default function LandRecordsForm({
       setFormError('Please select a Registered Project first.');
       return;
     }
+    const missingGeoFields: string[] = [];
+    if (!projectGeo.stateName?.trim()) missingGeoFields.push('State');
+    if (!projectGeo.districtName?.trim()) missingGeoFields.push('District');
+    if (!projectGeo.tehsilName?.trim()) missingGeoFields.push('Tehsil');
+    if (!projectGeo.blockName?.trim()) missingGeoFields.push('Block');
+    if (!projectGeo.clusterName?.trim()) missingGeoFields.push('Cluster');
+    if (!projectGeo.gramPanchayat?.trim()) missingGeoFields.push('Gram Panchayat');
     const resolvedVillage = (projectGeo.villageName || '').trim() as VillageType;
-    if (!resolvedVillage) {
-      setFormError('Please select the complete Geographic Hierarchy up to Village.');
+    if (!resolvedVillage) missingGeoFields.push('Village');
+    if (missingGeoFields.length > 0) {
+      setFormError(
+        `Please select all required Geographic Hierarchy fields: ${missingGeoFields.join(', ')}.`
+      );
       return;
     }
     if (!khasraNumber.trim()) {
       setFormError('Please enter Khasra / Survey Number.');
       return;
     }
+    if (!hasNumericInput(totalLandHoldingHa)) {
+      setFormError('Please enter Total Land Holding (ha).');
+      return;
+    }
     if (!hasNumericInput(cultivableAreaHa)) {
       setFormError('Please enter Cultivable Area (ha).');
       return;
     }
+    if (!totalHoldingValidation.valid && totalHoldingValidation.error) {
+      setFormError(totalHoldingValidation.error);
+      return;
+    }
     if (!seasonalValidation.valid) {
       setFormError(seasonalValidation.errors.join(' '));
+      return;
+    }
+    if (
+      isLandTypeIrrigated &&
+      irrigationStatus.trim().toLowerCase() === 'unirrigated'
+    ) {
+      setFormError(
+        'Irrigation Status cannot be "Unirrigated" when Land Type is "Irrigated".'
+      );
+      return;
+    }
+    if (
+      isIrrigationStatusFullyOrPartially &&
+      irrigationSources.some((item) => item.trim().toLowerCase() === 'rainfed')
+    ) {
+      setFormError(
+        `Irrigation Source cannot include "Rainfed" when Irrigation Status is "${effectiveIrrigationStatus}".`
+      );
+      return;
+    }
+    if (
+      isIrrigationStatusFullyOrPartially &&
+      microIrrigationSystems.some((item) => item.trim().toLowerCase() === 'none')
+    ) {
+      setFormError(
+        `Micro-Irrigation System cannot include "None" when Irrigation Status is "${effectiveIrrigationStatus}".`
+      );
       return;
     }
 
@@ -865,13 +1016,19 @@ export default function LandRecordsForm({
       rabiFallowLandHa: parseAreaValue(rabiFallowLandHa),
       zayadSownAreaHa: parseAreaValue(zayadSownAreaHa),
       zayadFallowLandHa: parseAreaValue(zayadFallowLandHa),
-      irrigationSources,
-      irrigationStatus: irrigationStatus.trim() || 'Fully Irrigated',
+      irrigationSources: isIrrigationStatusUnirrigated
+        ? ['Rainfed']
+        : irrigationSources,
+      irrigationStatus: isLandTypeUnirrigated
+        ? 'Unirrigated'
+        : irrigationStatus.trim() || 'Fully Irrigated',
       majorKharifCrops,
       majorRabiCrops,
       horticulturePlantationAreaHa: parseAreaValue(horticulturePlantationAreaHa),
       majorZayadiCrops,
-      microIrrigationSystems,
+      microIrrigationSystems: isIrrigationStatusUnirrigated
+        ? ['None']
+        : microIrrigationSystems,
       landSlope: landSlope.trim() || 'Flat',
       forestRevenueLandType: forestRevenueLandType.trim() || 'Private Revenue Land',
       existingTreesCount: Math.max(0, Math.round(parseAreaValue(existingTreesCount))),
@@ -1111,17 +1268,24 @@ export default function LandRecordsForm({
             {/* 1. Organization, Project & Geographic Hierarchy + Linked Beneficiary Register Details */}
             <div className="space-y-4">
               <h5 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-1.5">
-                1. Registered Organization, Project &amp; Geographic Hierarchy
+                1. Registered Organization, Project &amp; Geographic Hierarchy{' '}
+                <span className="text-red-500">*</span>
               </h5>
 
               <ProjectGeoLinkSelector
                 value={projectGeo}
                 onChange={setProjectGeo}
                 showVillage
+                showGramPanchayat
                 requiredFields={{
+                  organizationId: true,
+                  projectId: true,
                   stateName: true,
                   districtName: true,
+                  tehsilName: true,
                   blockName: true,
+                  clusterName: true,
+                  gramPanchayat: true,
                   villageName: true,
                 }}
               />
@@ -1329,7 +1493,7 @@ export default function LandRecordsForm({
                   fieldKey="land_type"
                   label="Land Type"
                   value={landType}
-                  onChange={setLandType}
+                  onChange={handleLandTypeChange}
                   defaultOptions={[...LAND_TYPE_OPTIONS]}
                   required
                 />
@@ -1397,7 +1561,20 @@ export default function LandRecordsForm({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className={labelCls}>Total Land Holding (ha)</label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Total Land Holding (ha) <span className="text-rose-600">*</span>
+                    </label>
+                    {totalHoldingValidation.hasAnyInput && (
+                      <span
+                        className={`text-[11px] font-mono font-semibold ${
+                          totalHoldingValidation.valid ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {totalHoldingValidation.totalLandHolding} / {totalHoldingValidation.expectedTotal} ha
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="number"
                     min="0"
@@ -1405,8 +1582,18 @@ export default function LandRecordsForm({
                     value={totalLandHoldingHa}
                     onChange={(e) => setTotalLandHoldingHa(e.target.value)}
                     placeholder="0.00"
-                    className={inputCls}
+                    className={`${inputCls} ${
+                      totalHoldingValidation.hasAnyInput
+                        ? totalHoldingValidation.valid
+                          ? 'border-emerald-400 focus:ring-emerald-500 focus:border-emerald-500'
+                          : 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                        : ''
+                    }`}
+                    required
                   />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Must equal Horticulture + Fodder + Cultivable Area
+                  </p>
                 </div>
                 <div>
                   <label className={labelCls}>
@@ -1436,6 +1623,13 @@ export default function LandRecordsForm({
                   />
                 </div>
               </div>
+
+              {totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid && totalHoldingValidation.error && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2 font-semibold">
+                  <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                  <span>{totalHoldingValidation.error}</span>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 {/* Kharif */}
@@ -1604,7 +1798,11 @@ export default function LandRecordsForm({
                     value={horticulturePlantationAreaHa}
                     onChange={(e) => setHorticulturePlantationAreaHa(e.target.value)}
                     placeholder="0.00"
-                    className={inputCls}
+                    className={`${inputCls} ${
+                      totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid
+                        ? 'border-rose-300'
+                        : ''
+                    }`}
                   />
                 </div>
                 <div>
@@ -1616,7 +1814,11 @@ export default function LandRecordsForm({
                     value={fodderPastureAreaHa}
                     onChange={(e) => setFodderPastureAreaHa(e.target.value)}
                     placeholder="0.00"
-                    className={inputCls}
+                    className={`${inputCls} ${
+                      totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid
+                        ? 'border-rose-300'
+                        : ''
+                    }`}
                   />
                 </div>
                 <div>
@@ -1654,32 +1856,113 @@ export default function LandRecordsForm({
               </h5>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <ManagedDropdown
-                  fieldKey="land_irrigation_status"
-                  label="Irrigation Status"
-                  value={irrigationStatus}
-                  onChange={setIrrigationStatus}
-                  defaultOptions={[...IRRIGATION_STATUS_OPTIONS]}
-                />
+                <div>
+                  <ManagedDropdown
+                    fieldKey="land_irrigation_status"
+                    label="Irrigation Status"
+                    value={effectiveIrrigationStatus}
+                    onChange={(nextStatus) => {
+                      if (isLandTypeUnirrigated) {
+                        applyIrrigationStatus('Unirrigated');
+                        return;
+                      }
+                      if (
+                        isLandTypeIrrigated &&
+                        nextStatus.trim().toLowerCase() === 'unirrigated'
+                      ) {
+                        return;
+                      }
+                      applyIrrigationStatus(nextStatus);
+                    }}
+                    defaultOptions={[...IRRIGATION_STATUS_OPTIONS]}
+                    disabled={isLandTypeUnirrigated}
+                    isOptionDisabled={(opt) =>
+                      isLandTypeIrrigated &&
+                      opt.trim().toLowerCase() === 'unirrigated'
+                    }
+                  />
+                  {isLandTypeUnirrigated && (
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Auto-set to Unirrigated because Land Type is Unirrigated.
+                    </p>
+                  )}
+                  {isLandTypeIrrigated && (
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Unirrigated option is disabled for Irrigated Land Type.
+                    </p>
+                  )}
+                </div>
 
-                <MultiSelectDropdown
-                  fieldKey="land_irrigation_source"
-                  label="Irrigation Source (Multi-Select Dropdown)"
-                  defaultOptions={IRRIGATION_SOURCE_OPTIONS}
-                  selected={irrigationSources}
-                  onChange={setIrrigationSources}
-                  placeholder="-- Select Irrigation Source(s) --"
-                />
+                <div>
+                  <MultiSelectDropdown
+                    fieldKey="land_irrigation_source"
+                    label="Irrigation Source (Multi-Select Dropdown)"
+                    defaultOptions={IRRIGATION_SOURCE_OPTIONS}
+                    selected={
+                      isIrrigationStatusUnirrigated ? ['Rainfed'] : irrigationSources
+                    }
+                    onChange={(next) => {
+                      if (isIrrigationStatusUnirrigated) return;
+                      setIrrigationSources(
+                        isIrrigationStatusFullyOrPartially
+                          ? next.filter((item) => item.trim().toLowerCase() !== 'rainfed')
+                          : next
+                      );
+                    }}
+                    placeholder="-- Select Irrigation Source(s) --"
+                    disabled={isIrrigationStatusUnirrigated}
+                    isOptionDisabled={(opt) =>
+                      isIrrigationStatusFullyOrPartially &&
+                      opt.trim().toLowerCase() === 'rainfed'
+                    }
+                  />
+                  {isIrrigationStatusUnirrigated && (
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Auto-set to Rainfed because Irrigation Status is Unirrigated.
+                    </p>
+                  )}
+                  {isIrrigationStatusFullyOrPartially && (
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Rainfed option is blocked for {effectiveIrrigationStatus}.
+                    </p>
+                  )}
+                </div>
 
-                <MultiSelectDropdown
-                  fieldKey="land_micro_irrigation"
-                  label="Micro-Irrigation System (Multi-Select Dropdown)"
-                  defaultOptions={MICRO_IRRIGATION_OPTIONS}
-                  selected={microIrrigationSystems}
-                  onChange={setMicroIrrigationSystems}
-                  placeholder="-- Select Micro-Irrigation --"
-                  exclusiveOption="None"
-                />
+                <div>
+                  <MultiSelectDropdown
+                    fieldKey="land_micro_irrigation"
+                    label="Micro-Irrigation System (Multi-Select Dropdown)"
+                    defaultOptions={MICRO_IRRIGATION_OPTIONS}
+                    selected={
+                      isIrrigationStatusUnirrigated ? ['None'] : microIrrigationSystems
+                    }
+                    onChange={(next) => {
+                      if (isIrrigationStatusUnirrigated) return;
+                      setMicroIrrigationSystems(
+                        isIrrigationStatusFullyOrPartially
+                          ? next.filter((item) => item.trim().toLowerCase() !== 'none')
+                          : next
+                      );
+                    }}
+                    placeholder="-- Select Micro-Irrigation --"
+                    exclusiveOption="None"
+                    disabled={isIrrigationStatusUnirrigated}
+                    isOptionDisabled={(opt) =>
+                      isIrrigationStatusFullyOrPartially &&
+                      opt.trim().toLowerCase() === 'none'
+                    }
+                  />
+                  {isIrrigationStatusUnirrigated && (
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Auto-set to None because Irrigation Status is Unirrigated.
+                    </p>
+                  )}
+                  {isIrrigationStatusFullyOrPartially && (
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      None option is blocked for {effectiveIrrigationStatus}.
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
 

@@ -298,3 +298,54 @@ export function validateSeasonalLandAreas(params: {
     cultivableArea,
   };
 }
+
+export interface TotalLandHoldingValidationResult {
+  valid: boolean;
+  error: string | null;
+  totalLandHolding: number;
+  expectedTotal: number;
+  cultivableArea: number;
+  horticultureArea: number;
+  fodderArea: number;
+  difference: number;
+  hasAnyInput: boolean;
+}
+
+export function validateTotalLandHolding(params: {
+  totalLandHoldingHa: string | number;
+  cultivableAreaHa: string | number;
+  horticulturePlantationAreaHa: string | number;
+  fodderPastureAreaHa: string | number;
+}): TotalLandHoldingValidationResult {
+  const hasAnyInput =
+    hasNumericInput(params.totalLandHoldingHa) ||
+    hasNumericInput(params.cultivableAreaHa) ||
+    hasNumericInput(params.horticulturePlantationAreaHa) ||
+    hasNumericInput(params.fodderPastureAreaHa);
+
+  const totalLandHolding = Number(parseAreaValue(params.totalLandHoldingHa).toFixed(4));
+  const cultivableArea = Number(parseAreaValue(params.cultivableAreaHa).toFixed(4));
+  const horticultureArea = Number(parseAreaValue(params.horticulturePlantationAreaHa).toFixed(4));
+  const fodderArea = Number(parseAreaValue(params.fodderPastureAreaHa).toFixed(4));
+  const expectedTotal = Number((horticultureArea + fodderArea + cultivableArea).toFixed(4));
+  const difference = Number((totalLandHolding - expectedTotal).toFixed(4));
+
+  const EPS = 1e-6;
+  const valid = Math.abs(difference) <= EPS;
+  const error = valid
+    ? null
+    : `Total Land Holding (${formatAreaValue(totalLandHolding)} ha) must equal Horticulture / Plantation (${formatAreaValue(horticultureArea)} ha) + Fodder / Pasture (${formatAreaValue(fodderArea)} ha) + Cultivable Area (${formatAreaValue(cultivableArea)} ha) = ${formatAreaValue(expectedTotal)} ha.`;
+
+  return {
+    valid,
+    error,
+    totalLandHolding,
+    expectedTotal,
+    cultivableArea,
+    horticultureArea,
+    fodderArea,
+    difference,
+    hasAnyInput,
+  };
+}
+
