@@ -140,6 +140,24 @@
   font-weight: 500;
 }
 
+.ui-val-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 4px;
+  vertical-align: middle;
+  flex-shrink: 0;
+  color: inherit;
+  opacity: 0.8;
+  cursor: help;
+}
+
+.ui-val-badge svg {
+  width: 10px;
+  height: 10px;
+  display: block;
+}
+
 @media print {
   html,
   body {

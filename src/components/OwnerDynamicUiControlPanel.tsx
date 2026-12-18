@@ -1312,8 +1312,9 @@ export default function OwnerDynamicUiControlPanel({
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Field Validation Control: {selectedFormMeta.label}
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <ShieldCheck className="w-3 h-3 opacity-85 shrink-0" />
+                <span>Field Validation Control: {selectedFormMeta.label}</span>
               </h3>
               <p className="text-xs text-slate-600">
                 Toggle any unlocked field between Required and Optional. Enforced simultaneously on browser submit and server PostgreSQL write checks. Primary/relational keys stay locked as Required.
@@ -1373,17 +1374,19 @@ export default function OwnerDynamicUiControlPanel({
                       <td className="py-2.5 px-3">
                         {fld.lockedRequired ? (
                           <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-900">
-                            <Lock className="w-3 h-3 text-amber-600" />
-                            <span>Locked Required</span>
+                            <Lock className="w-2.5 h-2.5 opacity-85 shrink-0" />
+                            <span>Locked *</span>
                           </span>
                         ) : (
                           <span
-                            className={`text-xs font-bold ${
-                              effectiveRequired ? 'text-rose-700' : 'text-slate-600'
+                            className={`inline-flex items-center gap-1 text-xs font-bold ${
+                              effectiveRequired ? 'text-slate-900' : 'text-slate-600'
                             }`}
                           >
-                            {effectiveRequired ? 'Required' : 'Optional'}
-                            {override ? ' (Owner Override)' : ''}
+                            <span>
+                              {effectiveRequired ? '* Required' : 'Optional'}
+                              {override ? ' (Owner Override)' : ''}
+                            </span>
                           </span>
                         )}
                       </td>

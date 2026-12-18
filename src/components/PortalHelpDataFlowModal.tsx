@@ -665,12 +665,14 @@ export default function PortalHelpDataFlowModal({
                               <td className="py-2 px-3 align-top whitespace-nowrap">
                                 <div className="font-semibold text-slate-800">{cell.syncRule}</div>
                                 <div
-                                  className={`text-[11px] ${
-                                    cell.isRequired ? 'text-rose-700 font-semibold' : 'text-slate-500'
+                                  className={`text-[11px] inline-flex items-center gap-1 mt-0.5 ${
+                                    cell.isRequired ? 'text-slate-800 font-semibold' : 'text-slate-500'
                                   }`}
                                 >
-                                  {cell.isRequired ? 'Required' : 'Optional'}
-                                  {cell.isDynamicOverride ? ' (Owner Override)' : ''}
+                                  <span>
+                                    {cell.isRequired ? '* Required' : 'Optional'}
+                                    {cell.isDynamicOverride ? ' (Owner Override)' : ''}
+                                  </span>
                                 </div>
                               </td>
                             </tr>
