@@ -12,6 +12,9 @@ export const SOIL_HEALTH_CARD_FORM_KEY = 'soil_health_card_reports';
 export const SOIL_HEALTH_CARD_FORM_LABEL = 'Soil Health Card Reports';
 export const MIXED_INTERCROPPING_FORM_KEY = 'mixed_intercropping';
 export const MIXED_INTERCROPPING_FORM_LABEL = 'Mixed & Intercropping';
+export const ORGANIC_FERTILIZERS_FORMULATIONS_FORM_KEY = 'organic_fertilizers_formulations';
+export const ORGANIC_FERTILIZERS_FORMULATIONS_FORM_LABEL =
+  'Use of Organic Fertilizers & Organic Formulations';
 
 export interface DynamicConsoleFormDef {
   key: string;
@@ -38,6 +41,10 @@ export const DYNAMIC_CONSOLE_THEMES: DynamicConsoleThemeDef[] = [
       {
         key: MIXED_INTERCROPPING_FORM_KEY,
         label: MIXED_INTERCROPPING_FORM_LABEL,
+      },
+      {
+        key: ORGANIC_FERTILIZERS_FORMULATIONS_FORM_KEY,
+        label: ORGANIC_FERTILIZERS_FORMULATIONS_FORM_LABEL,
       },
     ],
   },
@@ -342,3 +349,163 @@ export const ADOPTION_SOURCE_OPTIONS = [
   'Self-initiative',
   'Government Initiative',
 ] as const;
+
+// Use of Organic Fertilizers & Organic Formulations (CRA Theme)
+export const ORGANIC_REPORTING_PERIODS = ['Monthly', 'Quarterly', 'Seasonally'] as const;
+export type OrganicReportingPeriodOption = (typeof ORGANIC_REPORTING_PERIODS)[number];
+
+export const ORGANIC_MONTH_OPTIONS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+export const ORGANIC_QUARTER_OPTIONS = [
+  'Q1 (Apr – Jun)',
+  'Q2 (Jul – Sep)',
+  'Q3 (Oct – Dec)',
+  'Q4 (Jan – Mar)',
+] as const;
+
+export const ORGANIC_CROPS_MAP: Record<CropRotationSeason, string[]> = {
+  Kharif: [
+    'Paddy (Rice)',
+    'Maize',
+    'Pigeon Pea (Arhar / Tur)',
+    'Cotton',
+    'Soybean',
+    'Sugarcane',
+    'Groundnut',
+    'Sesame (Til)',
+    'Black Gram (Urad)',
+    'Green Gram (Moong)',
+    'Sorghum (Jowar)',
+    'Pearl Millet (Bajra)',
+    'Finger Millet (Ragi)',
+    'Kodo Millet',
+    'Little Millet (Kutki)',
+    'Foxtail Millet (Kangni)',
+    'Barnyard Millet (Sanwa)',
+    'Cowpea (Lobia)',
+    'Horse Gram (Kulthi)',
+    'Niger Seed (Ramtil)',
+    'Castor',
+    'Jute',
+    'Vegetables',
+    'Fodder',
+    'Fallow',
+    'Other',
+  ],
+  Rabi: [
+    'Wheat',
+    'Chickpea (Gram)',
+    'Field Pea (Batri / Matar)',
+    'Lentil (Masoor)',
+    'Barley',
+    'Oat',
+    'Mustard',
+    'Rapeseed (Toria)',
+    'Coriander',
+    'Cumin',
+    'Linseed (Flaxseed)',
+    'Safflower',
+    'Potato',
+    'Onion',
+    'Garlic',
+    'Vegetables',
+    'Fenugreek (Methi)',
+    'Fallow',
+    'Other',
+  ],
+  Zayad: [
+    'Summer Maize',
+    'Summer Paddy',
+    'Maize Fodder',
+    'Pearl Millet (Bajra)',
+    'Summer Moong (Green Gram)',
+    'Summer Urad (Black Gram)',
+    'Cowpea (Lobia/Barbati)',
+    'Summer Groundnut',
+    'Summer Sesame (Til)',
+    'Sunflower (Surajmukhi)',
+    'Vegetables',
+    'Fallow',
+    'Other',
+  ],
+};
+
+export const ALL_ORGANIC_CROPS: string[] = [
+  ...Array.from(
+    new Set([
+      ...ORGANIC_CROPS_MAP.Kharif,
+      ...ORGANIC_CROPS_MAP.Rabi,
+      ...ORGANIC_CROPS_MAP.Zayad,
+    ])
+  ).filter((c) => c !== 'Fallow' && c !== 'Other'),
+  'Fallow',
+  'Other',
+];
+
+export const ORGANIC_FERTILIZERS_NOTE =
+  'A material applied primarily to supply plant nutrients (like Nitrogen, Phosphorus, Potassium, and micronutrients) and improve soil organic matter and structure. It is usually bulky or solid, though some are liquid or granulated.';
+
+export const ORGANIC_FERTILIZER_OPTIONS = [
+  'Green Manure',
+  'Poultry Manure',
+  'Sheep & Goat Manure',
+  'Vermicompost',
+  'Farmyard Manure (FYM)',
+  'NADEP',
+  'Bhu-NADEP Compost',
+  'Bone meal',
+  'Neem cake',
+  'Mustard cake',
+  'Azolla (bio-fertilizer)',
+  'Phosphate-Rich Organic Manure (PROM)',
+  'Sugar Mill Pressmud Compost',
+  'Cocopeat compost',
+  'Castor Cake',
+  'Karanj Cake',
+  'Groundnut Cake',
+  'Bio-enriched Compost (Phospho-compost)',
+  'Bio-enriched Compost (Trichoderma-enriched compost)',
+] as const;
+
+export const ORGANIC_FORMULATIONS_NOTE =
+  'A prepared recipe or blend made by mixing, fermenting, or extracting natural ingredients (herbs, cow dung, cow urine, jaggery, neem, microorganisms, etc.). Its purpose is broader—it can act as a growth promoter, microbial soil activator, bio-pesticide, or repellent, not just a direct nutrient source.';
+
+export const ORGANIC_FORMULATION_OPTIONS = [
+  'Jeevamrit',
+  'Ghanjeevamrit',
+  'Fermented Buttermilk',
+  'Gomutra Ark',
+  'Vermiwish',
+  'Waste Decomposer',
+  'Amritpani',
+  'Beejamrit',
+  'Dashparni Ark',
+  '5% Neem Seed Kernel Extract (NSKE)',
+  'Neem Oil',
+  'Chilli-Garlic-Ginger Extract',
+  'EM Solution',
+  'Panchagavya',
+  'Brahmastra',
+  'Agniastra',
+  'Plant Growth Extracts',
+  'Trichoderma Liquid Culture',
+  'Pseudomonas Liquid Culture',
+  'Beauveria Liquid Culture',
+  'Liquid bio-stimulants',
+] as const;
+
+export const ORGANIC_QUANTITY_UNITS = ['Quintal', 'Liter'] as const;
+export type OrganicQuantityUnitOption = (typeof ORGANIC_QUANTITY_UNITS)[number];

@@ -109,6 +109,8 @@ const MODULE_META_MAP = new Map<ModuleKey, ModuleMeta>(
 
 const SENSITIVE_ID_KEYS = new Set([
   'uniqueId',
+  'familyUniqueId',
+  'memberUniqueId',
   'beneficiaryUniqueId',
   'aadhaarNo',
   'mobileNo',
@@ -145,6 +147,16 @@ const SENSITIVE_ID_KEYS = new Set([
   'sn',
   'code',
 ]);
+
+const ORGANIC_FERTILIZERS_DATASET_KEY = 'cra_organic_fertilizers_formulations';
+
+function isOrganicFertilizersRow(row: Record<string, any>): boolean {
+  const fd = row.formData && typeof row.formData === 'object' ? row.formData : {};
+  return (
+    fd.relatedFormKey === 'organic_fertilizers_formulations' ||
+    String(row.activityName || '').trim() === 'Use of Organic Fertilizers & Organic Formulations'
+  );
+}
 
 function cleanStr(val: unknown, maxLen = 200, fallback = ''): string {
   if (typeof val === 'string') return val.trim().slice(0, maxLen);
@@ -319,6 +331,15 @@ function extractAreaHa(module: ModuleKey, row: Record<string, any>): number {
     if (fd.areaUnderMixedCroppingHa !== undefined) return asNum(fd.areaUnderMixedCroppingHa, 0);
     if (fd.areaUnderMixedIntercroppingHa !== undefined) {
       return asNum(fd.areaUnderMixedIntercroppingHa, 0);
+    }
+    if (
+      fd.relatedFormKey === 'organic_fertilizers_formulations' &&
+      (fd.fertilizerTotalCoveredAreaHa !== undefined || fd.formulationTotalCoveredAreaHa !== undefined)
+    ) {
+      const fertArea = asNum(fd.fertilizerTotalCoveredAreaHa, 0);
+      const formArea = asNum(fd.formulationTotalCoveredAreaHa, 0);
+      const maxArea = Math.max(fertArea, formArea);
+      if (maxArea > 0) return maxArea;
     }
     if (fd.totalRakbaHa !== undefined) return asNum(fd.totalRakbaHa, 0);
     if (String(row.unit1Name || '').toLowerCase().includes('ha')) {
@@ -698,6 +719,19 @@ export async function getMyDashboardOverviewSql(
       count: filteredRows.length,
       category: meta.category,
     });
+    if (
+      meta.key === 'activities' &&
+      canAccessForm(actor, 'cra:organic_fertilizers_formulations')
+    ) {
+      const organicRows = filteredRows.filter(isOrganicFertilizersRow);
+      permittedModuleCounts.push({
+        key: ORGANIC_FERTILIZERS_DATASET_KEY,
+        label: 'CRA: Use of Organic Fertilizers & Organic Formulations',
+        tabId: 'cra:organic_fertilizers_formulations',
+        count: organicRows.length,
+        category: 'Climate-Resilient Agriculture',
+      });
+    }
 
     for (const r of filteredRows) {
       const v = cleanStr(r.village || r.villageName, 120);
@@ -2193,12 +2227,65 @@ function normalizeRowForExplorer(meta: ModuleMeta, raw: Record<string, any>): Re
     for (const [fk, fv] of Object.entries(fd)) {
       if (fv && typeof fv === 'object' && !Array.isArray(fv)) continue;
       if (!(fk in base) || isBlank(base[fk])) {
-        base[fk] = Array.isArray(fv) ? fv.join(', ') : fv;
+        if (Array.isArray(fv)) {
+          base[fk] = fv
+            .map((item) => {
+              if (item && typeof item === 'object') {
+                const rowObj = item as Record<string, unknown>;
+                if (rowObj.cropName) {
+                  const inputPart = rowObj.inputName ? ` — ${rowObj.inputName}` : '';
+                  return `${rowObj.cropName}${inputPart}: ${rowObj.quantityUsed ?? 0} ${rowObj.unit ?? 'Quintal'} (${rowObj.coveredAreaHa ?? 0} ha)`;
+                }
+                return JSON.stringify(item);
+              }
+              return String(item);
+            })
+            .join('; ');
+        } else {
+          base[fk] = fv;
+        }
       }
     }
   }
   return base;
 }
+
+const ORGANIC_FERTILIZERS_EXPLORER_COLUMNS: ExplorerColumnDef[] = [
+  { key: 'familyUniqueId', label: 'Family Unique ID', type: 'sensitive_id', defaultVisible: true },
+  { key: 'memberUniqueId', label: 'Member Unique ID', type: 'sensitive_id', defaultVisible: true },
+  { key: 'uniqueId', label: 'Beneficiary ID', type: 'sensitive_id', defaultVisible: false },
+  { key: 'nameOfFarmer', label: 'Beneficiary / Farmer Name', type: 'text', defaultVisible: true },
+  { key: 'fatherHusbandName', label: 'Father / Husband Name', type: 'text', defaultVisible: true },
+  { key: 'gender', label: 'Gender', type: 'text', defaultVisible: true },
+  { key: 'aadhaarNo', label: 'Aadhaar Number', type: 'sensitive_id', defaultVisible: false },
+  { key: 'mobileNo', label: 'Mobile Number', type: 'sensitive_id', defaultVisible: true },
+  { key: 'khasraNumber', label: 'Khasra / Survey No', type: 'sensitive_id', defaultVisible: true },
+  { key: 'totalRakbaHa', label: 'Total Rakba (ha)', type: 'number', aggregatable: true, defaultVisible: true },
+  { key: 'year', label: 'Year', type: 'text', defaultVisible: true },
+  { key: 'reportingPeriod', label: 'Reporting Period', type: 'text', defaultVisible: true },
+  { key: 'reportingPeriodDetail', label: 'Month / Quarter / Season', type: 'text', defaultVisible: true },
+  { key: 'cropSeasonFilter', label: 'Crop Season', type: 'text', defaultVisible: true },
+  { key: 'cropsSelected', label: 'Crop Name(s)', type: 'text', defaultVisible: true },
+  { key: 'organicFertilizers', label: 'Organic Fertilizers (Tab 1)', type: 'text', defaultVisible: true },
+  { key: 'fertilizerCropUsages', label: 'Fertilizer Qty by Crop & Name', type: 'text', defaultVisible: true },
+  { key: 'fertilizerTotalQuintal', label: 'Fertilizer Qty (Quintal)', type: 'number', aggregatable: true, defaultVisible: true },
+  { key: 'fertilizerTotalLiter', label: 'Fertilizer Qty (Liter)', type: 'number', aggregatable: true, defaultVisible: false },
+  { key: 'fertilizerTotalCoveredAreaHa', label: 'Fertilizer Covered Area (ha)', type: 'number', aggregatable: true, defaultVisible: true },
+  { key: 'organicFormulations', label: 'Organic Formulations (Tab 2)', type: 'text', defaultVisible: true },
+  { key: 'formulationCropUsages', label: 'Formulation Qty by Crop & Name', type: 'text', defaultVisible: true },
+  { key: 'formulationTotalQuintal', label: 'Formulation Qty (Quintal)', type: 'number', aggregatable: true, defaultVisible: false },
+  { key: 'formulationTotalLiter', label: 'Formulation Qty (Liter)', type: 'number', aggregatable: true, defaultVisible: true },
+  { key: 'formulationTotalCoveredAreaHa', label: 'Formulation Covered Area (ha)', type: 'number', aggregatable: true, defaultVisible: true },
+  { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+  { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
+  { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+  { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+  { key: 'districtName', label: 'District', type: 'text', defaultVisible: false },
+  { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+  { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: false },
+  { key: 'remark', label: 'Remark', type: 'text', defaultVisible: false },
+  { key: 'recordDate', label: 'Record Date', type: 'date', defaultVisible: true },
+];
 
 function formatCustomFieldExplorerValue(rawVal: unknown): unknown {
   if (rawVal === undefined || rawVal === null || rawVal === '') return '';
@@ -2272,8 +2359,18 @@ export async function runMyDashboardExplorerSql(
   const permittedModules = getPermittedModulesForActor(actor);
 
   const canTempForms = canAccessForm(actor, 'tempForms');
+  const canOrganicCra = canAccessForm(actor, 'cra:organic_fertilizers_formulations');
   const availableDatasets = [
     ...permittedModules.map((m) => ({ key: m.key, label: m.label, category: m.category })),
+    ...(canOrganicCra
+      ? [
+          {
+            key: ORGANIC_FERTILIZERS_DATASET_KEY,
+            label: 'CRA: Use of Organic Fertilizers & Organic Formulations',
+            category: 'Climate-Resilient Agriculture',
+          },
+        ]
+      : []),
     ...(canTempForms
       ? [{ key: 'custom_submissions', label: 'Create Own Forms (Submissions)', category: 'Dynamic' }]
       : []),
@@ -2286,9 +2383,11 @@ export async function runMyDashboardExplorerSql(
       ? defaultDatasetKey
       : rawRequestedDataset;
 
+  const isOrganicDataset = requestedDataset === ORGANIC_FERTILIZERS_DATASET_KEY;
   if (
     requestedDataset &&
     requestedDataset !== 'custom_submissions' &&
+    !isOrganicDataset &&
     !isValidAnyModule(requestedDataset)
   ) {
     throw new HttpStatusError(400, 'Invalid explorer dataset requested.');
@@ -2296,7 +2395,13 @@ export async function runMyDashboardExplorerSql(
   if (requestedDataset === 'custom_submissions' && !canTempForms) {
     throw new HttpStatusError(403, 'Access denied: Temporary forms are not assigned to your role.');
   }
-  if (requestedDataset && requestedDataset !== 'custom_submissions') {
+  if (isOrganicDataset && !canOrganicCra) {
+    throw new HttpStatusError(
+      403,
+      'Access denied: Use of Organic Fertilizers & Organic Formulations is not assigned to your role.'
+    );
+  }
+  if (requestedDataset && requestedDataset !== 'custom_submissions' && !isOrganicDataset) {
     const fk = MODULE_TO_FORM_KEY[requestedDataset];
     if (fk && !canAccessForm(actor, fk)) {
       throw new HttpStatusError(403, 'Access denied: Dataset is not assigned to your role.');
@@ -2307,7 +2412,20 @@ export async function runMyDashboardExplorerSql(
   let datasetLabel = availableDatasets[0]?.label || 'No Permitted Modules';
   let columns: ExplorerColumnDef[] = [...COMMON_EXPLORER_COLUMNS];
 
-  if (requestedDataset === 'custom_submissions') {
+  if (isOrganicDataset) {
+    datasetLabel = 'CRA: Use of Organic Fertilizers & Organic Formulations';
+    columns = ORGANIC_FERTILIZERS_EXPLORER_COLUMNS;
+    const activitiesMeta = MODULE_META_MAP.get('activities');
+    if (activitiesMeta) {
+      const bundle = await loadPermittedDataBundle(actor, [activitiesMeta]);
+      const rawRows = (bundle.get('activities') || []).filter(
+        (r) => isOrganicFertilizersRow(r) && matchesScopeFilters(activitiesMeta, r, filters)
+      );
+      for (const r of rawRows) {
+        normalizedRows.push(normalizeRowForExplorer(activitiesMeta, r));
+      }
+    }
+  } else if (requestedDataset === 'custom_submissions') {
     datasetLabel = 'Create Own Forms (Submissions)';
     const customForms = await listCustomFormsWithCountsSql(actor, { includeInactive: false });
     const scopedForms = customForms.filter((cf) => {

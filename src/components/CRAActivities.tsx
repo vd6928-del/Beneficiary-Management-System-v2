@@ -17,12 +17,15 @@ import {
   CROP_ROTATION_FORM_KEY,
   MIXED_INTERCROPPING_FORM_KEY,
   MIXED_INTERCROPPING_FORM_LABEL,
+  ORGANIC_FERTILIZERS_FORMULATIONS_FORM_KEY,
+  ORGANIC_FERTILIZERS_FORMULATIONS_FORM_LABEL,
   SOIL_HEALTH_CARD_FORM_KEY,
   SOIL_HEALTH_CARD_FORM_LABEL,
 } from '../data/dynamicFormConsole';
 import CropRotationPracticesForm from './CropRotationPracticesForm';
 import SoilHealthCardReportsForm from './SoilHealthCardReportsForm';
 import MixedIntercroppingForm from './MixedIntercroppingForm';
+import OrganicFertilizersFormulationsForm from './OrganicFertilizersFormulationsForm';
 
 interface CRAActivitiesProps {
   activities: Form1CRAActivity[];
@@ -124,6 +127,12 @@ export default function CRAActivities({
     ) {
       setSelectedTheme(CRA_THEME_LABEL);
       setSelectedRelatedForm(MIXED_INTERCROPPING_FORM_KEY);
+    } else if (
+      fd?.relatedFormKey === ORGANIC_FERTILIZERS_FORMULATIONS_FORM_KEY ||
+      externalEditRecord.activityName === ORGANIC_FERTILIZERS_FORMULATIONS_FORM_LABEL
+    ) {
+      setSelectedTheme(CRA_THEME_LABEL);
+      setSelectedRelatedForm(ORGANIC_FERTILIZERS_FORMULATIONS_FORM_KEY);
     }
   }, [externalEditRecord]);
 
@@ -185,6 +194,24 @@ export default function CRAActivities({
           costCentres={costCentres}
         />
       )}
+
+      {selectedTheme === CRA_THEME_LABEL &&
+        selectedRelatedForm === ORGANIC_FERTILIZERS_FORMULATIONS_FORM_KEY && (
+          <OrganicFertilizersFormulationsForm
+            activities={activities}
+            beneficiaries={beneficiaries}
+            landRecords={landRecords}
+            onAdd={onAdd}
+            onUpdate={onUpdate}
+            onDelete={onDelete}
+            onExportCSV={(rows, filename) => onExportCSV(rows, filename)}
+            hideEntryForm={hideEntryForm}
+            hideSummaryTable={hideSummaryTable}
+            onShowEntryForm={onShowEntryForm}
+            externalEditRecord={externalEditRecord}
+            onClearExternalEdit={onClearExternalEdit}
+          />
+        )}
     </div>
   );
 }

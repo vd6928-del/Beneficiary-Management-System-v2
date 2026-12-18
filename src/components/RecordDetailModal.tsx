@@ -163,6 +163,23 @@ function formatLabel(key: string): string {
     existingTreesCount: 'Existing Fruit / Timber Trees',
     fodderPastureAreaHa: 'Fodder / Pasture Area (ha)',
     organicFarmingAreaHa: 'Organic / Natural Farming Area (ha)',
+    familyUniqueId: 'Family Unique ID',
+    memberUniqueId: 'Member Unique ID',
+    totalRakbaHa: 'Total Rakba (ha)',
+    reportingPeriod: 'Reporting Period',
+    reportingPeriodDetail: 'Month / Quarter / Season',
+    cropSeasonFilter: 'Crop Season Filter',
+    cropsSelected: 'Selected Crops',
+    organicFertilizers: 'Organic Fertilizers (Tab 1)',
+    fertilizerCropUsages: 'Fertilizer Crop-Wise Usage',
+    fertilizerTotalQuintal: 'Fertilizer Total (Quintal)',
+    fertilizerTotalLiter: 'Fertilizer Total (Liter)',
+    fertilizerTotalCoveredAreaHa: 'Fertilizer Covered Area (ha)',
+    organicFormulations: 'Organic Formulations (Tab 2)',
+    formulationCropUsages: 'Formulation Crop-Wise Usage',
+    formulationTotalQuintal: 'Formulation Total (Quintal)',
+    formulationTotalLiter: 'Formulation Total (Liter)',
+    formulationTotalCoveredAreaHa: 'Formulation Covered Area (ha)',
     gpsCoordinates: 'GPS Coordinates (Lat / Long)',
     createdByEmail: 'Recorded By',
     createdAt: 'Created At',
@@ -198,6 +215,22 @@ function formatValue(val: unknown, key?: string): string {
     if (val.every((item) => typeof item === 'string' || typeof item === 'number')) {
       return val.join(', ');
     }
+    if (
+      val.every(
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          'cropName' in (item as Record<string, unknown>)
+      )
+    ) {
+      return val
+        .map((item) => {
+          const u = item as Record<string, unknown>;
+          const inputPart = u.inputName ? ` — ${String(u.inputName)}` : '';
+          return `${String(u.cropName)}${inputPart}: ${u.quantityUsed ?? 0} ${u.unit ?? 'Quintal'} (${u.coveredAreaHa ?? 0} ha)`;
+        })
+        .join('; ');
+    }
     return `${val.length} items`;
   }
   if (typeof val === 'object') {
@@ -227,7 +260,13 @@ export default function RecordDetailModal({
       (typeof val !== 'object' ||
         (Array.isArray(val) &&
           val.length > 0 &&
-          val.every((item) => typeof item === 'string' || typeof item === 'number')))
+          (val.every((item) => typeof item === 'string' || typeof item === 'number') ||
+            val.every(
+              (item) =>
+                item &&
+                typeof item === 'object' &&
+                'cropName' in (item as Record<string, unknown>)
+            ))))
   );
 
   return (

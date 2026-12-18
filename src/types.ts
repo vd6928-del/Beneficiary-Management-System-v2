@@ -533,6 +533,48 @@ export interface MixedIntercroppingFormData {
   remarks?: string;
 }
 
+export type OrganicQuantityUnit = 'Quintal' | 'Liter';
+export type OrganicReportingPeriodType = 'Monthly' | 'Quarterly' | 'Seasonally';
+
+export interface OrganicCropUsageRow {
+  cropName: string;
+  inputName?: string;
+  quantityUsed: number;
+  unit: OrganicQuantityUnit;
+  coveredAreaHa: number;
+}
+
+export interface OrganicFertilizersFormulationsFormData {
+  relatedFormKey: 'organic_fertilizers_formulations';
+  familyUniqueId?: string;
+  memberUniqueId?: string;
+  landRecordId?: string;
+  aadhaarNo: string;
+  mobileNo: string;
+  khasraNumber: string;
+  totalRakbaHa?: number;
+  reportingPeriod: OrganicReportingPeriodType;
+  reportingMonth?: string;
+  reportingQuarter?: string;
+  reportingPeriodDetail: string;
+  cropSeasonFilter?: 'Kharif' | 'Rabi' | 'Zayad' | '';
+  cropsSelected: string[];
+  cropsOther?: string;
+  fertilizersTabEnabled?: boolean;
+  organicFertilizers: string[];
+  fertilizerCropUsages: OrganicCropUsageRow[];
+  fertilizerTotalQuintal?: number;
+  fertilizerTotalLiter?: number;
+  fertilizerTotalCoveredAreaHa?: number;
+  formulationsTabEnabled?: boolean;
+  organicFormulations: string[];
+  formulationCropUsages: OrganicCropUsageRow[];
+  formulationTotalQuintal?: number;
+  formulationTotalLiter?: number;
+  formulationTotalCoveredAreaHa?: number;
+  remarks?: string;
+}
+
 export interface Form1CRAActivity extends RecordAuditGeoMetadata {
   id: string;
   cluster: string;
@@ -562,6 +604,7 @@ export interface Form1CRAActivity extends RecordAuditGeoMetadata {
     | CropRotationFormData
     | SoilHealthCardFormData
     | MixedIntercroppingFormData
+    | OrganicFertilizersFormulationsFormData
     | Record<string, unknown>;
 }
 

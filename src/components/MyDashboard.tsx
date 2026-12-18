@@ -600,87 +600,97 @@ export default function MyDashboard({ onOpenFormTab, roleLabel }: MyDashboardPro
   return (
     <div className={compact ? 'space-y-4' : 'space-y-6'}>
       {/* Top Executive Header */}
-      <div className="bg-[#DCE5FC] border border-[#c0d0f8] rounded-xl p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-        <div className="space-y-1 min-w-0">
-          <div className="text-xs text-slate-700 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-semibold text-slate-800">Self-Service MIS &amp; Analytics</span>
-            <span>·</span>
-            <span>{roleLabel || (isManagerOrAdmin ? 'Admin / Manager Workspace' : 'Field Workspace')}</span>
-            {overview?.lastSyncAt && (
-              <>
-                <span>·</span>
-                <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                  <Clock className="w-3 h-3 text-slate-600" />
-                  Last Entry: {new Date(overview.lastSyncAt).toLocaleString('en-IN')}
-                </span>
-              </>
-            )}
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+      <div className="bg-[#DCE5FC] border border-[#c0d0f8] rounded-xl px-4 py-3 space-y-2.5">
+        {/* Top Row: Title (Top-Left) + All Action Buttons (Top-Center) */}
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
             My Dashboard
           </h1>
-          {overview?.lastEntrySummary && (
-            <p className="text-xs text-slate-700 truncate">
-              Latest activity: {overview.lastEntrySummary}
-            </p>
-          )}
+
+          <div className="flex flex-wrap items-center justify-center gap-1.5 lg:flex-1">
+            {/* 4 Layout Style Switcher */}
+            <div className="inline-flex items-center border border-[#c0d0f8] rounded-lg overflow-hidden bg-white text-xs shrink-0">
+              {(
+                [
+                  { id: 'card_grid', label: 'Card / Grid' },
+                  { id: 'tab_subview', label: 'Tab View' },
+                  { id: 'compact_mis', label: 'Compact MIS' },
+                  { id: 'role_focus', label: 'Role Focus' },
+                ] as const
+              ).map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => setLayoutMode(mode.id)}
+                  className={`px-2.5 py-1 font-semibold transition whitespace-nowrap shrink-0 ${
+                    layoutMode === mode.id
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setCustomizerOpen((prev) => !prev)}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Customize Widgets</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSnapshotOpen(true)}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Share / Snapshot</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void loadOverviewAndLazyInsights()}
+              disabled={overviewLoading || insightsLoading}
+              className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${overviewLoading || insightsLoading ? 'animate-spin' : ''}`}
+              />
+              <span>Refresh</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {/* 4 Layout Style Switcher */}
-          <div className="inline-flex items-center border border-[#c0d0f8] rounded-lg overflow-hidden bg-white text-xs">
-            {(
-              [
-                { id: 'card_grid', label: 'Card / Grid' },
-                { id: 'tab_subview', label: 'Tab View' },
-                { id: 'compact_mis', label: 'Compact MIS' },
-                { id: 'role_focus', label: 'Role Focus' },
-              ] as const
-            ).map((mode) => (
-              <button
-                key={mode.id}
-                type="button"
-                onClick={() => setLayoutMode(mode.id)}
-                className={`px-2.5 py-1.5 font-semibold transition whitespace-nowrap ${
-                  layoutMode === mode.id
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-white'
-                }`}
-              >
-                {mode.label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setCustomizerOpen((prev) => !prev)}
-            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 transition whitespace-nowrap"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Customize Widgets</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSnapshotOpen(true)}
-            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 transition whitespace-nowrap"
-          >
-            <Share2 className="w-3.5 h-3.5" />
-            <span>Share / Snapshot</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void loadOverviewAndLazyInsights()}
-            disabled={overviewLoading || insightsLoading}
-            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${overviewLoading || insightsLoading ? 'animate-spin' : ''}`}
-            />
-            <span>Refresh</span>
-          </button>
+        {/* Bottom Single Row: All Small Metadata Writings */}
+        <div className="pt-2 border-t border-[#c0d0f8]/80 flex flex-wrap md:flex-nowrap items-center gap-x-2 gap-y-1 text-[11px] leading-tight text-slate-700 min-w-0">
+          <span className="font-semibold text-slate-800 whitespace-nowrap shrink-0">
+            Self-Service MIS &amp; Analytics
+          </span>
+          <span aria-hidden="true" className="text-slate-400 shrink-0">·</span>
+          <span className="whitespace-nowrap shrink-0">
+            {roleLabel || (isManagerOrAdmin ? 'Admin / Manager Workspace' : 'Field Workspace')}
+          </span>
+          {overview?.lastSyncAt && (
+            <>
+              <span aria-hidden="true" className="text-slate-400 shrink-0">·</span>
+              <span className="inline-flex items-center gap-1 font-mono tabular-nums whitespace-nowrap shrink-0">
+                <Clock className="w-3 h-3 text-slate-600" />
+                Last Entry: {new Date(overview.lastSyncAt).toLocaleString('en-IN')}
+              </span>
+            </>
+          )}
+          {overview?.lastEntrySummary && (
+            <>
+              <span aria-hidden="true" className="text-slate-400 shrink-0">·</span>
+              <span className="truncate min-w-0" title={overview.lastEntrySummary}>
+                Latest activity: {overview.lastEntrySummary}
+              </span>
+            </>
+          )}
         </div>
       </div>
 

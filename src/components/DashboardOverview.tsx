@@ -173,15 +173,23 @@ export default function DashboardOverview({
   // Recent Activity Feed across Pre-defined Forms
   const recentActivities = useMemo(() => {
     const items = [
-      ...filtered.activities.map((a) => ({
-        formKey: 'activities' as FormSelectionKey,
-        code: 'CRA',
-        type: a.activityName || 'CRA Activity',
-        name: a.nameOfFarmer,
-        detail: a.activityName,
-        village: a.village,
-        date: a.createdAt,
-      })),
+      ...filtered.activities.map((a) => {
+        const fd = a.formData as Record<string, unknown> | undefined;
+        const isOrganic =
+          fd?.relatedFormKey === 'organic_fertilizers_formulations' ||
+          a.activityName === 'Use of Organic Fertilizers & Organic Formulations';
+        return {
+          formKey: (isOrganic
+            ? 'cra:organic_fertilizers_formulations'
+            : 'activities') as FormSelectionKey,
+          code: 'CRA',
+          type: a.activityName || 'CRA Activity',
+          name: a.nameOfFarmer,
+          detail: a.activityName,
+          village: a.village,
+          date: a.createdAt,
+        };
+      }),
       ...filtered.trainings.map((t) => ({
         formKey: 'trainings' as FormSelectionKey,
         code: 'Form 2',

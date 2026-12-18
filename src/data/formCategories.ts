@@ -6,6 +6,7 @@
 import {
   CROP_ROTATION_FORM_KEY,
   MIXED_INTERCROPPING_FORM_KEY,
+  ORGANIC_FERTILIZERS_FORMULATIONS_FORM_KEY,
   SOIL_HEALTH_CARD_FORM_KEY,
 } from './dynamicFormConsole';
 
@@ -71,6 +72,7 @@ export const DEFAULT_FORM_CATEGORY_MAP: Record<string, FormCategoryId> = {
   [`cra:${CROP_ROTATION_FORM_KEY}`]: 'climate_resilient_agriculture',
   [`cra:${SOIL_HEALTH_CARD_FORM_KEY}`]: 'climate_resilient_agriculture',
   [`cra:${MIXED_INTERCROPPING_FORM_KEY}`]: 'climate_resilient_agriculture',
+  [`cra:${ORGANIC_FERTILIZERS_FORMULATIONS_FORM_KEY}`]: 'climate_resilient_agriculture',
   waterBudget: 'watershed_development',
   netPlan: 'watershed_development',
   rainfall: 'watershed_development',

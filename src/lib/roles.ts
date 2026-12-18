@@ -13,6 +13,8 @@ import {
   CROP_ROTATION_FORM_LABEL,
   MIXED_INTERCROPPING_FORM_KEY,
   MIXED_INTERCROPPING_FORM_LABEL,
+  ORGANIC_FERTILIZERS_FORMULATIONS_FORM_KEY,
+  ORGANIC_FERTILIZERS_FORMULATIONS_FORM_LABEL,
   SOIL_HEALTH_CARD_FORM_KEY,
   SOIL_HEALTH_CARD_FORM_LABEL,
 } from '../data/dynamicFormConsole';
@@ -21,6 +23,7 @@ export const CRA_SUBFORM_KEYS = [
   `cra:${CROP_ROTATION_FORM_KEY}`,
   `cra:${SOIL_HEALTH_CARD_FORM_KEY}`,
   `cra:${MIXED_INTERCROPPING_FORM_KEY}`,
+  `cra:${ORGANIC_FERTILIZERS_FORMULATIONS_FORM_KEY}`,
 ] as const;
 
 export function expandLegacyFormKeys(keys: string[]): string[] {
@@ -70,6 +73,7 @@ export const ASSIGNABLE_FORMS: readonly AssignableFormOption[] = [
   { key: `cra:${CROP_ROTATION_FORM_KEY}`, label: CROP_ROTATION_FORM_LABEL, shortLabel: CROP_ROTATION_FORM_LABEL, categoryId: 'climate_resilient_agriculture' },
   { key: `cra:${SOIL_HEALTH_CARD_FORM_KEY}`, label: SOIL_HEALTH_CARD_FORM_LABEL, shortLabel: SOIL_HEALTH_CARD_FORM_LABEL, categoryId: 'climate_resilient_agriculture' },
   { key: `cra:${MIXED_INTERCROPPING_FORM_KEY}`, label: MIXED_INTERCROPPING_FORM_LABEL, shortLabel: MIXED_INTERCROPPING_FORM_LABEL, categoryId: 'climate_resilient_agriculture' },
+  { key: `cra:${ORGANIC_FERTILIZERS_FORMULATIONS_FORM_KEY}`, label: ORGANIC_FERTILIZERS_FORMULATIONS_FORM_LABEL, shortLabel: 'Organic Fertilizers & Formulations', categoryId: 'climate_resilient_agriculture' },
   { key: 'trainings', label: 'Form 2: Trainings & Meetings', shortLabel: 'Form 2: Trainings', categoryId: 'trainings_capacity_building' },
   { key: 'nutrition', label: 'Form 3: Health & Nutrition', shortLabel: 'Form 3: Nutrition', categoryId: 'healthcare_nutrition' },
   { key: 'convergence', label: 'Form 4: Convergence', shortLabel: 'Form 4: Convergence', categoryId: 'convergence_govt_schemes' },

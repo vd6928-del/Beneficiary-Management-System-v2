@@ -318,6 +318,107 @@ export default function AllFormsTableView({
           }),
         };
 
+      case 'cra:organic_fertilizers_formulations': {
+        const organicActs = filtered.activities.filter((a) => {
+          const fd = a.formData as Record<string, unknown> | undefined;
+          return (
+            fd?.relatedFormKey === 'organic_fertilizers_formulations' ||
+            a.activityName === 'Use of Organic Fertilizers & Organic Formulations'
+          );
+        });
+        return {
+          formTitle: 'CRA: Use of Organic Fertilizers & Organic Formulations',
+          openTabId: 'cra:organic_fertilizers_formulations',
+          exportFileName: 'Table_CRA_Organic_Fertilizers_Formulations',
+          columns: [
+            { key: 'familyUniqueId', label: 'Family ID' },
+            { key: 'memberUniqueId', label: 'Member ID' },
+            { key: 'nameOfFarmer', label: 'Farmer Name' },
+            { key: 'fatherHusbandName', label: 'Father / Husband' },
+            { key: 'gender', label: 'Gender' },
+            { key: 'aadhaarNo', label: 'Aadhaar No' },
+            { key: 'mobileNo', label: 'Mobile No' },
+            { key: 'khasraNumber', label: 'Khasra No' },
+            { key: 'totalRakbaHa', label: 'Total Rakba (ha)', align: 'right', numeric: true },
+            { key: 'year', label: 'Year' },
+            { key: 'reportingPeriod', label: 'Reporting Period' },
+            { key: 'reportingPeriodDetail', label: 'Month / Quarter / Season' },
+            { key: 'cropSeasonFilter', label: 'Crop Season' },
+            { key: 'cropsSelected', label: 'Selected Crops' },
+            { key: 'organicFertilizers', label: 'Organic Fertilizers (Tab 1)' },
+            { key: 'fertilizerCropUsages', label: 'Fertilizer Qty (Crop & Name)' },
+            { key: 'fertilizerTotalQuintal', label: 'Fert. Qty (Qtl)', align: 'right', numeric: true },
+            { key: 'fertilizerTotalLiter', label: 'Fert. Qty (L)', align: 'right', numeric: true },
+            { key: 'fertilizerTotalCoveredAreaHa', label: 'Fert. Area (ha)', align: 'right', numeric: true },
+            { key: 'organicFormulations', label: 'Organic Formulations (Tab 2)' },
+            { key: 'formulationCropUsages', label: 'Formulation Qty (Crop & Name)' },
+            { key: 'formulationTotalQuintal', label: 'Form. Qty (Qtl)', align: 'right', numeric: true },
+            { key: 'formulationTotalLiter', label: 'Form. Qty (L)', align: 'right', numeric: true },
+            { key: 'formulationTotalCoveredAreaHa', label: 'Form. Area (ha)', align: 'right', numeric: true },
+            { key: 'village', label: 'Village' },
+            { key: 'blockName', label: 'Block' },
+            { key: 'projectName', label: 'Project' },
+            { key: 'remark', label: 'Remark' },
+          ],
+          rows: organicActs.map((a) => {
+            const fd = (a.formData || {}) as Record<string, any>;
+            const formattedYear = formatYearFY(a.year, a.entryDate) || '—';
+            const formatUsageList = (raw: unknown): string => {
+              if (!Array.isArray(raw) || raw.length === 0) return '—';
+              return raw
+                .map((u: any) => {
+                  const inputPart = u?.inputName ? ` — ${u.inputName}` : '';
+                  return `${cleanText(u?.cropName)}${inputPart}: ${toNum(u?.quantityUsed)} ${u?.unit || 'Quintal'} (${toNum(u?.coveredAreaHa)} ha)`;
+                })
+                .join('; ');
+            };
+            return {
+              _rawRecord: a,
+              _tabId: 'cra:organic_fertilizers_formulations',
+              _title: `Use of Organic Fertilizers & Formulations — ${cleanText(a.nameOfFarmer)}`,
+              _subtitle: `${cleanText(a.village)} · ${cleanText(fd.reportingPeriod)} (${cleanText(
+                fd.reportingPeriodDetail
+              )})`,
+              familyUniqueId: cleanText(fd.familyUniqueId),
+              memberUniqueId: cleanText(fd.memberUniqueId || a.uniqueId),
+              nameOfFarmer: cleanText(a.nameOfFarmer),
+              fatherHusbandName: cleanText(a.fatherHusbandName),
+              gender: cleanText(a.gender),
+              aadhaarNo: cleanText(fd.aadhaarNo),
+              mobileNo: cleanText(fd.mobileNo),
+              khasraNumber: cleanText(fd.khasraNumber),
+              totalRakbaHa: toNum(fd.totalRakbaHa),
+              year: formattedYear,
+              reportingPeriod: cleanText(fd.reportingPeriod),
+              reportingPeriodDetail: cleanText(fd.reportingPeriodDetail),
+              cropSeasonFilter: cleanText(fd.cropSeasonFilter || 'All Seasons'),
+              cropsSelected: Array.isArray(fd.cropsSelected)
+                ? fd.cropsSelected.join(', ')
+                : '—',
+              organicFertilizers: Array.isArray(fd.organicFertilizers) && fd.organicFertilizers.length > 0
+                ? fd.organicFertilizers.join(', ')
+                : '—',
+              fertilizerCropUsages: formatUsageList(fd.fertilizerCropUsages),
+              fertilizerTotalQuintal: toNum(fd.fertilizerTotalQuintal),
+              fertilizerTotalLiter: toNum(fd.fertilizerTotalLiter),
+              fertilizerTotalCoveredAreaHa: toNum(fd.fertilizerTotalCoveredAreaHa),
+              organicFormulations:
+                Array.isArray(fd.organicFormulations) && fd.organicFormulations.length > 0
+                  ? fd.organicFormulations.join(', ')
+                  : '—',
+              formulationCropUsages: formatUsageList(fd.formulationCropUsages),
+              formulationTotalQuintal: toNum(fd.formulationTotalQuintal),
+              formulationTotalLiter: toNum(fd.formulationTotalLiter),
+              formulationTotalCoveredAreaHa: toNum(fd.formulationTotalCoveredAreaHa),
+              village: cleanText(a.village),
+              blockName: cleanText(a.blockName),
+              projectName: cleanText(a.projectName),
+              remark: cleanText(fd.remarks || a.remark),
+            };
+          }),
+        };
+      }
+
       case 'trainings':
         return {
           formTitle: 'Form 2: Trainings & Meetings',
@@ -1233,15 +1334,23 @@ export default function AllFormsTableView({
         const unifiedRows: Record<string, any>[] = [
           ...filtered.activities.map((a) => {
             const fd = (a.formData || {}) as Record<string, unknown>;
+            const isOrganic =
+              fd.relatedFormKey === 'organic_fertilizers_formulations' ||
+              a.activityName === 'Use of Organic Fertilizers & Organic Formulations';
+            const organicMaxArea = Math.max(
+              toNum(fd.fertilizerTotalCoveredAreaHa),
+              toNum(fd.formulationTotalCoveredAreaHa)
+            );
             const craAreaHa =
               toNum(fd.areaUnderCropRotationHa) ||
               toNum(fd.areaUnderMixedCroppingHa) ||
               toNum(fd.areaUnderMixedIntercroppingHa) ||
+              organicMaxArea ||
               toNum(fd.totalRakbaHa) ||
               (/\bha\b|hectare/i.test(a.unit1Name || '') ? toNum(a.unit1Value) : 0);
             return {
               _rawRecord: a,
-              _tabId: 'cra',
+              _tabId: isOrganic ? 'cra:organic_fertilizers_formulations' : 'cra',
               _title: `${a.activityName || 'Climate-Resilient Agriculture (CRA)'} — ${cleanText(a.nameOfFarmer)}`,
               _subtitle: `${cleanText(a.village)} · ${cleanText(a.activityName)}`,
               formName: a.activityName || 'Climate-Resilient Agriculture (CRA)',
@@ -1727,6 +1836,19 @@ export default function AllFormsTableView({
               <optgroup label="Pre-defined Forms (1–13)">
                 <option value="activities">
                   Climate-Resilient Agriculture (CRA) ({filtered.activities.length})
+                </option>
+                <option value="cra:organic_fertilizers_formulations">
+                  CRA: Use of Organic Fertilizers &amp; Organic Formulations (
+                  {
+                    filtered.activities.filter((a) => {
+                      const fd = a.formData as Record<string, unknown> | undefined;
+                      return (
+                        fd?.relatedFormKey === 'organic_fertilizers_formulations' ||
+                        a.activityName === 'Use of Organic Fertilizers & Organic Formulations'
+                      );
+                    }).length
+                  }
+                  )
                 </option>
                 <option value="trainings">
                   Form 2: Trainings & Meetings ({filtered.trainings.length})

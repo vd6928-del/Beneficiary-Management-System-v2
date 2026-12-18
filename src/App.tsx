@@ -111,6 +111,8 @@ import {
   DYNAMIC_CONSOLE_THEMES,
   MIXED_INTERCROPPING_FORM_KEY,
   MIXED_INTERCROPPING_FORM_LABEL,
+  ORGANIC_FERTILIZERS_FORMULATIONS_FORM_KEY,
+  ORGANIC_FERTILIZERS_FORMULATIONS_FORM_LABEL,
   SOIL_HEALTH_CARD_FORM_KEY,
   SOIL_HEALTH_CARD_FORM_LABEL,
 } from './data/dynamicFormConsole';
@@ -123,6 +125,9 @@ function resolveCraSubFormKeyFromRecord(rec: any): string {
   }
   if (rec?.activityName === MIXED_INTERCROPPING_FORM_LABEL) {
     return `cra:${MIXED_INTERCROPPING_FORM_KEY}`;
+  }
+  if (rec?.activityName === ORGANIC_FERTILIZERS_FORMULATIONS_FORM_LABEL) {
+    return `cra:${ORGANIC_FERTILIZERS_FORMULATIONS_FORM_KEY}`;
   }
   return `cra:${CROP_ROTATION_FORM_KEY}`;
 }
@@ -173,6 +178,7 @@ import type { CategorizableFormItem } from './components/SidebarCategoryDropdown
 // Icons
 import {
   LayoutDashboard,
+  Leaf,
   Users,
   Sprout,
   Users2,
@@ -1342,6 +1348,25 @@ export default function App() {
         'inventoryAllocations',
         'inventoryReports',
       ];
+      if (tabId.startsWith('cra:')) {
+        const subKey = tabId.slice(4);
+        if (isFormHiddenForUser(tabId, isAppOwner)) {
+          showNotice('error', 'This form is currently hidden by the Administrator.');
+          return;
+        }
+        if (!canAccessForm(profile, tabId)) {
+          showNotice(
+            'error',
+            'Access restricted: This form is not assigned to your account. Contact your Admin, State Incharge, or Project Manager.'
+          );
+          return;
+        }
+        setCraRequestedSelection({ theme: CRA_THEME_LABEL, formKey: subKey, token: Date.now() });
+        setActiveCraSelection({ theme: CRA_THEME_LABEL, formKey: subKey });
+        setActiveTab('cra');
+        setActiveSidebarFlyout(null);
+        return;
+      }
       if (isFormHiddenForUser(tabId, isAppOwner)) {
         showNotice('error', 'This module is currently hidden by the Administrator.');
         return;
@@ -1389,7 +1414,10 @@ export default function App() {
         );
         return;
       }
-      const permFormKey = tabId === 'cra' ? resolveCraSubFormKeyFromRecord(record) : tabId;
+      const permFormKey =
+        tabId === 'cra' || tabId.startsWith('cra:')
+          ? resolveCraSubFormKeyFromRecord(record)
+          : tabId;
       if (isFormHiddenForUser(permFormKey, isAppOwner)) {
         showNotice('error', 'This form is currently hidden by the Administrator.');
         return;
@@ -1421,8 +1449,11 @@ export default function App() {
         return;
       }
       showEntryForm();
-      handleOpenFormTab(tabId);
-      setPendingEdit({ tab: tabId as ActiveTab, record });
+      handleOpenFormTab(tabId.startsWith('cra:') ? permFormKey : tabId);
+      setPendingEdit({
+        tab: (tabId.startsWith('cra:') ? 'cra' : tabId) as ActiveTab,
+        record,
+      });
     },
     [profile, isAppOwner, isFormHiddenForUser, getFormDisabledState, showNotice, showEntryForm, handleOpenFormTab]
   );
@@ -2695,7 +2726,9 @@ export default function App() {
               ? FileText
               : form.key === 'mixed_intercropping'
                 ? Wheat
-                : Sprout,
+                : form.key === ORGANIC_FERTILIZERS_FORMULATIONS_FORM_KEY
+                  ? Leaf
+                  : Sprout,
           kind: 'predefined' as const,
           tabId: 'cra',
           craTheme: theme.label,

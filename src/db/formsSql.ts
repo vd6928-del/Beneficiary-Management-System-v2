@@ -1052,6 +1052,153 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
           adoptionSource,
           remarks: asString(rawFormData.remarks, '', 2000),
         };
+      } else if (rawFormData.relatedFormKey === 'organic_fertilizers_formulations') {
+        const rawPeriod = asString(rawFormData.reportingPeriod, 'Seasonally', 40);
+        const reportingPeriod =
+          rawPeriod === 'Monthly' || rawPeriod === 'Quarterly' || rawPeriod === 'Seasonally'
+            ? rawPeriod
+            : 'Seasonally';
+        const reportingMonth = asString(rawFormData.reportingMonth, '', 40);
+        const reportingQuarter = asString(rawFormData.reportingQuarter, '', 60);
+        const reportingPeriodDetail = asString(rawFormData.reportingPeriodDetail, '', 80);
+        const cropSeasonFilter = asString(rawFormData.cropSeasonFilter, '', 40);
+
+        if (!reportingPeriodDetail) {
+          throw new HttpStatusError(
+            400,
+            `Please select a ${
+              reportingPeriod === 'Monthly'
+                ? 'Month'
+                : reportingPeriod === 'Quarterly'
+                  ? 'Quarter'
+                  : 'Season'
+            } for the reporting period.`
+          );
+        }
+
+        const cropsSelected = cleanStringArray(rawFormData.cropsSelected, 40, 120);
+        if (cropsSelected.length === 0) {
+          throw new HttpStatusError(400, 'Please select at least one Crop Name.');
+        }
+
+        const organicFertilizers = cleanStringArray(rawFormData.organicFertilizers, 40, 160);
+        const organicFormulations = cleanStringArray(rawFormData.organicFormulations, 40, 160);
+        if (organicFertilizers.length === 0 && organicFormulations.length === 0) {
+          throw new HttpStatusError(
+            400,
+            'Please fill at least one tab: select Organic Fertilizers (Tab 1) or Organic Formulations (Tab 2).'
+          );
+        }
+
+        const cleanCropUsages = (
+          rawList: unknown,
+          defaultUnit: 'Quintal' | 'Liter'
+        ): Array<{
+          cropName: string;
+          inputName: string;
+          quantityUsed: number;
+          unit: 'Quintal' | 'Liter';
+          coveredAreaHa: number;
+        }> => {
+          if (!Array.isArray(rawList)) return [];
+          const out: Array<{
+            cropName: string;
+            inputName: string;
+            quantityUsed: number;
+            unit: 'Quintal' | 'Liter';
+            coveredAreaHa: number;
+          }> = [];
+          const seenPair = new Set<string>();
+          for (const item of rawList) {
+            if (!item || typeof item !== 'object') continue;
+            const r = item as Record<string, unknown>;
+            const cropName = asString(r.cropName, '', 120);
+            if (!cropName) continue;
+            const inputName = asString(
+              r.inputName ?? r.fertilizerName ?? r.formulationName,
+              '',
+              160
+            );
+            const pairKey = `${cropName.toLowerCase()}::${inputName.toLowerCase()}`;
+            if (seenPair.has(pairKey)) continue;
+            seenPair.add(pairKey);
+            const qty = Math.max(0, asNumber(r.quantityUsed));
+            const area = Math.max(0, asNumber(r.coveredAreaHa));
+            const unit = r.unit === 'Liter' || r.unit === 'Quintal' ? r.unit : defaultUnit;
+            out.push({
+              cropName,
+              inputName,
+              quantityUsed: Math.round(qty * 1000) / 1000,
+              unit,
+              coveredAreaHa: Math.round(area * 10000) / 10000,
+            });
+            if (out.length >= 400) break;
+          }
+          return out;
+        };
+
+        const fertilizerCropUsages =
+          organicFertilizers.length > 0
+            ? cleanCropUsages(rawFormData.fertilizerCropUsages, 'Quintal')
+            : [];
+        const formulationCropUsages =
+          organicFormulations.length > 0
+            ? cleanCropUsages(rawFormData.formulationCropUsages, 'Liter')
+            : [];
+
+        const sumTotals = (
+          rows: Array<{ quantityUsed: number; unit: 'Quintal' | 'Liter'; coveredAreaHa: number }>
+        ) => {
+          let totalQuintal = 0;
+          let totalLiter = 0;
+          let totalArea = 0;
+          for (const row of rows) {
+            if (row.unit === 'Liter') totalLiter += row.quantityUsed;
+            else totalQuintal += row.quantityUsed;
+            totalArea += row.coveredAreaHa;
+          }
+          return {
+            totalQuintal: Math.round(totalQuintal * 1000) / 1000,
+            totalLiter: Math.round(totalLiter * 1000) / 1000,
+            totalArea: Math.round(totalArea * 10000) / 10000,
+          };
+        };
+
+        const fertTotals = sumTotals(fertilizerCropUsages);
+        const formTotals = sumTotals(formulationCropUsages);
+
+        cleanedFormData = {
+          relatedFormKey: 'organic_fertilizers_formulations',
+          familyUniqueId: asString(rawFormData.familyUniqueId, '', 120),
+          memberUniqueId: asString(rawFormData.memberUniqueId, '', 120),
+          landRecordId: asString(rawFormData.landRecordId, '', 128),
+          aadhaarNo: asString(rawFormData.aadhaarNo, '', 20),
+          mobileNo: asString(rawFormData.mobileNo, '', 20),
+          khasraNumber: asString(rawFormData.khasraNumber, '', 300),
+          totalRakbaHa: Math.max(0, asNumber(rawFormData.totalRakbaHa)),
+          reportingPeriod,
+          reportingMonth,
+          reportingQuarter,
+          reportingPeriodDetail,
+          cropSeasonFilter,
+          cropsSelected,
+          cropsOther: cropsSelected.includes('Other')
+            ? asString(rawFormData.cropsOther, '', 160)
+            : '',
+          fertilizersTabEnabled: organicFertilizers.length > 0,
+          organicFertilizers,
+          fertilizerCropUsages,
+          fertilizerTotalQuintal: fertTotals.totalQuintal,
+          fertilizerTotalLiter: fertTotals.totalLiter,
+          fertilizerTotalCoveredAreaHa: fertTotals.totalArea,
+          formulationsTabEnabled: organicFormulations.length > 0,
+          organicFormulations,
+          formulationCropUsages,
+          formulationTotalQuintal: formTotals.totalQuintal,
+          formulationTotalLiter: formTotals.totalLiter,
+          formulationTotalCoveredAreaHa: formTotals.totalArea,
+          remarks: asString(rawFormData.remarks, '', 2000),
+        };
       }
 
       const resolvedYear =
@@ -4308,13 +4455,23 @@ export async function createModuleRecordSql(
     );
   }
 
+  const bodyFormData =
+    body.formData && typeof body.formData === 'object'
+      ? (body.formData as Record<string, unknown>)
+      : null;
+  const craRelatedKey = asString(bodyFormData?.relatedFormKey, '', 80);
   const effectiveUiFormKey =
     module === 'activities'
-      ? String(body.theme || '').toLowerCase().includes('soil')
+      ? craRelatedKey === 'soil_health_card_reports' ||
+        String(body.theme || '').toLowerCase().includes('soil')
         ? 'cra:soil_health_card_reports'
-        : String(body.theme || '').toLowerCase().includes('mixed')
+        : craRelatedKey === 'mixed_intercropping' ||
+            String(body.theme || '').toLowerCase().includes('mixed')
           ? 'cra:mixed_intercropping'
-          : 'cra:crop_rotation'
+          : craRelatedKey === 'organic_fertilizers_formulations' ||
+              String(body.activityName || '').toLowerCase().includes('organic fertilizers')
+            ? 'cra:organic_fertilizers_formulations'
+            : 'cra:crop_rotation_practices'
       : formKey;
 
   const requestedOrderScope = isOrderModule(module)
@@ -4959,13 +5116,33 @@ export async function updateModuleRecordSql(
     );
   }
 
+  const bodyFormData =
+    body.formData && typeof body.formData === 'object'
+      ? (body.formData as Record<string, unknown>)
+      : null;
+  const existingFormData =
+    existing.formData && typeof existing.formData === 'object'
+      ? (existing.formData as Record<string, unknown>)
+      : null;
+  const craRelatedKey = asString(
+    bodyFormData?.relatedFormKey ?? existingFormData?.relatedFormKey,
+    '',
+    80
+  );
   const effectiveUiFormKey =
     module === 'activities'
-      ? String(body.theme || existing.theme || '').toLowerCase().includes('soil')
+      ? craRelatedKey === 'soil_health_card_reports' ||
+        String(body.theme || existing.theme || '').toLowerCase().includes('soil')
         ? 'cra:soil_health_card_reports'
-        : String(body.theme || existing.theme || '').toLowerCase().includes('mixed')
+        : craRelatedKey === 'mixed_intercropping' ||
+            String(body.theme || existing.theme || '').toLowerCase().includes('mixed')
           ? 'cra:mixed_intercropping'
-          : 'cra:crop_rotation'
+          : craRelatedKey === 'organic_fertilizers_formulations' ||
+              String(body.activityName || existing.activityName || '')
+                .toLowerCase()
+                .includes('organic fertilizers')
+            ? 'cra:organic_fertilizers_formulations'
+            : 'cra:crop_rotation_practices'
       : formKey;
 
   const requestedOrderScope = isOrderModule(module)

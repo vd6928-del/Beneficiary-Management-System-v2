@@ -79,6 +79,7 @@ export type FormSelectionKey =
   | 'beneficiaries'
   | 'landRecords'
   | 'activities'
+  | 'cra:organic_fertilizers_formulations'
   | 'trainings'
   | 'nutritionLogs'
   | 'convergences'
@@ -100,6 +101,7 @@ export interface FormSummaryItem {
     | 'directory'
     | 'landRecords'
     | 'cra'
+    | 'cra:organic_fertilizers_formulations'
     | 'trainings'
     | 'nutrition'
     | 'convergence'
@@ -1143,6 +1145,44 @@ export function computeFilteredAnalytics(
       primaryMetricValue: craUnit1Total.toFixed(2),
       secondaryMetricText: `${activities.filter((a) => a.beneficiaryType === 'Direct').length} Direct beneficiaries`,
     },
+    (() => {
+      const organicActs = activities.filter((a) => {
+        const fd = a.formData as Record<string, unknown> | undefined;
+        return (
+          fd?.relatedFormKey === 'organic_fertilizers_formulations' ||
+          a.activityName === 'Use of Organic Fertilizers & Organic Formulations'
+        );
+      });
+      const fertCount = organicActs.filter((a) => {
+        const fd = a.formData as Record<string, unknown> | undefined;
+        return Array.isArray(fd?.organicFertilizers) && fd.organicFertilizers.length > 0;
+      }).length;
+      const formCount = organicActs.filter((a) => {
+        const fd = a.formData as Record<string, unknown> | undefined;
+        return Array.isArray(fd?.organicFormulations) && fd.organicFormulations.length > 0;
+      }).length;
+      const totalCoveredHa = organicActs.reduce((sum, a) => {
+        const fd = a.formData as Record<string, unknown> | undefined;
+        const maxArea = Math.max(
+          toNum(fd?.fertilizerTotalCoveredAreaHa),
+          toNum(fd?.formulationTotalCoveredAreaHa),
+          toNum(a.unit1Value)
+        );
+        return sum + maxArea;
+      }, 0);
+      return {
+        key: 'cra:organic_fertilizers_formulations' as FormSelectionKey,
+        tabId: 'cra:organic_fertilizers_formulations' as const,
+        code: 'CRA',
+        name: 'Use of Organic Fertilizers & Organic Formulations',
+        shortName: 'Organic Fertilizers & Formulations',
+        count: organicActs.length,
+        villagesCount: countVillages(organicActs),
+        primaryMetricLabel: 'Covered Area',
+        primaryMetricValue: fmtHa(totalCoveredHa),
+        secondaryMetricText: `${fertCount} Fertilizers · ${formCount} Formulations`,
+      };
+    })(),
     {
       key: 'trainings',
       tabId: 'trainings',
