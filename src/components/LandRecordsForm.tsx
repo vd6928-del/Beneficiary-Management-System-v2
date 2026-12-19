@@ -1457,9 +1457,9 @@ export default function LandRecordsForm({
 
             {/* 1. Organization, Project & Geographic Hierarchy + Linked Beneficiary Register Details */}
             <div className="space-y-4">
-              <h5 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-1.5">
+              <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 bg-[#C6D9FC] border border-[#B2CAFA] rounded-lg px-3 py-2">
                 1. Registered Organization, Project &amp; Geographic Hierarchy{' '}
-                <span className="text-red-500">*</span>
+                <span className="text-red-600">*</span>
               </h5>
 
               <ProjectGeoLinkSelector
@@ -1467,6 +1467,7 @@ export default function LandRecordsForm({
                 onChange={setProjectGeo}
                 showVillage
                 showGramPanchayat
+                headerClassName="bg-[#C6D9FC] border border-[#B2CAFA] rounded-lg px-3 py-2"
                 requiredFields={{
                   organizationId: true,
                   projectId: true,
@@ -1630,7 +1631,7 @@ export default function LandRecordsForm({
 
             {/* 2. Parcel Classification & Dropdowns */}
             <div className="space-y-4">
-              <h5 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-1.5">
+              <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 bg-[#C6D9FC] border border-[#B2CAFA] rounded-lg px-3 py-2">
                 2. Ownership, Parcel Classification &amp; Topography
               </h5>
 
@@ -1740,11 +1741,11 @@ export default function LandRecordsForm({
 
             {/* 3. Area Breakdown & Seasonal Sown / Fallow Validation */}
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
-                <h5 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#C6D9FC] border border-[#B2CAFA] rounded-lg px-3 py-2">
+                <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900">
                   3. Land Holding &amp; Seasonal Sown / Fallow Area (ha)
                 </h5>
-                <span className="text-[11px] font-medium text-emerald-700">
+                <span className="text-[11px] font-medium text-emerald-800">
                   Fallow Land auto-fills from Cultivable Area − Season Sown Area
                 </span>
               </div>
@@ -2106,8 +2107,8 @@ export default function LandRecordsForm({
 
             {/* 4. Irrigation Details */}
             <div className="space-y-4">
-              <h5 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-1.5 flex items-center gap-1.5">
-                <Droplets className="w-3.5 h-3.5 text-sky-600" />
+              <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 bg-[#C6D9FC] border border-[#B2CAFA] rounded-lg px-3 py-2 flex items-center gap-1.5">
+                <Droplets className="w-3.5 h-3.5 text-sky-700" />
                 <span>4. Irrigation Source, Status &amp; Irrigation Method</span>
               </h5>
 
@@ -2367,8 +2368,8 @@ export default function LandRecordsForm({
 
             {/* 5. Seasonal Major Crops */}
             <div className="space-y-4">
-              <h5 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-1.5 flex items-center gap-1.5">
-                <Sprout className="w-3.5 h-3.5 text-emerald-600" />
+              <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 bg-[#C6D9FC] border border-[#B2CAFA] rounded-lg px-3 py-2 flex items-center gap-1.5">
+                <Sprout className="w-3.5 h-3.5 text-emerald-700" />
                 <span>5. Major Crops Grown Across Seasons (Multi-Select Dropdowns)</span>
               </h5>
 

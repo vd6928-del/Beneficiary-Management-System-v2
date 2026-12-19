@@ -727,6 +727,7 @@ interface ProjectGeoLinkSelectorProps {
       boolean
     >
   >;
+  headerClassName?: string;
 }
 
 /**
@@ -906,6 +907,7 @@ export function ProjectGeoLinkSelector({
   lockedOrganizationId = null,
   lockedProjectId = null,
   requiredFields = {},
+  headerClassName = '',
 }: ProjectGeoLinkSelectorProps) {
   const { profile } = useAuth();
   const {
@@ -1568,7 +1570,9 @@ export function ProjectGeoLinkSelector({
         compact ? 'p-3' : 'p-4'
       } mb-4 bg-slate-50/90 border border-[#B8CDFA] rounded-xl space-y-3`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 ${headerClassName}`.trim()}
+      >
         <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
           <FolderKanban className="w-3.5 h-3.5 text-blue-600 shrink-0" />
           <span>Project &amp; Geography Selection</span>
