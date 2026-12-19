@@ -183,9 +183,11 @@ export const ZAYADI_CROP_OPTIONS = [
 ] as const;
 
 export const MICRO_IRRIGATION_OPTIONS = [
-  'Drip',
-  'Sprinkler',
-  'Flood',
+  'Drip Irrigation',
+  'Sprinkler Irrigation',
+  'Flood / Surface Irrigation',
+  'Rain Gun Irrigation',
+  'Sub-surface Drip Irrigation',
   'None',
 ] as const;
 
@@ -348,4 +350,40 @@ export function validateTotalLandHolding(params: {
     hasAnyInput,
   };
 }
+
+export interface IrrigationAreaValidationResult {
+  valid: boolean;
+  error: string | null;
+  totalArea: number;
+  netSownArea: number;
+}
+
+export function validateIrrigationAreaBreakdown(params: {
+  label: string;
+  selectedItems: string[];
+  areaMap: Record<string, string | number>;
+  netSownAreaHa: string | number;
+  zeroValueKeys?: string[];
+}): IrrigationAreaValidationResult {
+  const zeroSet = new Set((params.zeroValueKeys || []).map((k) => k.trim().toLowerCase()));
+  const netSownArea = Number(parseAreaValue(params.netSownAreaHa).toFixed(4));
+  const rawTotal = params.selectedItems.reduce((sum, item) => {
+    if (zeroSet.has(item.trim().toLowerCase())) return sum;
+    return sum + parseAreaValue(params.areaMap[item]);
+  }, 0);
+  const totalArea = Number(rawTotal.toFixed(4));
+  const EPS = 1e-6;
+  const valid = totalArea - netSownArea <= EPS;
+  const error = valid
+    ? null
+    : `Total ${params.label} Area (${formatAreaValue(totalArea)} ha) cannot exceed Net Sown Area (${formatAreaValue(netSownArea)} ha).`;
+
+  return {
+    valid,
+    error,
+    totalArea,
+    netSownArea,
+  };
+}
+
 

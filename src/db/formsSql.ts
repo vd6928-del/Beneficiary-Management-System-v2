@@ -1680,6 +1680,13 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         );
       }
 
+      if (netSownAreaHa - cultivableAreaHa > 1e-6) {
+        throw new HttpStatusError(
+          400,
+          `Validation failed: Net Sown Area (${netSownAreaHa} ha) cannot exceed Cultivable Area (${cultivableAreaHa} ha).`
+        );
+      }
+
       if (kharifSownAreaHa + kharifFallowLandHa - cultivableAreaHa > 1e-6) {
         throw new HttpStatusError(
           400,
@@ -1747,7 +1754,52 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
       ) {
         throw new HttpStatusError(
           400,
-          `Validation failed: Micro-Irrigation System cannot include "None" when Irrigation Status is "${irrigationStatus}".`
+          `Validation failed: Irrigation Method cannot include "None" when Irrigation Status is "${irrigationStatus}".`
+        );
+      }
+
+      const rawSourceAreas =
+        body.irrigationSourceAreas &&
+        typeof body.irrigationSourceAreas === 'object' &&
+        !Array.isArray(body.irrigationSourceAreas)
+          ? (body.irrigationSourceAreas as Record<string, unknown>)
+          : {};
+      const irrigationSourceAreas: Record<string, number> = {};
+      let totalSourceAreaHa = 0;
+      for (const src of irrigationSources) {
+        const val = Math.max(0, Number(asNumber(rawSourceAreas[src]).toFixed(4)));
+        irrigationSourceAreas[src] = val;
+        totalSourceAreaHa += val;
+      }
+      totalSourceAreaHa = Number(totalSourceAreaHa.toFixed(4));
+      if (totalSourceAreaHa - netSownAreaHa > 1e-6) {
+        throw new HttpStatusError(
+          400,
+          `Validation failed: Total Irrigation Source Area (${totalSourceAreaHa} ha) cannot exceed Net Sown Area (${netSownAreaHa} ha).`
+        );
+      }
+
+      const rawMethodAreas =
+        body.irrigationMethodAreas &&
+        typeof body.irrigationMethodAreas === 'object' &&
+        !Array.isArray(body.irrigationMethodAreas)
+          ? (body.irrigationMethodAreas as Record<string, unknown>)
+          : {};
+      const irrigationMethodAreas: Record<string, number> = {};
+      let totalMethodAreaHa = 0;
+      for (const method of microIrrigationSystems) {
+        const isNone = method.trim().toLowerCase() === 'none';
+        const val = isNone
+          ? 0
+          : Math.max(0, Number(asNumber(rawMethodAreas[method]).toFixed(4)));
+        irrigationMethodAreas[method] = val;
+        totalMethodAreaHa += val;
+      }
+      totalMethodAreaHa = Number(totalMethodAreaHa.toFixed(4));
+      if (totalMethodAreaHa - netSownAreaHa > 1e-6) {
+        throw new HttpStatusError(
+          400,
+          `Validation failed: Total Irrigation Method Area (${totalMethodAreaHa} ha) cannot exceed Net Sown Area (${netSownAreaHa} ha).`
         );
       }
 
@@ -1774,12 +1826,14 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         zayadSownAreaHa,
         zayadFallowLandHa,
         irrigationSources,
+        irrigationSourceAreas,
         irrigationStatus,
         majorKharifCrops: sanitizeStringArray(body.majorKharifCrops),
         majorRabiCrops: sanitizeStringArray(body.majorRabiCrops),
         horticulturePlantationAreaHa,
         majorZayadiCrops: sanitizeStringArray(body.majorZayadiCrops),
         microIrrigationSystems,
+        irrigationMethodAreas,
         landSlope,
         forestRevenueLandType,
         existingTreesCount: Math.max(0, asInt(body.existingTreesCount)),

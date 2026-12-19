@@ -2205,6 +2205,8 @@ function normalizeRowForExplorer(meta: ModuleMeta, raw: Record<string, any>): Re
     'otherUseAreaBreakdown',
     'soilTypes',
     'irrigationSources',
+    'irrigationSourceAreas',
+    'irrigationMethodAreas',
     'panVerificationStatus',
     'category',
   ]);
@@ -2220,6 +2222,16 @@ function normalizeRowForExplorer(meta: ModuleMeta, raw: Record<string, any>): Re
   }
   if (Array.isArray(raw.soilTypes)) base.soilTypes = raw.soilTypes.join(', ');
   if (Array.isArray(raw.irrigationSources)) base.irrigationSources = raw.irrigationSources.join(', ');
+  if (raw.irrigationSourceAreas && typeof raw.irrigationSourceAreas === 'object' && !Array.isArray(raw.irrigationSourceAreas)) {
+    base.irrigationSourceAreas = Object.entries(raw.irrigationSourceAreas as Record<string, unknown>)
+      .map(([k, val]) => `${k}: ${Number(val) || 0} ha`)
+      .join(', ');
+  }
+  if (raw.irrigationMethodAreas && typeof raw.irrigationMethodAreas === 'object' && !Array.isArray(raw.irrigationMethodAreas)) {
+    base.irrigationMethodAreas = Object.entries(raw.irrigationMethodAreas as Record<string, unknown>)
+      .map(([k, val]) => `${k}: ${Number(val) || 0} ha`)
+      .join(', ');
+  }
   if (Array.isArray(raw.panVerificationStatus)) {
     base.panVerificationStatus = raw.panVerificationStatus.join(', ');
   }

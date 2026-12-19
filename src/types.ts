@@ -1227,12 +1227,14 @@ export interface LandRecord extends RecordAuditGeoMetadata {
   zayadSownAreaHa: number;
   zayadFallowLandHa: number;
   irrigationSources: string[];
+  irrigationSourceAreas?: Record<string, number>;
   irrigationStatus: string;
   majorKharifCrops: string[];
   majorRabiCrops: string[];
   horticulturePlantationAreaHa: number;
   majorZayadiCrops: string[];
   microIrrigationSystems: string[];
+  irrigationMethodAreas?: Record<string, number>;
   landSlope: string;
   forestRevenueLandType: string;
   existingTreesCount: number;

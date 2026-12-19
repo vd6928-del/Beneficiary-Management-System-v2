@@ -36,10 +36,12 @@ import {
   SOIL_TYPE_OPTIONS,
   ZAYADI_CROP_OPTIONS,
   computeAutoSeasonFallow,
+  formatAreaValue,
   hasNumericInput,
   normalizeLinkedCategory,
   normalizeLinkedGender,
   parseAreaValue,
+  validateIrrigationAreaBreakdown,
   validateSeasonalLandAreas,
   validateTotalLandHolding,
 } from '../lib/landRecordsRules';
@@ -89,7 +91,7 @@ const LAND_RECORDS_DROPDOWN_FIELDS = [
   { fieldKey: 'land_soil_type', label: 'Soil Type' },
   { fieldKey: 'land_irrigation_source', label: 'Irrigation Source' },
   { fieldKey: 'land_irrigation_status', label: 'Irrigation Status' },
-  { fieldKey: 'land_micro_irrigation', label: 'Micro-Irrigation System' },
+  { fieldKey: 'land_micro_irrigation', label: 'Irrigation Method' },
   { fieldKey: 'land_kharif_crops', label: 'Major Kharif Crops' },
   { fieldKey: 'land_rabi_crops', label: 'Major Rabi Crops' },
   { fieldKey: 'land_zayadi_crops', label: 'Major Zayadi Crops' },
@@ -470,14 +472,14 @@ export default function LandRecordsForm({
   const [soilTypes, setSoilTypes] = useState<string[]>([]);
 
   const [totalLandHoldingHa, setTotalLandHoldingHa] = useState('');
-  const [cultivableAreaHa, setCultivableAreaHa] = useState('');
-  const [netSownAreaHa, setNetSownAreaHa] = useState('');
-  const [kharifSownAreaHa, setKharifSownAreaHa] = useState('');
-  const [kharifFallowLandHa, setKharifFallowLandHa] = useState('');
-  const [rabiSownAreaHa, setRabiSownAreaHa] = useState('');
-  const [rabiFallowLandHa, setRabiFallowLandHa] = useState('');
-  const [zayadSownAreaHa, setZayadSownAreaHa] = useState('');
-  const [zayadFallowLandHa, setZayadFallowLandHa] = useState('');
+  const [cultivableAreaHa, setCultivableAreaHa] = useState('0.00');
+  const [netSownAreaHa, setNetSownAreaHa] = useState('0.00');
+  const [kharifSownAreaHa, setKharifSownAreaHa] = useState('0.00');
+  const [kharifFallowLandHa, setKharifFallowLandHa] = useState('0.00');
+  const [rabiSownAreaHa, setRabiSownAreaHa] = useState('0.00');
+  const [rabiFallowLandHa, setRabiFallowLandHa] = useState('0.00');
+  const [zayadSownAreaHa, setZayadSownAreaHa] = useState('0.00');
+  const [zayadFallowLandHa, setZayadFallowLandHa] = useState('0.00');
   const [manualFallow, setManualFallow] = useState<Record<SeasonKey, boolean>>({
     kharif: false,
     rabi: false,
@@ -485,17 +487,19 @@ export default function LandRecordsForm({
   });
 
   const [irrigationSources, setIrrigationSources] = useState<string[]>([]);
+  const [irrigationSourceAreas, setIrrigationSourceAreas] = useState<Record<string, string>>({});
   const [irrigationStatus, setIrrigationStatus] = useState('Fully Irrigated');
   const [majorKharifCrops, setMajorKharifCrops] = useState<string[]>([]);
   const [majorRabiCrops, setMajorRabiCrops] = useState<string[]>([]);
-  const [horticulturePlantationAreaHa, setHorticulturePlantationAreaHa] = useState('');
+  const [horticulturePlantationAreaHa, setHorticulturePlantationAreaHa] = useState('0.00');
   const [majorZayadiCrops, setMajorZayadiCrops] = useState<string[]>([]);
   const [microIrrigationSystems, setMicroIrrigationSystems] = useState<string[]>([]);
+  const [irrigationMethodAreas, setIrrigationMethodAreas] = useState<Record<string, string>>({});
   const [landSlope, setLandSlope] = useState('Flat');
   const [forestRevenueLandType, setForestRevenueLandType] = useState('Private Revenue Land');
-  const [existingTreesCount, setExistingTreesCount] = useState('');
-  const [fodderPastureAreaHa, setFodderPastureAreaHa] = useState('');
-  const [organicFarmingAreaHa, setOrganicFarmingAreaHa] = useState('');
+  const [existingTreesCount, setExistingTreesCount] = useState('0.00');
+  const [fodderPastureAreaHa, setFodderPastureAreaHa] = useState('0.00');
+  const [organicFarmingAreaHa, setOrganicFarmingAreaHa] = useState('0.00');
   const [gpsCoordinates, setGpsCoordinates] = useState('');
 
   const [formError, setFormError] = useState<string | null>(null);
@@ -586,6 +590,17 @@ export default function LandRecordsForm({
     ]
   );
 
+  const netSownValidation = useMemo(() => {
+    const netSown = Number(parseAreaValue(netSownAreaHa).toFixed(4));
+    const cultivable = Number(parseAreaValue(cultivableAreaHa).toFixed(4));
+    const hasInput = hasNumericInput(netSownAreaHa);
+    const valid = !hasInput || netSown - cultivable <= 1e-6;
+    const error = valid
+      ? null
+      : `Net Sown Area (${netSown} ha) cannot exceed Cultivable Area (${cultivable} ha).`;
+    return { valid, error, netSown, cultivable, hasInput };
+  }, [netSownAreaHa, cultivableAreaHa]);
+
   // Keep workspace defaults synced when not editing
   useEffect(() => {
     if (editId) return;
@@ -632,6 +647,82 @@ export default function LandRecordsForm({
     normEffectiveIrrigationStatus === 'fully irrigated' ||
     normEffectiveIrrigationStatus === 'partially irrigated';
 
+  const effectiveIrrigationSources = useMemo(
+    () => (isIrrigationStatusUnirrigated ? ['Rainfed'] : irrigationSources),
+    [isIrrigationStatusUnirrigated, irrigationSources]
+  );
+
+  const effectiveIrrigationMethods = useMemo(
+    () => (isIrrigationStatusUnirrigated ? ['None'] : microIrrigationSystems),
+    [isIrrigationStatusUnirrigated, microIrrigationSystems]
+  );
+
+  const syncAreaMap = (
+    prev: Record<string, string>,
+    selectedItems: string[],
+    zeroValueKeys: string[] = []
+  ): Record<string, string> => {
+    const zeroSet = new Set(zeroValueKeys.map((k) => k.trim().toLowerCase()));
+    const next: Record<string, string> = {};
+    for (const item of selectedItems) {
+      if (zeroSet.has(item.trim().toLowerCase())) {
+        next[item] = '0.00';
+      } else if (Object.prototype.hasOwnProperty.call(prev, item)) {
+        next[item] = prev[item];
+      } else {
+        next[item] = '0.00';
+      }
+    }
+    return next;
+  };
+
+  const buildSanitizedAreaMap = (
+    selectedItems: string[],
+    areaMap: Record<string, string>,
+    zeroValueKeys: string[] = []
+  ): Record<string, number> => {
+    const zeroSet = new Set(zeroValueKeys.map((k) => k.trim().toLowerCase()));
+    const out: Record<string, number> = {};
+    for (const item of selectedItems) {
+      if (zeroSet.has(item.trim().toLowerCase())) {
+        out[item] = 0;
+      } else {
+        out[item] = Number(parseAreaValue(areaMap[item]).toFixed(4));
+      }
+    }
+    return out;
+  };
+
+  const formatAreaBreakdownCsv = (map?: Record<string, number> | null): string => {
+    if (!map || typeof map !== 'object') return '';
+    return Object.entries(map)
+      .map(([k, v]) => `${k}: ${formatAreaValue(Number(v) || 0)} ha`)
+      .join('; ');
+  };
+
+  const sourceAreaValidation = useMemo(
+    () =>
+      validateIrrigationAreaBreakdown({
+        label: 'Irrigation Source',
+        selectedItems: effectiveIrrigationSources,
+        areaMap: irrigationSourceAreas,
+        netSownAreaHa,
+      }),
+    [effectiveIrrigationSources, irrigationSourceAreas, netSownAreaHa]
+  );
+
+  const methodAreaValidation = useMemo(
+    () =>
+      validateIrrigationAreaBreakdown({
+        label: 'Irrigation Method',
+        selectedItems: effectiveIrrigationMethods,
+        areaMap: irrigationMethodAreas,
+        netSownAreaHa,
+        zeroValueKeys: ['None'],
+      }),
+    [effectiveIrrigationMethods, irrigationMethodAreas, netSownAreaHa]
+  );
+
   const applyIrrigationStatus = (nextStatus: string) => {
     const nextNorm = nextStatus.trim().toLowerCase();
     const nextIsUnirrigated = nextNorm === 'unirrigated';
@@ -640,14 +731,22 @@ export default function LandRecordsForm({
     setIrrigationStatus(nextStatus);
     if (nextIsUnirrigated) {
       setIrrigationSources(['Rainfed']);
+      setIrrigationSourceAreas((prev) => ({
+        Rainfed: prev.Rainfed ?? '0.00',
+      }));
       setMicroIrrigationSystems(['None']);
+      setIrrigationMethodAreas({ None: '0.00' });
     } else if (nextIsFullyOrPartially) {
-      setIrrigationSources((prev) =>
-        prev.filter((item) => item.trim().toLowerCase() !== 'rainfed')
+      const nextSources = irrigationSources.filter(
+        (item) => item.trim().toLowerCase() !== 'rainfed'
       );
-      setMicroIrrigationSystems((prev) =>
-        prev.filter((item) => item.trim().toLowerCase() !== 'none')
+      const nextMethods = microIrrigationSystems.filter(
+        (item) => item.trim().toLowerCase() !== 'none'
       );
+      setIrrigationSources(nextSources);
+      setIrrigationSourceAreas((prev) => syncAreaMap(prev, nextSources));
+      setMicroIrrigationSystems(nextMethods);
+      setIrrigationMethodAreas((prev) => syncAreaMap(prev, nextMethods, ['None']));
     }
   };
 
@@ -694,27 +793,29 @@ export default function LandRecordsForm({
     setLandType('Irrigated');
     setSoilTypes([]);
     setTotalLandHoldingHa('');
-    setCultivableAreaHa('');
-    setNetSownAreaHa('');
-    setKharifSownAreaHa('');
-    setKharifFallowLandHa('');
-    setRabiSownAreaHa('');
-    setRabiFallowLandHa('');
-    setZayadSownAreaHa('');
-    setZayadFallowLandHa('');
+    setCultivableAreaHa('0.00');
+    setNetSownAreaHa('0.00');
+    setKharifSownAreaHa('0.00');
+    setKharifFallowLandHa('0.00');
+    setRabiSownAreaHa('0.00');
+    setRabiFallowLandHa('0.00');
+    setZayadSownAreaHa('0.00');
+    setZayadFallowLandHa('0.00');
     setManualFallow({ kharif: false, rabi: false, zayad: false });
     setIrrigationSources([]);
+    setIrrigationSourceAreas({});
     setIrrigationStatus('Fully Irrigated');
     setMajorKharifCrops([]);
     setMajorRabiCrops([]);
-    setHorticulturePlantationAreaHa('');
+    setHorticulturePlantationAreaHa('0.00');
     setMajorZayadiCrops([]);
     setMicroIrrigationSystems([]);
+    setIrrigationMethodAreas({});
     setLandSlope('Flat');
     setForestRevenueLandType('Private Revenue Land');
-    setExistingTreesCount('');
-    setFodderPastureAreaHa('');
-    setOrganicFarmingAreaHa('');
+    setExistingTreesCount('0.00');
+    setFodderPastureAreaHa('0.00');
+    setOrganicFarmingAreaHa('0.00');
     setGpsCoordinates('');
     setFormError(null);
     setGpsNotice(null);
@@ -762,14 +863,46 @@ export default function LandRecordsForm({
     setLandType(recLandType);
     setSoilTypes(Array.isArray(rec.soilTypes) ? rec.soilTypes : []);
     setTotalLandHoldingHa(String(rec.totalLandHoldingHa ?? ''));
-    setCultivableAreaHa(String(rec.cultivableAreaHa ?? ''));
-    setNetSownAreaHa(String(rec.netSownAreaHa ?? ''));
-    setKharifSownAreaHa(String(rec.kharifSownAreaHa ?? ''));
-    setKharifFallowLandHa(String(rec.kharifFallowLandHa ?? ''));
-    setRabiSownAreaHa(String(rec.rabiSownAreaHa ?? ''));
-    setRabiFallowLandHa(String(rec.rabiFallowLandHa ?? ''));
-    setZayadSownAreaHa(String(rec.zayadSownAreaHa ?? ''));
-    setZayadFallowLandHa(String(rec.zayadFallowLandHa ?? ''));
+    setCultivableAreaHa(
+      rec.cultivableAreaHa === undefined || rec.cultivableAreaHa === null
+        ? '0.00'
+        : String(rec.cultivableAreaHa)
+    );
+    setNetSownAreaHa(
+      rec.netSownAreaHa === undefined || rec.netSownAreaHa === null
+        ? '0.00'
+        : String(rec.netSownAreaHa)
+    );
+    setKharifSownAreaHa(
+      rec.kharifSownAreaHa === undefined || rec.kharifSownAreaHa === null
+        ? '0.00'
+        : String(rec.kharifSownAreaHa)
+    );
+    setKharifFallowLandHa(
+      rec.kharifFallowLandHa === undefined || rec.kharifFallowLandHa === null
+        ? '0.00'
+        : String(rec.kharifFallowLandHa)
+    );
+    setRabiSownAreaHa(
+      rec.rabiSownAreaHa === undefined || rec.rabiSownAreaHa === null
+        ? '0.00'
+        : String(rec.rabiSownAreaHa)
+    );
+    setRabiFallowLandHa(
+      rec.rabiFallowLandHa === undefined || rec.rabiFallowLandHa === null
+        ? '0.00'
+        : String(rec.rabiFallowLandHa)
+    );
+    setZayadSownAreaHa(
+      rec.zayadSownAreaHa === undefined || rec.zayadSownAreaHa === null
+        ? '0.00'
+        : String(rec.zayadSownAreaHa)
+    );
+    setZayadFallowLandHa(
+      rec.zayadFallowLandHa === undefined || rec.zayadFallowLandHa === null
+        ? '0.00'
+        : String(rec.zayadFallowLandHa)
+    );
     setManualFallow({ kharif: false, rabi: false, zayad: false });
     const recIrrigationStatus =
       recLandType.trim().toLowerCase() === 'unirrigated'
@@ -777,30 +910,74 @@ export default function LandRecordsForm({
         : rec.irrigationStatus || 'Fully Irrigated';
     const recIsUnirrigated =
       recIrrigationStatus.trim().toLowerCase() === 'unirrigated';
-    setIrrigationSources(
-      recIsUnirrigated
-        ? ['Rainfed']
-        : Array.isArray(rec.irrigationSources)
-          ? rec.irrigationSources
-          : []
-    );
+    const recSources = recIsUnirrigated
+      ? ['Rainfed']
+      : Array.isArray(rec.irrigationSources)
+        ? rec.irrigationSources
+        : [];
+    const recSourceAreasRaw =
+      rec.irrigationSourceAreas && typeof rec.irrigationSourceAreas === 'object'
+        ? rec.irrigationSourceAreas
+        : {};
+    const recSourceAreasMap: Record<string, string> = {};
+    for (const src of recSources) {
+      const val = recSourceAreasRaw[src];
+      recSourceAreasMap[src] =
+        val === undefined || val === null || Number.isNaN(Number(val))
+          ? '0.00'
+          : String(val);
+    }
+    setIrrigationSources(recSources);
+    setIrrigationSourceAreas(recSourceAreasMap);
     setIrrigationStatus(recIrrigationStatus);
     setMajorKharifCrops(Array.isArray(rec.majorKharifCrops) ? rec.majorKharifCrops : []);
     setMajorRabiCrops(Array.isArray(rec.majorRabiCrops) ? rec.majorRabiCrops : []);
-    setHorticulturePlantationAreaHa(String(rec.horticulturePlantationAreaHa ?? ''));
-    setMajorZayadiCrops(Array.isArray(rec.majorZayadiCrops) ? rec.majorZayadiCrops : []);
-    setMicroIrrigationSystems(
-      recIsUnirrigated
-        ? ['None']
-        : Array.isArray(rec.microIrrigationSystems)
-          ? rec.microIrrigationSystems
-          : []
+    setHorticulturePlantationAreaHa(
+      rec.horticulturePlantationAreaHa === undefined || rec.horticulturePlantationAreaHa === null
+        ? '0.00'
+        : String(rec.horticulturePlantationAreaHa)
     );
+    setMajorZayadiCrops(Array.isArray(rec.majorZayadiCrops) ? rec.majorZayadiCrops : []);
+    const recMethods = recIsUnirrigated
+      ? ['None']
+      : Array.isArray(rec.microIrrigationSystems)
+        ? rec.microIrrigationSystems
+        : [];
+    const recMethodAreasRaw =
+      rec.irrigationMethodAreas && typeof rec.irrigationMethodAreas === 'object'
+        ? rec.irrigationMethodAreas
+        : {};
+    const recMethodAreasMap: Record<string, string> = {};
+    for (const method of recMethods) {
+      if (method.trim().toLowerCase() === 'none') {
+        recMethodAreasMap[method] = '0.00';
+      } else {
+        const val = recMethodAreasRaw[method];
+        recMethodAreasMap[method] =
+          val === undefined || val === null || Number.isNaN(Number(val))
+            ? '0.00'
+            : String(val);
+      }
+    }
+    setMicroIrrigationSystems(recMethods);
+    setIrrigationMethodAreas(recMethodAreasMap);
     setLandSlope(rec.landSlope || 'Flat');
     setForestRevenueLandType(rec.forestRevenueLandType || 'Private Revenue Land');
-    setExistingTreesCount(String(rec.existingTreesCount ?? ''));
-    setFodderPastureAreaHa(String(rec.fodderPastureAreaHa ?? ''));
-    setOrganicFarmingAreaHa(String(rec.organicFarmingAreaHa ?? ''));
+    setExistingTreesCount(
+      rec.existingTreesCount === undefined || rec.existingTreesCount === null
+        ? '0.00'
+        : String(rec.existingTreesCount)
+    );
+    setFodderPastureAreaHa(
+      rec.fodderPastureAreaHa === undefined || rec.fodderPastureAreaHa === null
+        ? '0.00'
+        : String(rec.fodderPastureAreaHa)
+    );
+    setOrganicFarmingAreaHa(
+      rec.organicFarmingAreaHa === undefined || rec.organicFarmingAreaHa === null
+        ? '0.00'
+        : String(rec.organicFarmingAreaHa)
+    );
     setGpsCoordinates(rec.gpsCoordinates || '');
     setFormError(null);
     setGpsNotice(null);
@@ -939,12 +1116,12 @@ export default function LandRecordsForm({
       setFormError('Please enter Total Land Holding (ha).');
       return;
     }
-    if (!hasNumericInput(cultivableAreaHa)) {
-      setFormError('Please enter Cultivable Area (ha).');
-      return;
-    }
     if (!totalHoldingValidation.valid && totalHoldingValidation.error) {
       setFormError(totalHoldingValidation.error);
+      return;
+    }
+    if (!netSownValidation.valid && netSownValidation.error) {
+      setFormError(netSownValidation.error);
       return;
     }
     if (!seasonalValidation.valid) {
@@ -974,8 +1151,16 @@ export default function LandRecordsForm({
       microIrrigationSystems.some((item) => item.trim().toLowerCase() === 'none')
     ) {
       setFormError(
-        `Micro-Irrigation System cannot include "None" when Irrigation Status is "${effectiveIrrigationStatus}".`
+        `Irrigation Method cannot include "None" when Irrigation Status is "${effectiveIrrigationStatus}".`
       );
+      return;
+    }
+    if (!sourceAreaValidation.valid && sourceAreaValidation.error) {
+      setFormError(sourceAreaValidation.error);
+      return;
+    }
+    if (!methodAreaValidation.valid && methodAreaValidation.error) {
+      setFormError(methodAreaValidation.error);
       return;
     }
 
@@ -1016,9 +1201,11 @@ export default function LandRecordsForm({
       rabiFallowLandHa: parseAreaValue(rabiFallowLandHa),
       zayadSownAreaHa: parseAreaValue(zayadSownAreaHa),
       zayadFallowLandHa: parseAreaValue(zayadFallowLandHa),
-      irrigationSources: isIrrigationStatusUnirrigated
-        ? ['Rainfed']
-        : irrigationSources,
+      irrigationSources: effectiveIrrigationSources,
+      irrigationSourceAreas: buildSanitizedAreaMap(
+        effectiveIrrigationSources,
+        irrigationSourceAreas
+      ),
       irrigationStatus: isLandTypeUnirrigated
         ? 'Unirrigated'
         : irrigationStatus.trim() || 'Fully Irrigated',
@@ -1026,9 +1213,12 @@ export default function LandRecordsForm({
       majorRabiCrops,
       horticulturePlantationAreaHa: parseAreaValue(horticulturePlantationAreaHa),
       majorZayadiCrops,
-      microIrrigationSystems: isIrrigationStatusUnirrigated
-        ? ['None']
-        : microIrrigationSystems,
+      microIrrigationSystems: effectiveIrrigationMethods,
+      irrigationMethodAreas: buildSanitizedAreaMap(
+        effectiveIrrigationMethods,
+        irrigationMethodAreas,
+        ['None']
+      ),
       landSlope: landSlope.trim() || 'Flat',
       forestRevenueLandType: forestRevenueLandType.trim() || 'Private Revenue Land',
       existingTreesCount: Math.max(0, Math.round(parseAreaValue(existingTreesCount))),
@@ -1605,22 +1795,51 @@ export default function LandRecordsForm({
                     step="0.0001"
                     value={cultivableAreaHa}
                     onChange={(e) => handleCultivableChange(e.target.value)}
+                    onBlur={(e) => {
+                      if (e.target.value.trim() === '') handleCultivableChange('0.00');
+                    }}
                     placeholder="0.00"
                     className={inputCls}
                     required
                   />
                 </div>
                 <div>
-                  <label className={labelCls}>Net Sown Area (ha)</label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Net Sown Area (ha)
+                    </label>
+                    {netSownValidation.hasInput && (
+                      <span
+                        className={`text-[11px] font-mono font-semibold ${
+                          netSownValidation.valid ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {netSownValidation.netSown} / {netSownValidation.cultivable} ha
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="number"
                     min="0"
+                    max={hasNumericInput(cultivableAreaHa) ? parseAreaValue(cultivableAreaHa) : undefined}
                     step="0.0001"
                     value={netSownAreaHa}
                     onChange={(e) => setNetSownAreaHa(e.target.value)}
+                    onBlur={(e) => {
+                      if (e.target.value.trim() === '') setNetSownAreaHa('0.00');
+                    }}
                     placeholder="0.00"
-                    className={inputCls}
+                    className={`${inputCls} ${
+                      netSownValidation.hasInput
+                        ? netSownValidation.valid
+                          ? 'border-emerald-400 focus:ring-emerald-500 focus:border-emerald-500'
+                          : 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                        : ''
+                    }`}
                   />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Must be ≤ Cultivable Area (ha)
+                  </p>
                 </div>
               </div>
 
@@ -1628,6 +1847,13 @@ export default function LandRecordsForm({
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2 font-semibold">
                   <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                   <span>{totalHoldingValidation.error}</span>
+                </div>
+              )}
+
+              {!netSownValidation.valid && netSownValidation.error && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2 font-semibold">
+                  <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                  <span>{netSownValidation.error}</span>
                 </div>
               )}
 
@@ -1661,6 +1887,9 @@ export default function LandRecordsForm({
                         step="0.0001"
                         value={kharifSownAreaHa}
                         onChange={(e) => handleSeasonSownChange('kharif', e.target.value)}
+                        onBlur={(e) => {
+                          if (e.target.value.trim() === '') handleSeasonSownChange('kharif', '0.00');
+                        }}
                         placeholder="0.00"
                         className={inputCls}
                       />
@@ -1673,7 +1902,10 @@ export default function LandRecordsForm({
                         step="0.0001"
                         value={kharifFallowLandHa}
                         onChange={(e) => handleSeasonFallowChange('kharif', e.target.value)}
-                        placeholder="Auto"
+                        onBlur={(e) => {
+                          if (e.target.value.trim() === '') handleSeasonFallowChange('kharif', '0.00');
+                        }}
+                        placeholder="0.00"
                         className={inputCls}
                       />
                     </div>
@@ -1709,6 +1941,9 @@ export default function LandRecordsForm({
                         step="0.0001"
                         value={rabiSownAreaHa}
                         onChange={(e) => handleSeasonSownChange('rabi', e.target.value)}
+                        onBlur={(e) => {
+                          if (e.target.value.trim() === '') handleSeasonSownChange('rabi', '0.00');
+                        }}
                         placeholder="0.00"
                         className={inputCls}
                       />
@@ -1721,7 +1956,10 @@ export default function LandRecordsForm({
                         step="0.0001"
                         value={rabiFallowLandHa}
                         onChange={(e) => handleSeasonFallowChange('rabi', e.target.value)}
-                        placeholder="Auto"
+                        onBlur={(e) => {
+                          if (e.target.value.trim() === '') handleSeasonFallowChange('rabi', '0.00');
+                        }}
+                        placeholder="0.00"
                         className={inputCls}
                       />
                     </div>
@@ -1757,6 +1995,9 @@ export default function LandRecordsForm({
                         step="0.0001"
                         value={zayadSownAreaHa}
                         onChange={(e) => handleSeasonSownChange('zayad', e.target.value)}
+                        onBlur={(e) => {
+                          if (e.target.value.trim() === '') handleSeasonSownChange('zayad', '0.00');
+                        }}
                         placeholder="0.00"
                         className={inputCls}
                       />
@@ -1769,7 +2010,10 @@ export default function LandRecordsForm({
                         step="0.0001"
                         value={zayadFallowLandHa}
                         onChange={(e) => handleSeasonFallowChange('zayad', e.target.value)}
-                        placeholder="Auto"
+                        onBlur={(e) => {
+                          if (e.target.value.trim() === '') handleSeasonFallowChange('zayad', '0.00');
+                        }}
+                        placeholder="0.00"
                         className={inputCls}
                       />
                     </div>
@@ -1797,6 +2041,9 @@ export default function LandRecordsForm({
                     step="0.0001"
                     value={horticulturePlantationAreaHa}
                     onChange={(e) => setHorticulturePlantationAreaHa(e.target.value)}
+                    onBlur={(e) => {
+                      if (e.target.value.trim() === '') setHorticulturePlantationAreaHa('0.00');
+                    }}
                     placeholder="0.00"
                     className={`${inputCls} ${
                       totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid
@@ -1813,6 +2060,9 @@ export default function LandRecordsForm({
                     step="0.0001"
                     value={fodderPastureAreaHa}
                     onChange={(e) => setFodderPastureAreaHa(e.target.value)}
+                    onBlur={(e) => {
+                      if (e.target.value.trim() === '') setFodderPastureAreaHa('0.00');
+                    }}
                     placeholder="0.00"
                     className={`${inputCls} ${
                       totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid
@@ -1829,6 +2079,9 @@ export default function LandRecordsForm({
                     step="0.0001"
                     value={organicFarmingAreaHa}
                     onChange={(e) => setOrganicFarmingAreaHa(e.target.value)}
+                    onBlur={(e) => {
+                      if (e.target.value.trim() === '') setOrganicFarmingAreaHa('0.00');
+                    }}
                     placeholder="0.00"
                     className={inputCls}
                   />
@@ -1841,7 +2094,10 @@ export default function LandRecordsForm({
                     step="1"
                     value={existingTreesCount}
                     onChange={(e) => setExistingTreesCount(e.target.value)}
-                    placeholder="0"
+                    onBlur={(e) => {
+                      if (e.target.value.trim() === '') setExistingTreesCount('0.00');
+                    }}
+                    placeholder="0.00"
                     className={inputCls}
                   />
                 </div>
@@ -1852,7 +2108,7 @@ export default function LandRecordsForm({
             <div className="space-y-4">
               <h5 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-1.5 flex items-center gap-1.5">
                 <Droplets className="w-3.5 h-3.5 text-sky-600" />
-                <span>4. Irrigation Source, Status &amp; Micro-Irrigation System</span>
+                <span>4. Irrigation Source, Status &amp; Irrigation Method</span>
               </h5>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1898,16 +2154,14 @@ export default function LandRecordsForm({
                     fieldKey="land_irrigation_source"
                     label="Irrigation Source (Multi-Select Dropdown)"
                     defaultOptions={IRRIGATION_SOURCE_OPTIONS}
-                    selected={
-                      isIrrigationStatusUnirrigated ? ['Rainfed'] : irrigationSources
-                    }
+                    selected={effectiveIrrigationSources}
                     onChange={(next) => {
                       if (isIrrigationStatusUnirrigated) return;
-                      setIrrigationSources(
-                        isIrrigationStatusFullyOrPartially
-                          ? next.filter((item) => item.trim().toLowerCase() !== 'rainfed')
-                          : next
-                      );
+                      const filtered = isIrrigationStatusFullyOrPartially
+                        ? next.filter((item) => item.trim().toLowerCase() !== 'rainfed')
+                        : next;
+                      setIrrigationSources(filtered);
+                      setIrrigationSourceAreas((prev) => syncAreaMap(prev, filtered));
                     }}
                     placeholder="-- Select Irrigation Source(s) --"
                     disabled={isIrrigationStatusUnirrigated}
@@ -1931,20 +2185,20 @@ export default function LandRecordsForm({
                 <div>
                   <MultiSelectDropdown
                     fieldKey="land_micro_irrigation"
-                    label="Micro-Irrigation System (Multi-Select Dropdown)"
+                    label="Irrigation Method (Multi-Select)"
                     defaultOptions={MICRO_IRRIGATION_OPTIONS}
-                    selected={
-                      isIrrigationStatusUnirrigated ? ['None'] : microIrrigationSystems
-                    }
+                    selected={effectiveIrrigationMethods}
                     onChange={(next) => {
                       if (isIrrigationStatusUnirrigated) return;
-                      setMicroIrrigationSystems(
-                        isIrrigationStatusFullyOrPartially
-                          ? next.filter((item) => item.trim().toLowerCase() !== 'none')
-                          : next
+                      const filtered = isIrrigationStatusFullyOrPartially
+                        ? next.filter((item) => item.trim().toLowerCase() !== 'none')
+                        : next;
+                      setMicroIrrigationSystems(filtered);
+                      setIrrigationMethodAreas((prev) =>
+                        syncAreaMap(prev, filtered, ['None'])
                       );
                     }}
-                    placeholder="-- Select Micro-Irrigation --"
+                    placeholder="-- Select Irrigation Method --"
                     exclusiveOption="None"
                     disabled={isIrrigationStatusUnirrigated}
                     isOptionDisabled={(opt) =>
@@ -1964,6 +2218,151 @@ export default function LandRecordsForm({
                   )}
                 </div>
               </div>
+
+              {(effectiveIrrigationSources.length > 0 ||
+                effectiveIrrigationMethods.length > 0) && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+                  {effectiveIrrigationSources.length > 0 && (
+                    <div
+                      className={`rounded-xl border p-3.5 space-y-3 ${
+                        sourceAreaValidation.valid
+                          ? 'bg-slate-50/70 border-slate-200'
+                          : 'bg-rose-50/60 border-rose-300'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-2">
+                        <span className="text-xs font-bold text-slate-800">
+                          Irrigation Source Area (ha)
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                            sourceAreaValidation.valid
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}
+                        >
+                          {formatAreaValue(sourceAreaValidation.totalArea)} /{' '}
+                          {formatAreaValue(sourceAreaValidation.netSownArea)} ha
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {effectiveIrrigationSources.map((source) => (
+                          <div key={source}>
+                            <label className="block text-[11px] font-semibold text-slate-700 mb-1 truncate" title={source}>
+                              {source} (ha)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.0001"
+                              value={irrigationSourceAreas[source] ?? '0.00'}
+                              onChange={(e) =>
+                                setIrrigationSourceAreas((prev) => ({
+                                  ...prev,
+                                  [source]: e.target.value,
+                                }))
+                              }
+                              onBlur={(e) => {
+                                if (e.target.value.trim() === '') {
+                                  setIrrigationSourceAreas((prev) => ({
+                                    ...prev,
+                                    [source]: '0.00',
+                                  }));
+                                }
+                              }}
+                              placeholder="0.00"
+                              className={inputCls}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      {!sourceAreaValidation.valid && sourceAreaValidation.error && (
+                        <p className="text-[11px] font-medium text-rose-700 flex items-start gap-1.5">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>{sourceAreaValidation.error}</span>
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {effectiveIrrigationMethods.length > 0 && (
+                    <div
+                      className={`rounded-xl border p-3.5 space-y-3 ${
+                        methodAreaValidation.valid
+                          ? 'bg-slate-50/70 border-slate-200'
+                          : 'bg-rose-50/60 border-rose-300'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-2">
+                        <span className="text-xs font-bold text-slate-800">
+                          Irrigation Method Area (ha)
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                            methodAreaValidation.valid
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}
+                        >
+                          {formatAreaValue(methodAreaValidation.totalArea)} /{' '}
+                          {formatAreaValue(methodAreaValidation.netSownArea)} ha
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {effectiveIrrigationMethods.map((method) => {
+                          const isNoneMethod = method.trim().toLowerCase() === 'none';
+                          return (
+                            <div key={method}>
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1 truncate" title={method}>
+                                {method} (ha)
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.0001"
+                                disabled={isNoneMethod}
+                                value={
+                                  isNoneMethod
+                                    ? '0.00'
+                                    : irrigationMethodAreas[method] ?? '0.00'
+                                }
+                                onChange={(e) => {
+                                  if (isNoneMethod) return;
+                                  setIrrigationMethodAreas((prev) => ({
+                                    ...prev,
+                                    [method]: e.target.value,
+                                  }));
+                                }}
+                                onBlur={(e) => {
+                                  if (isNoneMethod) return;
+                                  if (e.target.value.trim() === '') {
+                                    setIrrigationMethodAreas((prev) => ({
+                                      ...prev,
+                                      [method]: '0.00',
+                                    }));
+                                  }
+                                }}
+                                placeholder="0.00"
+                                className={
+                                  isNoneMethod
+                                    ? `${inputCls} bg-slate-100 text-slate-500 cursor-not-allowed`
+                                    : inputCls
+                                }
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {!methodAreaValidation.valid && methodAreaValidation.error && (
+                        <p className="text-[11px] font-medium text-rose-700 flex items-start gap-1.5">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>{methodAreaValidation.error}</span>
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* 5. Seasonal Major Crops */}
@@ -2137,11 +2536,13 @@ export default function LandRecordsForm({
                       'Net Sown Area (ha)': r.netSownAreaHa ?? '',
                       'Irrigation Status': r.irrigationStatus || '',
                       'Irrigation Sources': (r.irrigationSources || []).join('; '),
+                      'Irrigation Source Area (ha)': formatAreaBreakdownCsv(r.irrigationSourceAreas),
                       'Soil Types': (r.soilTypes || []).join('; '),
                       'Major Kharif Crops': (r.majorKharifCrops || []).join('; '),
                       'Major Rabi Crops': (r.majorRabiCrops || []).join('; '),
                       'Major Zayadi Crops': (r.majorZayadiCrops || []).join('; '),
-                      'Micro Irrigation Systems': (r.microIrrigationSystems || []).join('; '),
+                      'Irrigation Method': (r.microIrrigationSystems || []).join('; '),
+                      'Irrigation Method Area (ha)': formatAreaBreakdownCsv(r.irrigationMethodAreas),
                       'Existing Trees Count': r.existingTreesCount ?? '',
                       'Entry Date': r.entryDate || '',
                     })),
