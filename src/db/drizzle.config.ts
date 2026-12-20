@@ -61,6 +61,7 @@ export default defineConfig({
     'rainfall_logs',
     'dugwell_logs',
     'water_storage_structures',
+    'swc_works',
     'crop_cutting_logs',
     'finance_grants',
     'finance_budgets',

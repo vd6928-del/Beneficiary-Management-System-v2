@@ -57,6 +57,8 @@ const KEY_TO_MODULE: Record<string, ModuleKey> = {
   water_storage_structures: 'waterStorageStructures',
   waterStorageStructures: 'waterStorageStructures',
   whs_details: 'waterStorageStructures',
+  swc_works: 'swcWorks',
+  swcWorks: 'swcWorks',
   crop_cutting_logs: 'cropCuttingLogs',
   cropCuttingLogs: 'cropCuttingLogs',
   crop_cutting_data: 'cropCuttingLogs',
@@ -116,6 +118,7 @@ export const MODULE_DISPLAY_LABELS: Record<ModuleKey, string> = {
   rainfallLogs: 'Form 11: Daily Rainfall Log Sheet',
   dugwellLogs: 'Form 12: Dugwell Groundwater Monitoring',
   waterStorageStructures: 'Water Storage Structure (WHS) Details',
+  swcWorks: 'Soil & Water Conservation (SWC) Works',
   cropCuttingLogs: 'Form 13: Crop Cutting Data',
   financeGrants: 'Finance: Grants & Fund Receipts',
   financeBudgets: 'Finance: Budget Master',
@@ -161,6 +164,9 @@ function inferModuleFromRecord(row: Record<string, unknown>): ModuleKey | null {
   }
   if ('storageCapacityTcm' in row || 'avgLengthOrBackwaterM' in row || 'structureType' in row) {
     return 'waterStorageStructures';
+  }
+  if ('swcWorkCategory' in row || 'earthworkCum' in row || 'saplingsSlipsCount' in row) {
+    return 'swcWorks';
   }
   if ('rainfallData' in row || 'totalMonthlyRainfallMm' in row || 'gaugeType' in row) {
     return 'rainfallLogs';
@@ -306,6 +312,8 @@ function buildDedupeFingerprint(module: ModuleKey, row: Record<string, any>): st
       return `${village}|${String(row.hydrologicalYear || '').trim()}|${String(row.watershedName || '').trim().toLowerCase()}`;
     case 'waterStorageStructures':
       return `${village}|${String(row.structureType || '').trim().toLowerCase()}|${String(row.khasraNumber || '').trim().toLowerCase()}|${String(row.workYear || '').trim()}`;
+    case 'swcWorks':
+      return `${village}|${String(row.swcWorkCategory || '').trim().toLowerCase()}|${String(row.activityWork || '').trim().toLowerCase()}|${String(row.khasraNumber || '').trim().toLowerCase()}|${String(row.workYear || '').trim()}`;
     case 'cropCuttingLogs':
       return `${village}|${String(row.year || '').trim()}|${String(row.season || '').trim().toLowerCase()}|${String(row.crop || '').trim().toLowerCase()}`;
     case 'landRecords':
@@ -446,6 +454,7 @@ export async function buildFullFirestoreBackup(
     rainfallLogs: unknown[];
     dugwellLogs: unknown[];
     waterStorageStructures?: unknown[];
+    swcWorks?: unknown[];
     cropCuttingLogs: unknown[];
     financeGrants?: unknown[];
     financeBudgets?: unknown[];
@@ -537,6 +546,7 @@ export async function buildFullFirestoreBackup(
     rainfall_logs: domainData.rainfallLogs,
     dugwell_logs: domainData.dugwellLogs,
     water_storage_structures: domainData.waterStorageStructures || [],
+    swc_works: domainData.swcWorks || [],
     crop_cutting_logs: domainData.cropCuttingLogs,
     finance_grants: domainData.financeGrants || [],
     finance_budgets: domainData.financeBudgets || [],

@@ -390,6 +390,127 @@ export async function ensureWaterStorageStructuresSchemaOnDemand(): Promise<bool
   return waterStorageStructuresSchemaEnsureInFlight;
 }
 
+const SWC_WORKS_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "swc_works" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "village" text NOT NULL,
+  "gram_panchayat" text DEFAULT '' NOT NULL,
+  "cluster" text DEFAULT '' NOT NULL,
+  "ownership" text DEFAULT 'Individual' NOT NULL,
+  "ownership_other_name" text DEFAULT '' NOT NULL,
+  "family_unique_id" text DEFAULT '' NOT NULL,
+  "member_unique_id" text DEFAULT '' NOT NULL,
+  "beneficiary_name" text DEFAULT '' NOT NULL,
+  "father_husband_name" text DEFAULT '' NOT NULL,
+  "gender" text DEFAULT '' NOT NULL,
+  "aadhaar_number" text DEFAULT '' NOT NULL,
+  "mobile_number" text DEFAULT '' NOT NULL,
+  "khasra_number" text DEFAULT '' NOT NULL,
+  "total_area_ha" double precision DEFAULT 0 NOT NULL,
+  "swc_work_category" text DEFAULT 'Area Treatment' NOT NULL,
+  "activity_work" text DEFAULT '' NOT NULL,
+  "type_of_work" text DEFAULT 'New' NOT NULL,
+  "work_status" text DEFAULT 'Planned' NOT NULL,
+  "work_year" text DEFAULT '' NOT NULL,
+  "work_month" text DEFAULT '' NOT NULL,
+  "work_starting_date" text DEFAULT '' NOT NULL,
+  "work_end_date" text DEFAULT '' NOT NULL,
+  "gps_coordinates" text DEFAULT '' NOT NULL,
+  "estimated_cost" double precision DEFAULT 0 NOT NULL,
+  "total_actual_expenses" double precision DEFAULT 0 NOT NULL,
+  "cash_contribution" double precision DEFAULT 0 NOT NULL,
+  "kind_shramdan_contribution" double precision DEFAULT 0 NOT NULL,
+  "total_contribution" double precision DEFAULT 0 NOT NULL,
+  "has_dimensions" text DEFAULT 'Yes' NOT NULL,
+  "num_units" double precision DEFAULT 0 NOT NULL,
+  "avg_width_m" double precision DEFAULT 0 NOT NULL,
+  "avg_height_depth_m" double precision DEFAULT 0 NOT NULL,
+  "avg_length_m" double precision DEFAULT 0 NOT NULL,
+  "earthwork_cum" double precision DEFAULT 0 NOT NULL,
+  "saplings_slips_count" integer DEFAULT 0 NOT NULL,
+  "area_treated_ha" double precision DEFAULT 0 NOT NULL,
+  "before_work_photo" text DEFAULT '' NOT NULL,
+  "before_work_photo_gps" text DEFAULT '' NOT NULL,
+  "before_work_photo_captured_at" text DEFAULT '' NOT NULL,
+  "during_work_photo" text DEFAULT '' NOT NULL,
+  "during_work_photo_gps" text DEFAULT '' NOT NULL,
+  "during_work_photo_captured_at" text DEFAULT '' NOT NULL,
+  "after_work_photo" text DEFAULT '' NOT NULL,
+  "after_work_photo_gps" text DEFAULT '' NOT NULL,
+  "after_work_photo_captured_at" text DEFAULT '' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_swc_works_owner_uid" ON "swc_works" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_swc_works_project_id" ON "swc_works" ("project_id");
+`;
+
+let swcWorksSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureSwcWorksSchemaOnDemand(): Promise<boolean> {
+  if (swcWorksSchemaEnsureInFlight) {
+    return swcWorksSchemaEnsureInFlight;
+  }
+
+  swcWorksSchemaEnsureInFlight = (async () => {
+    try {
+      await pool.query(SWC_WORKS_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(SWC_WORKS_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "swc_works" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand swc_works admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand swc_works schema ensure failed:', err);
+      return false;
+    } finally {
+      swcWorksSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return swcWorksSchemaEnsureInFlight;
+}
+
 const TRAININGS_MEETINGS_ON_DEMAND_DDL = `
 ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "meeting_id" text DEFAULT '' NOT NULL;
 ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "aadhaar_no" text DEFAULT '' NOT NULL;

@@ -85,6 +85,7 @@ const MODULE_META_LIST: ModuleMeta[] = [
   { key: 'rainfallLogs', label: 'Daily Rainfall Log (Form 11)', tabId: 'rainfall', category: 'Watershed Development', formKey: 'rainfall' },
   { key: 'dugwellLogs', label: 'Dugwell Water Level (Form 12)', tabId: 'dugwell', category: 'Watershed Development', formKey: 'dugwell' },
   { key: 'waterStorageStructures', label: 'Water Storage Structure (WHS) Details', tabId: 'waterStorageStructure', category: 'Watershed Development', formKey: 'waterStorageStructure' },
+  { key: 'swcWorks', label: 'Soil & Water Conservation (SWC) Works', tabId: 'swcWork', category: 'Watershed Development', formKey: 'swcWork' },
   { key: 'cropCuttingLogs', label: 'Crop Cutting Data (Form 13)', tabId: 'cropCutting', category: 'Climate-Resilient Agriculture', formKey: 'cropCutting' },
   { key: 'financeGrants', label: 'Finance: Grants & Receipts', tabId: 'financeGrants', category: 'Finance Management', formKey: 'financeGrants' },
   { key: 'financeMasters', label: 'Finance: Head & Activity Master', tabId: 'financeMasters', category: 'Finance Management', formKey: 'financeMasters' },
@@ -92,6 +93,8 @@ const MODULE_META_LIST: ModuleMeta[] = [
   { key: 'financeExpenses', label: 'Finance: Expense Entry', tabId: 'financeExpenses', category: 'Finance Management', formKey: 'financeExpenses' },
   { key: 'financeBeneficiaryAccounts', label: 'Finance: Beneficiary Accounts', tabId: 'financeBeneficiaryAccounts', category: 'Finance Management', formKey: 'financeBeneficiaryAccounts' },
   { key: 'financeVendorAccounts', label: 'Finance: Vendor Accounts', tabId: 'financeVendorAccounts', category: 'Finance Management', formKey: 'financeVendorAccounts' },
+  { key: 'costCategories', label: 'Finance: Cost Categories', tabId: 'financeCostCentres', category: 'Finance Management', formKey: 'financeCostCentres' },
+  { key: 'costCentres', label: 'Finance: Cost Centres', tabId: 'financeCostCentres', category: 'Finance Management', formKey: 'financeCostCentres' },
   { key: 'financeWorkOrders', label: 'Finance: Work Order Book', tabId: 'financeWorkOrders', category: 'Finance Management', formKey: 'financeWorkOrders' },
   { key: 'financePurchaseOrders', label: 'Finance: Purchase Order Book', tabId: 'financePurchaseOrders', category: 'Finance Management', formKey: 'financePurchaseOrders' },
   { key: 'inventoryGodowns', label: 'Inventory: Godown & Store Master', tabId: 'inventoryGodowns', category: 'Inventory & Stock Management', formKey: 'inventoryGodowns' },
@@ -149,14 +152,63 @@ const SENSITIVE_ID_KEYS = new Set([
   'code',
 ]);
 
-const ORGANIC_FERTILIZERS_DATASET_KEY = 'cra_organic_fertilizers_formulations';
+const CRA_SUBFORM_DATASETS = [
+  {
+    key: 'cra_crop_rotation_practices',
+    subKey: 'crop_rotation_practices',
+    formKey: 'cra:crop_rotation_practices',
+    label: 'CRA: Crop Rotation Practices',
+    tabId: 'cra:crop_rotation_practices',
+    category: 'Climate-Resilient Agriculture',
+  },
+  {
+    key: 'cra_soil_health_card_reports',
+    subKey: 'soil_health_card_reports',
+    formKey: 'cra:soil_health_card_reports',
+    label: 'CRA: Soil Health Card Reports',
+    tabId: 'cra:soil_health_card_reports',
+    category: 'Climate-Resilient Agriculture',
+  },
+  {
+    key: 'cra_mixed_intercropping',
+    subKey: 'mixed_intercropping',
+    formKey: 'cra:mixed_intercropping',
+    label: 'CRA: Mixed & Intercropping',
+    tabId: 'cra:mixed_intercropping',
+    category: 'Climate-Resilient Agriculture',
+  },
+  {
+    key: 'cra_organic_fertilizers_formulations',
+    subKey: 'organic_fertilizers_formulations',
+    formKey: 'cra:organic_fertilizers_formulations',
+    label: 'CRA: Use of Organic Fertilizers & Organic Formulations',
+    tabId: 'cra:organic_fertilizers_formulations',
+    category: 'Climate-Resilient Agriculture',
+  },
+] as const;
 
-function isOrganicFertilizersRow(row: Record<string, any>): boolean {
+const CRA_SUBFORM_DATASET_MAP = new Map<string, (typeof CRA_SUBFORM_DATASETS)[number]>(
+  CRA_SUBFORM_DATASETS.map((d) => [d.key, d])
+);
+
+function resolveCraSubKeyForRow(row: Record<string, any>): string {
   const fd = row.formData && typeof row.formData === 'object' ? row.formData : {};
-  return (
-    fd.relatedFormKey === 'organic_fertilizers_formulations' ||
-    String(row.activityName || '').trim() === 'Use of Organic Fertilizers & Organic Formulations'
-  );
+  const rel = String(fd.relatedFormKey || '').trim();
+  if (
+    rel === 'crop_rotation_practices' ||
+    rel === 'soil_health_card_reports' ||
+    rel === 'mixed_intercropping' ||
+    rel === 'organic_fertilizers_formulations'
+  ) {
+    return rel;
+  }
+  const name = String(row.activityName || '').trim();
+  if (name === 'Soil Health Card Reports') return 'soil_health_card_reports';
+  if (name === 'Mixed & Intercropping') return 'mixed_intercropping';
+  if (name === 'Use of Organic Fertilizers & Organic Formulations') {
+    return 'organic_fertilizers_formulations';
+  }
+  return 'crop_rotation_practices';
 }
 
 function cleanStr(val: unknown, maxLen = 200, fallback = ''): string {
@@ -326,6 +378,7 @@ function extractAreaHa(module: ModuleKey, row: Record<string, any>): number {
   if (module === 'cropDemoRecords') return asNum(row.demoAreaHa ?? row.totalAreaHa, 0);
   if (module === 'waterBudgets') return asNum(row.villageAreaHa, 0);
   if (module === 'netPlans') return asNum(row.totalAreaHa, 0);
+  if (module === 'swcWorks') return asNum(row.areaTreatedHa, 0);
   if (module === 'activities') {
     const fd = row.formData && typeof row.formData === 'object' ? row.formData : {};
     if (fd.areaUnderCropRotationHa !== undefined) return asNum(fd.areaUnderCropRotationHa, 0);
@@ -363,6 +416,9 @@ function extractAmountRs(module: ModuleKey, row: Record<string, any>): number {
   if (module === 'cropDemoRecords') return asNum(row.netProfit ?? row.netProfitRs ?? row.totalExp, 0);
   if (module === 'inventoryItems') return asNum(row.purchaseValue, 0);
   if (module === 'inventoryStockEntries') return asNum(row.totalValue, 0);
+  if (module === 'waterStorageStructures' || module === 'swcWorks') {
+    return asNum(row.totalActualExpenses || row.estimatedCost, 0);
+  }
   return 0;
 }
 
@@ -720,18 +776,19 @@ export async function getMyDashboardOverviewSql(
       count: filteredRows.length,
       category: meta.category,
     });
-    if (
-      meta.key === 'activities' &&
-      canAccessForm(actor, 'cra:organic_fertilizers_formulations')
-    ) {
-      const organicRows = filteredRows.filter(isOrganicFertilizersRow);
-      permittedModuleCounts.push({
-        key: ORGANIC_FERTILIZERS_DATASET_KEY,
-        label: 'CRA: Use of Organic Fertilizers & Organic Formulations',
-        tabId: 'cra:organic_fertilizers_formulations',
-        count: organicRows.length,
-        category: 'Climate-Resilient Agriculture',
-      });
+    if (meta.key === 'activities') {
+      for (const ds of CRA_SUBFORM_DATASETS) {
+        if (canAccessForm(actor, ds.formKey)) {
+          const subRows = filteredRows.filter((r) => resolveCraSubKeyForRow(r) === ds.subKey);
+          permittedModuleCounts.push({
+            key: ds.key,
+            label: ds.label,
+            tabId: ds.tabId,
+            count: subRows.length,
+            category: ds.category,
+          });
+        }
+      }
     }
 
     for (const r of filteredRows) {
@@ -1806,6 +1863,51 @@ const MODULE_EXPLORER_COLUMNS: Partial<Record<ModuleKey, ExplorerColumnDef[]>> =
     { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
     { key: 'recordDate', label: 'Entry Date', type: 'date', defaultVisible: true },
   ],
+  swcWorks: [
+    { key: 'swcWorkCategory', label: 'SWC Work Category', type: 'text', defaultVisible: true },
+    { key: 'activityWork', label: 'Activity / Work', type: 'text', defaultVisible: true },
+    { key: 'ownership', label: 'Ownership', type: 'text', defaultVisible: true },
+    { key: 'ownershipOtherName', label: 'Other Ownership Name', type: 'text', defaultVisible: false },
+    { key: 'familyUniqueId', label: 'Family Unique ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'memberUniqueId', label: 'Member Unique ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'beneficiaryName', label: 'Beneficiary Name', type: 'text', defaultVisible: true },
+    { key: 'fatherHusbandName', label: 'Father / Husband Name', type: 'text', defaultVisible: false },
+    { key: 'gender', label: 'Gender', type: 'text', defaultVisible: false },
+    { key: 'aadhaarNumber', label: 'Aadhaar Number', type: 'sensitive_id', defaultVisible: false },
+    { key: 'mobileNumber', label: 'Mobile Number', type: 'sensitive_id', defaultVisible: false },
+    { key: 'khasraNumber', label: 'Khasra / Survey Number', type: 'sensitive_id', defaultVisible: true },
+    { key: 'totalAreaHa', label: 'Total Area (ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'typeOfWork', label: 'Type of Work', type: 'text', defaultVisible: true },
+    { key: 'workStatus', label: 'Work Status', type: 'text', defaultVisible: true },
+    { key: 'workYear', label: 'Year of Work', type: 'text', defaultVisible: true },
+    { key: 'workMonth', label: 'Month of Work', type: 'text', defaultVisible: true },
+    { key: 'workStartingDate', label: 'Work Starting Date', type: 'date', defaultVisible: true },
+    { key: 'workEndDate', label: 'Work End Date', type: 'date', defaultVisible: true },
+    { key: 'gpsCoordinates', label: 'Work Site Lat / Long', type: 'text', defaultVisible: false },
+    { key: 'estimatedCost', label: 'Estimated Cost (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'totalActualExpenses', label: 'Actual Expenses (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'cashContribution', label: 'Cash Contribution (₹)', type: 'currency', aggregatable: true, defaultVisible: false },
+    { key: 'kindShramdanContribution', label: 'Kind / Shramdan Contribution (₹)', type: 'currency', aggregatable: true, defaultVisible: false },
+    { key: 'totalContribution', label: 'Total Contribution (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'hasDimensions', label: 'Has Dimensions?', type: 'text', defaultVisible: true },
+    { key: 'numUnits', label: 'No. of Units', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'avgWidthM', label: 'Avg Width (m)', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'avgHeightDepthM', label: 'Avg Height / Depth (m)', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'avgLengthM', label: 'Avg Length (m)', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'earthworkCum', label: 'Earth Work (m³)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'saplingsSlipsCount', label: 'Saplings / Slips Count', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'areaTreatedHa', label: 'Area Treated (ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'beforePhotoStatus', label: 'Before Photo', type: 'text', defaultVisible: false },
+    { key: 'duringPhotoStatus', label: 'During Photo', type: 'text', defaultVisible: false },
+    { key: 'afterPhotoStatus', label: 'After Photo', type: 'text', defaultVisible: false },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'districtName', label: 'District', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'recordDate', label: 'Entry Date', type: 'date', defaultVisible: true },
+  ],
   cropCuttingLogs: [
     { key: 'year', label: 'Year', type: 'text', defaultVisible: true },
     { key: 'season', label: 'Season', type: 'text', defaultVisible: true },
@@ -2141,6 +2243,26 @@ const MODULE_EXPLORER_COLUMNS: Partial<Record<ModuleKey, ExplorerColumnDef[]>> =
     { key: 'costCentreName', label: 'Cost Centre', type: 'text', defaultVisible: true },
     { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
   ],
+  costCategories: [
+    { key: 'code', label: 'Category Code', type: 'sensitive_id', defaultVisible: true },
+    { key: 'name', label: 'Cost Category Name', type: 'text', defaultVisible: true },
+    { key: 'allocationScope', label: 'Allocation Scope', type: 'text', defaultVisible: true },
+    { key: 'allowRevenueItems', label: 'Revenue Items', type: 'text', defaultVisible: true },
+    { key: 'allowNonRevenueItems', label: 'Non-Revenue Items', type: 'text', defaultVisible: true },
+    { key: 'status', label: 'Status', type: 'text', defaultVisible: true },
+    { key: 'description', label: 'Description', type: 'text', defaultVisible: true },
+    { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: true },
+  ],
+  costCentres: [
+    { key: 'code', label: 'Centre Code', type: 'sensitive_id', defaultVisible: true },
+    { key: 'name', label: 'Cost Centre Name', type: 'text', defaultVisible: true },
+    { key: 'costCategoryName', label: 'Cost Category', type: 'text', defaultVisible: true },
+    { key: 'centreType', label: 'Centre Type', type: 'text', defaultVisible: true },
+    { key: 'linkedProjectName', label: 'Linked Project', type: 'text', defaultVisible: true },
+    { key: 'status', label: 'Status', type: 'text', defaultVisible: true },
+    { key: 'description', label: 'Description', type: 'text', defaultVisible: true },
+    { key: 'organizationName', label: 'Organization', type: 'text', defaultVisible: true },
+  ],
 };
 
 function inferColumnType(key: string): ExplorerColumnDef['type'] {
@@ -2295,6 +2417,13 @@ function normalizeRowForExplorer(meta: ModuleMeta, raw: Record<string, any>): Re
     base.duringPhotoStatus = raw.duringWorkPhoto ? 'Attached' : '—';
     base.afterPhotoStatus = raw.afterWorkPhoto ? 'Attached' : '—';
   }
+  if ('swcWorkCategory' in raw && 'earthworkCum' in raw) {
+    const ew = Number(raw.earthworkCum);
+    base.earthworkCum = Number.isFinite(ew) && ew > 0 ? ew : 0;
+    base.beforePhotoStatus = raw.beforeWorkPhoto ? 'Attached' : '—';
+    base.duringPhotoStatus = raw.duringWorkPhoto ? 'Attached' : '—';
+    base.afterPhotoStatus = raw.afterWorkPhoto ? 'Attached' : '—';
+  }
   if (fd && typeof fd === 'object') {
     for (const [fk, fv] of Object.entries(fd)) {
       if (fv && typeof fv === 'object' && !Array.isArray(fv)) continue;
@@ -2358,6 +2487,88 @@ const ORGANIC_FERTILIZERS_EXPLORER_COLUMNS: ExplorerColumnDef[] = [
   { key: 'remark', label: 'Remark', type: 'text', defaultVisible: false },
   { key: 'recordDate', label: 'Record Date', type: 'date', defaultVisible: true },
 ];
+
+const CROP_ROTATION_EXPLORER_COLUMNS: ExplorerColumnDef[] = [
+  { key: 'uniqueId', label: 'Beneficiary ID', type: 'sensitive_id', defaultVisible: true },
+  { key: 'nameOfFarmer', label: 'Farmer Name', type: 'text', defaultVisible: true },
+  { key: 'fatherHusbandName', label: 'Father / Husband Name', type: 'text', defaultVisible: true },
+  { key: 'gender', label: 'Gender', type: 'text', defaultVisible: true },
+  { key: 'khasraNumber', label: 'Khasra / Survey No', type: 'sensitive_id', defaultVisible: true },
+  { key: 'landType', label: 'Land Type', type: 'text', defaultVisible: true },
+  { key: 'soilTypes', label: 'Soil Types', type: 'text', defaultVisible: false },
+  { key: 'year', label: 'Year', type: 'text', defaultVisible: true },
+  { key: 'season', label: 'Season', type: 'text', defaultVisible: true },
+  { key: 'sowingDate', label: 'Sowing Date', type: 'date', defaultVisible: true },
+  { key: 'previousCrops', label: 'Previous Crops', type: 'text', defaultVisible: true },
+  { key: 'currentRotationCrops', label: 'Current Rotation Crops', type: 'text', defaultVisible: true },
+  { key: 'nextPlannedCrop', label: 'Next Planned Crop', type: 'text', defaultVisible: true },
+  { key: 'areaUnderCropRotationHa', label: 'Rotation Area (ha)', type: 'number', aggregatable: true, defaultVisible: true },
+  { key: 'irrigationSource', label: 'Irrigation Source', type: 'text', defaultVisible: true },
+  { key: 'irrigationAvailability', label: 'Irrigation Availability', type: 'text', defaultVisible: false },
+  { key: 'primaryObjective', label: 'Primary Objective', type: 'text', defaultVisible: true },
+  { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+  { key: 'blockName', label: 'Block', type: 'text', defaultVisible: false },
+  { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+  { key: 'recordDate', label: 'Record Date', type: 'date', defaultVisible: true },
+];
+
+const SOIL_HEALTH_CARD_EXPLORER_COLUMNS: ExplorerColumnDef[] = [
+  { key: 'uniqueId', label: 'Beneficiary ID', type: 'sensitive_id', defaultVisible: true },
+  { key: 'nameOfFarmer', label: 'Farmer Name', type: 'text', defaultVisible: true },
+  { key: 'fatherHusbandName', label: 'Father / Husband Name', type: 'text', defaultVisible: true },
+  { key: 'gender', label: 'Gender', type: 'text', defaultVisible: true },
+  { key: 'aadhaarNo', label: 'Aadhaar Number', type: 'sensitive_id', defaultVisible: false },
+  { key: 'mobileNo', label: 'Mobile Number', type: 'sensitive_id', defaultVisible: true },
+  { key: 'khasraNumber', label: 'Khasra / Survey No', type: 'sensitive_id', defaultVisible: true },
+  { key: 'totalRakbaHa', label: 'Total Rakba (ha)', type: 'number', aggregatable: true, defaultVisible: true },
+  { key: 'sampleIdShcNo', label: 'Sample / SHC No', type: 'sensitive_id', defaultVisible: true },
+  { key: 'sampleCollectionDate', label: 'Sample Date', type: 'date', defaultVisible: true },
+  { key: 'testingLabSource', label: 'Testing Lab', type: 'text', defaultVisible: true },
+  { key: 'testingStatus', label: 'Testing Status', type: 'text', defaultVisible: true },
+  { key: 'reportShcDate', label: 'Report Date', type: 'date', defaultVisible: true },
+  { key: 'soilPh', label: 'Soil pH', type: 'number', defaultVisible: true },
+  { key: 'electricalConductivity', label: 'EC', type: 'number', defaultVisible: false },
+  { key: 'organicCarbon', label: 'Organic Carbon', type: 'number', defaultVisible: false },
+  { key: 'availableNitrogen', label: 'Nitrogen (N)', type: 'number', defaultVisible: false },
+  { key: 'availablePhosphorus', label: 'Phosphorus (P)', type: 'number', defaultVisible: false },
+  { key: 'availablePotassium', label: 'Potassium (K)', type: 'number', defaultVisible: false },
+  { key: 'recommendedAmendments', label: 'Recommended Amendments', type: 'text', defaultVisible: true },
+  { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+  { key: 'blockName', label: 'Block', type: 'text', defaultVisible: false },
+  { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+  { key: 'recordDate', label: 'Record Date', type: 'date', defaultVisible: true },
+];
+
+const MIXED_INTERCROPPING_EXPLORER_COLUMNS: ExplorerColumnDef[] = [
+  { key: 'uniqueId', label: 'Beneficiary ID', type: 'sensitive_id', defaultVisible: true },
+  { key: 'nameOfFarmer', label: 'Farmer Name', type: 'text', defaultVisible: true },
+  { key: 'fatherHusbandName', label: 'Father / Husband Name', type: 'text', defaultVisible: true },
+  { key: 'gender', label: 'Gender', type: 'text', defaultVisible: true },
+  { key: 'aadhaarNo', label: 'Aadhaar Number', type: 'sensitive_id', defaultVisible: false },
+  { key: 'mobileNo', label: 'Mobile Number', type: 'sensitive_id', defaultVisible: true },
+  { key: 'khasraNumber', label: 'Khasra / Survey No', type: 'sensitive_id', defaultVisible: true },
+  { key: 'totalRakbaHa', label: 'Total Rakba (ha)', type: 'number', aggregatable: true, defaultVisible: true },
+  { key: 'year', label: 'Year', type: 'text', defaultVisible: true },
+  { key: 'season', label: 'Season', type: 'text', defaultVisible: true },
+  { key: 'sowingDate', label: 'Sowing Date', type: 'date', defaultVisible: true },
+  { key: 'primaryCrop', label: 'Primary Crop', type: 'text', defaultVisible: true },
+  { key: 'companionCrops', label: 'Companion Crops', type: 'text', defaultVisible: true },
+  { key: 'croppingPattern', label: 'Cropping Pattern', type: 'text', defaultVisible: true },
+  { key: 'areaUnderMixedCroppingHa', label: 'Mixed / Intercrop Area (ha)', type: 'number', aggregatable: true, defaultVisible: true },
+  { key: 'irrigationSources', label: 'Irrigation Sources', type: 'text', defaultVisible: true },
+  { key: 'adoptionSource', label: 'Adoption Source', type: 'text', defaultVisible: false },
+  { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+  { key: 'blockName', label: 'Block', type: 'text', defaultVisible: false },
+  { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+  { key: 'recordDate', label: 'Record Date', type: 'date', defaultVisible: true },
+];
+
+const CRA_SUBFORM_COLUMNS_MAP: Record<string, ExplorerColumnDef[]> = {
+  cra_crop_rotation_practices: CROP_ROTATION_EXPLORER_COLUMNS,
+  cra_soil_health_card_reports: SOIL_HEALTH_CARD_EXPLORER_COLUMNS,
+  cra_mixed_intercropping: MIXED_INTERCROPPING_EXPLORER_COLUMNS,
+  cra_organic_fertilizers_formulations: ORGANIC_FERTILIZERS_EXPLORER_COLUMNS,
+};
 
 function formatCustomFieldExplorerValue(rawVal: unknown): unknown {
   if (rawVal === undefined || rawVal === null || rawVal === '') return '';
@@ -2431,18 +2642,16 @@ export async function runMyDashboardExplorerSql(
   const permittedModules = getPermittedModulesForActor(actor);
 
   const canTempForms = canAccessForm(actor, 'tempForms');
-  const canOrganicCra = canAccessForm(actor, 'cra:organic_fertilizers_formulations');
+  const permittedCraDatasets = CRA_SUBFORM_DATASETS.filter((ds) =>
+    canAccessForm(actor, ds.formKey)
+  );
   const availableDatasets = [
     ...permittedModules.map((m) => ({ key: m.key, label: m.label, category: m.category })),
-    ...(canOrganicCra
-      ? [
-          {
-            key: ORGANIC_FERTILIZERS_DATASET_KEY,
-            label: 'CRA: Use of Organic Fertilizers & Organic Formulations',
-            category: 'Climate-Resilient Agriculture',
-          },
-        ]
-      : []),
+    ...permittedCraDatasets.map((ds) => ({
+      key: ds.key,
+      label: ds.label,
+      category: ds.category,
+    })),
     ...(canTempForms
       ? [{ key: 'custom_submissions', label: 'Create Own Forms (Submissions)', category: 'Dynamic' }]
       : []),
@@ -2455,11 +2664,11 @@ export async function runMyDashboardExplorerSql(
       ? defaultDatasetKey
       : rawRequestedDataset;
 
-  const isOrganicDataset = requestedDataset === ORGANIC_FERTILIZERS_DATASET_KEY;
+  const matchedCraDataset = CRA_SUBFORM_DATASET_MAP.get(requestedDataset);
   if (
     requestedDataset &&
     requestedDataset !== 'custom_submissions' &&
-    !isOrganicDataset &&
+    !matchedCraDataset &&
     !isValidAnyModule(requestedDataset)
   ) {
     throw new HttpStatusError(400, 'Invalid explorer dataset requested.');
@@ -2467,13 +2676,13 @@ export async function runMyDashboardExplorerSql(
   if (requestedDataset === 'custom_submissions' && !canTempForms) {
     throw new HttpStatusError(403, 'Access denied: Temporary forms are not assigned to your role.');
   }
-  if (isOrganicDataset && !canOrganicCra) {
+  if (matchedCraDataset && !canAccessForm(actor, matchedCraDataset.formKey)) {
     throw new HttpStatusError(
       403,
-      'Access denied: Use of Organic Fertilizers & Organic Formulations is not assigned to your role.'
+      `Access denied: ${matchedCraDataset.label} is not assigned to your role.`
     );
   }
-  if (requestedDataset && requestedDataset !== 'custom_submissions' && !isOrganicDataset) {
+  if (requestedDataset && requestedDataset !== 'custom_submissions' && !matchedCraDataset) {
     const fk = MODULE_TO_FORM_KEY[requestedDataset];
     if (fk && !canAccessForm(actor, fk)) {
       throw new HttpStatusError(403, 'Access denied: Dataset is not assigned to your role.');
@@ -2484,14 +2693,16 @@ export async function runMyDashboardExplorerSql(
   let datasetLabel = availableDatasets[0]?.label || 'No Permitted Modules';
   let columns: ExplorerColumnDef[] = [...COMMON_EXPLORER_COLUMNS];
 
-  if (isOrganicDataset) {
-    datasetLabel = 'CRA: Use of Organic Fertilizers & Organic Formulations';
-    columns = ORGANIC_FERTILIZERS_EXPLORER_COLUMNS;
+  if (matchedCraDataset) {
+    datasetLabel = matchedCraDataset.label;
+    columns = CRA_SUBFORM_COLUMNS_MAP[matchedCraDataset.key] || ORGANIC_FERTILIZERS_EXPLORER_COLUMNS;
     const activitiesMeta = MODULE_META_MAP.get('activities');
     if (activitiesMeta) {
       const bundle = await loadPermittedDataBundle(actor, [activitiesMeta]);
       const rawRows = (bundle.get('activities') || []).filter(
-        (r) => isOrganicFertilizersRow(r) && matchesScopeFilters(activitiesMeta, r, filters)
+        (r) =>
+          resolveCraSubKeyForRow(r) === matchedCraDataset.subKey &&
+          matchesScopeFilters(activitiesMeta, r, filters)
       );
       for (const r of rawRows) {
         normalizedRows.push(normalizeRowForExplorer(activitiesMeta, r));

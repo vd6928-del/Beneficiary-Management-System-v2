@@ -36,8 +36,10 @@ export interface FormCategoryDefinition {
 }
 
 export const FORM_CATEGORIES: readonly FormCategoryDefinition[] = [
+  { id: 'surveys', label: 'Surveys' },
   { id: 'master_governance', label: 'Master & Governance' },
   { id: 'social_development', label: 'Social Development' },
+  { id: 'trainings_capacity_building', label: 'Trainings & Capacity Building' },
   { id: 'watershed_development', label: 'Watershed Development' },
   { id: 'sustainable_agriculture', label: 'Sustainable Agriculture' },
   { id: 'climate_resilient_agriculture', label: 'Climate-Resilient Agriculture (CRA)' },
@@ -48,12 +50,10 @@ export const FORM_CATEGORIES: readonly FormCategoryDefinition[] = [
   { id: 'education_skill_development', label: 'Education & Skill Development' },
   { id: 'healthcare_nutrition', label: 'Healthcare & Nutrition' },
   { id: 'environment_wildlife', label: 'Environment & Wildlife' },
-  { id: 'trainings_capacity_building', label: 'Trainings & Capacity Building' },
   { id: 'rural_infra_renewable_energy', label: 'Rural Infrastructure & Renewable Energy' },
   { id: 'drr_climate_resilience', label: 'Disaster Risk Reduction & Climate Resilience' },
   { id: 'inventory_stock_management', label: 'Inventory & Stock Management' },
   { id: 'finance_grants_management', label: 'Finance & Grants Management' },
-  { id: 'surveys', label: 'Surveys' },
 ] as const;
 
 export const VALID_CATEGORY_IDS = new Set<FormCategoryId>(
@@ -78,6 +78,7 @@ export const DEFAULT_FORM_CATEGORY_MAP: Record<string, FormCategoryId> = {
   rainfall: 'watershed_development',
   dugwell: 'watershed_development',
   waterStorageStructure: 'watershed_development',
+  swcWork: 'watershed_development',
   sprinkler: 'sustainable_agriculture',
   cropDemo: 'sustainable_agriculture',
   cropCutting: 'sustainable_agriculture',

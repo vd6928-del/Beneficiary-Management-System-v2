@@ -18,6 +18,7 @@ import {
   Form12DugwellRecord,
   Form13CropCuttingRecord,
   WaterStorageStructureRecord,
+  SwcWorkRecord,
   KharifCropSurveyRecord,
   RabiCropSurveyRecord,
   ZaidCropSurveyRecord,
@@ -26,8 +27,59 @@ import {
   OrganizationRecord,
   ProjectLocation,
   ProjectRecord,
+  FinanceGrantRecord,
+  FinanceMasterRecord,
+  FinanceBudgetRecord,
+  FinanceExpenseRecord,
+  FinanceBeneficiaryAccountRecord,
+  FinanceVendorAccountRecord,
+  CostCategoryRecord,
+  CostCentreRecord,
+  FinanceWorkOrderRecord,
+  FinancePurchaseOrderRecord,
+  InventoryGodownRecord,
+  InventoryItemRecord,
+  InventoryStockEntryRecord,
+  InventoryTransferRecord,
+  InventoryAllocationRecord,
 } from '../types';
 import { getMeetingParticipants } from '../lib/trainingMeetingUtils';
+
+export type CraSubFormKey =
+  | 'crop_rotation_practices'
+  | 'soil_health_card_reports'
+  | 'mixed_intercropping'
+  | 'organic_fertilizers_formulations';
+
+export function resolveCraSubFormKey(activity: {
+  formData?: unknown;
+  activityName?: string;
+}): CraSubFormKey {
+  const fd = activity.formData as Record<string, unknown> | undefined;
+  const rel = String(fd?.relatedFormKey ?? '').trim();
+  if (
+    rel === 'crop_rotation_practices' ||
+    rel === 'soil_health_card_reports' ||
+    rel === 'mixed_intercropping' ||
+    rel === 'organic_fertilizers_formulations'
+  ) {
+    return rel;
+  }
+  const name = String(activity.activityName ?? '').trim();
+  if (name === 'Soil Health Card Reports') return 'soil_health_card_reports';
+  if (name === 'Mixed & Intercropping') return 'mixed_intercropping';
+  if (name === 'Use of Organic Fertilizers & Organic Formulations') {
+    return 'organic_fertilizers_formulations';
+  }
+  return 'crop_rotation_practices';
+}
+
+export function matchCraSubForm(
+  activity: { formData?: unknown; activityName?: string },
+  subKey: CraSubFormKey
+): boolean {
+  return resolveCraSubFormKey(activity) === subKey;
+}
 
 export interface GeoProjectFilters {
   organization: string;
@@ -66,10 +118,26 @@ export interface AllDomainData {
   rainfallLogs: Form11RainfallRecord[];
   dugwellLogs: Form12DugwellRecord[];
   waterStorageStructures?: WaterStorageStructureRecord[];
+  swcWorks?: SwcWorkRecord[];
   cropCuttingLogs: Form13CropCuttingRecord[];
   kharifCropSurveys?: KharifCropSurveyRecord[];
   rabiCropSurveys?: RabiCropSurveyRecord[];
   zaidCropSurveys?: ZaidCropSurveyRecord[];
+  financeGrants?: FinanceGrantRecord[];
+  financeMasters?: FinanceMasterRecord[];
+  financeBudgets?: FinanceBudgetRecord[];
+  financeExpenses?: FinanceExpenseRecord[];
+  financeBeneficiaryAccounts?: FinanceBeneficiaryAccountRecord[];
+  financeVendorAccounts?: FinanceVendorAccountRecord[];
+  costCategories?: CostCategoryRecord[];
+  costCentres?: CostCentreRecord[];
+  financeWorkOrders?: FinanceWorkOrderRecord[];
+  financePurchaseOrders?: FinancePurchaseOrderRecord[];
+  inventoryGodowns?: InventoryGodownRecord[];
+  inventoryItems?: InventoryItemRecord[];
+  inventoryStockEntries?: InventoryStockEntryRecord[];
+  inventoryTransfers?: InventoryTransferRecord[];
+  inventoryAllocations?: InventoryAllocationRecord[];
   projects: ProjectRecord[];
   projectLocations: ProjectLocation[];
   locationDirectory?: LocationDirectoryEntry[];
@@ -81,6 +149,9 @@ export type FormSelectionKey =
   | 'beneficiaries'
   | 'landRecords'
   | 'activities'
+  | 'cra:crop_rotation_practices'
+  | 'cra:soil_health_card_reports'
+  | 'cra:mixed_intercropping'
   | 'cra:organic_fertilizers_formulations'
   | 'trainings'
   | 'nutritionLogs'
@@ -92,10 +163,26 @@ export type FormSelectionKey =
   | 'rainfallLogs'
   | 'dugwellLogs'
   | 'waterStorageStructures'
+  | 'swcWorks'
   | 'cropCuttingLogs'
   | 'kharifCropSurveys'
   | 'rabiCropSurveys'
   | 'zaidCropSurveys'
+  | 'financeGrants'
+  | 'financeMasters'
+  | 'financeBudgets'
+  | 'financeExpenses'
+  | 'financeBeneficiaryAccounts'
+  | 'financeVendorAccounts'
+  | 'costCategories'
+  | 'costCentres'
+  | 'financeWorkOrders'
+  | 'financePurchaseOrders'
+  | 'inventoryGodowns'
+  | 'inventoryItems'
+  | 'inventoryStockEntries'
+  | 'inventoryTransfers'
+  | 'inventoryAllocations'
   | `custom:${string}`;
 
 export interface FormSummaryItem {
@@ -104,6 +191,9 @@ export interface FormSummaryItem {
     | 'directory'
     | 'landRecords'
     | 'cra'
+    | 'cra:crop_rotation_practices'
+    | 'cra:soil_health_card_reports'
+    | 'cra:mixed_intercropping'
     | 'cra:organic_fertilizers_formulations'
     | 'trainings'
     | 'nutrition'
@@ -115,10 +205,24 @@ export interface FormSummaryItem {
     | 'rainfall'
     | 'dugwell'
     | 'waterStorageStructure'
+    | 'swcWork'
     | 'cropCutting'
     | 'kharifCropSurvey'
     | 'rabiCropSurvey'
     | 'zaidCropSurvey'
+    | 'financeGrants'
+    | 'financeMasters'
+    | 'financeBudgets'
+    | 'financeExpenses'
+    | 'financeBeneficiaryAccounts'
+    | 'financeVendorAccounts'
+    | 'financeCostCentres'
+    | 'financeWorkOrders'
+    | 'financePurchaseOrders'
+    | 'inventoryGodowns'
+    | 'inventoryCatalog'
+    | 'inventoryTransfers'
+    | 'inventoryAllocations'
     | 'tempForms';
   code: string;
   name: string;
@@ -459,10 +563,26 @@ export function buildFilterOptions(
     ...data.rainfallLogs,
     ...data.dugwellLogs,
     ...(data.waterStorageStructures || []),
+    ...(data.swcWorks || []),
     ...data.cropCuttingLogs,
     ...(data.kharifCropSurveys || []),
     ...(data.rabiCropSurveys || []),
     ...(data.zaidCropSurveys || []),
+    ...(data.financeGrants || []),
+    ...(data.financeMasters || []),
+    ...(data.financeBudgets || []),
+    ...(data.financeExpenses || []),
+    ...(data.financeBeneficiaryAccounts || []),
+    ...(data.financeVendorAccounts || []),
+    ...(data.costCategories || []),
+    ...(data.costCentres || []),
+    ...(data.financeWorkOrders || []),
+    ...(data.financePurchaseOrders || []),
+    ...(data.inventoryGodowns || []),
+    ...(data.inventoryItems || []),
+    ...(data.inventoryStockEntries || []),
+    ...(data.inventoryTransfers || []),
+    ...(data.inventoryAllocations || []),
   ].filter((r) => recordMatchesOrganization(r, orgCtx));
 
   const tuples: GeoMetaTuple[] = [];
@@ -768,10 +888,26 @@ export interface FilteredAnalyticsResult {
     rainfallLogs: Form11RainfallRecord[];
     dugwellLogs: Form12DugwellRecord[];
     waterStorageStructures: WaterStorageStructureRecord[];
+    swcWorks: SwcWorkRecord[];
     cropCuttingLogs: Form13CropCuttingRecord[];
     kharifCropSurveys: KharifCropSurveyRecord[];
     rabiCropSurveys: RabiCropSurveyRecord[];
     zaidCropSurveys: ZaidCropSurveyRecord[];
+    financeGrants: FinanceGrantRecord[];
+    financeMasters: FinanceMasterRecord[];
+    financeBudgets: FinanceBudgetRecord[];
+    financeExpenses: FinanceExpenseRecord[];
+    financeBeneficiaryAccounts: FinanceBeneficiaryAccountRecord[];
+    financeVendorAccounts: FinanceVendorAccountRecord[];
+    costCategories: CostCategoryRecord[];
+    costCentres: CostCentreRecord[];
+    financeWorkOrders: FinanceWorkOrderRecord[];
+    financePurchaseOrders: FinancePurchaseOrderRecord[];
+    inventoryGodowns: InventoryGodownRecord[];
+    inventoryItems: InventoryItemRecord[];
+    inventoryStockEntries: InventoryStockEntryRecord[];
+    inventoryTransfers: InventoryTransferRecord[];
+    inventoryAllocations: InventoryAllocationRecord[];
     customForms: CustomForm[];
   };
   totals: {
@@ -890,10 +1026,26 @@ export function computeFilteredAnalytics(
   const rainfallLogs = filterList(data.rainfallLogs);
   const dugwellLogs = filterList(data.dugwellLogs);
   const waterStorageStructures = filterList(data.waterStorageStructures || []);
+  const swcWorks = filterList(data.swcWorks || []);
   const cropCuttingLogs = filterList(data.cropCuttingLogs);
   const kharifCropSurveys = filterList(data.kharifCropSurveys || []);
   const rabiCropSurveys = filterList(data.rabiCropSurveys || []);
   const zaidCropSurveys = filterList(data.zaidCropSurveys || []);
+  const financeGrants = filterList(data.financeGrants || []);
+  const financeMasters = filterList(data.financeMasters || []);
+  const financeBudgets = filterList(data.financeBudgets || []);
+  const financeExpenses = filterList(data.financeExpenses || []);
+  const financeBeneficiaryAccounts = filterList(data.financeBeneficiaryAccounts || []);
+  const financeVendorAccounts = filterList(data.financeVendorAccounts || []);
+  const costCategories = filterList(data.costCategories || []);
+  const costCentres = filterList(data.costCentres || []);
+  const financeWorkOrders = filterList(data.financeWorkOrders || []);
+  const financePurchaseOrders = filterList(data.financePurchaseOrders || []);
+  const inventoryGodowns = filterList(data.inventoryGodowns || []);
+  const inventoryItems = filterList(data.inventoryItems || []);
+  const inventoryStockEntries = filterList(data.inventoryStockEntries || []);
+  const inventoryTransfers = filterList(data.inventoryTransfers || []);
+  const inventoryAllocations = filterList(data.inventoryAllocations || []);
 
   const customForms = data.customForms.filter((cf) => {
     if (!recordMatchesOrganization(cf, orgCtx)) return false;
@@ -963,10 +1115,26 @@ export function computeFilteredAnalytics(
   const rfVillages = countVillages(rainfallLogs);
   const dwVillages = countVillages(dugwellLogs);
   const whsVillages = countVillages(waterStorageStructures);
+  const swcVillages = countVillages(swcWorks);
   const ccVillages = countVillages(cropCuttingLogs);
   const ksVillages = countVillages(kharifCropSurveys);
   const rsVillages = countVillages(rabiCropSurveys);
   const zsVillages = countVillages(zaidCropSurveys);
+  const fgVillages = countVillages(financeGrants);
+  const fmVillages = countVillages(financeMasters);
+  const fbVillages = countVillages(financeBudgets);
+  const feVillages = countVillages(financeExpenses);
+  const fbaVillages = countVillages(financeBeneficiaryAccounts);
+  const fvaVillages = countVillages(financeVendorAccounts);
+  const ccCatVillages = countVillages(costCategories);
+  const ccCtrVillages = countVillages(costCentres);
+  const fwoVillages = countVillages(financeWorkOrders);
+  const fpoVillages = countVillages(financePurchaseOrders);
+  const igVillages = countVillages(inventoryGodowns);
+  const iiVillages = countVillages(inventoryItems);
+  const isVillages = countVillages(inventoryStockEntries);
+  const itVillages = countVillages(inventoryTransfers);
+  const iaVillages = countVillages(inventoryAllocations);
 
   // Land & Farm Area Calculations
   const cropDemoTotalAreaHa = cropDemoRecords.reduce((s, r) => s + toNum(r.totalAreaHa), 0);
@@ -1086,10 +1254,26 @@ export function computeFilteredAnalytics(
     rainfallLogs.length +
     dugwellLogs.length +
     waterStorageStructures.length +
+    swcWorks.length +
     cropCuttingLogs.length +
     kharifCropSurveys.length +
     rabiCropSurveys.length +
-    zaidCropSurveys.length;
+    zaidCropSurveys.length +
+    financeGrants.length +
+    financeMasters.length +
+    financeBudgets.length +
+    financeExpenses.length +
+    financeBeneficiaryAccounts.length +
+    financeVendorAccounts.length +
+    costCategories.length +
+    costCentres.length +
+    financeWorkOrders.length +
+    financePurchaseOrders.length +
+    inventoryGodowns.length +
+    inventoryItems.length +
+    inventoryStockEntries.length +
+    inventoryTransfers.length +
+    inventoryAllocations.length;
 
   const formCounts = [
     landRecords.length,
@@ -1104,10 +1288,26 @@ export function computeFilteredAnalytics(
     rainfallLogs.length,
     dugwellLogs.length,
     waterStorageStructures.length,
+    swcWorks.length,
     cropCuttingLogs.length,
     kharifCropSurveys.length,
     rabiCropSurveys.length,
     zaidCropSurveys.length,
+    financeGrants.length,
+    financeMasters.length,
+    financeBudgets.length,
+    financeExpenses.length,
+    financeBeneficiaryAccounts.length,
+    financeVendorAccounts.length,
+    costCategories.length,
+    costCentres.length,
+    financeWorkOrders.length,
+    financePurchaseOrders.length,
+    inventoryGodowns.length,
+    inventoryItems.length,
+    inventoryStockEntries.length,
+    inventoryTransfers.length,
+    inventoryAllocations.length,
   ];
   const formsWithEntriesCount = formCounts.filter((c) => c > 0).length;
 
@@ -1156,13 +1356,77 @@ export function computeFilteredAnalytics(
       secondaryMetricText: `${activities.filter((a) => a.beneficiaryType === 'Direct').length} Direct beneficiaries`,
     },
     (() => {
-      const organicActs = activities.filter((a) => {
+      const cropRotationActs = activities.filter((a) =>
+        matchCraSubForm(a, 'crop_rotation_practices')
+      );
+      const totalArea = cropRotationActs.reduce((sum, a) => {
         const fd = a.formData as Record<string, unknown> | undefined;
-        return (
-          fd?.relatedFormKey === 'organic_fertilizers_formulations' ||
-          a.activityName === 'Use of Organic Fertilizers & Organic Formulations'
-        );
-      });
+        return sum + (toNum(fd?.areaUnderCropRotationHa) || toNum(a.unit1Value));
+      }, 0);
+      return {
+        key: 'cra:crop_rotation_practices' as FormSelectionKey,
+        tabId: 'cra:crop_rotation_practices' as const,
+        code: 'CRA',
+        name: 'Crop Rotation Practices',
+        shortName: 'Crop Rotation',
+        count: cropRotationActs.length,
+        villagesCount: countVillages(cropRotationActs),
+        primaryMetricLabel: 'Rotation Area',
+        primaryMetricValue: fmtHa(totalArea),
+        secondaryMetricText: `${new Set(cropRotationActs.map((a) => a.season).filter(Boolean)).size} Seasons tracked`,
+      };
+    })(),
+    (() => {
+      const shcActs = activities.filter((a) =>
+        matchCraSubForm(a, 'soil_health_card_reports')
+      );
+      const completed = shcActs.filter((a) => {
+        const fd = a.formData as Record<string, unknown> | undefined;
+        const st = String(fd?.testingStatus ?? '').toLowerCase();
+        return st.includes('report') || st.includes('issued') || st.includes('received') || st.includes('completed');
+      }).length;
+      const totalRakba = shcActs.reduce((sum, a) => {
+        const fd = a.formData as Record<string, unknown> | undefined;
+        return sum + (toNum(fd?.totalRakbaHa) || toNum(a.unit1Value));
+      }, 0);
+      return {
+        key: 'cra:soil_health_card_reports' as FormSelectionKey,
+        tabId: 'cra:soil_health_card_reports' as const,
+        code: 'CRA',
+        name: 'Soil Health Card Reports',
+        shortName: 'Soil Health Card',
+        count: shcActs.length,
+        villagesCount: countVillages(shcActs),
+        primaryMetricLabel: 'Total Rakba',
+        primaryMetricValue: fmtHa(totalRakba),
+        secondaryMetricText: `${completed} Reports received/issued`,
+      };
+    })(),
+    (() => {
+      const mixedActs = activities.filter((a) =>
+        matchCraSubForm(a, 'mixed_intercropping')
+      );
+      const totalArea = mixedActs.reduce((sum, a) => {
+        const fd = a.formData as Record<string, unknown> | undefined;
+        return sum + (toNum(fd?.areaUnderMixedCroppingHa) || toNum(a.unit1Value));
+      }, 0);
+      return {
+        key: 'cra:mixed_intercropping' as FormSelectionKey,
+        tabId: 'cra:mixed_intercropping' as const,
+        code: 'CRA',
+        name: 'Mixed & Intercropping',
+        shortName: 'Mixed & Intercropping',
+        count: mixedActs.length,
+        villagesCount: countVillages(mixedActs),
+        primaryMetricLabel: 'Covered Area',
+        primaryMetricValue: fmtHa(totalArea),
+        secondaryMetricText: `${new Set(mixedActs.map((a) => String((a.formData as Record<string, unknown> | undefined)?.primaryCrop || '')).filter(Boolean)).size} Primary crops`,
+      };
+    })(),
+    (() => {
+      const organicActs = activities.filter((a) =>
+        matchCraSubForm(a, 'organic_fertilizers_formulations')
+      );
       const fertCount = organicActs.filter((a) => {
         const fd = a.formData as Record<string, unknown> | undefined;
         return Array.isArray(fd?.organicFertilizers) && fd.organicFertilizers.length > 0;
@@ -1337,6 +1601,27 @@ export function computeFilteredAnalytics(
       })(),
     },
     {
+      key: 'swcWorks',
+      tabId: 'swcWork',
+      code: 'SWC',
+      name: 'Soil & Water Conservation (SWC) Works',
+      shortName: 'SWC Works',
+      count: swcWorks.length,
+      villagesCount: swcVillages,
+      primaryMetricLabel: 'Area Treated (ha)',
+      primaryMetricValue: swcWorks
+        .reduce((s, r) => s + toNum(r.areaTreatedHa), 0)
+        .toFixed(2),
+      secondaryMetricText: (() => {
+        const ew = swcWorks.reduce((s, r) => s + toNum(r.earthworkCum), 0);
+        const saplings = swcWorks.reduce((s, r) => s + toNum(r.saplingsSlipsCount), 0);
+        const completed = swcWorks.filter(
+          (r) => String(r.workStatus || '').toLowerCase() === 'completed'
+        ).length;
+        return `${ew.toFixed(2)} m³ earthwork${saplings > 0 ? ` · ${saplings.toLocaleString('en-IN')} saplings` : ''} · ${completed} completed`;
+      })(),
+    },
+    {
       key: 'cropCuttingLogs',
       tabId: 'cropCutting',
       code: 'Form 13',
@@ -1417,6 +1702,186 @@ export function computeFilteredAnalytics(
         zaidCropSurveys.reduce((s, r) => s + toNum(r.netIncome), 0)
       )}`,
     },
+    {
+      key: 'financeGrants',
+      tabId: 'financeGrants',
+      code: 'Finance',
+      name: 'Finance: Grants & Fund Receipts',
+      shortName: 'Grants & Receipts',
+      count: financeGrants.length,
+      villagesCount: fgVillages,
+      primaryMetricLabel: 'Sanctioned',
+      primaryMetricValue: fmtRs(financeGrants.reduce((s, r) => s + toNum(r.sanctionedAmount), 0)),
+      secondaryMetricText: `Received ${fmtRs(financeGrants.reduce((s, r) => s + toNum(r.receivedAmount), 0))}`,
+    },
+    {
+      key: 'financeMasters',
+      tabId: 'financeMasters',
+      code: 'Finance',
+      name: 'Finance: Budget Head, Sub-Head & Activity Master',
+      shortName: 'Head & Activity Master',
+      count: financeMasters.length,
+      villagesCount: fmVillages,
+      primaryMetricLabel: 'Active Items',
+      primaryMetricValue: String(financeMasters.filter((r) => r.status === 'Active').length),
+      secondaryMetricText: `${financeMasters.filter((r) => r.itemType === 'budget_head').length} Heads · ${financeMasters.filter((r) => r.itemType === 'sub_head').length} Sub-Heads · ${financeMasters.filter((r) => r.itemType === 'activity').length} Activities`,
+    },
+    {
+      key: 'financeBudgets',
+      tabId: 'financeBudgets',
+      code: 'Finance',
+      name: 'Finance: Budget Master',
+      shortName: 'Budget Master',
+      count: financeBudgets.length,
+      villagesCount: fbVillages,
+      primaryMetricLabel: 'Allocated',
+      primaryMetricValue: fmtRs(financeBudgets.reduce((s, r) => s + toNum(r.revisedAmount || r.allocatedAmount), 0)),
+      secondaryMetricText: `${financeBudgets.filter((r) => r.status === 'Approved' || r.status === 'Revised').length} Approved/Revised`,
+    },
+    {
+      key: 'financeExpenses',
+      tabId: 'financeExpenses',
+      code: 'Finance',
+      name: 'Finance: Expense Entry',
+      shortName: 'Expense Entry',
+      count: financeExpenses.length,
+      villagesCount: feVillages,
+      primaryMetricLabel: 'Net Expense',
+      primaryMetricValue: fmtRs(financeExpenses.reduce((s, r) => s + toNum(r.netAmount || r.grossAmount), 0)),
+      secondaryMetricText: `${financeExpenses.filter((r) => r.approvalStatus === 'Paid').length} Paid · ${financeExpenses.filter((r) => r.approvalStatus === 'Pending').length} Pending`,
+    },
+    {
+      key: 'financeBeneficiaryAccounts',
+      tabId: 'financeBeneficiaryAccounts',
+      code: 'Finance',
+      name: 'Finance: Beneficiary Accounts',
+      shortName: 'Beneficiary Accounts',
+      count: financeBeneficiaryAccounts.length,
+      villagesCount: fbaVillages,
+      primaryMetricLabel: 'Accounts',
+      primaryMetricValue: String(financeBeneficiaryAccounts.length),
+      secondaryMetricText: `${financeBeneficiaryAccounts.filter((r) => Array.isArray(r.panVerificationStatus) && r.panVerificationStatus.includes('Verified / Active')).length} PAN verified`,
+    },
+    {
+      key: 'financeVendorAccounts',
+      tabId: 'financeVendorAccounts',
+      code: 'Finance',
+      name: 'Finance: Vendor Accounts',
+      shortName: 'Vendor Accounts',
+      count: financeVendorAccounts.length,
+      villagesCount: fvaVillages,
+      primaryMetricLabel: 'Active Vendors',
+      primaryMetricValue: String(financeVendorAccounts.filter((r) => r.status === 'Active').length),
+      secondaryMetricText: `${financeVendorAccounts.filter((r) => r.tdsApplicable === 'Yes').length} TDS applicable`,
+    },
+    {
+      key: 'costCategories',
+      tabId: 'financeCostCentres',
+      code: 'Finance',
+      name: 'Finance: Cost Categories',
+      shortName: 'Cost Categories',
+      count: costCategories.length,
+      villagesCount: ccCatVillages,
+      primaryMetricLabel: 'Active',
+      primaryMetricValue: String(costCategories.filter((r) => r.status === 'Active').length),
+      secondaryMetricText: `${costCentres.length} linked cost centres`,
+    },
+    {
+      key: 'costCentres',
+      tabId: 'financeCostCentres',
+      code: 'Finance',
+      name: 'Finance: Cost Centres',
+      shortName: 'Cost Centres',
+      count: costCentres.length,
+      villagesCount: ccCtrVillages,
+      primaryMetricLabel: 'Active',
+      primaryMetricValue: String(costCentres.filter((r) => r.status === 'Active').length),
+      secondaryMetricText: `${new Set(costCentres.map((r) => r.centreType).filter(Boolean)).size} centre types`,
+    },
+    {
+      key: 'financeWorkOrders',
+      tabId: 'financeWorkOrders',
+      code: 'Finance',
+      name: 'Finance: Work Order Book',
+      shortName: 'Work Order Book',
+      count: financeWorkOrders.length,
+      villagesCount: fwoVillages,
+      primaryMetricLabel: 'Gross Value',
+      primaryMetricValue: fmtRs(financeWorkOrders.reduce((s, r) => s + toNum(r.grossWorkOrderValue), 0)),
+      secondaryMetricText: `Remaining ${fmtRs(financeWorkOrders.reduce((s, r) => s + toNum(r.remainingBalance), 0))}`,
+    },
+    {
+      key: 'financePurchaseOrders',
+      tabId: 'financePurchaseOrders',
+      code: 'Finance',
+      name: 'Finance: Purchase Order Book',
+      shortName: 'Purchase Order Book',
+      count: financePurchaseOrders.length,
+      villagesCount: fpoVillages,
+      primaryMetricLabel: 'PO Value',
+      primaryMetricValue: fmtRs(financePurchaseOrders.reduce((s, r) => s + toNum(r.grandTotalPoValue), 0)),
+      secondaryMetricText: `Pending ${fmtRs(financePurchaseOrders.reduce((s, r) => s + toNum(r.pendingPayableBalance), 0))}`,
+    },
+    {
+      key: 'inventoryGodowns',
+      tabId: 'inventoryGodowns',
+      code: 'Inventory',
+      name: 'Inventory: Godown & Store Master',
+      shortName: 'Godown & Store Master',
+      count: inventoryGodowns.length,
+      villagesCount: igVillages,
+      primaryMetricLabel: 'Active Stores',
+      primaryMetricValue: String(inventoryGodowns.filter((r) => r.status === 'Active').length),
+      secondaryMetricText: `${new Set(inventoryGodowns.map((r) => r.godownType).filter(Boolean)).size} store types`,
+    },
+    {
+      key: 'inventoryItems',
+      tabId: 'inventoryCatalog',
+      code: 'Inventory',
+      name: 'Inventory: Item & Asset Catalog',
+      shortName: 'Item & Asset Catalog',
+      count: inventoryItems.length,
+      villagesCount: iiVillages,
+      primaryMetricLabel: 'Catalog Value',
+      primaryMetricValue: fmtRs(inventoryItems.reduce((s, r) => s + toNum(r.purchaseValue), 0)),
+      secondaryMetricText: `${inventoryItems.filter((r) => r.itemCategory === 'Fixed Asset').length} Assets · ${inventoryItems.filter((r) => r.itemCategory === 'Consumable Material').length} Consumables`,
+    },
+    {
+      key: 'inventoryStockEntries',
+      tabId: 'inventoryCatalog',
+      code: 'Inventory',
+      name: 'Inventory: Opening & Stock Inward',
+      shortName: 'Stock Inward',
+      count: inventoryStockEntries.length,
+      villagesCount: isVillages,
+      primaryMetricLabel: 'Inward Value',
+      primaryMetricValue: fmtRs(inventoryStockEntries.reduce((s, r) => s + toNum(r.totalValue), 0)),
+      secondaryMetricText: `${inventoryStockEntries.reduce((s, r) => s + toNum(r.quantity), 0).toFixed(2)} total units received`,
+    },
+    {
+      key: 'inventoryTransfers',
+      tabId: 'inventoryTransfers',
+      code: 'Inventory',
+      name: 'Inventory: Stock & Asset Transfers',
+      shortName: 'Stock & Asset Transfers',
+      count: inventoryTransfers.length,
+      villagesCount: itVillages,
+      primaryMetricLabel: 'Qty Shifted',
+      primaryMetricValue: inventoryTransfers.reduce((s, r) => s + toNum(r.quantity), 0).toFixed(2),
+      secondaryMetricText: `${new Set(inventoryTransfers.map((r) => r.transferType).filter(Boolean)).size} transfer types`,
+    },
+    {
+      key: 'inventoryAllocations',
+      tabId: 'inventoryAllocations',
+      code: 'Inventory',
+      name: 'Inventory: Village & Beneficiary Allocations',
+      shortName: 'Allocations',
+      count: inventoryAllocations.length,
+      villagesCount: iaVillages,
+      primaryMetricLabel: 'Qty Allocated',
+      primaryMetricValue: inventoryAllocations.reduce((s, r) => s + toNum(r.quantity), 0).toFixed(2),
+      secondaryMetricText: `${inventoryAllocations.filter((r) => r.recipientType === 'Beneficiary').length} Beneficiary handovers`,
+    },
   ];
 
   return {
@@ -1434,16 +1899,32 @@ export function computeFilteredAnalytics(
       rainfallLogs,
       dugwellLogs,
       waterStorageStructures,
+      swcWorks,
       cropCuttingLogs,
       kharifCropSurveys,
       rabiCropSurveys,
       zaidCropSurveys,
+      financeGrants,
+      financeMasters,
+      financeBudgets,
+      financeExpenses,
+      financeBeneficiaryAccounts,
+      financeVendorAccounts,
+      costCategories,
+      costCentres,
+      financeWorkOrders,
+      financePurchaseOrders,
+      inventoryGodowns,
+      inventoryItems,
+      inventoryStockEntries,
+      inventoryTransfers,
+      inventoryAllocations,
       customForms,
     },
     totals: {
-      predefinedFormCount: 16,
+      predefinedFormCount: formCounts.length,
       temporaryFormCount: customForms.length,
-      totalFormsConfigured: 16 + customForms.length,
+      totalFormsConfigured: formCounts.length + customForms.length,
       formsWithEntriesCount,
       totalBeneficiaries: beneficiaries.length,
       totalFormEntries,

@@ -15,6 +15,7 @@ import {
   ensureLandRecordsSchemaOnDemand,
   ensureOrganizationOfficesSchemaOnDemand,
   ensureRabiCropSurveysSchemaOnDemand,
+  ensureSwcWorksSchemaOnDemand,
   ensureTrainingsMeetingsSchemaOnDemand,
   ensureWaterStorageStructuresSchemaOnDemand,
   ensureZaidCropSurveysSchemaOnDemand,
@@ -35,6 +36,14 @@ import {
   parseWhsNonNegativeNumber,
   validateWhsWorkDates,
 } from '../lib/waterStorageRules.ts';
+import {
+  computeSwcEarthworkCum,
+  computeSwcTotalContribution,
+  isSwcIndividualOwnership,
+  parseSwcNonNegativeInt,
+  parseSwcNonNegativeNumber,
+  validateSwcWorkDates,
+} from '../lib/swcWorkRules.ts';
 import {
   generateUniqueSixDigitMeetingId,
   isValidSixDigitMeetingId,
@@ -88,6 +97,7 @@ import {
   rabiCropSurveys,
   rainfallLogs,
   sprinklers,
+  swcWorks,
   trainingsMeetings,
   waterBudgets,
   waterStorageStructures,
@@ -139,6 +149,7 @@ export const FORM_MODULE_TABLES = {
   rainfallLogs: rainfallLogs,
   dugwellLogs: dugwellLogs,
   waterStorageStructures: waterStorageStructures,
+  swcWorks: swcWorks,
   cropCuttingLogs: cropCuttingLogs,
   financeGrants: financeGrants,
   financeBudgets: financeBudgets,
@@ -174,6 +185,7 @@ export const ALL_MODULE_KEYS: ModuleKey[] = [
   'rainfallLogs',
   'dugwellLogs',
   'waterStorageStructures',
+  'swcWorks',
   'cropCuttingLogs',
   'financeGrants',
   'financeBudgets',
@@ -1723,6 +1735,126 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         avgLengthOrBackwaterM,
         volumeM3: storage.volumeM3,
         storageCapacityTcm: storage.storageCapacityTcm,
+        beforeWorkPhoto: cleanPhoto(body.beforeWorkPhoto),
+        beforeWorkPhotoGps: asString(body.beforeWorkPhotoGps, '', 120),
+        beforeWorkPhotoCapturedAt: asString(body.beforeWorkPhotoCapturedAt, '', 60),
+        duringWorkPhoto: cleanPhoto(body.duringWorkPhoto),
+        duringWorkPhotoGps: asString(body.duringWorkPhotoGps, '', 120),
+        duringWorkPhotoCapturedAt: asString(body.duringWorkPhotoCapturedAt, '', 60),
+        afterWorkPhoto: cleanPhoto(body.afterWorkPhoto),
+        afterWorkPhotoGps: asString(body.afterWorkPhotoGps, '', 120),
+        afterWorkPhotoCapturedAt: asString(body.afterWorkPhotoCapturedAt, '', 60),
+        remarks: asString(body.remarks, '', 1000),
+      };
+    }
+
+    case 'swcWorks': {
+      const ownership = asString(body.ownership, 'Individual', 80) || 'Individual';
+      const ownershipOtherName =
+        ownership.trim().toLowerCase() === 'other'
+          ? asString(body.ownershipOtherName, '', 160)
+          : '';
+      const familyUniqueId = asString(body.familyUniqueId, '', 120);
+      const memberUniqueId = asString(body.memberUniqueId, '', 120);
+      const aadhaarNumber = asString(body.aadhaarNumber, '', 40);
+      const mobileNumber = asString(body.mobileNumber, '', 40);
+      const isIndividual = isSwcIndividualOwnership(ownership);
+
+      if (isIndividual) {
+        if (!familyUniqueId) {
+          throw new HttpStatusError(400, 'Family Unique ID is required for Individual ownership.');
+        }
+        if (!memberUniqueId) {
+          throw new HttpStatusError(400, 'Member Unique ID is required for Individual ownership.');
+        }
+        if (!aadhaarNumber) {
+          throw new HttpStatusError(400, 'Aadhaar Number is required for Individual ownership.');
+        }
+      }
+
+      const workStartingDate = asString(body.workStartingDate, '', 40);
+      const workEndDate = asString(body.workEndDate, '', 40);
+      const dateError = validateSwcWorkDates(workStartingDate, workEndDate);
+      if (dateError) {
+        throw new HttpStatusError(400, dateError);
+      }
+
+      const swcWorkCategory =
+        asString(body.swcWorkCategory, 'Area Treatment', 100) || 'Area Treatment';
+      const activityWork = asString(body.activityWork, '', 160);
+      const cashContribution = parseSwcNonNegativeNumber(body.cashContribution);
+      const kindShramdanContribution = parseSwcNonNegativeNumber(body.kindShramdanContribution);
+      const totalContribution = computeSwcTotalContribution(
+        cashContribution,
+        kindShramdanContribution
+      );
+
+      const defaultHasDim =
+        swcWorkCategory === 'Biological / Vegetative Measures' ? 'No' : 'Yes';
+      const rawHasDim = asString(body.hasDimensions, defaultHasDim, 10);
+      const hasDimensions =
+        rawHasDim.trim().toLowerCase() === 'yes' ? 'Yes' : 'No';
+      const numUnits =
+        hasDimensions === 'Yes' ? parseSwcNonNegativeNumber(body.numUnits) : 0;
+      const avgWidthM =
+        hasDimensions === 'Yes' ? parseSwcNonNegativeNumber(body.avgWidthM) : 0;
+      const avgHeightDepthM =
+        hasDimensions === 'Yes' ? parseSwcNonNegativeNumber(body.avgHeightDepthM) : 0;
+      const avgLengthM =
+        hasDimensions === 'Yes' ? parseSwcNonNegativeNumber(body.avgLengthM) : 0;
+      const earthworkCum = computeSwcEarthworkCum(
+        hasDimensions,
+        numUnits,
+        avgWidthM,
+        avgHeightDepthM,
+        avgLengthM
+      );
+      const saplingsSlipsCount = parseSwcNonNegativeInt(body.saplingsSlipsCount);
+
+      const MAX_PHOTO_STR_LEN = 6_000_000;
+      const cleanPhoto = (val: unknown) => {
+        if (typeof val !== 'string') return '';
+        const t = val.trim();
+        return t.length <= MAX_PHOTO_STR_LEN ? t : '';
+      };
+
+      return {
+        village: asString(body.village, '', 120),
+        gramPanchayat: asString(body.gramPanchayat, '', 120),
+        cluster: asString(body.cluster, '', 120),
+        ownership,
+        ownershipOtherName,
+        familyUniqueId,
+        memberUniqueId,
+        beneficiaryName: asString(body.beneficiaryName, '', 180),
+        fatherHusbandName: asString(body.fatherHusbandName, '', 180),
+        gender: asString(body.gender, '', 40),
+        aadhaarNumber,
+        mobileNumber,
+        khasraNumber: asString(body.khasraNumber, '', 120),
+        totalAreaHa: parseSwcNonNegativeNumber(body.totalAreaHa),
+        swcWorkCategory,
+        activityWork,
+        typeOfWork: asString(body.typeOfWork, 'New', 40) || 'New',
+        workStatus: asString(body.workStatus, 'Planned', 60) || 'Planned',
+        workYear: asString(body.workYear, '', 40),
+        workMonth: asString(body.workMonth, '', 40),
+        workStartingDate,
+        workEndDate,
+        gpsCoordinates: asString(body.gpsCoordinates, '', 120),
+        estimatedCost: parseSwcNonNegativeNumber(body.estimatedCost),
+        totalActualExpenses: parseSwcNonNegativeNumber(body.totalActualExpenses),
+        cashContribution,
+        kindShramdanContribution,
+        totalContribution,
+        hasDimensions,
+        numUnits,
+        avgWidthM,
+        avgHeightDepthM,
+        avgLengthM,
+        earthworkCum,
+        saplingsSlipsCount,
+        areaTreatedHa: parseSwcNonNegativeNumber(body.areaTreatedHa),
         beforeWorkPhoto: cleanPhoto(body.beforeWorkPhoto),
         beforeWorkPhotoGps: asString(body.beforeWorkPhotoGps, '', 120),
         beforeWorkPhotoCapturedAt: asString(body.beforeWorkPhotoCapturedAt, '', 60),
@@ -4156,6 +4288,17 @@ async function withLandRecordsSchemaRecovery<T>(
         { cause: err }
       );
     }
+    if (module === 'swcWorks' && (code === '42P01' || code === '42703')) {
+      const healed = await ensureSwcWorksSchemaOnDemand();
+      if (healed) {
+        return await operation();
+      }
+      throw new HttpStatusError(
+        503,
+        'Soil & Water Conservation (SWC) Works database table is not initialized yet. Please retry after schema update.',
+        { cause: err }
+      );
+    }
     if (module === 'activities' && (code === '42P01' || code === '42703')) {
       const healed = await ensureCraActivitiesSchemaOnDemand();
       if (healed) {
@@ -4338,6 +4481,7 @@ export async function listAllModulesForActorSql(
     rainfallLogs: [],
     dugwellLogs: [],
     waterStorageStructures: [],
+    swcWorks: [],
     cropCuttingLogs: [],
     financeGrants: [],
     financeBudgets: [],

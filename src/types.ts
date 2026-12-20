@@ -50,6 +50,7 @@ export type ModuleKey =
   | 'rainfallLogs'
   | 'dugwellLogs'
   | 'waterStorageStructures'
+  | 'swcWorks'
   | 'cropCuttingLogs'
   | 'financeGrants'
   | 'financeBudgets'
@@ -1278,6 +1279,56 @@ export interface WaterStorageStructureRecord extends RecordAuditGeoMetadata {
   avgLengthOrBackwaterM: number;
   volumeM3: number; // raw numeric
   storageCapacityTcm: number; // raw numeric (volumeM3 / 1000)
+  beforeWorkPhoto: string;
+  beforeWorkPhotoGps?: string;
+  beforeWorkPhotoCapturedAt?: string;
+  duringWorkPhoto?: string;
+  duringWorkPhotoGps?: string;
+  duringWorkPhotoCapturedAt?: string;
+  afterWorkPhoto: string;
+  afterWorkPhotoGps?: string;
+  afterWorkPhotoCapturedAt?: string;
+  remarks?: string;
+}
+
+export interface SwcWorkRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village: VillageType;
+  gramPanchayat?: string;
+  cluster?: string;
+  ownership: string; // Individual | Community | Gram Panchayat | Other
+  ownershipOtherName?: string;
+  familyUniqueId: string; // TEXT — preserve leading zeros
+  memberUniqueId: string; // TEXT — preserve leading zeros
+  beneficiaryName: string;
+  fatherHusbandName: string;
+  gender: string;
+  aadhaarNumber: string; // TEXT — preserve leading zeros & precision
+  mobileNumber: string; // TEXT — preserve leading zeros & precision
+  khasraNumber: string; // TEXT
+  totalAreaHa: number;
+  swcWorkCategory: string; // Area Treatment | Drainage Line Treatment (DLT) | Biological / Vegetative Measures
+  activityWork: string;
+  typeOfWork: string; // New | Repair
+  workStatus: string; // Planned | Under Repair | In Progress | Completed
+  workYear: string;
+  workMonth: string;
+  workStartingDate: string;
+  workEndDate: string;
+  gpsCoordinates: string;
+  estimatedCost: number;
+  totalActualExpenses: number;
+  cashContribution: number;
+  kindShramdanContribution: number;
+  totalContribution: number;
+  hasDimensions: string; // Yes | No
+  numUnits: number;
+  avgWidthM: number;
+  avgHeightDepthM: number;
+  avgLengthM: number;
+  earthworkCum: number; // raw numeric (numUnits * avgWidthM * avgHeightDepthM * avgLengthM)
+  saplingsSlipsCount?: number;
+  areaTreatedHa: number;
   beforeWorkPhoto: string;
   beforeWorkPhotoGps?: string;
   beforeWorkPhotoCapturedAt?: string;

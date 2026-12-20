@@ -12,6 +12,8 @@ import { listCustomFormSubmissions } from '../db/customForms';
 import { canEditRecordForProfile } from '../lib/roles';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
+  matchCraSubForm,
+  resolveCraSubFormKey,
   type FilteredAnalyticsResult,
   type FormSelectionKey,
   type GeoProjectFilters,
@@ -318,14 +320,210 @@ export default function AllFormsTableView({
           }),
         };
 
+      case 'cra:crop_rotation_practices': {
+        const rotationActs = filtered.activities.filter((a) =>
+          matchCraSubForm(a, 'crop_rotation_practices')
+        );
+        return {
+          formTitle: 'CRA: Crop Rotation Practices',
+          openTabId: 'cra:crop_rotation_practices',
+          exportFileName: 'Table_CRA_Crop_Rotation_Practices',
+          columns: [
+            { key: 'uniqueId', label: 'Unique ID' },
+            { key: 'nameOfFarmer', label: 'Farmer Name' },
+            { key: 'fatherHusbandName', label: 'Father / Husband' },
+            { key: 'gender', label: 'Gender' },
+            { key: 'khasraNumber', label: 'Khasra No' },
+            { key: 'landType', label: 'Land Type' },
+            { key: 'soilTypes', label: 'Soil Types' },
+            { key: 'year', label: 'Year' },
+            { key: 'season', label: 'Season' },
+            { key: 'sowingDate', label: 'Sowing Date' },
+            { key: 'previousCrops', label: 'Previous Crops' },
+            { key: 'currentRotationCrops', label: 'Current Rotation Crops' },
+            { key: 'nextPlannedCrop', label: 'Next Planned Crop' },
+            { key: 'areaUnderCropRotationHa', label: 'Rotation Area (ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'irrigationSource', label: 'Irrigation Source' },
+            { key: 'irrigationAvailability', label: 'Irrigation Availability' },
+            { key: 'primaryObjective', label: 'Primary Objective' },
+            { key: 'village', label: 'Village' },
+            { key: 'blockName', label: 'Block' },
+            { key: 'projectName', label: 'Project' },
+            { key: 'remark', label: 'Remark' },
+          ],
+          rows: rotationActs.map((a) => {
+            const fd = (a.formData || {}) as Record<string, any>;
+            const formattedYear = formatYearFY(a.year, a.entryDate) || '—';
+            return {
+              _rawRecord: a,
+              _tabId: 'cra:crop_rotation_practices',
+              _title: `Crop Rotation Practices — ${cleanText(a.nameOfFarmer)}`,
+              _subtitle: `${cleanText(a.village)} · ${cleanText(a.season)} (${formattedYear})`,
+              uniqueId: cleanText(a.uniqueId),
+              nameOfFarmer: cleanText(a.nameOfFarmer),
+              fatherHusbandName: cleanText(a.fatherHusbandName),
+              gender: cleanText(a.gender),
+              khasraNumber: cleanText(fd.khasraNumber),
+              landType: cleanText(fd.landType),
+              soilTypes: Array.isArray(fd.soilTypes) && fd.soilTypes.length ? fd.soilTypes.join(', ') : '—',
+              year: formattedYear,
+              season: cleanText(a.season),
+              sowingDate: cleanText(fd.sowingDate),
+              previousCrops: Array.isArray(fd.previousCrops) && fd.previousCrops.length ? fd.previousCrops.join(', ') : '—',
+              currentRotationCrops: Array.isArray(fd.currentRotationCrops) && fd.currentRotationCrops.length ? fd.currentRotationCrops.join(', ') : '—',
+              nextPlannedCrop: cleanText(fd.nextPlannedCrop),
+              areaUnderCropRotationHa: toNum(fd.areaUnderCropRotationHa) || toNum(a.unit1Value),
+              irrigationSource: cleanText(fd.irrigationSource),
+              irrigationAvailability: cleanText(fd.irrigationAvailability),
+              primaryObjective: cleanText(fd.primaryObjective),
+              village: cleanText(a.village),
+              blockName: cleanText(a.blockName),
+              projectName: cleanText(a.projectName),
+              remark: cleanText(fd.remarks || a.remark),
+            };
+          }),
+        };
+      }
+
+      case 'cra:soil_health_card_reports': {
+        const shcActs = filtered.activities.filter((a) =>
+          matchCraSubForm(a, 'soil_health_card_reports')
+        );
+        return {
+          formTitle: 'CRA: Soil Health Card Reports',
+          openTabId: 'cra:soil_health_card_reports',
+          exportFileName: 'Table_CRA_Soil_Health_Card_Reports',
+          columns: [
+            { key: 'uniqueId', label: 'Unique ID' },
+            { key: 'nameOfFarmer', label: 'Farmer Name' },
+            { key: 'fatherHusbandName', label: 'Father / Husband' },
+            { key: 'gender', label: 'Gender' },
+            { key: 'aadhaarNo', label: 'Aadhaar No' },
+            { key: 'mobileNo', label: 'Mobile No' },
+            { key: 'khasraNumber', label: 'Khasra No' },
+            { key: 'totalRakbaHa', label: 'Total Rakba (ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'sampleIdShcNo', label: 'Sample / SHC No' },
+            { key: 'sampleCollectionDate', label: 'Sample Date' },
+            { key: 'testingLabSource', label: 'Testing Lab' },
+            { key: 'testingStatus', label: 'Testing Status' },
+            { key: 'reportShcDate', label: 'Report Date' },
+            { key: 'soilPh', label: 'Soil pH' },
+            { key: 'electricalConductivity', label: 'EC' },
+            { key: 'organicCarbon', label: 'OC' },
+            { key: 'availableNitrogen', label: 'Nitrogen (N)' },
+            { key: 'availablePhosphorus', label: 'Phosphorus (P)' },
+            { key: 'availablePotassium', label: 'Potassium (K)' },
+            { key: 'recommendedAmendments', label: 'Recommended Amendments' },
+            { key: 'village', label: 'Village' },
+            { key: 'blockName', label: 'Block' },
+            { key: 'projectName', label: 'Project' },
+            { key: 'remark', label: 'Remark' },
+          ],
+          rows: shcActs.map((a) => {
+            const fd = (a.formData || {}) as Record<string, any>;
+            return {
+              _rawRecord: a,
+              _tabId: 'cra:soil_health_card_reports',
+              _title: `Soil Health Card — ${cleanText(a.nameOfFarmer)}`,
+              _subtitle: `${cleanText(a.village)} · Sample ${cleanText(fd.sampleIdShcNo)} · ${cleanText(fd.testingStatus)}`,
+              uniqueId: cleanText(a.uniqueId),
+              nameOfFarmer: cleanText(a.nameOfFarmer),
+              fatherHusbandName: cleanText(a.fatherHusbandName),
+              gender: cleanText(a.gender),
+              aadhaarNo: cleanText(fd.aadhaarNo),
+              mobileNo: cleanText(fd.mobileNo),
+              khasraNumber: cleanText(fd.khasraNumber),
+              totalRakbaHa: toNum(fd.totalRakbaHa) || toNum(a.unit1Value),
+              sampleIdShcNo: cleanText(fd.sampleIdShcNo),
+              sampleCollectionDate: cleanText(fd.sampleCollectionDate),
+              testingLabSource: cleanText(fd.testingLabSource),
+              testingStatus: cleanText(fd.testingStatus),
+              reportShcDate: cleanText(fd.reportShcDate),
+              soilPh: cleanText(fd.soilPh),
+              electricalConductivity: cleanText(fd.electricalConductivity),
+              organicCarbon: cleanText(fd.organicCarbon),
+              availableNitrogen: cleanText(fd.availableNitrogen),
+              availablePhosphorus: cleanText(fd.availablePhosphorus),
+              availablePotassium: cleanText(fd.availablePotassium),
+              recommendedAmendments: Array.isArray(fd.recommendedAmendments) && fd.recommendedAmendments.length ? fd.recommendedAmendments.join(', ') : '—',
+              village: cleanText(a.village),
+              blockName: cleanText(a.blockName),
+              projectName: cleanText(a.projectName),
+              remark: cleanText(fd.remarks || a.remark),
+            };
+          }),
+        };
+      }
+
+      case 'cra:mixed_intercropping': {
+        const mixedActs = filtered.activities.filter((a) =>
+          matchCraSubForm(a, 'mixed_intercropping')
+        );
+        return {
+          formTitle: 'CRA: Mixed & Intercropping',
+          openTabId: 'cra:mixed_intercropping',
+          exportFileName: 'Table_CRA_Mixed_Intercropping',
+          columns: [
+            { key: 'uniqueId', label: 'Unique ID' },
+            { key: 'nameOfFarmer', label: 'Farmer Name' },
+            { key: 'fatherHusbandName', label: 'Father / Husband' },
+            { key: 'gender', label: 'Gender' },
+            { key: 'aadhaarNo', label: 'Aadhaar No' },
+            { key: 'mobileNo', label: 'Mobile No' },
+            { key: 'khasraNumber', label: 'Khasra No' },
+            { key: 'totalRakbaHa', label: 'Total Rakba (ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'year', label: 'Year' },
+            { key: 'season', label: 'Season' },
+            { key: 'sowingDate', label: 'Sowing Date' },
+            { key: 'primaryCrop', label: 'Primary Crop' },
+            { key: 'companionCrops', label: 'Companion Crops' },
+            { key: 'croppingPattern', label: 'Cropping Pattern' },
+            { key: 'areaUnderMixedCroppingHa', label: 'Mixed/Intercrop Area (ha)', align: 'right', numeric: true, sumSuffix: ' Ha' },
+            { key: 'irrigationSources', label: 'Irrigation Sources' },
+            { key: 'adoptionSource', label: 'Adoption Source' },
+            { key: 'village', label: 'Village' },
+            { key: 'blockName', label: 'Block' },
+            { key: 'projectName', label: 'Project' },
+            { key: 'remark', label: 'Remark' },
+          ],
+          rows: mixedActs.map((a) => {
+            const fd = (a.formData || {}) as Record<string, any>;
+            const formattedYear = formatYearFY(a.year, a.entryDate) || '—';
+            return {
+              _rawRecord: a,
+              _tabId: 'cra:mixed_intercropping',
+              _title: `Mixed & Intercropping — ${cleanText(a.nameOfFarmer)}`,
+              _subtitle: `${cleanText(a.village)} · ${cleanText(fd.primaryCrop)} (${formattedYear})`,
+              uniqueId: cleanText(a.uniqueId),
+              nameOfFarmer: cleanText(a.nameOfFarmer),
+              fatherHusbandName: cleanText(a.fatherHusbandName),
+              gender: cleanText(a.gender),
+              aadhaarNo: cleanText(fd.aadhaarNo),
+              mobileNo: cleanText(fd.mobileNo),
+              khasraNumber: cleanText(fd.khasraNumber),
+              totalRakbaHa: toNum(fd.totalRakbaHa),
+              year: formattedYear,
+              season: cleanText(a.season),
+              sowingDate: cleanText(fd.sowingDate),
+              primaryCrop: cleanText(fd.primaryCrop),
+              companionCrops: Array.isArray(fd.companionCrops) && fd.companionCrops.length ? fd.companionCrops.join(', ') : '—',
+              croppingPattern: cleanText(fd.croppingPattern),
+              areaUnderMixedCroppingHa: toNum(fd.areaUnderMixedCroppingHa) || toNum(a.unit1Value),
+              irrigationSources: Array.isArray(fd.irrigationSources) && fd.irrigationSources.length ? fd.irrigationSources.join(', ') : '—',
+              adoptionSource: cleanText(fd.adoptionSource),
+              village: cleanText(a.village),
+              blockName: cleanText(a.blockName),
+              projectName: cleanText(a.projectName),
+              remark: cleanText(fd.remarks || a.remark),
+            };
+          }),
+        };
+      }
+
       case 'cra:organic_fertilizers_formulations': {
-        const organicActs = filtered.activities.filter((a) => {
-          const fd = a.formData as Record<string, unknown> | undefined;
-          return (
-            fd?.relatedFormKey === 'organic_fertilizers_formulations' ||
-            a.activityName === 'Use of Organic Fertilizers & Organic Formulations'
-          );
-        });
+        const organicActs = filtered.activities.filter((a) =>
+          matchCraSubForm(a, 'organic_fertilizers_formulations')
+        );
         return {
           formTitle: 'CRA: Use of Organic Fertilizers & Organic Formulations',
           openTabId: 'cra:organic_fertilizers_formulations',
@@ -418,6 +616,621 @@ export default function AllFormsTableView({
           }),
         };
       }
+
+      case 'financeGrants':
+        return {
+          formTitle: 'Finance: Grants & Fund Receipts',
+          openTabId: 'financeGrants',
+          exportFileName: 'Table_Finance_Grants_Receipts',
+          columns: [
+            { key: 'grantCode', label: 'Grant Code' },
+            { key: 'financialYear', label: 'FY' },
+            { key: 'receiptDate', label: 'Receipt Date' },
+            { key: 'donorName', label: 'Donor Name' },
+            { key: 'grantTitle', label: 'Grant Title' },
+            { key: 'trancheNo', label: 'Tranche' },
+            { key: 'sanctionedAmount', label: 'Sanctioned', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'receivedAmount', label: 'Received', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'paymentMode', label: 'Mode' },
+            { key: 'referenceNo', label: 'Ref No' },
+            { key: 'bankAccount', label: 'Bank Account' },
+            { key: 'status', label: 'Status' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
+            { key: 'projectName', label: 'Project' },
+          ],
+          rows: (filtered.financeGrants || []).map((g) => ({
+            _rawRecord: g,
+            _tabId: 'financeGrants',
+            _title: `Grant ${cleanText(g.grantCode)} — ${cleanText(g.grantTitle)}`,
+            _subtitle: `${cleanText(g.donorName)} · ${cleanText(g.status)}`,
+            grantCode: cleanText(g.grantCode),
+            financialYear: cleanText(g.financialYear),
+            receiptDate: formatDateShort(g.receiptDate),
+            donorName: cleanText(g.donorName),
+            grantTitle: cleanText(g.grantTitle),
+            trancheNo: cleanText(g.trancheNo),
+            sanctionedAmount: toNum(g.sanctionedAmount),
+            receivedAmount: toNum(g.receivedAmount),
+            paymentMode: cleanText(g.paymentMode),
+            referenceNo: cleanText(g.referenceNo),
+            bankAccount: cleanText(g.bankAccount),
+            status: cleanText(g.status),
+            costCategoryName: cleanText(g.costCategoryName),
+            costCentreName: cleanText(g.costCentreName),
+            projectName: cleanText(g.projectName),
+          })),
+        };
+
+      case 'financeMasters':
+        return {
+          formTitle: 'Finance: Budget Head, Sub-Head & Activity Master',
+          openTabId: 'financeMasters',
+          exportFileName: 'Table_Finance_Head_Activity_Master',
+          columns: [
+            { key: 'code', label: 'Code' },
+            { key: 'itemType', label: 'Item Type' },
+            { key: 'name', label: 'Name' },
+            { key: 'categoryType', label: 'Category Type' },
+            { key: 'parentHeadName', label: 'Parent Head' },
+            { key: 'parentSubHeadName', label: 'Parent Sub-Head' },
+            { key: 'unitOfMeasure', label: 'Unit' },
+            { key: 'status', label: 'Status' },
+            { key: 'projectName', label: 'Project' },
+            { key: 'remarks', label: 'Remarks' },
+          ],
+          rows: (filtered.financeMasters || []).map((m) => ({
+            _rawRecord: m,
+            _tabId: 'financeMasters',
+            _title: `${cleanText(m.code)} — ${cleanText(m.name)}`,
+            _subtitle: `${cleanText(m.itemType)} · ${cleanText(m.status)}`,
+            code: cleanText(m.code),
+            itemType: cleanText(m.itemType),
+            name: cleanText(m.name),
+            categoryType: cleanText(m.categoryType),
+            parentHeadName: cleanText(m.parentHeadName),
+            parentSubHeadName: cleanText(m.parentSubHeadName),
+            unitOfMeasure: cleanText(m.unitOfMeasure),
+            status: cleanText(m.status),
+            projectName: cleanText(m.projectName),
+            remarks: cleanText(m.remarks),
+          })),
+        };
+
+      case 'financeBudgets':
+        return {
+          formTitle: 'Finance: Budget Master',
+          openTabId: 'financeBudgets',
+          exportFileName: 'Table_Finance_Budget_Master',
+          columns: [
+            { key: 'budgetCode', label: 'Budget Code' },
+            { key: 'financialYear', label: 'FY' },
+            { key: 'budgetHead', label: 'Budget Head' },
+            { key: 'subHead', label: 'Sub-Head' },
+            { key: 'linkedGrantTitle', label: 'Linked Grant' },
+            { key: 'allocatedAmount', label: 'Allocated', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'revisedAmount', label: 'Revised', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'q1Allocation', label: 'Q1', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'q2Allocation', label: 'Q2', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'q3Allocation', label: 'Q3', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'q4Allocation', label: 'Q4', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'status', label: 'Status' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
+            { key: 'projectName', label: 'Project' },
+          ],
+          rows: (filtered.financeBudgets || []).map((b) => ({
+            _rawRecord: b,
+            _tabId: 'financeBudgets',
+            _title: `Budget ${cleanText(b.budgetCode)} — ${cleanText(b.budgetHead)}`,
+            _subtitle: `${cleanText(b.subHead)} · ${cleanText(b.status)}`,
+            budgetCode: cleanText(b.budgetCode),
+            financialYear: cleanText(b.financialYear),
+            budgetHead: cleanText(b.budgetHead),
+            subHead: cleanText(b.subHead),
+            linkedGrantTitle: cleanText(b.linkedGrantTitle),
+            allocatedAmount: toNum(b.allocatedAmount),
+            revisedAmount: toNum(b.revisedAmount),
+            q1Allocation: toNum(b.q1Allocation),
+            q2Allocation: toNum(b.q2Allocation),
+            q3Allocation: toNum(b.q3Allocation),
+            q4Allocation: toNum(b.q4Allocation),
+            status: cleanText(b.status),
+            costCategoryName: cleanText(b.costCategoryName),
+            costCentreName: cleanText(b.costCentreName),
+            projectName: cleanText(b.projectName),
+          })),
+        };
+
+      case 'financeExpenses':
+        return {
+          formTitle: 'Finance: Expense Entry',
+          openTabId: 'financeExpenses',
+          exportFileName: 'Table_Finance_Expense_Entry',
+          columns: [
+            { key: 'voucherNo', label: 'Voucher No' },
+            { key: 'expenseDate', label: 'Expense Date' },
+            { key: 'financialYear', label: 'FY' },
+            { key: 'budgetHead', label: 'Budget Head' },
+            { key: 'subHead', label: 'Sub-Head' },
+            { key: 'vendorPayeeName', label: 'Payee / Vendor' },
+            { key: 'payeeType', label: 'Payee Type' },
+            { key: 'billInvoiceNo', label: 'Bill / Invoice' },
+            { key: 'grossAmount', label: 'Gross', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'tdsDeduction', label: 'TDS', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'netAmount', label: 'Net Paid', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'paymentMode', label: 'Mode' },
+            { key: 'approvalStatus', label: 'Status' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
+            { key: 'village', label: 'Village' },
+          ],
+          rows: (filtered.financeExpenses || []).map((e) => ({
+            _rawRecord: e,
+            _tabId: 'financeExpenses',
+            _title: `Voucher ${cleanText(e.voucherNo)} — ${cleanText(e.vendorPayeeName)}`,
+            _subtitle: `${cleanText(e.budgetHead)} · ${cleanText(e.approvalStatus)}`,
+            voucherNo: cleanText(e.voucherNo),
+            expenseDate: formatDateShort(e.expenseDate),
+            financialYear: cleanText(e.financialYear),
+            budgetHead: cleanText(e.budgetHead),
+            subHead: cleanText(e.subHead),
+            vendorPayeeName: cleanText(e.vendorPayeeName),
+            payeeType: cleanText(e.payeeType),
+            billInvoiceNo: cleanText(e.billInvoiceNo),
+            grossAmount: toNum(e.grossAmount),
+            tdsDeduction: toNum(e.tdsDeduction),
+            netAmount: toNum(e.netAmount),
+            paymentMode: cleanText(e.paymentMode),
+            approvalStatus: cleanText(e.approvalStatus),
+            costCategoryName: cleanText(e.costCategoryName),
+            costCentreName: cleanText(e.costCentreName),
+            village: cleanText(e.village),
+          })),
+        };
+
+      case 'financeBeneficiaryAccounts':
+        return {
+          formTitle: 'Finance: Beneficiary Accounts',
+          openTabId: 'financeBeneficiaryAccounts',
+          exportFileName: 'Table_Finance_Beneficiary_Accounts',
+          columns: [
+            { key: 'beneficiaryUniqueId', label: 'Beneficiary Unique ID' },
+            { key: 'beneficiaryName', label: 'Beneficiary Name' },
+            { key: 'fatherHusbandName', label: 'Father / Husband' },
+            { key: 'aadhaarNo', label: 'Aadhaar No' },
+            { key: 'mobileNo', label: 'Mobile No' },
+            { key: 'panNumber', label: 'PAN Number' },
+            { key: 'panVerificationStatus', label: 'PAN Status' },
+            { key: 'bankName', label: 'Bank Name' },
+            { key: 'branchName', label: 'Branch' },
+            { key: 'accountNumber', label: 'Account No' },
+            { key: 'ifscCode', label: 'IFSC Code' },
+            { key: 'village', label: 'Village' },
+            { key: 'projectName', label: 'Project' },
+          ],
+          rows: (filtered.financeBeneficiaryAccounts || []).map((a) => ({
+            _rawRecord: a,
+            _tabId: 'financeBeneficiaryAccounts',
+            _title: `Beneficiary A/C — ${cleanText(a.beneficiaryName)}`,
+            _subtitle: `${cleanText(a.bankName)} · ${cleanText(a.village)}`,
+            beneficiaryUniqueId: cleanText(a.beneficiaryUniqueId),
+            beneficiaryName: cleanText(a.beneficiaryName),
+            fatherHusbandName: cleanText(a.fatherHusbandName),
+            aadhaarNo: cleanText(a.aadhaarNo),
+            mobileNo: cleanText(a.mobileNo),
+            panNumber: cleanText(a.panNumber),
+            panVerificationStatus: Array.isArray(a.panVerificationStatus) && a.panVerificationStatus.length ? a.panVerificationStatus.join(', ') : '—',
+            bankName: cleanText(a.bankName),
+            branchName: cleanText(a.branchName),
+            accountNumber: cleanText(a.accountNumber),
+            ifscCode: cleanText(a.ifscCode),
+            village: cleanText(a.village),
+            projectName: cleanText(a.projectName),
+          })),
+        };
+
+      case 'financeVendorAccounts':
+        return {
+          formTitle: 'Finance: Vendor Accounts',
+          openTabId: 'financeVendorAccounts',
+          exportFileName: 'Table_Finance_Vendor_Accounts',
+          columns: [
+            { key: 'uniqueId', label: 'Vendor ID' },
+            { key: 'legalName', label: 'Legal Name' },
+            { key: 'tradeName', label: 'Trade Name' },
+            { key: 'vendorType', label: 'Vendor Type' },
+            { key: 'contactPersonName', label: 'Contact Person' },
+            { key: 'mobileNo', label: 'Mobile No' },
+            { key: 'emailId', label: 'Email' },
+            { key: 'gstinUin', label: 'GSTIN' },
+            { key: 'panNumber', label: 'PAN Number' },
+            { key: 'tdsApplicable', label: 'TDS Applicable' },
+            { key: 'bankName', label: 'Bank Name' },
+            { key: 'bankAccountNumber', label: 'Account No' },
+            { key: 'ifscCode', label: 'IFSC' },
+            { key: 'city', label: 'City' },
+            { key: 'vendorDistrict', label: 'District' },
+            { key: 'status', label: 'Status' },
+          ],
+          rows: (filtered.financeVendorAccounts || []).map((v) => ({
+            _rawRecord: v,
+            _tabId: 'financeVendorAccounts',
+            _title: `Vendor — ${cleanText(v.legalName || v.tradeName)}`,
+            _subtitle: `${cleanText(v.vendorType)} · ${cleanText(v.status)}`,
+            uniqueId: cleanText(v.uniqueId),
+            legalName: cleanText(v.legalName),
+            tradeName: cleanText(v.tradeName),
+            vendorType: cleanText(v.vendorType),
+            contactPersonName: cleanText(v.contactPersonName),
+            mobileNo: cleanText(v.mobileNo),
+            emailId: cleanText(v.emailId),
+            gstinUin: cleanText(v.gstinUin),
+            panNumber: cleanText(v.panNumber),
+            tdsApplicable: cleanText(v.tdsApplicable),
+            bankName: cleanText(v.bankName),
+            bankAccountNumber: cleanText(v.bankAccountNumber),
+            ifscCode: cleanText(v.ifscCode),
+            city: cleanText(v.city),
+            vendorDistrict: cleanText(v.vendorDistrict),
+            status: cleanText(v.status),
+          })),
+        };
+
+      case 'costCategories':
+        return {
+          formTitle: 'Finance: Cost Categories',
+          openTabId: 'financeCostCentres',
+          exportFileName: 'Table_Finance_Cost_Categories',
+          columns: [
+            { key: 'code', label: 'Code' },
+            { key: 'name', label: 'Category Name' },
+            { key: 'allocationScope', label: 'Allocation Scope' },
+            { key: 'allowRevenueItems', label: 'Revenue Items' },
+            { key: 'allowNonRevenueItems', label: 'Non-Revenue Items' },
+            { key: 'status', label: 'Status' },
+            { key: 'description', label: 'Description' },
+            { key: 'organizationName', label: 'Organization' },
+          ],
+          rows: (filtered.costCategories || []).map((c) => ({
+            _rawRecord: c,
+            _tabId: 'financeCostCentres',
+            _title: `Cost Category — ${cleanText(c.name)}`,
+            _subtitle: `${cleanText(c.code)} · ${cleanText(c.status)}`,
+            code: cleanText(c.code),
+            name: cleanText(c.name),
+            allocationScope: cleanText(c.allocationScope),
+            allowRevenueItems: c.allowRevenueItems ? 'Yes' : 'No',
+            allowNonRevenueItems: c.allowNonRevenueItems ? 'Yes' : 'No',
+            status: cleanText(c.status),
+            description: cleanText(c.description),
+            organizationName: cleanText(c.organizationName),
+          })),
+        };
+
+      case 'costCentres':
+        return {
+          formTitle: 'Finance: Cost Centres',
+          openTabId: 'financeCostCentres',
+          exportFileName: 'Table_Finance_Cost_Centres',
+          columns: [
+            { key: 'code', label: 'Code' },
+            { key: 'name', label: 'Cost Centre Name' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'centreType', label: 'Centre Type' },
+            { key: 'linkedProjectName', label: 'Linked Project' },
+            { key: 'status', label: 'Status' },
+            { key: 'description', label: 'Description' },
+            { key: 'organizationName', label: 'Organization' },
+          ],
+          rows: (filtered.costCentres || []).map((c) => ({
+            _rawRecord: c,
+            _tabId: 'financeCostCentres',
+            _title: `Cost Centre — ${cleanText(c.name)}`,
+            _subtitle: `${cleanText(c.costCategoryName)} · ${cleanText(c.status)}`,
+            code: cleanText(c.code),
+            name: cleanText(c.name),
+            costCategoryName: cleanText(c.costCategoryName),
+            centreType: cleanText(c.centreType),
+            linkedProjectName: cleanText(c.linkedProjectName),
+            status: cleanText(c.status),
+            description: cleanText(c.description),
+            organizationName: cleanText(c.organizationName),
+          })),
+        };
+
+      case 'financeWorkOrders':
+        return {
+          formTitle: 'Finance: Work Order Book',
+          openTabId: 'financeWorkOrders',
+          exportFileName: 'Table_Finance_Work_Order_Book',
+          columns: [
+            { key: 'workOrderNo', label: 'WO No' },
+            { key: 'workOrderDate', label: 'WO Date' },
+            { key: 'financialYear', label: 'FY' },
+            { key: 'workTitle', label: 'Work Title' },
+            { key: 'vendorName', label: 'Vendor' },
+            { key: 'orderStatus', label: 'Status' },
+            { key: 'subTotalBaseAmount', label: 'Base Amt', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'totalGstAmount', label: 'GST', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'grossWorkOrderValue', label: 'Gross Value', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'billedPaidAmount', label: 'Billed / Paid', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'remainingBalance', label: 'Remaining', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
+            { key: 'village', label: 'Village' },
+          ],
+          rows: (filtered.financeWorkOrders || []).map((w) => ({
+            _rawRecord: w,
+            _tabId: 'financeWorkOrders',
+            _title: `WO ${cleanText(w.workOrderNo)} — ${cleanText(w.workTitle)}`,
+            _subtitle: `${cleanText(w.vendorName)} · ${cleanText(w.orderStatus)}`,
+            workOrderNo: cleanText(w.workOrderNo),
+            workOrderDate: formatDateShort(w.workOrderDate),
+            financialYear: cleanText(w.financialYear),
+            workTitle: cleanText(w.workTitle),
+            vendorName: cleanText(w.vendorName),
+            orderStatus: cleanText(w.orderStatus),
+            subTotalBaseAmount: toNum(w.subTotalBaseAmount),
+            totalGstAmount: toNum(w.totalGstAmount),
+            grossWorkOrderValue: toNum(w.grossWorkOrderValue),
+            billedPaidAmount: toNum(w.billedPaidAmount),
+            remainingBalance: toNum(w.remainingBalance),
+            costCategoryName: cleanText(w.costCategoryName),
+            costCentreName: cleanText(w.costCentreName),
+            village: cleanText(w.village),
+          })),
+        };
+
+      case 'financePurchaseOrders':
+        return {
+          formTitle: 'Finance: Purchase Order Book',
+          openTabId: 'financePurchaseOrders',
+          exportFileName: 'Table_Finance_Purchase_Order_Book',
+          columns: [
+            { key: 'poNumber', label: 'PO No' },
+            { key: 'poDate', label: 'PO Date' },
+            { key: 'financialYear', label: 'FY' },
+            { key: 'vendorName', label: 'Vendor' },
+            { key: 'deliveryGodownName', label: 'Delivery Godown' },
+            { key: 'poStatus', label: 'Status' },
+            { key: 'totalTaxableAmount', label: 'Taxable Amt', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'totalGstAmount', label: 'GST', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'grandTotalPoValue', label: 'Grand Total', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'invoicedPaidAmount', label: 'Paid', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'pendingPayableBalance', label: 'Pending', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
+            { key: 'village', label: 'Village' },
+          ],
+          rows: (filtered.financePurchaseOrders || []).map((p) => ({
+            _rawRecord: p,
+            _tabId: 'financePurchaseOrders',
+            _title: `PO ${cleanText(p.poNumber)} — ${cleanText(p.vendorName)}`,
+            _subtitle: `${cleanText(p.deliveryGodownName)} · ${cleanText(p.poStatus)}`,
+            poNumber: cleanText(p.poNumber),
+            poDate: formatDateShort(p.poDate),
+            financialYear: cleanText(p.financialYear),
+            vendorName: cleanText(p.vendorName),
+            deliveryGodownName: cleanText(p.deliveryGodownName),
+            poStatus: cleanText(p.poStatus),
+            totalTaxableAmount: toNum(p.totalTaxableAmount),
+            totalGstAmount: toNum(p.totalGstAmount),
+            grandTotalPoValue: toNum(p.grandTotalPoValue),
+            invoicedPaidAmount: toNum(p.invoicedPaidAmount),
+            pendingPayableBalance: toNum(p.pendingPayableBalance),
+            costCategoryName: cleanText(p.costCategoryName),
+            costCentreName: cleanText(p.costCentreName),
+            village: cleanText(p.village),
+          })),
+        };
+
+      case 'inventoryGodowns':
+        return {
+          formTitle: 'Inventory: Godown & Store Master',
+          openTabId: 'inventoryGodowns',
+          exportFileName: 'Table_Inventory_Godown_Store_Master',
+          columns: [
+            { key: 'code', label: 'Code' },
+            { key: 'name', label: 'Godown / Store Name' },
+            { key: 'godownType', label: 'Type' },
+            { key: 'storeInchargeName', label: 'Incharge Name' },
+            { key: 'storeInchargePhone', label: 'Incharge Phone' },
+            { key: 'locationAddress', label: 'Address' },
+            { key: 'capacityNote', label: 'Capacity' },
+            { key: 'status', label: 'Status' },
+            { key: 'village', label: 'Village' },
+            { key: 'projectName', label: 'Project' },
+          ],
+          rows: (filtered.inventoryGodowns || []).map((g) => ({
+            _rawRecord: g,
+            _tabId: 'inventoryGodowns',
+            _title: `Godown — ${cleanText(g.name)}`,
+            _subtitle: `${cleanText(g.godownType)} · ${cleanText(g.status)}`,
+            code: cleanText(g.code),
+            name: cleanText(g.name),
+            godownType: cleanText(g.godownType),
+            storeInchargeName: cleanText(g.storeInchargeName),
+            storeInchargePhone: cleanText(g.storeInchargePhone),
+            locationAddress: cleanText(g.locationAddress),
+            capacityNote: cleanText(g.capacityNote),
+            status: cleanText(g.status),
+            village: cleanText(g.village),
+            projectName: cleanText(g.projectName),
+          })),
+        };
+
+      case 'inventoryItems':
+        return {
+          formTitle: 'Inventory: Item & Asset Catalog',
+          openTabId: 'inventoryCatalog',
+          exportFileName: 'Table_Inventory_Item_Asset_Catalog',
+          columns: [
+            { key: 'itemCode', label: 'Item Code' },
+            { key: 'itemName', label: 'Item / Asset Name' },
+            { key: 'itemCategory', label: 'Category' },
+            { key: 'subCategory', label: 'Sub-Category' },
+            { key: 'unit', label: 'Unit' },
+            { key: 'assetTagSerialNo', label: 'Tag / Serial No' },
+            { key: 'purchaseValue', label: 'Purchase Value', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'purchaseDate', label: 'Purchase Date' },
+            { key: 'assetCondition', label: 'Condition' },
+            { key: 'assignedCustodian', label: 'Custodian' },
+            { key: 'currentGodownName', label: 'Current Godown' },
+            { key: 'status', label: 'Status' },
+          ],
+          rows: (filtered.inventoryItems || []).map((it) => ({
+            _rawRecord: it,
+            _tabId: 'inventoryCatalog',
+            _title: `${cleanText(it.itemCode)} — ${cleanText(it.itemName)}`,
+            _subtitle: `${cleanText(it.itemCategory)} · ${cleanText(it.currentGodownName)}`,
+            itemCode: cleanText(it.itemCode),
+            itemName: cleanText(it.itemName),
+            itemCategory: cleanText(it.itemCategory),
+            subCategory: cleanText(it.subCategory),
+            unit: cleanText(it.unit),
+            assetTagSerialNo: cleanText(it.assetTagSerialNo),
+            purchaseValue: toNum(it.purchaseValue),
+            purchaseDate: formatDateShort(it.purchaseDate),
+            assetCondition: cleanText(it.assetCondition),
+            assignedCustodian: cleanText(it.assignedCustodian),
+            currentGodownName: cleanText(it.currentGodownName),
+            status: cleanText(it.status),
+          })),
+        };
+
+      case 'inventoryStockEntries':
+        return {
+          formTitle: 'Inventory: Opening & Stock Inward',
+          openTabId: 'inventoryCatalog',
+          exportFileName: 'Table_Inventory_Stock_Inward',
+          columns: [
+            { key: 'entryDate', label: 'Entry Date' },
+            { key: 'entryType', label: 'Entry Type' },
+            { key: 'voucherInvoiceNo', label: 'Voucher / Invoice' },
+            { key: 'godownName', label: 'Godown' },
+            { key: 'itemCode', label: 'Item Code' },
+            { key: 'itemName', label: 'Item Name' },
+            { key: 'itemCategory', label: 'Category' },
+            { key: 'unit', label: 'Unit' },
+            { key: 'quantity', label: 'Qty', align: 'right', numeric: true },
+            { key: 'unitRate', label: 'Unit Rate', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'totalValue', label: 'Total Value', align: 'right', numeric: true, sumPrefix: '₹' },
+            { key: 'vendorName', label: 'Vendor' },
+            { key: 'sourceOrderNo', label: 'Source PO/WO' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
+          ],
+          rows: (filtered.inventoryStockEntries || []).map((s) => ({
+            _rawRecord: s,
+            _tabId: 'inventoryCatalog',
+            _title: `Stock Inward — ${cleanText(s.itemName)}`,
+            _subtitle: `${cleanText(s.entryType)} · ${cleanText(s.godownName)}`,
+            entryDate: formatDateShort(s.entryDate),
+            entryType: cleanText(s.entryType),
+            voucherInvoiceNo: cleanText(s.voucherInvoiceNo),
+            godownName: cleanText(s.godownName),
+            itemCode: cleanText(s.itemCode),
+            itemName: cleanText(s.itemName),
+            itemCategory: cleanText(s.itemCategory),
+            unit: cleanText(s.unit),
+            quantity: toNum(s.quantity),
+            unitRate: toNum(s.unitRate),
+            totalValue: toNum(s.totalValue),
+            vendorName: cleanText(s.vendorName),
+            sourceOrderNo: cleanText(s.sourceOrderNo),
+            costCategoryName: cleanText(s.costCategoryName),
+            costCentreName: cleanText(s.costCentreName),
+          })),
+        };
+
+      case 'inventoryTransfers':
+        return {
+          formTitle: 'Inventory: Stock & Asset Transfers',
+          openTabId: 'inventoryTransfers',
+          exportFileName: 'Table_Inventory_Stock_Transfers',
+          columns: [
+            { key: 'transferDate', label: 'Transfer Date' },
+            { key: 'challanRefNo', label: 'Challan / Ref No' },
+            { key: 'transferType', label: 'Transfer Type' },
+            { key: 'fromGodownName', label: 'From Godown' },
+            { key: 'toGodownName', label: 'To Godown' },
+            { key: 'toVillage', label: 'To Village' },
+            { key: 'itemCode', label: 'Item Code' },
+            { key: 'itemName', label: 'Item Name' },
+            { key: 'unit', label: 'Unit' },
+            { key: 'quantity', label: 'Qty', align: 'right', numeric: true },
+            { key: 'newCustodian', label: 'New Custodian' },
+            { key: 'assetCondition', label: 'Condition' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
+          ],
+          rows: (filtered.inventoryTransfers || []).map((t) => ({
+            _rawRecord: t,
+            _tabId: 'inventoryTransfers',
+            _title: `Transfer ${cleanText(t.challanRefNo)} — ${cleanText(t.itemName)}`,
+            _subtitle: `${cleanText(t.fromGodownName)} → ${cleanText(t.toGodownName)}`,
+            transferDate: formatDateShort(t.transferDate),
+            challanRefNo: cleanText(t.challanRefNo),
+            transferType: cleanText(t.transferType),
+            fromGodownName: cleanText(t.fromGodownName),
+            toGodownName: cleanText(t.toGodownName),
+            toVillage: cleanText(t.toVillage),
+            itemCode: cleanText(t.itemCode),
+            itemName: cleanText(t.itemName),
+            unit: cleanText(t.unit),
+            quantity: toNum(t.quantity),
+            newCustodian: cleanText(t.newCustodian),
+            assetCondition: cleanText(t.assetCondition),
+            costCategoryName: cleanText(t.costCategoryName),
+            costCentreName: cleanText(t.costCentreName),
+          })),
+        };
+
+      case 'inventoryAllocations':
+        return {
+          formTitle: 'Inventory: Village & Beneficiary Allocations',
+          openTabId: 'inventoryAllocations',
+          exportFileName: 'Table_Inventory_Allocations',
+          columns: [
+            { key: 'handoverDate', label: 'Handover Date' },
+            { key: 'allocationRefNo', label: 'Allocation Ref' },
+            { key: 'godownName', label: 'From Godown' },
+            { key: 'itemCode', label: 'Item Code' },
+            { key: 'itemName', label: 'Item Name' },
+            { key: 'unit', label: 'Unit' },
+            { key: 'quantity', label: 'Qty', align: 'right', numeric: true },
+            { key: 'recipientType', label: 'Recipient Type' },
+            { key: 'recipientName', label: 'Recipient Name' },
+            { key: 'beneficiaryUniqueId', label: 'Beneficiary ID' },
+            { key: 'vdcShgName', label: 'VDC / SHG' },
+            { key: 'village', label: 'Village' },
+            { key: 'handoverBy', label: 'Handed Over By' },
+            { key: 'costCategoryName', label: 'Cost Category' },
+            { key: 'costCentreName', label: 'Cost Centre' },
+          ],
+          rows: (filtered.inventoryAllocations || []).map((a) => ({
+            _rawRecord: a,
+            _tabId: 'inventoryAllocations',
+            _title: `Allocation ${cleanText(a.allocationRefNo)} — ${cleanText(a.itemName)}`,
+            _subtitle: `${cleanText(a.recipientName)} (${cleanText(a.recipientType)})`,
+            handoverDate: formatDateShort(a.handoverDate),
+            allocationRefNo: cleanText(a.allocationRefNo),
+            godownName: cleanText(a.godownName),
+            itemCode: cleanText(a.itemCode),
+            itemName: cleanText(a.itemName),
+            unit: cleanText(a.unit),
+            quantity: toNum(a.quantity),
+            recipientType: cleanText(a.recipientType),
+            recipientName: cleanText(a.recipientName),
+            beneficiaryUniqueId: cleanText(a.beneficiaryUniqueId),
+            vdcShgName: cleanText(a.vdcShgName),
+            village: cleanText(a.village),
+            handoverBy: cleanText(a.handoverBy),
+            costCategoryName: cleanText(a.costCategoryName),
+            costCentreName: cleanText(a.costCentreName),
+          })),
+        };
 
       case 'trainings':
         return {
@@ -883,6 +1696,69 @@ export default function AllFormsTableView({
               storageHaM: (vol / 10000).toFixed(4),
               storageMcm: (vol / 1000000).toFixed(6),
               photosStatus: `${w.beforeWorkPhoto ? '✓' : '—'} / ${w.duringWorkPhoto ? '✓' : '—'} / ${w.afterWorkPhoto ? '✓' : '—'}`,
+            };
+          }),
+        };
+
+      case 'swcWorks':
+        return {
+          formTitle: 'Soil & Water Conservation (SWC) Works',
+          openTabId: 'swcWork',
+          exportFileName: 'Table_SWC_Works_Records',
+          columns: [
+            { key: 'swcWorkCategory', label: 'SWC Category' },
+            { key: 'activityWork', label: 'Activity / Work' },
+            { key: 'ownership', label: 'Ownership' },
+            { key: 'familyUniqueId', label: 'Family Unique ID' },
+            { key: 'memberUniqueId', label: 'Member Unique ID' },
+            { key: 'beneficiaryName', label: 'Beneficiary' },
+            { key: 'aadhaarNumber', label: 'Aadhaar Number' },
+            { key: 'mobileNumber', label: 'Mobile Number' },
+            { key: 'khasraNumber', label: 'Khasra / Survey No.' },
+            { key: 'totalAreaHa', label: 'Total Area (ha)', align: 'right', numeric: true },
+            { key: 'village', label: 'Village' },
+            { key: 'workYear', label: 'Year' },
+            { key: 'workStatus', label: 'Status' },
+            { key: 'typeOfWork', label: 'Work Type' },
+            { key: 'estimatedCost', label: 'Estimated (₹)', align: 'right', numeric: true },
+            { key: 'totalActualExpenses', label: 'Actual (₹)', align: 'right', numeric: true },
+            { key: 'totalContribution', label: 'Contribution (₹)', align: 'right', numeric: true },
+            { key: 'hasDimensions', label: 'Has Dim.' },
+            { key: 'earthworkCum', label: 'Earth Work (m³)', align: 'right' },
+            { key: 'saplingsSlipsCount', label: 'Saplings / Slips', align: 'right', numeric: true },
+            { key: 'areaTreatedHa', label: 'Area Treated (ha)', align: 'right' },
+            { key: 'photosStatus', label: 'Photos (B/D/A)' },
+          ],
+          rows: (filtered.swcWorks || []).map((s) => {
+            const ew = Number.isFinite(Number(s.earthworkCum)) && Number(s.earthworkCum) > 0 ? Number(s.earthworkCum) : 0;
+            const areaTreated = Number.isFinite(Number(s.areaTreatedHa)) && Number(s.areaTreatedHa) > 0 ? Number(s.areaTreatedHa) : 0;
+            return {
+              _rawRecord: s,
+              _tabId: 'swcWork',
+              _title: `SWC: ${s.activityWork || s.swcWorkCategory} — ${s.village}`,
+              _subtitle: `${s.swcWorkCategory} · ${s.ownership}${s.ownershipOtherName ? ` (${s.ownershipOtherName})` : ''} · ${s.workStatus}`,
+              swcWorkCategory: s.swcWorkCategory || '—',
+              activityWork: s.activityWork || '—',
+              ownership: s.ownershipOtherName ? `${s.ownership} (${s.ownershipOtherName})` : s.ownership || '—',
+              familyUniqueId: s.familyUniqueId || '—',
+              memberUniqueId: s.memberUniqueId || '—',
+              beneficiaryName: s.beneficiaryName || '—',
+              aadhaarNumber: s.aadhaarNumber || '—',
+              mobileNumber: s.mobileNumber || '—',
+              khasraNumber: s.khasraNumber || '—',
+              totalAreaHa: toNum(s.totalAreaHa),
+              village: s.village || '—',
+              workYear: formatYearFY(s.workYear) || s.workYear || '—',
+              workStatus: s.workStatus || '—',
+              typeOfWork: s.typeOfWork || '—',
+              estimatedCost: toNum(s.estimatedCost),
+              totalActualExpenses: toNum(s.totalActualExpenses),
+              totalContribution: toNum(s.totalContribution),
+              hasDimensions: s.hasDimensions || 'No',
+              earthworkCum: ew.toFixed(2),
+              saplingsSlipsCount: toNum(s.saplingsSlipsCount),
+              areaTreatedHa: areaTreated.toFixed(2),
+              photosStatus: `${s.beforeWorkPhoto ? '✓' : '—'} / ${s.duringWorkPhoto ? '✓' : '—'} / ${s.afterWorkPhoto ? '✓' : '—'}`,
             };
           }),
         };
@@ -1397,9 +2273,7 @@ export default function AllFormsTableView({
         const unifiedRows: Record<string, any>[] = [
           ...filtered.activities.map((a) => {
             const fd = (a.formData || {}) as Record<string, unknown>;
-            const isOrganic =
-              fd.relatedFormKey === 'organic_fertilizers_formulations' ||
-              a.activityName === 'Use of Organic Fertilizers & Organic Formulations';
+            const subKey = resolveCraSubFormKey(a);
             const organicMaxArea = Math.max(
               toNum(fd.fertilizerTotalCoveredAreaHa),
               toNum(fd.formulationTotalCoveredAreaHa)
@@ -1413,7 +2287,7 @@ export default function AllFormsTableView({
               (/\bha\b|hectare/i.test(a.unit1Name || '') ? toNum(a.unit1Value) : 0);
             return {
               _rawRecord: a,
-              _tabId: isOrganic ? 'cra:organic_fertilizers_formulations' : 'cra',
+              _tabId: `cra:${subKey}`,
               _title: `${a.activityName || 'Climate-Resilient Agriculture (CRA)'} — ${cleanText(a.nameOfFarmer)}`,
               _subtitle: `${cleanText(a.village)} · ${cleanText(a.activityName)}`,
               formName: a.activityName || 'Climate-Resilient Agriculture (CRA)',
@@ -1638,6 +2512,28 @@ export default function AllFormsTableView({
               date: w.entryDate || w.workStartingDate || formatDateShort(w.createdAt),
             };
           }),
+          ...(filtered.swcWorks || []).map((s) => {
+            const ew = Number.isFinite(Number(s.earthworkCum)) && Number(s.earthworkCum) > 0 ? Number(s.earthworkCum) : 0;
+            const areaTreated = Number.isFinite(Number(s.areaTreatedHa)) && Number(s.areaTreatedHa) > 0 ? Number(s.areaTreatedHa) : 0;
+            return {
+              _rawRecord: s,
+              _tabId: 'swcWork',
+              _title: `SWC: ${cleanText(s.activityWork || s.swcWorkCategory)} — ${cleanText(s.village)}`,
+              _subtitle: `${cleanText(s.swcWorkCategory)} · ${cleanText(s.workStatus)}`,
+              formName: 'Soil & Water Conservation (SWC) Works',
+              village: cleanText(s.village),
+              district: cleanText(s.districtName),
+              state: cleanText(s.stateName),
+              entityName: `${cleanText(s.beneficiaryName || s.ownership)} (${cleanText(s.activityWork || s.swcWorkCategory)})`,
+              detail: `${cleanText(s.swcWorkCategory)} · ${cleanText(s.workStatus)} · ${cleanText(s.typeOfWork)}`,
+              keyMetric: s.hasDimensions === 'Yes' ? `${ew.toFixed(2)} m³ · ${areaTreated.toFixed(2)} ha` : `${areaTreated.toFixed(2)} ha${toNum(s.saplingsSlipsCount) > 0 ? ` · ${toNum(s.saplingsSlipsCount)} saplings` : ''}`,
+              costCategoryName: '—',
+              costCentreName: '—',
+              areaHa: areaTreated,
+              amountRs: toNum(s.totalActualExpenses),
+              date: s.entryDate || s.workStartingDate || formatDateShort(s.createdAt),
+            };
+          }),
           ...filtered.cropCuttingLogs.map((c) => {
             const formattedYear = formatYearFY(c.year, c.entryDate);
             return {
@@ -1746,6 +2642,276 @@ export default function AllFormsTableView({
             areaHa: toNum(l.cultivableAreaHa),
             amountRs: 0,
             date: l.entryDate || formatDateShort(l.createdAt),
+          })),
+          ...(filtered.financeGrants || []).map((g) => ({
+            _rawRecord: g,
+            _tabId: 'financeGrants',
+            _title: `Grant ${cleanText(g.grantCode)} — ${cleanText(g.grantTitle)}`,
+            _subtitle: `${cleanText(g.donorName)} · ${cleanText(g.status)}`,
+            formName: 'Finance: Grants & Receipts',
+            village: cleanText(g.village),
+            district: cleanText(g.districtName),
+            state: cleanText(g.stateName),
+            entityName: cleanText(g.donorName || g.grantTitle),
+            detail: `${cleanText(g.grantTitle)} (${cleanText(g.status)})`,
+            keyMetric: `₹${Math.round(toNum(g.sanctionedAmount)).toLocaleString('en-IN')}`,
+            costCategoryName: cleanText(g.costCategoryName),
+            costCentreName: cleanText(g.costCentreName),
+            areaHa: 0,
+            amountRs: toNum(g.sanctionedAmount),
+            date: formatDateShort(g.receiptDate || g.createdAt),
+          })),
+          ...(filtered.financeMasters || []).map((m) => ({
+            _rawRecord: m,
+            _tabId: 'financeMasters',
+            _title: `Finance Master — ${cleanText(m.name)}`,
+            _subtitle: `${cleanText(m.itemType)} · ${cleanText(m.status)}`,
+            formName: 'Finance: Head & Activity Master',
+            village: cleanText(m.village),
+            district: cleanText(m.districtName),
+            state: cleanText(m.stateName),
+            entityName: cleanText(m.name),
+            detail: `${cleanText(m.itemType)} · Code ${cleanText(m.code)}`,
+            keyMetric: cleanText(m.status),
+            costCategoryName: '—',
+            costCentreName: '—',
+            areaHa: 0,
+            amountRs: 0,
+            date: formatDateShort(m.createdAt),
+          })),
+          ...(filtered.financeBudgets || []).map((b) => ({
+            _rawRecord: b,
+            _tabId: 'financeBudgets',
+            _title: `Budget ${cleanText(b.budgetCode)} — ${cleanText(b.budgetHead)}`,
+            _subtitle: `${cleanText(b.subHead)} · ${cleanText(b.status)}`,
+            formName: 'Finance: Budget Master',
+            village: cleanText(b.village),
+            district: cleanText(b.districtName),
+            state: cleanText(b.stateName),
+            entityName: cleanText(b.budgetHead),
+            detail: `${cleanText(b.subHead)} (${cleanText(b.status)})`,
+            keyMetric: `₹${Math.round(toNum(b.revisedAmount || b.allocatedAmount)).toLocaleString('en-IN')}`,
+            costCategoryName: cleanText(b.costCategoryName),
+            costCentreName: cleanText(b.costCentreName),
+            areaHa: 0,
+            amountRs: toNum(b.revisedAmount || b.allocatedAmount),
+            date: formatDateShort(b.createdAt),
+          })),
+          ...(filtered.financeExpenses || []).map((e) => ({
+            _rawRecord: e,
+            _tabId: 'financeExpenses',
+            _title: `Expense ${cleanText(e.voucherNo)} — ${cleanText(e.vendorPayeeName)}`,
+            _subtitle: `${cleanText(e.budgetHead)} · ${cleanText(e.approvalStatus)}`,
+            formName: 'Finance: Expense Entry',
+            village: cleanText(e.village),
+            district: cleanText(e.districtName),
+            state: cleanText(e.stateName),
+            entityName: cleanText(e.vendorPayeeName),
+            detail: `${cleanText(e.budgetHead)} (${cleanText(e.approvalStatus)})`,
+            keyMetric: `₹${Math.round(toNum(e.netAmount || e.grossAmount)).toLocaleString('en-IN')}`,
+            costCategoryName: cleanText(e.costCategoryName),
+            costCentreName: cleanText(e.costCentreName),
+            areaHa: 0,
+            amountRs: toNum(e.netAmount || e.grossAmount),
+            date: formatDateShort(e.expenseDate || e.createdAt),
+          })),
+          ...(filtered.financeBeneficiaryAccounts || []).map((a) => ({
+            _rawRecord: a,
+            _tabId: 'financeBeneficiaryAccounts',
+            _title: `Beneficiary A/C — ${cleanText(a.beneficiaryName)}`,
+            _subtitle: `${cleanText(a.bankName)} · ${cleanText(a.village)}`,
+            formName: 'Finance: Beneficiary Accounts',
+            village: cleanText(a.village),
+            district: cleanText(a.districtName),
+            state: cleanText(a.stateName),
+            entityName: cleanText(a.beneficiaryName),
+            detail: `${cleanText(a.bankName)} · IFSC ${cleanText(a.ifscCode)}`,
+            keyMetric: cleanText(a.beneficiaryUniqueId),
+            costCategoryName: '—',
+            costCentreName: '—',
+            areaHa: 0,
+            amountRs: 0,
+            date: formatDateShort(a.createdAt),
+          })),
+          ...(filtered.financeVendorAccounts || []).map((v) => ({
+            _rawRecord: v,
+            _tabId: 'financeVendorAccounts',
+            _title: `Vendor — ${cleanText(v.legalName || v.tradeName)}`,
+            _subtitle: `${cleanText(v.vendorType)} · ${cleanText(v.status)}`,
+            formName: 'Finance: Vendor Accounts',
+            village: cleanText(v.village),
+            district: cleanText(v.vendorDistrict || v.districtName),
+            state: cleanText(v.vendorState || v.stateName),
+            entityName: cleanText(v.legalName || v.tradeName),
+            detail: `${cleanText(v.vendorType)} (${cleanText(v.status)})`,
+            keyMetric: cleanText(v.gstinUin || v.panNumber),
+            costCategoryName: '—',
+            costCentreName: '—',
+            areaHa: 0,
+            amountRs: 0,
+            date: formatDateShort(v.createdAt),
+          })),
+          ...(filtered.costCategories || []).map((c) => ({
+            _rawRecord: c,
+            _tabId: 'financeCostCentres',
+            _title: `Cost Category — ${cleanText(c.name)}`,
+            _subtitle: `${cleanText(c.code)} · ${cleanText(c.status)}`,
+            formName: 'Finance: Cost Categories',
+            village: cleanText(c.village),
+            district: cleanText(c.districtName),
+            state: cleanText(c.stateName),
+            entityName: cleanText(c.name),
+            detail: `${cleanText(c.allocationScope)} (${cleanText(c.status)})`,
+            keyMetric: cleanText(c.code),
+            costCategoryName: cleanText(c.name),
+            costCentreName: '—',
+            areaHa: 0,
+            amountRs: 0,
+            date: formatDateShort(c.createdAt),
+          })),
+          ...(filtered.costCentres || []).map((c) => ({
+            _rawRecord: c,
+            _tabId: 'financeCostCentres',
+            _title: `Cost Centre — ${cleanText(c.name)}`,
+            _subtitle: `${cleanText(c.costCategoryName)} · ${cleanText(c.status)}`,
+            formName: 'Finance: Cost Centres',
+            village: cleanText(c.village),
+            district: cleanText(c.districtName),
+            state: cleanText(c.stateName),
+            entityName: cleanText(c.name),
+            detail: `${cleanText(c.centreType)} (${cleanText(c.status)})`,
+            keyMetric: cleanText(c.code),
+            costCategoryName: cleanText(c.costCategoryName),
+            costCentreName: cleanText(c.name),
+            areaHa: 0,
+            amountRs: 0,
+            date: formatDateShort(c.createdAt),
+          })),
+          ...(filtered.financeWorkOrders || []).map((w) => ({
+            _rawRecord: w,
+            _tabId: 'financeWorkOrders',
+            _title: `WO ${cleanText(w.workOrderNo)} — ${cleanText(w.workTitle)}`,
+            _subtitle: `${cleanText(w.vendorName)} · ${cleanText(w.orderStatus)}`,
+            formName: 'Finance: Work Order Book',
+            village: cleanText(w.village),
+            district: cleanText(w.districtName),
+            state: cleanText(w.stateName),
+            entityName: cleanText(w.vendorName),
+            detail: `${cleanText(w.workTitle)} (${cleanText(w.orderStatus)})`,
+            keyMetric: `₹${Math.round(toNum(w.grossWorkOrderValue)).toLocaleString('en-IN')}`,
+            costCategoryName: cleanText(w.costCategoryName),
+            costCentreName: cleanText(w.costCentreName),
+            areaHa: 0,
+            amountRs: toNum(w.grossWorkOrderValue),
+            date: formatDateShort(w.workOrderDate || w.createdAt),
+          })),
+          ...(filtered.financePurchaseOrders || []).map((p) => ({
+            _rawRecord: p,
+            _tabId: 'financePurchaseOrders',
+            _title: `PO ${cleanText(p.poNumber)} — ${cleanText(p.vendorName)}`,
+            _subtitle: `${cleanText(p.deliveryGodownName)} · ${cleanText(p.poStatus)}`,
+            formName: 'Finance: Purchase Order Book',
+            village: cleanText(p.village),
+            district: cleanText(p.districtName),
+            state: cleanText(p.stateName),
+            entityName: cleanText(p.vendorName),
+            detail: `PO ${cleanText(p.poNumber)} (${cleanText(p.poStatus)})`,
+            keyMetric: `₹${Math.round(toNum(p.grandTotalPoValue)).toLocaleString('en-IN')}`,
+            costCategoryName: cleanText(p.costCategoryName),
+            costCentreName: cleanText(p.costCentreName),
+            areaHa: 0,
+            amountRs: toNum(p.grandTotalPoValue),
+            date: formatDateShort(p.poDate || p.createdAt),
+          })),
+          ...(filtered.inventoryGodowns || []).map((g) => ({
+            _rawRecord: g,
+            _tabId: 'inventoryGodowns',
+            _title: `Godown — ${cleanText(g.name)}`,
+            _subtitle: `${cleanText(g.godownType)} · ${cleanText(g.status)}`,
+            formName: 'Inventory: Godown & Store Master',
+            village: cleanText(g.village),
+            district: cleanText(g.districtName),
+            state: cleanText(g.stateName),
+            entityName: cleanText(g.name),
+            detail: `${cleanText(g.godownType)} · ${cleanText(g.storeInchargeName)}`,
+            keyMetric: cleanText(g.status),
+            costCategoryName: '—',
+            costCentreName: '—',
+            areaHa: 0,
+            amountRs: 0,
+            date: formatDateShort(g.createdAt),
+          })),
+          ...(filtered.inventoryItems || []).map((it) => ({
+            _rawRecord: it,
+            _tabId: 'inventoryCatalog',
+            _title: `Item — ${cleanText(it.itemName)}`,
+            _subtitle: `${cleanText(it.itemCategory)} · ${cleanText(it.currentGodownName)}`,
+            formName: 'Inventory: Item & Asset Catalog',
+            village: cleanText(it.village),
+            district: cleanText(it.districtName),
+            state: cleanText(it.stateName),
+            entityName: cleanText(it.itemName),
+            detail: `${cleanText(it.itemCategory)} · ${cleanText(it.currentGodownName)}`,
+            keyMetric: `₹${Math.round(toNum(it.purchaseValue)).toLocaleString('en-IN')}`,
+            costCategoryName: '—',
+            costCentreName: '—',
+            areaHa: 0,
+            amountRs: toNum(it.purchaseValue),
+            date: formatDateShort(it.purchaseDate || it.createdAt),
+          })),
+          ...(filtered.inventoryStockEntries || []).map((s) => ({
+            _rawRecord: s,
+            _tabId: 'inventoryCatalog',
+            _title: `Stock Inward — ${cleanText(s.itemName)}`,
+            _subtitle: `${cleanText(s.entryType)} · ${cleanText(s.godownName)}`,
+            formName: 'Inventory: Stock Inward',
+            village: cleanText(s.village),
+            district: cleanText(s.districtName),
+            state: cleanText(s.stateName),
+            entityName: cleanText(s.itemName),
+            detail: `${cleanText(s.entryType)} · ${toNum(s.quantity)} ${s.unit}`,
+            keyMetric: `₹${Math.round(toNum(s.totalValue)).toLocaleString('en-IN')}`,
+            costCategoryName: cleanText(s.costCategoryName),
+            costCentreName: cleanText(s.costCentreName),
+            areaHa: 0,
+            amountRs: toNum(s.totalValue),
+            date: formatDateShort(s.entryDate || s.createdAt),
+          })),
+          ...(filtered.inventoryTransfers || []).map((t) => ({
+            _rawRecord: t,
+            _tabId: 'inventoryTransfers',
+            _title: `Transfer ${cleanText(t.challanRefNo)} — ${cleanText(t.itemName)}`,
+            _subtitle: `${cleanText(t.fromGodownName)} → ${cleanText(t.toGodownName)}`,
+            formName: 'Inventory: Stock Transfers',
+            village: cleanText(t.toVillage || t.village),
+            district: cleanText(t.districtName),
+            state: cleanText(t.stateName),
+            entityName: cleanText(t.itemName),
+            detail: `${cleanText(t.fromGodownName)} → ${cleanText(t.toGodownName)}`,
+            keyMetric: `${toNum(t.quantity)} ${t.unit}`,
+            costCategoryName: cleanText(t.costCategoryName),
+            costCentreName: cleanText(t.costCentreName),
+            areaHa: 0,
+            amountRs: 0,
+            date: formatDateShort(t.transferDate || t.createdAt),
+          })),
+          ...(filtered.inventoryAllocations || []).map((a) => ({
+            _rawRecord: a,
+            _tabId: 'inventoryAllocations',
+            _title: `Allocation ${cleanText(a.allocationRefNo)} — ${cleanText(a.itemName)}`,
+            _subtitle: `${cleanText(a.recipientName)} (${cleanText(a.recipientType)})`,
+            formName: 'Inventory: Allocations',
+            village: cleanText(a.village),
+            district: cleanText(a.districtName),
+            state: cleanText(a.stateName),
+            entityName: cleanText(a.recipientName),
+            detail: `${cleanText(a.itemName)} · ${toNum(a.quantity)} ${a.unit}`,
+            keyMetric: cleanText(a.recipientType),
+            costCategoryName: cleanText(a.costCategoryName),
+            costCentreName: cleanText(a.costCentreName),
+            areaHa: 0,
+            amountRs: 0,
+            date: formatDateShort(a.handoverDate || a.createdAt),
           })),
         ];
 
@@ -1917,28 +3083,30 @@ export default function AllFormsTableView({
                   Land Records Detail ({(filtered.landRecords || []).length})
                 </option>
               </optgroup>
-              <optgroup label="Pre-defined Forms (1–13)">
+              <optgroup label="Climate-Resilient Agriculture (CRA)">
                 <option value="activities">
-                  Climate-Resilient Agriculture (CRA) ({filtered.activities.length})
+                  All CRA Forms Combined ({filtered.activities.length})
+                </option>
+                <option value="cra:crop_rotation_practices">
+                  CRA: Crop Rotation Practices ({filtered.activities.filter((a) => matchCraSubForm(a, 'crop_rotation_practices')).length})
+                </option>
+                <option value="cra:soil_health_card_reports">
+                  CRA: Soil Health Card Reports ({filtered.activities.filter((a) => matchCraSubForm(a, 'soil_health_card_reports')).length})
+                </option>
+                <option value="cra:mixed_intercropping">
+                  CRA: Mixed &amp; Intercropping ({filtered.activities.filter((a) => matchCraSubForm(a, 'mixed_intercropping')).length})
                 </option>
                 <option value="cra:organic_fertilizers_formulations">
                   CRA: Use of Organic Fertilizers &amp; Organic Formulations (
-                  {
-                    filtered.activities.filter((a) => {
-                      const fd = a.formData as Record<string, unknown> | undefined;
-                      return (
-                        fd?.relatedFormKey === 'organic_fertilizers_formulations' ||
-                        a.activityName === 'Use of Organic Fertilizers & Organic Formulations'
-                      );
-                    }).length
-                  }
-                  )
+                  {filtered.activities.filter((a) => matchCraSubForm(a, 'organic_fertilizers_formulations')).length})
                 </option>
+              </optgroup>
+              <optgroup label="Pre-defined Forms &amp; Watershed">
                 <option value="trainings">
-                  Form 2: Trainings & Meetings ({filtered.trainings.length})
+                  Form 2: Trainings &amp; Meetings ({filtered.trainings.length})
                 </option>
                 <option value="nutritionLogs">
-                  Form 3: Health & Nutrition ({filtered.nutritionLogs.length})
+                  Form 3: Health &amp; Nutrition ({filtered.nutritionLogs.length})
                 </option>
                 <option value="convergences">
                   Form 4: Convergence Projects ({filtered.convergences.length})
@@ -1964,6 +3132,9 @@ export default function AllFormsTableView({
                 <option value="waterStorageStructures">
                   Water Storage Structure (WHS) Details ({(filtered.waterStorageStructures || []).length})
                 </option>
+                <option value="swcWorks">
+                  Soil &amp; Water Conservation (SWC) Works ({(filtered.swcWorks || []).length})
+                </option>
                 <option value="cropCuttingLogs">
                   Form 13: Crop Cutting Data ({filtered.cropCuttingLogs.length})
                 </option>
@@ -1977,6 +3148,55 @@ export default function AllFormsTableView({
                 </option>
                 <option value="zaidCropSurveys">
                   Zaid Crop &amp; Area Survey ({(filtered.zaidCropSurveys || []).length})
+                </option>
+              </optgroup>
+              <optgroup label="Finance &amp; Grants Management">
+                <option value="financeGrants">
+                  Finance: Grants &amp; Fund Receipts ({(filtered.financeGrants || []).length})
+                </option>
+                <option value="financeMasters">
+                  Finance: Head &amp; Activity Master ({(filtered.financeMasters || []).length})
+                </option>
+                <option value="financeBudgets">
+                  Finance: Budget Master ({(filtered.financeBudgets || []).length})
+                </option>
+                <option value="financeExpenses">
+                  Finance: Expense Entry ({(filtered.financeExpenses || []).length})
+                </option>
+                <option value="financeBeneficiaryAccounts">
+                  Finance: Beneficiary Accounts ({(filtered.financeBeneficiaryAccounts || []).length})
+                </option>
+                <option value="financeVendorAccounts">
+                  Finance: Vendor Accounts ({(filtered.financeVendorAccounts || []).length})
+                </option>
+                <option value="costCategories">
+                  Finance: Cost Categories ({(filtered.costCategories || []).length})
+                </option>
+                <option value="costCentres">
+                  Finance: Cost Centres ({(filtered.costCentres || []).length})
+                </option>
+                <option value="financeWorkOrders">
+                  Finance: Work Order Book ({(filtered.financeWorkOrders || []).length})
+                </option>
+                <option value="financePurchaseOrders">
+                  Finance: Purchase Order Book ({(filtered.financePurchaseOrders || []).length})
+                </option>
+              </optgroup>
+              <optgroup label="Inventory &amp; Stock Management">
+                <option value="inventoryGodowns">
+                  Inventory: Godown &amp; Store Master ({(filtered.inventoryGodowns || []).length})
+                </option>
+                <option value="inventoryItems">
+                  Inventory: Item &amp; Asset Catalog ({(filtered.inventoryItems || []).length})
+                </option>
+                <option value="inventoryStockEntries">
+                  Inventory: Opening &amp; Stock Inward ({(filtered.inventoryStockEntries || []).length})
+                </option>
+                <option value="inventoryTransfers">
+                  Inventory: Stock &amp; Asset Transfers ({(filtered.inventoryTransfers || []).length})
+                </option>
+                <option value="inventoryAllocations">
+                  Inventory: Village &amp; Beneficiary Allocations ({(filtered.inventoryAllocations || []).length})
                 </option>
               </optgroup>
               {filtered.customForms.length > 0 && (

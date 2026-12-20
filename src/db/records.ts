@@ -28,6 +28,7 @@ const ALL_MODULES: ModuleKey[] = [
   'rainfallLogs',
   'dugwellLogs',
   'waterStorageStructures',
+  'swcWorks',
   'cropCuttingLogs',
   'financeGrants',
   'financeBudgets',

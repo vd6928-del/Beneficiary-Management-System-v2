@@ -6,6 +6,7 @@
 import React, { useMemo } from 'react';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import {
+  resolveCraSubFormKey,
   type FilteredAnalyticsResult,
   type FormSelectionKey,
   type GeoProjectFilters,
@@ -126,6 +127,7 @@ export default function DashboardOverview({
     return villageNames.map((v) => {
       const benCount = filtered.beneficiaries.filter((b) => sameVillage(b.village, v)).length;
       const formCount =
+        filtered.landRecords.filter((r) => sameVillage(r.village, v)).length +
         filtered.activities.filter((r) => sameVillage(r.village, v)).length +
         filtered.trainings.filter((r) => sameVillage(r.village, v)).length +
         filtered.nutritionLogs.filter((r) => sameVillage(r.village, v)).length +
@@ -133,7 +135,27 @@ export default function DashboardOverview({
         filtered.sprinklers.filter((r) => sameVillage(r.village, v)).length +
         filtered.cropDemoRecords.filter((r) => sameVillage(r.village, v)).length +
         filtered.waterBudgets.filter((r) => sameVillage(r.village, v)).length +
-        filtered.netPlans.filter((r) => sameVillage(r.village, v)).length;
+        filtered.netPlans.filter((r) => sameVillage(r.village, v)).length +
+        filtered.rainfallLogs.filter((r) => sameVillage(r.village, v)).length +
+        filtered.dugwellLogs.filter((r) => sameVillage(r.village, v)).length +
+        filtered.waterStorageStructures.filter((r) => sameVillage(r.village, v)).length +
+        filtered.swcWorks.filter((r) => sameVillage(r.village, v)).length +
+        filtered.cropCuttingLogs.filter((r) => sameVillage(r.village, v)).length +
+        filtered.kharifCropSurveys.filter((r) => sameVillage(r.village, v)).length +
+        filtered.rabiCropSurveys.filter((r) => sameVillage(r.village, v)).length +
+        filtered.zaidCropSurveys.filter((r) => sameVillage(r.village, v)).length +
+        filtered.financeGrants.filter((r) => sameVillage(r.village, v)).length +
+        filtered.financeBudgets.filter((r) => sameVillage(r.village, v)).length +
+        filtered.financeExpenses.filter((r) => sameVillage(r.village, v)).length +
+        filtered.financeBeneficiaryAccounts.filter((r) => sameVillage(r.village, v)).length +
+        filtered.financeVendorAccounts.filter((r) => sameVillage(r.village, v)).length +
+        filtered.financeWorkOrders.filter((r) => sameVillage(r.village, v)).length +
+        filtered.financePurchaseOrders.filter((r) => sameVillage(r.village, v)).length +
+        filtered.inventoryGodowns.filter((r) => sameVillage(r.village, v)).length +
+        filtered.inventoryItems.filter((r) => sameVillage(r.village, v)).length +
+        filtered.inventoryStockEntries.filter((r) => sameVillage(r.village, v)).length +
+        filtered.inventoryTransfers.filter((r) => sameVillage(r.village, v)).length +
+        filtered.inventoryAllocations.filter((r) => sameVillage(r.village, v)).length;
 
       return {
         name: v,
@@ -173,15 +195,19 @@ export default function DashboardOverview({
   // Recent Activity Feed across Pre-defined Forms
   const recentActivities = useMemo(() => {
     const items = [
+      ...filtered.landRecords.map((lr) => ({
+        formKey: 'landRecords' as FormSelectionKey,
+        code: 'Baseline',
+        type: 'Land Records Detail',
+        name: lr.farmerName || `Khasra ${lr.khasraNumber || '—'}`,
+        detail: `Khasra ${lr.khasraNumber || '—'} · ${Number(lr.cultivableAreaHa || 0).toFixed(2)} Ha`,
+        village: lr.village,
+        date: lr.createdAt,
+      })),
       ...filtered.activities.map((a) => {
-        const fd = a.formData as Record<string, unknown> | undefined;
-        const isOrganic =
-          fd?.relatedFormKey === 'organic_fertilizers_formulations' ||
-          a.activityName === 'Use of Organic Fertilizers & Organic Formulations';
+        const subKey = resolveCraSubFormKey(a);
         return {
-          formKey: (isOrganic
-            ? 'cra:organic_fertilizers_formulations'
-            : 'activities') as FormSelectionKey,
+          formKey: `cra:${subKey}` as FormSelectionKey,
           code: 'CRA',
           type: a.activityName || 'CRA Activity',
           name: a.nameOfFarmer,
@@ -253,11 +279,137 @@ export default function DashboardOverview({
         village: np.village,
         date: np.createdAt,
       })),
+      ...filtered.rainfallLogs.map((r) => ({
+        formKey: 'rainfallLogs' as FormSelectionKey,
+        code: 'Form 11',
+        type: 'Daily Rainfall Log',
+        name: `${r.village} (${r.monthYear || r.month || ''})`,
+        detail: `${Number(r.totalMonthlyRainfallMm || 0).toFixed(1)} mm · ${r.totalRainyDays || 0} rainy days`,
+        village: r.village,
+        date: r.createdAt,
+      })),
+      ...filtered.dugwellLogs.map((d) => ({
+        formKey: 'dugwellLogs' as FormSelectionKey,
+        code: 'Form 12',
+        type: 'Dugwell Monitoring',
+        name: `${d.village} (${d.hydrologicalYear || ''})`,
+        detail: `${d.totalObservationWells || 0} wells · ${d.totalMeasurementsLogged || 0} readings`,
+        village: d.village,
+        date: d.createdAt,
+      })),
+      ...filtered.waterStorageStructures.map((w) => ({
+        formKey: 'waterStorageStructures' as FormSelectionKey,
+        code: 'WHS',
+        type: 'Water Storage Structure (WHS)',
+        name: w.beneficiaryName || w.ownership || w.structureType,
+        detail: `${w.structureType} · ${Number(w.storageCapacityTcm || 0).toFixed(3)} TCM`,
+        village: w.village,
+        date: w.createdAt,
+      })),
+      ...filtered.swcWorks.map((s) => ({
+        formKey: 'swcWorks' as FormSelectionKey,
+        code: 'SWC',
+        type: 'Soil & Water Conservation (SWC) Works',
+        name: s.beneficiaryName || s.ownership || s.activityWork || s.swcWorkCategory,
+        detail: `${s.activityWork || s.swcWorkCategory} · ${Number(s.earthworkCum || 0).toFixed(2)} m³ · ${Number(s.areaTreatedHa || 0).toFixed(2)} ha`,
+        village: s.village,
+        date: s.createdAt,
+      })),
+      ...filtered.cropCuttingLogs.map((cc) => ({
+        formKey: 'cropCuttingLogs' as FormSelectionKey,
+        code: 'Form 13',
+        type: 'Crop Cutting Data',
+        name: `${cc.village} (${cc.crop || 'Sheet'})`,
+        detail: `${cc.totalFarmerRows || 0} farmer plots · ${cc.season || ''}`,
+        village: cc.village,
+        date: cc.createdAt,
+      })),
+      ...filtered.kharifCropSurveys.map((k) => ({
+        formKey: 'kharifCropSurveys' as FormSelectionKey,
+        code: 'Survey',
+        type: 'Kharif Crop Survey',
+        name: k.farmerName,
+        detail: `Khasra ${k.khasraNumber || '—'} · ${Number(k.totalAreaSownHa || 0).toFixed(2)} Ha`,
+        village: k.village,
+        date: k.createdAt,
+      })),
+      ...filtered.rabiCropSurveys.map((r) => ({
+        formKey: 'rabiCropSurveys' as FormSelectionKey,
+        code: 'Survey',
+        type: 'Rabi Crop Survey',
+        name: r.farmerName,
+        detail: `Khasra ${r.khasraNumber || '—'} · ${Number(r.totalAreaSownHa || 0).toFixed(2)} Ha`,
+        village: r.village,
+        date: r.createdAt,
+      })),
+      ...filtered.zaidCropSurveys.map((z) => ({
+        formKey: 'zaidCropSurveys' as FormSelectionKey,
+        code: 'Survey',
+        type: 'Zaid Crop Survey',
+        name: z.farmerName,
+        detail: `Khasra ${z.khasraNumber || '—'} · ${Number(z.totalAreaSownHa || 0).toFixed(2)} Ha`,
+        village: z.village,
+        date: z.createdAt,
+      })),
+      ...filtered.financeGrants.map((g) => ({
+        formKey: 'financeGrants' as FormSelectionKey,
+        code: 'Finance',
+        type: 'Grants & Receipts',
+        name: g.grantTitle || g.donorName,
+        detail: `${g.status} · ${fmtRs(Number(g.sanctionedAmount || 0))}`,
+        village: g.village || g.districtName || '—',
+        date: g.createdAt,
+      })),
+      ...filtered.financeExpenses.map((e) => ({
+        formKey: 'financeExpenses' as FormSelectionKey,
+        code: 'Finance',
+        type: 'Expense Entry',
+        name: e.vendorPayeeName || e.voucherNo,
+        detail: `${e.approvalStatus} · ${fmtRs(Number(e.netAmount || e.grossAmount || 0))}`,
+        village: e.village || e.districtName || '—',
+        date: e.createdAt,
+      })),
+      ...filtered.financeWorkOrders.map((w) => ({
+        formKey: 'financeWorkOrders' as FormSelectionKey,
+        code: 'Finance',
+        type: 'Work Order',
+        name: w.workTitle || w.workOrderNo,
+        detail: `${w.orderStatus} · ${fmtRs(Number(w.grossWorkOrderValue || 0))}`,
+        village: w.village || w.districtName || '—',
+        date: w.createdAt,
+      })),
+      ...filtered.financePurchaseOrders.map((p) => ({
+        formKey: 'financePurchaseOrders' as FormSelectionKey,
+        code: 'Finance',
+        type: 'Purchase Order',
+        name: p.poNumber || p.vendorName,
+        detail: `${p.poStatus} · ${fmtRs(Number(p.grandTotalPoValue || 0))}`,
+        village: p.village || p.districtName || '—',
+        date: p.createdAt,
+      })),
+      ...filtered.inventoryStockEntries.map((s) => ({
+        formKey: 'inventoryStockEntries' as FormSelectionKey,
+        code: 'Inventory',
+        type: 'Stock Inward',
+        name: s.itemName,
+        detail: `${s.quantity} ${s.unit} · ${fmtRs(Number(s.totalValue || 0))}`,
+        village: s.village || s.godownName || '—',
+        date: s.createdAt,
+      })),
+      ...filtered.inventoryAllocations.map((a) => ({
+        formKey: 'inventoryAllocations' as FormSelectionKey,
+        code: 'Inventory',
+        type: 'Allocation',
+        name: `${a.itemName} → ${a.recipientName}`,
+        detail: `${a.quantity} ${a.unit} (${a.recipientType})`,
+        village: a.village || '—',
+        date: a.createdAt,
+      })),
     ];
 
     return items
       .sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime())
-      .slice(0, 7);
+      .slice(0, 10);
   }, [filtered]);
 
   return (
@@ -275,7 +427,7 @@ export default function DashboardOverview({
             All Forms Summary & Field Monitoring Dashboard
           </h1>
           <p className="text-xs text-slate-700 max-w-2xl">
-            Live overview of Master Beneficiary Catalog, Pre-defined Forms 1–13, and Temporary Forms. Filter by Organization, Project, State, District, Block, Working Cluster, Gram Panchayat, or Working Village above.
+            Live overview of Master Catalog, Baseline, CRA sub-forms, Pre-defined Forms, WHS, Surveys, Finance, Inventory, and Temporary Forms. Filter by Organization, Project, State, District, Block, Working Cluster, Gram Panchayat, or Working Village above.
           </p>
         </div>
 
@@ -382,7 +534,7 @@ export default function DashboardOverview({
               All Forms Summary Breakdown
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Complete record counts, village reach, and calculated indicators across Master Catalog, Forms 1–10, and Temporary Forms.
+              Complete record counts, village reach, and calculated indicators across all modules — Master, CRA sub-forms, Pre-defined Forms, WHS, Surveys, Finance, Inventory, and Temporary Forms.
             </p>
           </div>
           <button
@@ -499,7 +651,7 @@ export default function DashboardOverview({
             </tbody>
             <tfoot className="bg-slate-100 border-t border-slate-300 font-bold text-slate-900">
               <tr>
-                <td className="px-4 py-3">Grand Total (Catalog + Forms 1–10)</td>
+                <td className="px-4 py-3">Grand Total (All Forms &amp; Catalog)</td>
                 <td className="px-4 py-3 text-right font-mono tabular-nums">
                   {totals.totalAllRecordsIncludingCatalog.toLocaleString('en-IN')}
                 </td>
@@ -522,10 +674,10 @@ export default function DashboardOverview({
         <div className="lg:col-span-8 bg-white p-6 rounded-xl border border-slate-200">
           <div className="mb-4">
             <h3 className="text-base font-bold text-slate-900">
-              Village-Wise Distribution (All 10 Forms)
+              Village-Wise Distribution (All Forms)
             </h3>
             <p className="text-xs text-slate-500">
-              Registered beneficiaries and combined submissions across Forms 1–10 per village.
+              Registered beneficiaries and combined submissions across all modules per village.
             </p>
           </div>
 
@@ -693,7 +845,7 @@ export default function DashboardOverview({
                 Recent Submissions Across All Forms
               </h3>
               <p className="text-xs text-slate-500">
-                Latest entries recorded across Forms 1 through 10 within the current filter scope.
+                Latest entries recorded across all forms and modules within the current filter scope.
               </p>
             </div>
             <button
