@@ -11,19 +11,22 @@ import {
   type NonAgriEtRow,
   type VillageType,
   type WaterBudgetData,
+  type WaterBudgetSeason,
   type WaterImportRow,
   type WaterStructureRow,
 } from '../types';
 import { generateId } from '../utils';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
 import RecordDetailModal from './RecordDetailModal';
 import {
   ProjectGeoLinkSelector,
-  DatePeriodPicker,
   EMPTY_PROJECT_GEO,
   ProjectGeoSelection,
   MONTH_OPTIONS,
+  YEAR_OPTIONS,
   formatMonthYearFY,
   formatYearFY,
+  normalizeYearDropdownOptions,
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import {
@@ -42,6 +45,7 @@ import {
   RotateCcw,
   Save,
   Languages,
+  Calendar,
 } from 'lucide-react';
 import {
   WB_TEXT,
@@ -218,6 +222,7 @@ function enforceFixedTemplateValues(raw: WaterBudgetData): WaterBudgetData {
   };
 
   return {
+    season: raw.season,
     soilMoisturePct: tpl.soilMoisturePct,
     groundwaterPct: tpl.groundwaterPct,
     structures: tpl.structures.map((ts) => {
@@ -307,6 +312,103 @@ function sumCropSection(rows: CropWaterRow[]): number {
   return rows.reduce((sum, r) => sum + calcCropRow(r).totalWater, 0);
 }
 
+const WATER_BUDGET_SEASON_OPTIONS: WaterBudgetSeason[] = [
+  'Kharif (Monsoon)',
+  'Rabi (Winter)',
+  'Zaid (Summer)',
+];
+
+const SEASON_RULES: Record<
+  WaterBudgetSeason,
+  { months: string[]; rangeTextEn: string; rangeTextHi: string }
+> = {
+  'Kharif (Monsoon)': {
+    months: ['June', 'July', 'August', 'September', 'October'],
+    rangeTextEn: 'June – October',
+    rangeTextHi: 'जून – अक्टूबर',
+  },
+  'Rabi (Winter)': {
+    months: ['October', 'November', 'December', 'January', 'February', 'March', 'April'],
+    rangeTextEn: 'October – April',
+    rangeTextHi: 'अक्टूबर – अप्रैल',
+  },
+  'Zaid (Summer)': {
+    months: ['March', 'April', 'May', 'June'],
+    rangeTextEn: 'March – June',
+    rangeTextHi: 'मार्च – जून',
+  },
+};
+
+function parseStartYearFromFY(yearStr: string): number | null {
+  const m = String(yearStr || '').trim().match(/^(\d{4})/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  return Number.isFinite(y) && y >= 1900 && y <= 2100 ? y : null;
+}
+
+function getCalendarYearForSeasonMonth(
+  startYear: number,
+  season: WaterBudgetSeason,
+  monthName: string
+): number {
+  const monthIdx = MONTH_OPTIONS.indexOf(monthName);
+  if (season === 'Kharif (Monsoon)') {
+    return startYear;
+  }
+  if (season === 'Rabi (Winter)') {
+    // Oct–Dec belong to startYear; Jan–Apr belong to startYear + 1
+    return monthIdx >= 9 ? startYear : startYear + 1;
+  }
+  // Zaid (Summer): March–June belong to startYear + 1 of the FY
+  return startYear + 1;
+}
+
+function toIsoDate(year: number, monthIdx: number, day: number): string {
+  const mm = String(monthIdx + 1).padStart(2, '0');
+  const dd = String(day).padStart(2, '0');
+  return `${year}-${mm}-${dd}`;
+}
+
+function getLockedDateRange(
+  budgetYear: string,
+  season: WaterBudgetSeason | '',
+  monthName: string
+): { min: string; max: string } | null {
+  if (!season) return null;
+  const startYear = parseStartYearFromFY(budgetYear);
+  if (!startYear) return null;
+
+  const allowedMonths = SEASON_RULES[season].months;
+  if (monthName && allowedMonths.includes(monthName)) {
+    const mIdx = MONTH_OPTIONS.indexOf(monthName);
+    const calYear = getCalendarYearForSeasonMonth(startYear, season, monthName);
+    const lastDay = new Date(calYear, mIdx + 1, 0).getDate();
+    return {
+      min: toIsoDate(calYear, mIdx, 1),
+      max: toIsoDate(calYear, mIdx, lastDay),
+    };
+  }
+
+  const firstMonth = allowedMonths[0];
+  const lastMonth = allowedMonths[allowedMonths.length - 1];
+  const firstIdx = MONTH_OPTIONS.indexOf(firstMonth);
+  const lastIdx = MONTH_OPTIONS.indexOf(lastMonth);
+  const firstCalYear = getCalendarYearForSeasonMonth(startYear, season, firstMonth);
+  const lastCalYear = getCalendarYearForSeasonMonth(startYear, season, lastMonth);
+  const lastDay = new Date(lastCalYear, lastIdx + 1, 0).getDate();
+  return {
+    min: toIsoDate(firstCalYear, firstIdx, 1),
+    max: toIsoDate(lastCalYear, lastIdx, lastDay),
+  };
+}
+
+function getRecordSeason(rec: Form9WaterBudgetRecord): WaterBudgetSeason | '' {
+  const raw = rec.season || rec.budgetData?.season || '';
+  return WATER_BUDGET_SEASON_OPTIONS.includes(raw as WaterBudgetSeason)
+    ? (raw as WaterBudgetSeason)
+    : '';
+}
+
 const SECTION_TAB_IDS = ['all', 'supply', 'noncrop', 'kharif', 'rabi', 'summary'] as const;
 
 type TabId = (typeof SECTION_TAB_IDS)[number];
@@ -325,10 +427,12 @@ export default function WaterBudgetForm({
 }: WaterBudgetFormProps) {
   const [lang, setLang] = useWaterBudgetLang();
   const t = WB_TEXT[lang];
+  const { getOptions } = usePortalConfig();
   const resolveGeoSelection = useGeoSelectionResolver();
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
   const [village, setVillage] = useState<VillageType>('');
   const [budgetYear, setBudgetYear] = useState<string>('');
+  const [season, setSeason] = useState<WaterBudgetSeason | ''>('');
   const [budgetMonth, setBudgetMonth] = useState<string>('');
   const [entryDate, setEntryDate] = useState<string>('');
   const [villageAreaHa, setVillageAreaHa] = useState('');
@@ -342,6 +446,106 @@ export default function WaterBudgetForm({
   const [viewingRecord, setViewingRecord] = useState<Form9WaterBudgetRecord | null>(null);
 
   const monthYear = `${budgetMonth} ${budgetYear}`.trim();
+
+  const yearChoices = useMemo(() => {
+    const opts = normalizeYearDropdownOptions(getOptions('reporting_year', YEAR_OPTIONS));
+    const normalized = formatYearFY(budgetYear);
+    if (normalized && !opts.includes(normalized)) {
+      return [normalized, ...opts];
+    }
+    return opts;
+  }, [getOptions, budgetYear]);
+
+  const allowedMonthsForSeason = useMemo(
+    () => (season ? SEASON_RULES[season].months : []),
+    [season]
+  );
+
+  const lockedDateRange = useMemo(
+    () => getLockedDateRange(budgetYear, season, budgetMonth),
+    [budgetYear, season, budgetMonth]
+  );
+
+  const seasonRangeText = season
+    ? lang === 'hi'
+      ? SEASON_RULES[season].rangeTextHi
+      : SEASON_RULES[season].rangeTextEn
+    : '';
+
+  const handleYearChange = (nextYear: string) => {
+    setBudgetYear(nextYear);
+    if (entryDate && season) {
+      const range = getLockedDateRange(nextYear, season, budgetMonth);
+      if (!range || entryDate < range.min || entryDate > range.max) {
+        setEntryDate('');
+      }
+    }
+  };
+
+  const handleSeasonChange = (nextSeasonRaw: string) => {
+    const nextSeason = WATER_BUDGET_SEASON_OPTIONS.includes(nextSeasonRaw as WaterBudgetSeason)
+      ? (nextSeasonRaw as WaterBudgetSeason)
+      : '';
+    setSeason(nextSeason);
+    setFormError(null);
+    if (!nextSeason) {
+      setBudgetMonth('');
+      setEntryDate('');
+      return;
+    }
+    const allowed = SEASON_RULES[nextSeason].months;
+    const nextMonth = allowed.includes(budgetMonth) ? budgetMonth : '';
+    setBudgetMonth(nextMonth);
+    if (entryDate) {
+      const range = getLockedDateRange(budgetYear, nextSeason, nextMonth);
+      if (!range || entryDate < range.min || entryDate > range.max) {
+        setEntryDate('');
+      }
+    }
+  };
+
+  const handleMonthChange = (nextMonth: string) => {
+    setBudgetMonth(nextMonth);
+    setFormError(null);
+    if (entryDate && season) {
+      const range = getLockedDateRange(budgetYear, season, nextMonth);
+      if (!range || entryDate < range.min || entryDate > range.max) {
+        setEntryDate('');
+      }
+    }
+  };
+
+  const handleEntryDateChange = (nextDate: string) => {
+    if (!nextDate) {
+      setEntryDate('');
+      return;
+    }
+    if (!season || !budgetYear) {
+      setFormError(t.selectYearSeasonFirst);
+      return;
+    }
+    const fullSeasonRange = getLockedDateRange(budgetYear, season, '');
+    if (fullSeasonRange && (nextDate < fullSeasonRange.min || nextDate > fullSeasonRange.max)) {
+      setFormError(t.errDateOutOfSeason(fullSeasonRange.min, fullSeasonRange.max));
+      return;
+    }
+    const mMatch = nextDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (mMatch) {
+      const mIdx = Number(mMatch[2]) - 1;
+      const derivedMonth = MONTH_OPTIONS[mIdx] || '';
+      if (!allowedMonthsForSeason.includes(derivedMonth)) {
+        setFormError(t.errMonthNotInSeason(season, seasonRangeText));
+        return;
+      }
+      if (budgetMonth && budgetMonth !== derivedMonth) {
+        setBudgetMonth(derivedMonth);
+      } else if (!budgetMonth) {
+        setBudgetMonth(derivedMonth);
+      }
+    }
+    setEntryDate(nextDate);
+    setFormError(null);
+  };
 
   // Live Formula Engine (mirrors exact spreadsheet formulas)
   const calc = useMemo(() => {
@@ -578,6 +782,7 @@ export default function WaterBudgetForm({
     setProjectGeo(EMPTY_PROJECT_GEO);
     setVillage('');
     setBudgetYear('');
+    setSeason('');
     setBudgetMonth('');
     setEntryDate('');
     setVillageAreaHa('');
@@ -613,6 +818,7 @@ export default function WaterBudgetForm({
     const yearMatch = (rec.monthYear || '').match(/\d{4}(?:-\d{2})?/);
     setBudgetMonth(matchedMonth);
     setBudgetYear(formatYearFY(yearMatch ? yearMatch[0] : '', rec.entryDate));
+    setSeason(getRecordSeason(rec));
     setEntryDate(rec.entryDate || '');
     setVillageAreaHa(rec.villageAreaHa ? String(rec.villageAreaHa) : '');
     setRainfallMm(rec.rainfallMm ? String(rec.rainfallMm) : '');
@@ -639,13 +845,33 @@ export default function WaterBudgetForm({
       setFormError(t.errSelectVillage);
       return;
     }
+    if (!season) {
+      setFormError(t.errSelectSeason);
+      return;
+    }
     if (!budgetYear.trim() || !budgetMonth.trim() || !villageAreaHa.trim() || !rainfallMm.trim()) {
       setFormError(t.errRequiredHeader);
       return;
     }
+    const allowedMonths = SEASON_RULES[season].months;
+    if (!allowedMonths.includes(budgetMonth)) {
+      const rTxt = lang === 'hi' ? SEASON_RULES[season].rangeTextHi : SEASON_RULES[season].rangeTextEn;
+      setFormError(t.errMonthNotInSeason(season, rTxt));
+      return;
+    }
+    if (entryDate) {
+      const range = getLockedDateRange(budgetYear, season, budgetMonth);
+      if (range && (entryDate < range.min || entryDate > range.max)) {
+        setFormError(t.errDateOutOfSeason(range.min, range.max));
+        return;
+      }
+    }
     setFormError(null);
 
-    const lockedBudget = enforceFixedTemplateValues(budget);
+    const lockedBudget: WaterBudgetData = {
+      ...enforceFixedTemplateValues(budget),
+      season,
+    };
 
     const record: Form9WaterBudgetRecord = {
       id: isEditing && editId ? editId : generateId(),
@@ -658,6 +884,7 @@ export default function WaterBudgetForm({
       tehsilName: projectGeo.tehsilName || undefined,
       blockName: projectGeo.blockName || undefined,
       clusterName: projectGeo.clusterName || undefined,
+      season,
       month: budgetMonth,
       entryDate: entryDate || undefined,
       village,
@@ -698,6 +925,7 @@ export default function WaterBudgetForm({
     const rows = waterBudgets.map((w, idx) => ({
       [t.csv.sn]: idx + 1,
       [t.csv.village]: w.village,
+      [t.csv.season]: getRecordSeason(w) || '',
       [t.csv.monthYear]: formatMonthYearFY(w.monthYear, w.month),
       [t.csv.area]: w.villageAreaHa,
       [t.csv.rainfall]: w.rainfallMm,
@@ -994,81 +1222,9 @@ export default function WaterBudgetForm({
 
   return (
     <div className="space-y-6">
-      {/* Live Formula KPI Strip & Main Form Container */}
+      {/* Main Form Container & Bottom Live Formula KPI Strip */}
       {!hideEntryForm && (
       <>
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.rainfallTitle}</div>
-          <div className="text-lg font-bold font-mono text-sky-700 mt-1">
-            {fmt(calc.totalRainfallWater)}
-          </div>
-          <div className="text-[10px] text-slate-400">{t.unitCrL}</div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.availableTitle}</div>
-          <div className="text-lg font-bold font-mono text-blue-700 mt-1">
-            {fmt(calc.totalAvailableWater)}
-          </div>
-          <div className="text-[10px] text-slate-400">2.3 + 3.1 + 3.2</div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.leftForCropsTitle}</div>
-          <div className="text-lg font-bold font-mono text-teal-700 mt-1">
-            {fmt(calc.waterLeftForCrops)}
-          </div>
-          <div className="text-[10px] text-slate-400">3.3 - 4 - 4.1</div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.kharifTitle}</div>
-          <div className="text-lg font-bold font-mono text-indigo-700 mt-1">
-            {fmt(calc.kharifTotalWater)}{' '}
-            <span className="text-xs text-slate-500">({fmt(calc.kharifWaterIndex)})</span>
-          </div>
-          <div className="text-[10px] text-slate-400">
-            {t.kpi.remainingPrefix}: {fmt(calc.remainingAfterKharif)}
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.rabiTitle}</div>
-          <div className="text-lg font-bold font-mono text-amber-700 mt-1">
-            {fmt(calc.rabiSummerTotalWater)}
-          </div>
-          <div className="text-[10px] text-slate-400">
-            {t.kpi.finalBalancePrefix}: {fmt(calc.finalWaterBalance)}
-          </div>
-        </div>
-
-        <div
-          className={`rounded-xl border p-3.5 shadow-xs ${
-            calc.status === 'Safe'
-              ? 'bg-emerald-50 border-emerald-200'
-              : 'bg-rose-50 border-rose-200'
-          }`}
-        >
-          <div className="text-[10px] font-bold uppercase text-slate-600">{t.kpi.rabiIndexTitle}</div>
-          <div
-            className={`text-lg font-bold font-mono mt-1 ${
-              calc.status === 'Safe' ? 'text-emerald-700' : 'text-rose-700'
-            }`}
-          >
-            {calc.rabiWaterIndex >= 99.99 ? '>99' : fmt(calc.rabiWaterIndex)}
-          </div>
-          <div
-            className={`text-[10px] font-bold ${
-              calc.status === 'Safe' ? 'text-emerald-700' : 'text-rose-700'
-            }`}
-          >
-            {calc.status === 'Safe' ? t.safeBadge : t.unsafeBadge}
-          </div>
-        </div>
-      </div>
-
-      {/* Main Form Container */}
       <form
         onSubmit={handleSubmit}
         className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"
@@ -1137,15 +1293,112 @@ export default function WaterBudgetForm({
             }}
           />
 
-          <DatePeriodPicker
-            year={budgetYear}
-            onChangeYear={setBudgetYear}
-            month={budgetMonth}
-            onChangeMonth={setBudgetMonth}
-            date={entryDate}
-            onChangeDate={setEntryDate}
-            dateLabel={t.surveyDateLabel}
-          />
+          {/* Year → Water Budgeting Season → Locked Month → Locked Date */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
+                <Calendar className="w-3 h-3 text-slate-500" />
+                <span>
+                  {t.yearLabel} <span className="text-rose-500">*</span>
+                </span>
+              </label>
+              <select
+                value={formatYearFY(budgetYear)}
+                onChange={(e) => handleYearChange(e.target.value)}
+                required
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+              >
+                <option value="">{t.yearPlaceholder}</option>
+                {yearChoices.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                {t.seasonLabel} <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={season}
+                onChange={(e) => handleSeasonChange(e.target.value)}
+                required
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+              >
+                <option value="">{t.seasonPlaceholder}</option>
+                {WATER_BUDGET_SEASON_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {t.seasons[opt]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between gap-1">
+                <span>
+                  {t.monthLabel} <span className="text-rose-500">*</span>
+                </span>
+                {season && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700">
+                    <Lock className="w-2.5 h-2.5" />
+                    <span>{seasonRangeText}</span>
+                  </span>
+                )}
+              </label>
+              <select
+                value={budgetMonth}
+                onChange={(e) => handleMonthChange(e.target.value)}
+                disabled={!season}
+                required
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+              >
+                <option value="">{season ? t.monthPlaceholder : t.selectSeasonFirst}</option>
+                {allowedMonthsForSeason.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between gap-1">
+                <span>{t.surveyDateLabel}</span>
+                {lockedDateRange && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] font-mono font-semibold text-amber-700">
+                    <Lock className="w-2.5 h-2.5" />
+                    <span>
+                      {lockedDateRange.min.slice(5)}..{lockedDateRange.max.slice(5)}
+                    </span>
+                  </span>
+                )}
+              </label>
+              <input
+                type="date"
+                value={entryDate}
+                min={lockedDateRange?.min}
+                max={lockedDateRange?.max}
+                disabled={!budgetYear || !season}
+                onChange={(e) => handleEntryDateChange(e.target.value)}
+                title={
+                  lockedDateRange
+                    ? `${t.lockedRangePrefix}: ${lockedDateRange.min} – ${lockedDateRange.max}`
+                    : t.selectYearSeasonFirst
+                }
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+              />
+              {!budgetYear || !season ? (
+                <div className="text-[10px] text-slate-400 mt-0.5">{t.selectYearSeasonFirst}</div>
+              ) : lockedDateRange ? (
+                <div className="text-[10px] text-amber-700 font-mono mt-0.5">
+                  {t.lockedRangePrefix}: {lockedDateRange.min} → {lockedDateRange.max}
+                </div>
+              ) : null}
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -1920,6 +2173,78 @@ export default function WaterBudgetForm({
             </div>
           )}
 
+          {/* Live Formula KPI Strip (Directly after 6.4 – 6.6 Final Water Balance & Conclusion) */}
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 pt-1">
+            <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
+              <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.rainfallTitle}</div>
+              <div className="text-lg font-bold font-mono text-sky-700 mt-1">
+                {fmt(calc.totalRainfallWater)}
+              </div>
+              <div className="text-[10px] text-slate-400">{t.unitCrL}</div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
+              <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.availableTitle}</div>
+              <div className="text-lg font-bold font-mono text-blue-700 mt-1">
+                {fmt(calc.totalAvailableWater)}
+              </div>
+              <div className="text-[10px] text-slate-400">2.3 + 3.1 + 3.2</div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
+              <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.leftForCropsTitle}</div>
+              <div className="text-lg font-bold font-mono text-teal-700 mt-1">
+                {fmt(calc.waterLeftForCrops)}
+              </div>
+              <div className="text-[10px] text-slate-400">3.3 - 4 - 4.1</div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
+              <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.kharifTitle}</div>
+              <div className="text-lg font-bold font-mono text-indigo-700 mt-1">
+                {fmt(calc.kharifTotalWater)}{' '}
+                <span className="text-xs text-slate-500">({fmt(calc.kharifWaterIndex)})</span>
+              </div>
+              <div className="text-[10px] text-slate-400">
+                {t.kpi.remainingPrefix}: {fmt(calc.remainingAfterKharif)}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
+              <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.rabiTitle}</div>
+              <div className="text-lg font-bold font-mono text-amber-700 mt-1">
+                {fmt(calc.rabiSummerTotalWater)}
+              </div>
+              <div className="text-[10px] text-slate-400">
+                {t.kpi.finalBalancePrefix}: {fmt(calc.finalWaterBalance)}
+              </div>
+            </div>
+
+            <div
+              className={`rounded-xl border p-3.5 shadow-xs ${
+                calc.status === 'Safe'
+                  ? 'bg-emerald-50 border-emerald-200'
+                  : 'bg-rose-50 border-rose-200'
+              }`}
+            >
+              <div className="text-[10px] font-bold uppercase text-slate-600">{t.kpi.rabiIndexTitle}</div>
+              <div
+                className={`text-lg font-bold font-mono mt-1 ${
+                  calc.status === 'Safe' ? 'text-emerald-700' : 'text-rose-700'
+                }`}
+              >
+                {calc.rabiWaterIndex >= 99.99 ? '>99' : fmt(calc.rabiWaterIndex)}
+              </div>
+              <div
+                className={`text-[10px] font-bold ${
+                  calc.status === 'Safe' ? 'text-emerald-700' : 'text-rose-700'
+                }`}
+              >
+                {calc.status === 'Safe' ? t.safeBadge : t.unsafeBadge}
+              </div>
+            </div>
+          </div>
+
           {/* Bottom Submit Bar */}
           <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
             <button
@@ -1994,6 +2319,11 @@ export default function WaterBudgetForm({
                     <td className="py-3 px-4">
                       <div className="font-bold text-slate-900">{w.village}</div>
                       <div className="text-[11px] text-slate-500">{formatMonthYearFY(w.monthYear, w.month)}</div>
+                      {getRecordSeason(w) && (
+                        <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-semibold text-sky-800">
+                          {getRecordSeason(w)}
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-right font-mono">
                       <div>{w.villageAreaHa} {t.unitHaShort}</div>
@@ -2070,7 +2400,12 @@ export default function WaterBudgetForm({
         title={viewingRecord ? t.history.modalTitle(viewingRecord.village) : ''}
         subtitle={
           viewingRecord
-            ? t.history.modalSubtitle(viewingRecord.monthYear, viewingRecord.status)
+            ? [
+                getRecordSeason(viewingRecord),
+                t.history.modalSubtitle(viewingRecord.monthYear, viewingRecord.status),
+              ]
+                .filter(Boolean)
+                .join(' · ')
             : undefined
         }
         record={viewingRecord}

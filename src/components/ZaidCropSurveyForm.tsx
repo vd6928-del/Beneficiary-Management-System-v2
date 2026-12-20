@@ -1088,30 +1088,27 @@ export default function ZaidCropSurveyForm({
     e.preventDefault();
     if (!canEdit) return;
 
-    // 1. Compulsory Organizations, Projects & Geographic Hierarchy
-    if (!geoSelection.organizationId && !geoSelection.organizationName) {
-      setFormError('Organization is compulsory. Please select an Organization.');
-      return;
+    // 1. Compulsory Organizations, Projects & Geographic Hierarchy (all 9 levels)
+    const missingGeoFields: string[] = [];
+    if (!geoSelection.organizationId?.trim() && !geoSelection.organizationName?.trim()) {
+      missingGeoFields.push('Organization');
     }
-    if (!geoSelection.projectId && !geoSelection.projectName) {
-      setFormError('Project is compulsory. Please select a Project.');
-      return;
+    if (!geoSelection.projectId?.trim() && !geoSelection.projectName?.trim()) {
+      missingGeoFields.push('Project Name');
     }
-    if (!geoSelection.stateName.trim()) {
-      setFormError('State is compulsory under Geographic Hierarchy.');
-      return;
-    }
-    if (!geoSelection.districtName.trim()) {
-      setFormError('District is compulsory under Geographic Hierarchy.');
-      return;
-    }
-    if (!geoSelection.blockName.trim()) {
-      setFormError('Block is compulsory under Geographic Hierarchy.');
-      return;
-    }
+    if (!geoSelection.stateName?.trim()) missingGeoFields.push('State');
+    if (!geoSelection.districtName?.trim()) missingGeoFields.push('District');
+    if (!geoSelection.tehsilName?.trim()) missingGeoFields.push('Tehsil');
+    if (!geoSelection.blockName?.trim()) missingGeoFields.push('Block');
+    if (!geoSelection.clusterName?.trim()) missingGeoFields.push('Cluster');
+    if (!geoSelection.gramPanchayat?.trim()) missingGeoFields.push('Gram Panchayat');
     const cleanVillage = geoSelection.villageName.trim();
-    if (!cleanVillage) {
-      setFormError('Village is compulsory under Organizations, Projects & Geographic Hierarchy.');
+    if (!cleanVillage) missingGeoFields.push('Village');
+    if (missingGeoFields.length > 0) {
+      setFormError(
+        `Please select all required Organizations, Projects & Geographic Hierarchy fields: ${missingGeoFields.join(', ')}.`
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
@@ -1661,7 +1658,7 @@ export default function ZaidCropSurveyForm({
                     <span className="text-rose-600">* (Compulsory)</span>
                   </h4>
                   <span className="text-[11px] text-slate-500">
-                    Organization, Project, State, District, Block &amp; Village are mandatory
+                    Organization, Project, State, District, Tehsil, Block, Cluster, Gram Panchayat &amp; Village are mandatory
                   </span>
                 </div>
                 <ProjectGeoLinkSelector
@@ -1671,9 +1668,14 @@ export default function ZaidCropSurveyForm({
                     setFormError(null);
                   }}
                   requiredFields={{
+                    organizationId: true,
+                    projectId: true,
                     stateName: true,
                     districtName: true,
+                    tehsilName: true,
                     blockName: true,
+                    clusterName: true,
+                    gramPanchayat: true,
                     villageName: true,
                   }}
                 />
@@ -1707,11 +1709,28 @@ export default function ZaidCropSurveyForm({
                     gramPanchayat: geoSelection.gramPanchayat || undefined,
                     villageName: geoSelection.villageName || undefined,
                   }}
-                  label="Select Beneficiary / Farmer (Unique ID & Name)"
+                  label="Select Beneficiary / Farmer (Family Unique ID, Unique ID & Name)"
                   required
                 />
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Family Unique ID (Auto-fetch)
+                    </label>
+                    <input
+                      type="text"
+                      value={
+                        uniqueId
+                          ? familyByUniqueIdMap.get(uniqueId.trim().toLowerCase()) ||
+                            resolveBeneficiaryFamilyUniqueId({ uniqueId })
+                          : ''
+                      }
+                      readOnly
+                      placeholder="Auto-fetched"
+                      className="w-full px-3 py-2 text-sm font-mono font-semibold rounded-lg border border-slate-200 bg-slate-50 text-indigo-800"
+                    />
+                  </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">
                       Unique ID <span className="text-rose-500">*</span>

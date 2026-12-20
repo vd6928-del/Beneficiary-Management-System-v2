@@ -797,9 +797,26 @@ export default function KharifCropSurveyForm({
     e.preventDefault();
     if (!canEdit) return;
 
+    const missingGeoFields: string[] = [];
+    if (!geoSelection.organizationId?.trim() && !geoSelection.organizationName?.trim()) {
+      missingGeoFields.push('Organization');
+    }
+    if (!geoSelection.projectId?.trim() && !geoSelection.projectName?.trim()) {
+      missingGeoFields.push('Project Name');
+    }
+    if (!geoSelection.stateName?.trim()) missingGeoFields.push('State');
+    if (!geoSelection.districtName?.trim()) missingGeoFields.push('District');
+    if (!geoSelection.tehsilName?.trim()) missingGeoFields.push('Tehsil');
+    if (!geoSelection.blockName?.trim()) missingGeoFields.push('Block');
+    if (!geoSelection.clusterName?.trim()) missingGeoFields.push('Cluster');
+    if (!geoSelection.gramPanchayat?.trim()) missingGeoFields.push('Gram Panchayat');
     const cleanVillage = geoSelection.villageName.trim();
-    if (!cleanVillage) {
-      setFormError('Please select a Village under Organizations, Projects & Geographic Hierarchy.');
+    if (!cleanVillage) missingGeoFields.push('Village');
+    if (missingGeoFields.length > 0) {
+      setFormError(
+        `Please select all required Organizations, Projects & Geographic Hierarchy fields: ${missingGeoFields.join(', ')}.`
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (!uniqueId.trim() || !farmerName.trim()) {
@@ -1234,7 +1251,17 @@ export default function KharifCropSurveyForm({
                     setGeoSelection(next);
                     setFormError(null);
                   }}
-                  requiredFields={{ villageName: true }}
+                  requiredFields={{
+                    organizationId: true,
+                    projectId: true,
+                    stateName: true,
+                    districtName: true,
+                    tehsilName: true,
+                    blockName: true,
+                    clusterName: true,
+                    gramPanchayat: true,
+                    villageName: true,
+                  }}
                 />
               </section>
 
@@ -1266,11 +1293,28 @@ export default function KharifCropSurveyForm({
                     gramPanchayat: geoSelection.gramPanchayat || undefined,
                     villageName: geoSelection.villageName || undefined,
                   }}
-                  label="Select Beneficiary / Farmer (Unique ID & Name)"
+                  label="Select Beneficiary / Farmer (Family Unique ID, Unique ID & Name)"
                   required
                 />
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Family Unique ID (Auto-fetch)
+                    </label>
+                    <input
+                      type="text"
+                      value={
+                        uniqueId
+                          ? familyByUniqueIdMap.get(uniqueId.trim().toLowerCase()) ||
+                            resolveBeneficiaryFamilyUniqueId({ uniqueId })
+                          : ''
+                      }
+                      readOnly
+                      placeholder="Auto-fetched"
+                      className="w-full px-3 py-2 text-sm font-mono font-semibold rounded-lg border border-slate-200 bg-slate-50 text-indigo-800"
+                    />
+                  </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">
                       Unique ID <span className="text-rose-500">*</span>

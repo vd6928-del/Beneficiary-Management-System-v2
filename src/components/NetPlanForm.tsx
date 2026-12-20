@@ -774,6 +774,19 @@ export default function NetPlanForm({
           </div>
         </div>
 
+        {/* Organization / Project / Geo Link */}
+        <div className="px-6 py-4 bg-white border-b border-slate-200">
+          <ProjectGeoLinkSelector
+            value={projectGeo}
+            onChange={(next) => {
+              setProjectGeo(next);
+              setVillage((next.villageName || '') as VillageType);
+            }}
+            showVillage
+            requiredFields={{ villageName: true }}
+          />
+        </div>
+
         {/* Live KPI Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200 bg-slate-50/70 border-b border-slate-200">
           <div className="p-4">
@@ -865,17 +878,6 @@ export default function NetPlanForm({
           {/* ==================== PAGE 1 ==================== */}
           {activePage === 1 && (
             <div className="space-y-6">
-              {/* Organization / Project / Geo Link */}
-              <ProjectGeoLinkSelector
-                value={projectGeo}
-                onChange={(next) => {
-                  setProjectGeo(next);
-                  setVillage((next.villageName || '') as VillageType);
-                }}
-                showVillage
-                requiredFields={{ villageName: true }}
-              />
-
               {/* Strict Selection from Beneficiary Master */}
               <BeneficiarySearchSelect
                 beneficiaries={beneficiaries}

@@ -908,7 +908,10 @@ export interface CropWaterRow {
   microAreaHa: string;
 }
 
+export type WaterBudgetSeason = 'Kharif (Monsoon)' | 'Rabi (Winter)' | 'Zaid (Summer)';
+
 export interface WaterBudgetData {
+  season?: WaterBudgetSeason;
   soilMoisturePct: string;
   groundwaterPct: string;
   structures: WaterStructureRow[];
@@ -927,6 +930,7 @@ export interface WaterBudgetData {
 export interface Form9WaterBudgetRecord extends RecordAuditGeoMetadata {
   id: string;
   village: VillageType;
+  season?: WaterBudgetSeason;
   monthYear: string;
   villageAreaHa: number;
   rainfallMm: number;
