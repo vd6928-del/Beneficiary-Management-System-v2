@@ -457,3 +457,13 @@ export function computeAgeFromDobText(dob: string | null | undefined): string {
   }
   return age >= 0 && age <= 130 ? String(age) : '';
 }
+
+export function computeDobFromAgeText(ageInput: string | null | undefined): string {
+  const clean = String(ageInput || '').replace(/\D/g, '').trim();
+  if (!clean) return '';
+  const ageNum = Number(clean);
+  if (!Number.isFinite(ageNum) || ageNum < 0 || ageNum > 130) return '';
+  const today = new Date();
+  const birthYear = today.getFullYear() - Math.floor(ageNum);
+  return `${birthYear}-01-01`;
+}

@@ -12,6 +12,7 @@ import { canEditRecordForProfile } from '../lib/roles';
 import {
   buildCombinationUniqueIdPrefix,
   computeAgeFromDobText,
+  computeDobFromAgeText,
   computeNextFamilyUniqueId,
   computeNextMemberUniqueId,
   DEFAULT_OTHER_RELATION_VALUE,
@@ -2272,6 +2273,10 @@ export default function BeneficiaryMaster({
                           onChange={(e) => {
                             const v = e.target.value;
                             setDob(v);
+                            if (!v) {
+                              setAge('');
+                              return;
+                            }
                             const computed = computeAgeFromDobText(v);
                             if (computed) setAge(computed);
                           }}
@@ -2283,7 +2288,16 @@ export default function BeneficiaryMaster({
                           type="text"
                           inputMode="numeric"
                           value={age}
-                          onChange={(e) => setAge(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                          onChange={(e) => {
+                            const nextAge = e.target.value.replace(/\D/g, '').slice(0, 3);
+                            setAge(nextAge);
+                            if (!nextAge) {
+                              setDob('');
+                              return;
+                            }
+                            const computedDob = computeDobFromAgeText(nextAge);
+                            if (computedDob) setDob(computedDob);
+                          }}
                           placeholder="Age"
                           className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
                         />
@@ -2571,7 +2585,11 @@ export default function BeneficiaryMaster({
                                   const computed = computeAgeFromDobText(nextDob);
                                   handleUpdateAdditionalMemberRow(member.localKey, {
                                     dob: nextDob,
-                                    ...(computed ? { age: computed } : {}),
+                                    ...(!nextDob
+                                      ? { age: '' }
+                                      : computed
+                                        ? { age: computed }
+                                        : {}),
                                   });
                                 }}
                                 className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -2582,11 +2600,18 @@ export default function BeneficiaryMaster({
                                 type="text"
                                 inputMode="numeric"
                                 value={member.age}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const nextAge = e.target.value.replace(/\D/g, '').slice(0, 3);
+                                  const computedDob = computeDobFromAgeText(nextAge);
                                   handleUpdateAdditionalMemberRow(member.localKey, {
-                                    age: e.target.value.replace(/\D/g, '').slice(0, 3),
-                                  })
-                                }
+                                    age: nextAge,
+                                    ...(!nextAge
+                                      ? { dob: '' }
+                                      : computedDob
+                                        ? { dob: computedDob }
+                                        : {}),
+                                  });
+                                }}
                                 placeholder="Age"
                                 className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs font-mono bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                               />
@@ -4305,7 +4330,11 @@ export default function BeneficiaryMaster({
                                         const computed = computeAgeFromDobText(nextDob);
                                         handleUpdateFamilyInlineRow(row.localKey, {
                                           dob: nextDob,
-                                          ...(computed ? { age: computed } : {}),
+                                          ...(!nextDob
+                                            ? { age: '' }
+                                            : computed
+                                              ? { age: computed }
+                                              : {}),
                                         });
                                       }}
                                       className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -4316,11 +4345,20 @@ export default function BeneficiaryMaster({
                                       type="text"
                                       inputMode="numeric"
                                       value={row.age}
-                                      onChange={(e) =>
+                                      onChange={(e) => {
+                                        const nextAge = e.target.value
+                                          .replace(/\D/g, '')
+                                          .slice(0, 3);
+                                        const computedDob = computeDobFromAgeText(nextAge);
                                         handleUpdateFamilyInlineRow(row.localKey, {
-                                          age: e.target.value.replace(/\D/g, '').slice(0, 3),
-                                        })
-                                      }
+                                          age: nextAge,
+                                          ...(!nextAge
+                                            ? { dob: '' }
+                                            : computedDob
+                                              ? { dob: computedDob }
+                                              : {}),
+                                        });
+                                      }}
                                       placeholder="Age"
                                       className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs font-mono bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                                     />
