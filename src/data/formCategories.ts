@@ -77,6 +77,7 @@ export const DEFAULT_FORM_CATEGORY_MAP: Record<string, FormCategoryId> = {
   netPlan: 'watershed_development',
   rainfall: 'watershed_development',
   dugwell: 'watershed_development',
+  waterStorageStructure: 'watershed_development',
   sprinkler: 'sustainable_agriculture',
   cropDemo: 'sustainable_agriculture',
   cropCutting: 'sustainable_agriculture',

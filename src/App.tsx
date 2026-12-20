@@ -17,6 +17,7 @@ import {
   Form11RainfallRecord,
   Form12DugwellRecord,
   Form13CropCuttingRecord,
+  WaterStorageStructureRecord,
   KharifCropSurveyRecord,
   RabiCropSurveyRecord,
   ZaidCropSurveyRecord,
@@ -149,6 +150,7 @@ import WaterBudgetForm from './components/WaterBudgetForm';
 import NetPlanForm from './components/NetPlanForm';
 import RainfallLogForm from './components/RainfallLogForm';
 import DugwellMonitoringForm from './components/DugwellMonitoringForm';
+import WaterStorageStructureForm from './components/WaterStorageStructureForm';
 import CropCuttingForm from './components/CropCuttingForm';
 import KharifCropSurveyForm from './components/KharifCropSurveyForm';
 import RabiCropSurveyForm from './components/RabiCropSurveyForm';
@@ -252,6 +254,7 @@ type ActiveTab =
   | 'netPlan'
   | 'rainfall'
   | 'dugwell'
+  | 'waterStorageStructure'
   | 'cropCutting'
   | 'kharifCropSurvey'
   | 'rabiCropSurvey'
@@ -393,6 +396,7 @@ export default function App() {
   const [netPlans, setNetPlans] = useState<Form10NetPlanRecord[]>([]);
   const [rainfallLogs, setRainfallLogs] = useState<Form11RainfallRecord[]>([]);
   const [dugwellLogs, setDugwellLogs] = useState<Form12DugwellRecord[]>([]);
+  const [waterStorageStructures, setWaterStorageStructures] = useState<WaterStorageStructureRecord[]>([]);
   const [cropCuttingLogs, setCropCuttingLogs] = useState<Form13CropCuttingRecord[]>([]);
   const [kharifCropSurveys, setKharifCropSurveys] = useState<KharifCropSurveyRecord[]>([]);
   const [rabiCropSurveys, setRabiCropSurveys] = useState<RabiCropSurveyRecord[]>([]);
@@ -651,6 +655,7 @@ export default function App() {
     setNetPlans(Array.isArray(data?.netPlans) ? data.netPlans : []);
     setRainfallLogs(Array.isArray(data?.rainfallLogs) ? data.rainfallLogs : []);
     setDugwellLogs(Array.isArray(data?.dugwellLogs) ? data.dugwellLogs : []);
+    setWaterStorageStructures(Array.isArray(data?.waterStorageStructures) ? data.waterStorageStructures : []);
     setCropCuttingLogs(Array.isArray(data?.cropCuttingLogs) ? data.cropCuttingLogs : []);
     setKharifCropSurveys(Array.isArray(data?.kharifCropSurveys) ? data.kharifCropSurveys : []);
     setRabiCropSurveys(Array.isArray(data?.rabiCropSurveys) ? data.rabiCropSurveys : []);
@@ -862,6 +867,9 @@ export default function App() {
           break;
         case 'dugwellLogs':
           setDugwellLogs(records);
+          break;
+        case 'waterStorageStructures':
+          setWaterStorageStructures(records);
           break;
         case 'cropCuttingLogs':
           setCropCuttingLogs(records);
@@ -1117,6 +1125,10 @@ export default function App() {
     () => dugwellLogs.filter(recordMatchesWorkspace),
     [dugwellLogs, recordMatchesWorkspace]
   );
+  const orgScopedWaterStorageStructures = useMemo(
+    () => waterStorageStructures.filter(recordMatchesWorkspace),
+    [waterStorageStructures, recordMatchesWorkspace]
+  );
   const orgScopedCropCuttingLogs = useMemo(
     () => cropCuttingLogs.filter(recordMatchesWorkspace),
     [cropCuttingLogs, recordMatchesWorkspace]
@@ -1262,6 +1274,7 @@ export default function App() {
       netPlans,
       rainfallLogs,
       dugwellLogs,
+      waterStorageStructures,
       cropCuttingLogs,
       kharifCropSurveys,
       rabiCropSurveys,
@@ -1285,6 +1298,7 @@ export default function App() {
       netPlans,
       rainfallLogs,
       dugwellLogs,
+      waterStorageStructures,
       cropCuttingLogs,
       kharifCropSurveys,
       rabiCropSurveys,
@@ -1329,6 +1343,7 @@ export default function App() {
         'netPlan',
         'rainfall',
         'dugwell',
+        'waterStorageStructure',
         'cropCutting',
         'kharifCropSurvey',
         'rabiCropSurvey',
@@ -1569,6 +1584,7 @@ export default function App() {
       'netPlan',
       'rainfall',
       'dugwell',
+      'waterStorageStructure',
       'cropCutting',
       'kharifCropSurvey',
       'rabiCropSurvey',
@@ -2191,6 +2207,7 @@ export default function App() {
         netPlans,
         rainfallLogs,
         dugwellLogs,
+        waterStorageStructures,
         cropCuttingLogs,
         kharifCropSurveys,
         rabiCropSurveys,
@@ -2263,6 +2280,7 @@ export default function App() {
           netPlans: orgScopedNetPlans,
           rainfallLogs: orgScopedRainfallLogs,
           dugwellLogs: orgScopedDugwellLogs,
+          waterStorageStructures: orgScopedWaterStorageStructures,
           cropCuttingLogs: orgScopedCropCuttingLogs,
           kharifCropSurveys: orgScopedKharifCropSurveys,
           rabiCropSurveys: orgScopedRabiCropSurveys,
@@ -2539,6 +2557,7 @@ export default function App() {
     { id: 'netPlan', label: 'भूमि नियोजन पत्रिका', icon: MapIcon, formNumber: 10 },
     { id: 'rainfall', label: 'Daily Rainfall Log', icon: CloudRain, formNumber: 11 },
     { id: 'dugwell', label: 'Dugwell Water Level', icon: Gauge, formNumber: 12 },
+    { id: 'waterStorageStructure', label: 'Water Storage Structure (WHS)', icon: Waves, formNumber: null },
     { id: 'cropCutting', label: 'Crop Cutting Data', icon: Scissors, formNumber: 13 },
   ] as const;
 
@@ -2557,6 +2576,7 @@ export default function App() {
     'netPlan',
     'rainfall',
     'dugwell',
+    'waterStorageStructure',
     'cropCutting',
     'kharifCropSurvey',
     'rabiCropSurvey',
@@ -2737,7 +2757,10 @@ export default function App() {
     ),
     ...visiblePredefinedTabs.map(({ tab, formNumber }) => ({
       key: tab.id,
-      label: tab.id === 'sprinkler' ? tab.label : `Form ${formNumber}: ${tab.label}`,
+      label:
+        tab.id === 'sprinkler' || formNumber <= 0
+          ? tab.label
+          : `Form ${formNumber}: ${tab.label}`,
       icon: tab.icon,
       kind: 'predefined' as const,
       tabId: tab.id,
@@ -3827,7 +3850,9 @@ export default function App() {
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span className="text-xs font-medium truncate">
-                      {tab.id === 'sprinkler' ? tab.label : `Form ${formNumber}: ${tab.label}`}
+                      {tab.id === 'sprinkler' || formNumber <= 0
+                        ? tab.label
+                        : `Form ${formNumber}: ${tab.label}`}
                     </span>
                   </button>
                 );
@@ -4408,7 +4433,9 @@ export default function App() {
                                                         ? 'INV-RPT'
                                                         : activeTab === 'cra'
                                                           ? 'CRA'
-                                                          : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
+                                                          : activeTab === 'waterStorageStructure'
+                                                            ? 'WHS'
+                                                            : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
             </span>
             <h2 className="text-base font-bold text-slate-900 truncate">
               {activeTab === 'ownerPanel' && 'Owner Panel — Platform Owner Console'}
@@ -4449,6 +4476,8 @@ export default function App() {
               {activeTab === 'rainfall' && 'Form 11: Daily Rainfall Measurement & Rain Gauge Log Sheet'}
               {activeTab === 'dugwell' &&
                 'Form 12: Dugwell Groundwater Level Monitoring & Measurement Form'}
+              {activeTab === 'waterStorageStructure' &&
+                'Watershed Development — Water Storage Structure (WHS) Details'}
               {activeTab === 'cropCutting' &&
                 'Form 13: Crop Cutting Data (Demo vs Control Plot)'}
               {activeTab === 'kharifCropSurvey' && 'Surveys — Kharif Crop & Area Survey'}
@@ -4730,6 +4759,7 @@ export default function App() {
                 netPlan: 'netPlans',
                 rainfall: 'rainfallLogs',
                 dugwell: 'dugwellLogs',
+                waterStorageStructure: 'waterStorageStructures',
                 cropCutting: 'cropCuttingLogs',
                 kharifCropSurvey: 'kharifCropSurveys',
                 rabiCropSurvey: 'rabiCropSurveys',
@@ -5311,6 +5341,33 @@ export default function App() {
                 onOpenLocationDirectory={() => {
                   setActiveTab('locationDirectory');
                 }}
+              />
+            )}
+
+            {activeTab === 'waterStorageStructure' && (
+              <WaterStorageStructureForm
+                waterStorageStructures={orgScopedWaterStorageStructures}
+                beneficiaries={orgScopedBeneficiaries}
+                landRecords={orgScopedLandRecords}
+                onAdd={async (w) => {
+                  await handleCreateRecord('waterStorageStructures', w, setWaterStorageStructures, {
+                    throwOnError: true,
+                  });
+                }}
+                onUpdate={async (updated) => {
+                  await handleUpdateRecord('waterStorageStructures', updated, setWaterStorageStructures, {
+                    throwOnError: true,
+                  });
+                }}
+                onDelete={(id) => handleDeleteRecord('waterStorageStructures', id, setWaterStorageStructures)}
+                onExportCSV={(rows, filename) => handleExportCSV(rows, filename)}
+                hideSummaryTable={hideFormSummaryTable}
+                hideEntryForm={effectiveHideEntryForm}
+                onShowEntryForm={effectiveIsViewOnly ? undefined : showEntryForm}
+                externalEditRecord={
+                  pendingEdit?.tab === 'waterStorageStructure' ? pendingEdit.record : null
+                }
+                onClearExternalEdit={() => setPendingEdit(null)}
               />
             )}
 

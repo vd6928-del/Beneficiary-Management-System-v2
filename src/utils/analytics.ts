@@ -17,6 +17,7 @@ import {
   Form11RainfallRecord,
   Form12DugwellRecord,
   Form13CropCuttingRecord,
+  WaterStorageStructureRecord,
   KharifCropSurveyRecord,
   RabiCropSurveyRecord,
   ZaidCropSurveyRecord,
@@ -64,6 +65,7 @@ export interface AllDomainData {
   netPlans: Form10NetPlanRecord[];
   rainfallLogs: Form11RainfallRecord[];
   dugwellLogs: Form12DugwellRecord[];
+  waterStorageStructures?: WaterStorageStructureRecord[];
   cropCuttingLogs: Form13CropCuttingRecord[];
   kharifCropSurveys?: KharifCropSurveyRecord[];
   rabiCropSurveys?: RabiCropSurveyRecord[];
@@ -89,6 +91,7 @@ export type FormSelectionKey =
   | 'netPlans'
   | 'rainfallLogs'
   | 'dugwellLogs'
+  | 'waterStorageStructures'
   | 'cropCuttingLogs'
   | 'kharifCropSurveys'
   | 'rabiCropSurveys'
@@ -111,6 +114,7 @@ export interface FormSummaryItem {
     | 'netPlan'
     | 'rainfall'
     | 'dugwell'
+    | 'waterStorageStructure'
     | 'cropCutting'
     | 'kharifCropSurvey'
     | 'rabiCropSurvey'
@@ -454,6 +458,7 @@ export function buildFilterOptions(
     ...data.netPlans,
     ...data.rainfallLogs,
     ...data.dugwellLogs,
+    ...(data.waterStorageStructures || []),
     ...data.cropCuttingLogs,
     ...(data.kharifCropSurveys || []),
     ...(data.rabiCropSurveys || []),
@@ -762,6 +767,7 @@ export interface FilteredAnalyticsResult {
     netPlans: Form10NetPlanRecord[];
     rainfallLogs: Form11RainfallRecord[];
     dugwellLogs: Form12DugwellRecord[];
+    waterStorageStructures: WaterStorageStructureRecord[];
     cropCuttingLogs: Form13CropCuttingRecord[];
     kharifCropSurveys: KharifCropSurveyRecord[];
     rabiCropSurveys: RabiCropSurveyRecord[];
@@ -883,6 +889,7 @@ export function computeFilteredAnalytics(
   const netPlans = filterList(data.netPlans);
   const rainfallLogs = filterList(data.rainfallLogs);
   const dugwellLogs = filterList(data.dugwellLogs);
+  const waterStorageStructures = filterList(data.waterStorageStructures || []);
   const cropCuttingLogs = filterList(data.cropCuttingLogs);
   const kharifCropSurveys = filterList(data.kharifCropSurveys || []);
   const rabiCropSurveys = filterList(data.rabiCropSurveys || []);
@@ -955,6 +962,7 @@ export function computeFilteredAnalytics(
   const npVillages = countVillages(netPlans);
   const rfVillages = countVillages(rainfallLogs);
   const dwVillages = countVillages(dugwellLogs);
+  const whsVillages = countVillages(waterStorageStructures);
   const ccVillages = countVillages(cropCuttingLogs);
   const ksVillages = countVillages(kharifCropSurveys);
   const rsVillages = countVillages(rabiCropSurveys);
@@ -1077,6 +1085,7 @@ export function computeFilteredAnalytics(
     netPlans.length +
     rainfallLogs.length +
     dugwellLogs.length +
+    waterStorageStructures.length +
     cropCuttingLogs.length +
     kharifCropSurveys.length +
     rabiCropSurveys.length +
@@ -1094,6 +1103,7 @@ export function computeFilteredAnalytics(
     netPlans.length,
     rainfallLogs.length,
     dugwellLogs.length,
+    waterStorageStructures.length,
     cropCuttingLogs.length,
     kharifCropSurveys.length,
     rabiCropSurveys.length,
@@ -1307,6 +1317,26 @@ export function computeFilteredAnalytics(
       )} dry/silted`,
     },
     {
+      key: 'waterStorageStructures',
+      tabId: 'waterStorageStructure',
+      code: 'WHS',
+      name: 'Water Storage Structure (WHS) Details',
+      shortName: 'WHS Details',
+      count: waterStorageStructures.length,
+      villagesCount: whsVillages,
+      primaryMetricLabel: 'Storage (TCM)',
+      primaryMetricValue: waterStorageStructures
+        .reduce((s, r) => s + toNum(r.storageCapacityTcm), 0)
+        .toFixed(3),
+      secondaryMetricText: (() => {
+        const vol = waterStorageStructures.reduce((s, r) => s + toNum(r.volumeM3), 0);
+        const completed = waterStorageStructures.filter(
+          (r) => String(r.workStatus || '').toLowerCase() === 'completed'
+        ).length;
+        return `${vol.toFixed(2)} m³ · ${(vol / 10000).toFixed(4)} ha-m · ${completed} completed`;
+      })(),
+    },
+    {
       key: 'cropCuttingLogs',
       tabId: 'cropCutting',
       code: 'Form 13',
@@ -1403,6 +1433,7 @@ export function computeFilteredAnalytics(
       netPlans,
       rainfallLogs,
       dugwellLogs,
+      waterStorageStructures,
       cropCuttingLogs,
       kharifCropSurveys,
       rabiCropSurveys,
@@ -1410,9 +1441,9 @@ export function computeFilteredAnalytics(
       customForms,
     },
     totals: {
-      predefinedFormCount: 15,
+      predefinedFormCount: 16,
       temporaryFormCount: customForms.length,
-      totalFormsConfigured: 15 + customForms.length,
+      totalFormsConfigured: 16 + customForms.length,
       formsWithEntriesCount,
       totalBeneficiaries: beneficiaries.length,
       totalFormEntries,

@@ -399,6 +399,16 @@ export const FORM_TARGET_CATALOG: readonly FormTargetCatalogItem[] = [
     supportsEnableDisable: true,
   },
   {
+    key: 'waterStorageStructure',
+    label: 'Water Storage Structure (WHS) Details',
+    shortLabel: 'Water Storage Structure (WHS)',
+    categoryId: 'watershed_development',
+    categoryLabel: CATEGORY_LABEL_MAP.get('watershed_development') || 'Watershed Development',
+    supportsFieldValidation: true,
+    supportsHideShow: true,
+    supportsEnableDisable: true,
+  },
+  {
     key: 'cropCutting',
     label: 'Form 13: Crop Cutting Data',
     shortLabel: 'Crop Cutting Data',

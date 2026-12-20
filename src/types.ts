@@ -49,6 +49,7 @@ export type ModuleKey =
   | 'netPlans'
   | 'rainfallLogs'
   | 'dugwellLogs'
+  | 'waterStorageStructures'
   | 'cropCuttingLogs'
   | 'financeGrants'
   | 'financeBudgets'
@@ -1241,6 +1242,52 @@ export interface LandRecord extends RecordAuditGeoMetadata {
   fodderPastureAreaHa: number;
   organicFarmingAreaHa: number;
   gpsCoordinates: string;
+}
+
+export interface WaterStorageStructureRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village: VillageType;
+  gramPanchayat?: string;
+  cluster?: string;
+  ownership: string; // Individual | Community | Gram Panchayat | Other
+  ownershipOtherName?: string;
+  familyUniqueId: string; // TEXT — preserve leading zeros
+  memberUniqueId: string; // TEXT — preserve leading zeros
+  beneficiaryName: string;
+  fatherHusbandName: string;
+  gender: string;
+  aadhaarNumber: string; // TEXT — preserve leading zeros & precision
+  mobileNumber: string; // TEXT — preserve leading zeros & precision
+  khasraNumber: string; // TEXT
+  totalAreaHa: number;
+  structureType: string;
+  workYear: string;
+  workMonth: string;
+  workStartingDate: string;
+  workEndDate: string;
+  workStatus: string;
+  typeOfWork: string;
+  gpsCoordinates: string;
+  estimatedCost: number;
+  totalActualExpenses: number;
+  cashContribution: number;
+  kindShramdanContribution: number;
+  totalContribution: number;
+  avgWidthM: number;
+  avgHeightDepthM: number;
+  avgLengthOrBackwaterM: number;
+  volumeM3: number; // raw numeric
+  storageCapacityTcm: number; // raw numeric (volumeM3 / 1000)
+  beforeWorkPhoto: string;
+  beforeWorkPhotoGps?: string;
+  beforeWorkPhotoCapturedAt?: string;
+  duringWorkPhoto?: string;
+  duringWorkPhotoGps?: string;
+  duringWorkPhotoCapturedAt?: string;
+  afterWorkPhoto: string;
+  afterWorkPhotoGps?: string;
+  afterWorkPhotoCapturedAt?: string;
+  remarks?: string;
 }
 
 export interface KharifCropEntry {

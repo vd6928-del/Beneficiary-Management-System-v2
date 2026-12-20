@@ -990,6 +990,61 @@ export const dugwellLogs = pgTable(
   ]
 );
 
+// Watershed Development: Water Storage Structure (WHS) Details
+export const waterStorageStructures = pgTable(
+  'water_storage_structures',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull(),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    cluster: text('cluster').notNull().default(''),
+    ownership: text('ownership').notNull().default('Individual'),
+    ownershipOtherName: text('ownership_other_name').notNull().default(''),
+    familyUniqueId: text('family_unique_id').notNull().default(''),
+    memberUniqueId: text('member_unique_id').notNull().default(''),
+    beneficiaryName: text('beneficiary_name').notNull().default(''),
+    fatherHusbandName: text('father_husband_name').notNull().default(''),
+    gender: text('gender').notNull().default(''),
+    aadhaarNumber: text('aadhaar_number').notNull().default(''),
+    mobileNumber: text('mobile_number').notNull().default(''),
+    khasraNumber: text('khasra_number').notNull().default(''),
+    totalAreaHa: doublePrecision('total_area_ha').notNull().default(0),
+    structureType: text('structure_type').notNull().default('Farm Pond'),
+    workYear: text('work_year').notNull().default(''),
+    workMonth: text('work_month').notNull().default(''),
+    workStartingDate: text('work_starting_date').notNull().default(''),
+    workEndDate: text('work_end_date').notNull().default(''),
+    workStatus: text('work_status').notNull().default('Planned'),
+    typeOfWork: text('type_of_work').notNull().default('New'),
+    gpsCoordinates: text('gps_coordinates').notNull().default(''),
+    estimatedCost: doublePrecision('estimated_cost').notNull().default(0),
+    totalActualExpenses: doublePrecision('total_actual_expenses').notNull().default(0),
+    cashContribution: doublePrecision('cash_contribution').notNull().default(0),
+    kindShramdanContribution: doublePrecision('kind_shramdan_contribution').notNull().default(0),
+    totalContribution: doublePrecision('total_contribution').notNull().default(0),
+    avgWidthM: doublePrecision('avg_width_m').notNull().default(0),
+    avgHeightDepthM: doublePrecision('avg_height_depth_m').notNull().default(0),
+    avgLengthOrBackwaterM: doublePrecision('avg_length_or_backwater_m').notNull().default(0),
+    volumeM3: doublePrecision('volume_m3').notNull().default(0),
+    storageCapacityTcm: doublePrecision('storage_capacity_tcm').notNull().default(0),
+    beforeWorkPhoto: text('before_work_photo').notNull().default(''),
+    beforeWorkPhotoGps: text('before_work_photo_gps').notNull().default(''),
+    beforeWorkPhotoCapturedAt: text('before_work_photo_captured_at').notNull().default(''),
+    duringWorkPhoto: text('during_work_photo').notNull().default(''),
+    duringWorkPhotoGps: text('during_work_photo_gps').notNull().default(''),
+    duringWorkPhotoCapturedAt: text('during_work_photo_captured_at').notNull().default(''),
+    afterWorkPhoto: text('after_work_photo').notNull().default(''),
+    afterWorkPhotoGps: text('after_work_photo_gps').notNull().default(''),
+    afterWorkPhotoCapturedAt: text('after_work_photo_captured_at').notNull().default(''),
+    remarks: text('remarks').notNull().default(''),
+  },
+  (table) => [
+    index('idx_water_storage_structures_owner_uid').on(table.ownerUid),
+    index('idx_water_storage_structures_project_id').on(table.projectId),
+  ]
+);
+
 // Form 13: Crop Cutting Data
 export const cropCuttingLogs = pgTable(
   'crop_cutting_logs',

@@ -303,6 +303,7 @@ export default function PortalTopBanner({
       domainData.netPlans,
       domainData.rainfallLogs,
       domainData.dugwellLogs,
+      domainData.waterStorageStructures || [],
       domainData.cropCuttingLogs,
       domainData.kharifCropSurveys || [],
       domainData.rabiCropSurveys || [],

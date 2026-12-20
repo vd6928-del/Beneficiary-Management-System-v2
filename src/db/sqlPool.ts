@@ -273,6 +273,123 @@ export async function ensureLandRecordsSchemaOnDemand(): Promise<boolean> {
   return landRecordsSchemaEnsureInFlight;
 }
 
+const WATER_STORAGE_STRUCTURES_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "water_storage_structures" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "village" text NOT NULL,
+  "gram_panchayat" text DEFAULT '' NOT NULL,
+  "cluster" text DEFAULT '' NOT NULL,
+  "ownership" text DEFAULT 'Individual' NOT NULL,
+  "ownership_other_name" text DEFAULT '' NOT NULL,
+  "family_unique_id" text DEFAULT '' NOT NULL,
+  "member_unique_id" text DEFAULT '' NOT NULL,
+  "beneficiary_name" text DEFAULT '' NOT NULL,
+  "father_husband_name" text DEFAULT '' NOT NULL,
+  "gender" text DEFAULT '' NOT NULL,
+  "aadhaar_number" text DEFAULT '' NOT NULL,
+  "mobile_number" text DEFAULT '' NOT NULL,
+  "khasra_number" text DEFAULT '' NOT NULL,
+  "total_area_ha" double precision DEFAULT 0 NOT NULL,
+  "structure_type" text DEFAULT 'Farm Pond' NOT NULL,
+  "work_year" text DEFAULT '' NOT NULL,
+  "work_month" text DEFAULT '' NOT NULL,
+  "work_starting_date" text DEFAULT '' NOT NULL,
+  "work_end_date" text DEFAULT '' NOT NULL,
+  "work_status" text DEFAULT 'Planned' NOT NULL,
+  "type_of_work" text DEFAULT 'New' NOT NULL,
+  "gps_coordinates" text DEFAULT '' NOT NULL,
+  "estimated_cost" double precision DEFAULT 0 NOT NULL,
+  "total_actual_expenses" double precision DEFAULT 0 NOT NULL,
+  "cash_contribution" double precision DEFAULT 0 NOT NULL,
+  "kind_shramdan_contribution" double precision DEFAULT 0 NOT NULL,
+  "total_contribution" double precision DEFAULT 0 NOT NULL,
+  "avg_width_m" double precision DEFAULT 0 NOT NULL,
+  "avg_height_depth_m" double precision DEFAULT 0 NOT NULL,
+  "avg_length_or_backwater_m" double precision DEFAULT 0 NOT NULL,
+  "volume_m3" double precision DEFAULT 0 NOT NULL,
+  "storage_capacity_tcm" double precision DEFAULT 0 NOT NULL,
+  "before_work_photo" text DEFAULT '' NOT NULL,
+  "before_work_photo_gps" text DEFAULT '' NOT NULL,
+  "before_work_photo_captured_at" text DEFAULT '' NOT NULL,
+  "during_work_photo" text DEFAULT '' NOT NULL,
+  "during_work_photo_gps" text DEFAULT '' NOT NULL,
+  "during_work_photo_captured_at" text DEFAULT '' NOT NULL,
+  "after_work_photo" text DEFAULT '' NOT NULL,
+  "after_work_photo_gps" text DEFAULT '' NOT NULL,
+  "after_work_photo_captured_at" text DEFAULT '' NOT NULL,
+  "remarks" text DEFAULT '' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_water_storage_structures_owner_uid" ON "water_storage_structures" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_water_storage_structures_project_id" ON "water_storage_structures" ("project_id");
+`;
+
+let waterStorageStructuresSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureWaterStorageStructuresSchemaOnDemand(): Promise<boolean> {
+  if (waterStorageStructuresSchemaEnsureInFlight) {
+    return waterStorageStructuresSchemaEnsureInFlight;
+  }
+
+  waterStorageStructuresSchemaEnsureInFlight = (async () => {
+    try {
+      await pool.query(WATER_STORAGE_STRUCTURES_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(WATER_STORAGE_STRUCTURES_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "water_storage_structures" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand water_storage_structures admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand water_storage_structures schema ensure failed:', err);
+      return false;
+    } finally {
+      waterStorageStructuresSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return waterStorageStructuresSchemaEnsureInFlight;
+}
+
 const TRAININGS_MEETINGS_ON_DEMAND_DDL = `
 ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "meeting_id" text DEFAULT '' NOT NULL;
 ALTER TABLE "trainings_meetings" ADD COLUMN IF NOT EXISTS "aadhaar_no" text DEFAULT '' NOT NULL;

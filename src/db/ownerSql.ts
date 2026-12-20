@@ -14,6 +14,7 @@ import {
   ensureLandRecordsSchemaOnDemand,
   ensurePortalLoginHistorySchemaOnDemand,
   ensureRabiCropSurveysSchemaOnDemand,
+  ensureWaterStorageStructuresSchemaOnDemand,
   ensureZaidCropSurveysSchemaOnDemand,
   extractSqlErrorCode,
   pool,
@@ -26,6 +27,7 @@ import {
   cropCuttingLogs,
   cropDemoRecords,
   dugwellLogs,
+  waterStorageStructures,
   financeBudgets,
   financeExpenses,
   financeGrants,
@@ -580,6 +582,7 @@ export async function getOwnerOverviewSql() {
     netPlanCounts,
     rainCounts,
     dugwellCounts,
+    whsCounts,
     cropCutCounts,
     kharifCounts,
     rabiCounts,
@@ -617,6 +620,7 @@ export async function getOwnerOverviewSql() {
     countGrouped(netPlans),
     countGrouped(rainfallLogs),
     countGrouped(dugwellLogs),
+    countGrouped(waterStorageStructures, true, ensureWaterStorageStructuresSchemaOnDemand),
     countGrouped(cropCuttingLogs),
     countGrouped(kharifCropSurveys, true, ensureKharifCropSurveysSchemaOnDemand),
     countGrouped(rabiCropSurveys, true, ensureRabiCropSurveysSchemaOnDemand),
@@ -696,6 +700,7 @@ export async function getOwnerOverviewSql() {
   addCounts(netPlanCounts, 'predefinedForms');
   addCounts(rainCounts, 'predefinedForms');
   addCounts(dugwellCounts, 'predefinedForms');
+  addCounts(whsCounts, 'predefinedForms');
   addCounts(cropCutCounts, 'predefinedForms');
   addCounts(kharifCounts, 'surveys');
   addCounts(rabiCounts, 'surveys');

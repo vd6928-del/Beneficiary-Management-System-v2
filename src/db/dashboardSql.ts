@@ -84,6 +84,7 @@ const MODULE_META_LIST: ModuleMeta[] = [
   { key: 'netPlans', label: 'Net Plan (Form 10)', tabId: 'netPlan', category: 'Watershed Development', formKey: 'netPlan' },
   { key: 'rainfallLogs', label: 'Daily Rainfall Log (Form 11)', tabId: 'rainfall', category: 'Watershed Development', formKey: 'rainfall' },
   { key: 'dugwellLogs', label: 'Dugwell Water Level (Form 12)', tabId: 'dugwell', category: 'Watershed Development', formKey: 'dugwell' },
+  { key: 'waterStorageStructures', label: 'Water Storage Structure (WHS) Details', tabId: 'waterStorageStructure', category: 'Watershed Development', formKey: 'waterStorageStructure' },
   { key: 'cropCuttingLogs', label: 'Crop Cutting Data (Form 13)', tabId: 'cropCutting', category: 'Climate-Resilient Agriculture', formKey: 'cropCutting' },
   { key: 'financeGrants', label: 'Finance: Grants & Receipts', tabId: 'financeGrants', category: 'Finance Management', formKey: 'financeGrants' },
   { key: 'financeMasters', label: 'Finance: Head & Activity Master', tabId: 'financeMasters', category: 'Finance Management', formKey: 'financeMasters' },
@@ -1761,6 +1762,50 @@ const MODULE_EXPLORER_COLUMNS: Partial<Record<ModuleKey, ExplorerColumnDef[]>> =
     { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
     { key: 'recordDate', label: 'Entry Date', type: 'date', defaultVisible: true },
   ],
+  waterStorageStructures: [
+    { key: 'structureType', label: 'Structure Type', type: 'text', defaultVisible: true },
+    { key: 'ownership', label: 'Ownership', type: 'text', defaultVisible: true },
+    { key: 'ownershipOtherName', label: 'Other Ownership Name', type: 'text', defaultVisible: false },
+    { key: 'familyUniqueId', label: 'Family Unique ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'memberUniqueId', label: 'Member Unique ID', type: 'sensitive_id', defaultVisible: true },
+    { key: 'beneficiaryName', label: 'Beneficiary Name', type: 'text', defaultVisible: true },
+    { key: 'fatherHusbandName', label: 'Father / Husband Name', type: 'text', defaultVisible: false },
+    { key: 'gender', label: 'Gender', type: 'text', defaultVisible: false },
+    { key: 'aadhaarNumber', label: 'Aadhaar Number', type: 'sensitive_id', defaultVisible: false },
+    { key: 'mobileNumber', label: 'Mobile Number', type: 'sensitive_id', defaultVisible: false },
+    { key: 'khasraNumber', label: 'Khasra / Survey Number', type: 'sensitive_id', defaultVisible: true },
+    { key: 'totalAreaHa', label: 'Total Area (ha)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'workYear', label: 'Year of Work', type: 'text', defaultVisible: true },
+    { key: 'workMonth', label: 'Month of Work', type: 'text', defaultVisible: true },
+    { key: 'workStartingDate', label: 'Work Starting Date', type: 'date', defaultVisible: true },
+    { key: 'workEndDate', label: 'Work End Date', type: 'date', defaultVisible: true },
+    { key: 'workStatus', label: 'Work Status', type: 'text', defaultVisible: true },
+    { key: 'typeOfWork', label: 'Type of Work', type: 'text', defaultVisible: true },
+    { key: 'gpsCoordinates', label: 'Work Site Lat / Long', type: 'text', defaultVisible: false },
+    { key: 'estimatedCost', label: 'Estimated Cost (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'totalActualExpenses', label: 'Actual Expenses (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'cashContribution', label: 'Cash Contribution (₹)', type: 'currency', aggregatable: true, defaultVisible: false },
+    { key: 'kindShramdanContribution', label: 'Kind / Shramdan Contribution (₹)', type: 'currency', aggregatable: true, defaultVisible: false },
+    { key: 'totalContribution', label: 'Total Contribution (₹)', type: 'currency', aggregatable: true, defaultVisible: true },
+    { key: 'avgWidthM', label: 'Avg Width (m)', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'avgHeightDepthM', label: 'Avg Height / Depth (m)', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'avgLengthOrBackwaterM', label: 'Avg Length / Backwater (m)', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'volumeM3', label: 'Volume (m³)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'storageCapacityTcm', label: 'Storage Capacity (TCM)', type: 'number', aggregatable: true, defaultVisible: true },
+    { key: 'storageLiters', label: 'Storage Capacity (Liters)', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'storageHaM', label: 'Storage Capacity (ha-m)', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'storageMcm', label: 'Storage Capacity (MCM)', type: 'number', aggregatable: true, defaultVisible: false },
+    { key: 'beforePhotoStatus', label: 'Before Photo', type: 'text', defaultVisible: false },
+    { key: 'duringPhotoStatus', label: 'During Photo', type: 'text', defaultVisible: false },
+    { key: 'afterPhotoStatus', label: 'After Photo', type: 'text', defaultVisible: false },
+    { key: 'village', label: 'Village', type: 'text', defaultVisible: true },
+    { key: 'gramPanchayat', label: 'Gram Panchayat', type: 'text', defaultVisible: false },
+    { key: 'cluster', label: 'Cluster', type: 'text', defaultVisible: false },
+    { key: 'blockName', label: 'Block', type: 'text', defaultVisible: true },
+    { key: 'districtName', label: 'District', type: 'text', defaultVisible: false },
+    { key: 'projectName', label: 'Project', type: 'text', defaultVisible: true },
+    { key: 'recordDate', label: 'Entry Date', type: 'date', defaultVisible: true },
+  ],
   cropCuttingLogs: [
     { key: 'year', label: 'Year', type: 'text', defaultVisible: true },
     { key: 'season', label: 'Season', type: 'text', defaultVisible: true },
@@ -2209,6 +2254,9 @@ function normalizeRowForExplorer(meta: ModuleMeta, raw: Record<string, any>): Re
     'irrigationMethodAreas',
     'panVerificationStatus',
     'category',
+    'beforeWorkPhoto',
+    'duringWorkPhoto',
+    'afterWorkPhoto',
   ]);
   for (const [k, v] of Object.entries(raw)) {
     if (skip.has(k) || k in base) continue;
@@ -2234,6 +2282,18 @@ function normalizeRowForExplorer(meta: ModuleMeta, raw: Record<string, any>): Re
   }
   if (Array.isArray(raw.panVerificationStatus)) {
     base.panVerificationStatus = raw.panVerificationStatus.join(', ');
+  }
+  if ('volumeM3' in raw && 'storageCapacityTcm' in raw) {
+    const vol = Number(raw.volumeM3);
+    const safeVol = Number.isFinite(vol) && vol > 0 ? vol : 0;
+    base.volumeM3 = safeVol;
+    base.storageCapacityTcm = safeVol > 0 ? safeVol / 1000 : 0;
+    base.storageLiters = safeVol * 1000;
+    base.storageHaM = safeVol / 10000;
+    base.storageMcm = safeVol / 1000000;
+    base.beforePhotoStatus = raw.beforeWorkPhoto ? 'Attached' : '—';
+    base.duringPhotoStatus = raw.duringWorkPhoto ? 'Attached' : '—';
+    base.afterPhotoStatus = raw.afterWorkPhoto ? 'Attached' : '—';
   }
   if (fd && typeof fd === 'object') {
     for (const [fk, fv] of Object.entries(fd)) {

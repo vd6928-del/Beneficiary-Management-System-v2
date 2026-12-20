@@ -824,6 +824,69 @@ export default function AllFormsTableView({
           }),
         };
 
+      case 'waterStorageStructures':
+        return {
+          formTitle: 'Water Storage Structure (WHS) Details',
+          openTabId: 'waterStorageStructure',
+          exportFileName: 'Table_Water_Storage_Structure_WHS_Details',
+          columns: [
+            { key: 'structureType', label: 'Structure Type' },
+            { key: 'ownership', label: 'Ownership' },
+            { key: 'familyUniqueId', label: 'Family Unique ID' },
+            { key: 'memberUniqueId', label: 'Member Unique ID' },
+            { key: 'beneficiaryName', label: 'Beneficiary' },
+            { key: 'aadhaarNumber', label: 'Aadhaar Number' },
+            { key: 'mobileNumber', label: 'Mobile Number' },
+            { key: 'khasraNumber', label: 'Khasra / Survey No.' },
+            { key: 'totalAreaHa', label: 'Total Area (ha)', align: 'right', numeric: true },
+            { key: 'village', label: 'Village' },
+            { key: 'workYear', label: 'Year' },
+            { key: 'workStatus', label: 'Status' },
+            { key: 'typeOfWork', label: 'Work Type' },
+            { key: 'estimatedCost', label: 'Estimated (₹)', align: 'right', numeric: true },
+            { key: 'totalActualExpenses', label: 'Actual (₹)', align: 'right', numeric: true },
+            { key: 'totalContribution', label: 'Contribution (₹)', align: 'right', numeric: true },
+            { key: 'volumeM3', label: 'Volume (m³)', align: 'right' },
+            { key: 'storageCapacityTcm', label: 'TCM', align: 'right' },
+            { key: 'storageLiters', label: 'Liters', align: 'right' },
+            { key: 'storageHaM', label: 'ha-m', align: 'right' },
+            { key: 'storageMcm', label: 'MCM', align: 'right' },
+            { key: 'photosStatus', label: 'Photos (B/D/A)' },
+          ],
+          rows: (filtered.waterStorageStructures || []).map((w) => {
+            const vol = Number.isFinite(Number(w.volumeM3)) && Number(w.volumeM3) > 0 ? Number(w.volumeM3) : 0;
+            const tcm = vol > 0 ? vol / 1000 : 0;
+            return {
+              _rawRecord: w,
+              _tabId: 'waterStorageStructure',
+              _title: `WHS: ${w.structureType} — ${w.village}`,
+              _subtitle: `${w.ownership}${w.ownershipOtherName ? ` (${w.ownershipOtherName})` : ''} · ${w.workStatus}`,
+              structureType: w.structureType || '—',
+              ownership: w.ownershipOtherName ? `${w.ownership} (${w.ownershipOtherName})` : w.ownership || '—',
+              familyUniqueId: w.familyUniqueId || '—',
+              memberUniqueId: w.memberUniqueId || '—',
+              beneficiaryName: w.beneficiaryName || '—',
+              aadhaarNumber: w.aadhaarNumber || '—',
+              mobileNumber: w.mobileNumber || '—',
+              khasraNumber: w.khasraNumber || '—',
+              totalAreaHa: toNum(w.totalAreaHa),
+              village: w.village || '—',
+              workYear: formatYearFY(w.workYear) || w.workYear || '—',
+              workStatus: w.workStatus || '—',
+              typeOfWork: w.typeOfWork || '—',
+              estimatedCost: toNum(w.estimatedCost),
+              totalActualExpenses: toNum(w.totalActualExpenses),
+              totalContribution: toNum(w.totalContribution),
+              volumeM3: vol.toFixed(2),
+              storageCapacityTcm: tcm.toFixed(3),
+              storageLiters: Math.round(vol * 1000).toLocaleString('en-IN'),
+              storageHaM: (vol / 10000).toFixed(4),
+              storageMcm: (vol / 1000000).toFixed(6),
+              photosStatus: `${w.beforeWorkPhoto ? '✓' : '—'} / ${w.duringWorkPhoto ? '✓' : '—'} / ${w.afterWorkPhoto ? '✓' : '—'}`,
+            };
+          }),
+        };
+
       case 'cropCuttingLogs':
         return {
           formTitle: 'Form 13: Crop Cutting Data (Demo vs Control Plot)',
@@ -1554,6 +1617,27 @@ export default function AllFormsTableView({
               date: d.entryDate || formatDateShort(d.createdAt),
             };
           }),
+          ...(filtered.waterStorageStructures || []).map((w) => {
+            const vol = Number.isFinite(Number(w.volumeM3)) && Number(w.volumeM3) > 0 ? Number(w.volumeM3) : 0;
+            return {
+              _rawRecord: w,
+              _tabId: 'waterStorageStructure',
+              _title: `WHS: ${cleanText(w.structureType)} — ${cleanText(w.village)}`,
+              _subtitle: `${cleanText(w.ownership)} · ${cleanText(w.workStatus)}`,
+              formName: 'Water Storage Structure (WHS)',
+              village: cleanText(w.village),
+              district: cleanText(w.districtName),
+              state: cleanText(w.stateName),
+              entityName: `${cleanText(w.beneficiaryName || w.ownership)} (${cleanText(w.structureType)})`,
+              detail: `${cleanText(w.workStatus)} · ${cleanText(w.typeOfWork)} · ${w.khasraNumber ? `Khasra: ${w.khasraNumber}` : 'No Khasra'}`,
+              keyMetric: `${vol.toFixed(2)} m³ (${(vol / 1000).toFixed(3)} TCM)`,
+              costCategoryName: '—',
+              costCentreName: '—',
+              areaHa: toNum(w.totalAreaHa),
+              amountRs: toNum(w.totalActualExpenses),
+              date: w.entryDate || w.workStartingDate || formatDateShort(w.createdAt),
+            };
+          }),
           ...filtered.cropCuttingLogs.map((c) => {
             const formattedYear = formatYearFY(c.year, c.entryDate);
             return {
@@ -1876,6 +1960,9 @@ export default function AllFormsTableView({
                 </option>
                 <option value="dugwellLogs">
                   Form 12: Dugwell Groundwater Monitoring ({filtered.dugwellLogs.length})
+                </option>
+                <option value="waterStorageStructures">
+                  Water Storage Structure (WHS) Details ({(filtered.waterStorageStructures || []).length})
                 </option>
                 <option value="cropCuttingLogs">
                   Form 13: Crop Cutting Data ({filtered.cropCuttingLogs.length})

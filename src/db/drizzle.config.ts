@@ -60,6 +60,7 @@ export default defineConfig({
     'net_plans',
     'rainfall_logs',
     'dugwell_logs',
+    'water_storage_structures',
     'crop_cutting_logs',
     'finance_grants',
     'finance_budgets',
