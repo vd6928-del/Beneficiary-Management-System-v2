@@ -116,6 +116,7 @@ export function getMeetingParticipants(
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
     out.push({
+      familyUniqueId: String(item.familyUniqueId || '').trim() || undefined,
       uniqueId,
       nameOfParticipant: nameOfParticipant || uniqueId,
       fatherHusbandName: String(item.fatherHusbandName || '').trim(),

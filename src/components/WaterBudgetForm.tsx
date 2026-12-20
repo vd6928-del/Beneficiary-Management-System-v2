@@ -41,7 +41,13 @@ import {
   AlertTriangle,
   RotateCcw,
   Save,
+  Languages,
 } from 'lucide-react';
+import {
+  WB_TEXT,
+  getWaterBudgetRowLabel,
+  useWaterBudgetLang,
+} from '../lib/waterBudgetI18n';
 
 interface WaterBudgetFormProps {
   waterBudgets: Form9WaterBudgetRecord[];
@@ -301,16 +307,9 @@ function sumCropSection(rows: CropWaterRow[]): number {
   return rows.reduce((sum, r) => sum + calcCropRow(r).totalWater, 0);
 }
 
-const SECTION_TABS = [
-  { id: 'all', label: 'All Sections (पूरा फॉर्म)' },
-  { id: 'supply', label: '1–3. जल उपलब्धता (Supply)' },
-  { id: 'noncrop', label: '4. पीने व वाष्पीकरण (Non-Crop)' },
-  { id: 'kharif', label: '5. खरीफ फसलें (Kharif)' },
-  { id: 'rabi', label: '6. रबी व गर्मी (Rabi & Summer)' },
-  { id: 'summary', label: 'निष्कर्ष (Conclusion)' },
-] as const;
+const SECTION_TAB_IDS = ['all', 'supply', 'noncrop', 'kharif', 'rabi', 'summary'] as const;
 
-type TabId = (typeof SECTION_TABS)[number]['id'];
+type TabId = (typeof SECTION_TAB_IDS)[number];
 
 export default function WaterBudgetForm({
   waterBudgets,
@@ -324,6 +323,8 @@ export default function WaterBudgetForm({
   externalEditRecord,
   onClearExternalEdit,
 }: WaterBudgetFormProps) {
+  const [lang, setLang] = useWaterBudgetLang();
+  const t = WB_TEXT[lang];
   const resolveGeoSelection = useGeoSelectionResolver();
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
   const [village, setVillage] = useState<VillageType>('');
@@ -555,7 +556,7 @@ export default function WaterBudgetForm({
       ...prev,
       [section]: [
         ...prev[section],
-        makeCropRow(`custom_${Date.now()}`, 'नई फसल', '0.50'),
+        makeCropRow(`custom_${Date.now()}`, t.cropTable.newCropDefault, '0.50'),
       ],
     }));
   };
@@ -635,13 +636,11 @@ export default function WaterBudgetForm({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!village.trim()) {
-      setFormError('कृपया गाँव का नाम (Village) चुनें।');
+      setFormError(t.errSelectVillage);
       return;
     }
     if (!budgetYear.trim() || !budgetMonth.trim() || !villageAreaHa.trim() || !rainfallMm.trim()) {
-      setFormError(
-        'कृपया महीना और साल (Month & Year), गाँव का क्षेत्रफल (हेक्टेयर), और वर्षा (मिमी) दर्ज करें।'
-      );
+      setFormError(t.errRequiredHeader);
       return;
     }
     setFormError(null);
@@ -697,29 +696,66 @@ export default function WaterBudgetForm({
 
   const handleExport = () => {
     const rows = waterBudgets.map((w, idx) => ({
-      'S.N.': idx + 1,
-      'Village (गाँव)': w.village,
-      'Month & Year (महिना और साल)': formatMonthYearFY(w.monthYear, w.month),
-      'Village Area (ha)': w.villageAreaHa,
-      'Rainfall (mm)': w.rainfallMm,
-      '1. Total Rainfall Water (Cr L)': w.totalRainfallWater,
-      '2.3 Natural Moisture + GW (Cr L)': w.totalNaturalWater,
-      '3.1 Structures Storage (Cr L)': w.structuresWater,
-      '3.2 External Import (Cr L)': w.importedWater,
-      '3.3 Total Available Water (Cr L)': w.totalAvailableWater,
-      '4. Drinking Water Need (Cr L)': w.drinkingWaterNeed,
-      '4.1 Non-Agri ET Loss (Cr L)': w.nonAgriEtLoss,
-      '4.2 Water Left for Crops (Cr L)': w.waterLeftForCrops,
-      '5.5 Kharif Demand (Cr L)': w.kharifTotalWater,
-      '5.6 Kharif Water Use Index': w.kharifWaterIndex,
-      '5.7 Remaining After Kharif (Cr L)': w.remainingAfterKharif,
-      '6.4 Rabi + Summer Demand (Cr L)': w.rabiSummerTotalWater,
-      '6.5 Final Balance Deficit/Surplus (Cr L)': w.finalWaterBalance,
-      '6.6 Rabi Water Use Index': w.rabiWaterIndex,
-      'Status (निष्कर्ष)': w.status === 'Safe' ? 'सुरक्षित स्थिति (Safe)' : 'असुरक्षित स्थिति (Unsafe)',
+      [t.csv.sn]: idx + 1,
+      [t.csv.village]: w.village,
+      [t.csv.monthYear]: formatMonthYearFY(w.monthYear, w.month),
+      [t.csv.area]: w.villageAreaHa,
+      [t.csv.rainfall]: w.rainfallMm,
+      [t.csv.totalRain]: w.totalRainfallWater,
+      [t.csv.natural]: w.totalNaturalWater,
+      [t.csv.structures]: w.structuresWater,
+      [t.csv.imports]: w.importedWater,
+      [t.csv.available]: w.totalAvailableWater,
+      [t.csv.drinking]: w.drinkingWaterNeed,
+      [t.csv.etLoss]: w.nonAgriEtLoss,
+      [t.csv.leftForCrops]: w.waterLeftForCrops,
+      [t.csv.kharif]: w.kharifTotalWater,
+      [t.csv.kharifIndex]: w.kharifWaterIndex,
+      [t.csv.remKharif]: w.remainingAfterKharif,
+      [t.csv.rabiSummer]: w.rabiSummerTotalWater,
+      [t.csv.finalBal]: w.finalWaterBalance,
+      [t.csv.rabiIndex]: w.rabiWaterIndex,
+      [t.csv.status]: w.status === 'Safe' ? t.safeBadge : t.unsafeBadge,
     }));
     onExportCSV(rows, 'Form9_Village_Water_Budget');
   };
+
+  const renderLangToggle = () => (
+    <div
+      className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-bold shrink-0"
+      role="group"
+      aria-label="Form 9 Language Switch"
+      title={lang === 'hi' ? 'भाषा बदलें (EN / HI)' : 'Switch Language (EN / HI)'}
+    >
+      <span className="pl-1.5 pr-1 text-slate-400">
+        <Languages className="w-3.5 h-3.5" />
+      </span>
+      <button
+        type="button"
+        onClick={() => setLang('en')}
+        aria-pressed={lang === 'en'}
+        className={`px-2 py-1 rounded-md transition ${
+          lang === 'en'
+            ? 'bg-sky-600 text-white shadow-xs'
+            : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        EN
+      </button>
+      <button
+        type="button"
+        onClick={() => setLang('hi')}
+        aria-pressed={lang === 'hi'}
+        className={`px-2 py-1 rounded-md transition ${
+          lang === 'hi'
+            ? 'bg-sky-600 text-white shadow-xs'
+            : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        HI
+      </button>
+    </div>
+  );
 
   const show = (tab: TabId) => activeTab === 'all' || activeTab === tab;
   const cellInput =
@@ -736,7 +772,7 @@ export default function WaterBudgetForm({
         <h5 className="text-xs font-bold text-slate-800">{title}</h5>
         <div className="flex items-center gap-3">
           <span className="text-xs font-bold text-sky-700 font-mono">
-            कुल: {fmt(sectionTotal)} करोड़ ली.
+            {t.totalPrefix}: {fmt(sectionTotal)} {t.unitCrLShort}
           </span>
           <button
             type="button"
@@ -744,7 +780,7 @@ export default function WaterBudgetForm({
             className="px-2.5 py-1 bg-white hover:bg-sky-50 text-sky-700 border border-sky-200 rounded text-[11px] font-semibold flex items-center gap-1"
           >
             <Plus className="w-3 h-3" />
-            फसल जोड़ें
+            {t.cropTable.addCrop}
           </button>
         </div>
       </div>
@@ -753,49 +789,49 @@ export default function WaterBudgetForm({
         <table className="w-full text-left border-collapse text-[11px]">
           <thead>
             <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600">
-              <th className="py-2 px-2.5 font-bold min-w-[130px]">फसल का नाम</th>
+              <th className="py-2 px-2.5 font-bold min-w-[130px]">{t.cropTable.colCrop}</th>
               <th className="py-2 px-2 font-bold text-right">
-                कुल क्षेत्र (हे)
+                {t.cropTable.colTotalArea}
                 <div className="text-[9px] font-mono text-slate-400">1 = 2+5+8</div>
               </th>
               <th className="py-2 px-2 font-bold text-right">
-                वर्षा सिंचित (हे)
+                {t.cropTable.colRainfedArea}
                 <div className="text-[9px] font-mono text-slate-400">2</div>
               </th>
               <th className="py-2 px-2 font-bold text-right">
-                प्रति हे. पानी
+                {t.cropTable.colReqPerHa}
                 <div className="text-[9px] font-mono text-slate-400">3</div>
               </th>
               <th className="py-2 px-2 font-bold text-right bg-sky-50/50">
-                आवश्यक जल
+                {t.cropTable.colReqWater}
                 <div className="text-[9px] font-mono text-sky-600">4 = 2×3</div>
               </th>
               <th className="py-2 px-2 font-bold text-right">
-                बाढ़ सिंचाई (हे)
+                {t.cropTable.colFloodArea}
                 <div className="text-[9px] font-mono text-slate-400">5</div>
               </th>
               <th className="py-2 px-2 font-bold text-right">
-                प्रति हे. पानी
+                {t.cropTable.colReqPerHa}
                 <div className="text-[9px] font-mono text-slate-400">6</div>
               </th>
               <th className="py-2 px-2 font-bold text-right bg-sky-50/50">
-                आवश्यक पानी
+                {t.cropTable.colReqWater}
                 <div className="text-[9px] font-mono text-sky-600">7 = 5×6</div>
               </th>
               <th className="py-2 px-2 font-bold text-right">
-                सूक्ष्म सिंचाई (हे)
+                {t.cropTable.colMicroArea}
                 <div className="text-[9px] font-mono text-slate-400">8</div>
               </th>
               <th className="py-2 px-2 font-bold text-right bg-slate-100/60">
-                सूक्ष्म/हे. (60%)
+                {t.cropTable.colMicroRate}
                 <div className="text-[9px] font-mono text-slate-500">9 = 6×0.60</div>
               </th>
               <th className="py-2 px-2 font-bold text-right bg-sky-50/50">
-                आवश्यक पानी
+                {t.cropTable.colReqWater}
                 <div className="text-[9px] font-mono text-sky-600">10 = 8×9</div>
               </th>
               <th className="py-2 px-2.5 font-bold text-right bg-emerald-50/70 text-emerald-800">
-                कुल पानी (करोड़ ली.)
+                {t.cropTable.colTotalWater}
                 <div className="text-[9px] font-mono text-emerald-600">11 = 4+7+10</div>
               </th>
               <th className="py-2 px-1.5" />
@@ -811,10 +847,10 @@ export default function WaterBudgetForm({
                     {isFixedRow ? (
                       <div
                         className="flex items-center gap-1.5 px-1.5 py-1 text-xs font-semibold text-slate-800"
-                        title="Fixed standard crop — cannot be modified by any user"
+                        title={t.lockedCropTitle}
                       >
                         <Lock className="w-3 h-3 text-slate-400 shrink-0" />
-                        <span>{row.cropName}</span>
+                        <span>{getWaterBudgetRowLabel(row.id, row.cropName, lang)}</span>
                       </div>
                     ) : (
                       <input
@@ -845,7 +881,7 @@ export default function WaterBudgetForm({
                     {isFixedRow ? (
                       <span
                         className="inline-flex items-center justify-end gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-mono font-semibold text-slate-700 select-none"
-                        title="Fixed standard water rate — locked for all users"
+                        title={t.lockedRateTitle}
                       >
                         <Lock className="w-2.5 h-2.5 text-slate-400" />
                         {row.rainfedReqPerHa}
@@ -883,7 +919,7 @@ export default function WaterBudgetForm({
                     {isFixedRow ? (
                       <span
                         className="inline-flex items-center justify-end gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-mono font-semibold text-slate-700 select-none"
-                        title="Fixed standard water rate — locked for all users"
+                        title={t.lockedRateTitle}
                       >
                         <Lock className="w-2.5 h-2.5 text-slate-400" />
                         {row.floodReqPerHa}
@@ -932,7 +968,7 @@ export default function WaterBudgetForm({
                         type="button"
                         onClick={() => removeCropRow(sectionKey, idx)}
                         className="p-1 text-slate-400 hover:text-rose-600 rounded"
-                        title="Remove custom crop row"
+                        title={t.cropTable.removeCropTitle}
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -943,7 +979,7 @@ export default function WaterBudgetForm({
             })}
             <tr className="bg-slate-50 font-bold text-slate-800 border-t border-slate-200">
               <td colSpan={11} className="py-2 px-3 text-right">
-                कुल आवश्यक पानी (करोड़ लीटर)
+                {t.cropTable.totalRow}
               </td>
               <td className="py-2 px-2.5 text-right font-mono text-emerald-800 bg-emerald-50">
                 {fmt(sectionTotal)}
@@ -963,15 +999,15 @@ export default function WaterBudgetForm({
       <>
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[10px] font-bold uppercase text-slate-500">1. कुल वर्षा जल</div>
+          <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.rainfallTitle}</div>
           <div className="text-lg font-bold font-mono text-sky-700 mt-1">
             {fmt(calc.totalRainfallWater)}
           </div>
-          <div className="text-[10px] text-slate-400">करोड़ लीटर</div>
+          <div className="text-[10px] text-slate-400">{t.unitCrL}</div>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[10px] font-bold uppercase text-slate-500">3.3 कुल उपलब्ध पानी</div>
+          <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.availableTitle}</div>
           <div className="text-lg font-bold font-mono text-blue-700 mt-1">
             {fmt(calc.totalAvailableWater)}
           </div>
@@ -979,7 +1015,7 @@ export default function WaterBudgetForm({
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[10px] font-bold uppercase text-slate-500">4.2 फसल हेतु बचा पानी</div>
+          <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.leftForCropsTitle}</div>
           <div className="text-lg font-bold font-mono text-teal-700 mt-1">
             {fmt(calc.waterLeftForCrops)}
           </div>
@@ -987,21 +1023,23 @@ export default function WaterBudgetForm({
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[10px] font-bold uppercase text-slate-500">5.5 खरीफ मांग / सूचकांक</div>
+          <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.kharifTitle}</div>
           <div className="text-lg font-bold font-mono text-indigo-700 mt-1">
             {fmt(calc.kharifTotalWater)}{' '}
             <span className="text-xs text-slate-500">({fmt(calc.kharifWaterIndex)})</span>
           </div>
-          <div className="text-[10px] text-slate-400">शेष 5.7: {fmt(calc.remainingAfterKharif)}</div>
+          <div className="text-[10px] text-slate-400">
+            {t.kpi.remainingPrefix}: {fmt(calc.remainingAfterKharif)}
+          </div>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[10px] font-bold uppercase text-slate-500">6.4 रबी+गर्मी मांग</div>
+          <div className="text-[10px] font-bold uppercase text-slate-500">{t.kpi.rabiTitle}</div>
           <div className="text-lg font-bold font-mono text-amber-700 mt-1">
             {fmt(calc.rabiSummerTotalWater)}
           </div>
           <div className="text-[10px] text-slate-400">
-            शेष 6.5: {fmt(calc.finalWaterBalance)}
+            {t.kpi.finalBalancePrefix}: {fmt(calc.finalWaterBalance)}
           </div>
         </div>
 
@@ -1012,7 +1050,7 @@ export default function WaterBudgetForm({
               : 'bg-rose-50 border-rose-200'
           }`}
         >
-          <div className="text-[10px] font-bold uppercase text-slate-600">6.6 रबी सूचकांक / स्थिति</div>
+          <div className="text-[10px] font-bold uppercase text-slate-600">{t.kpi.rabiIndexTitle}</div>
           <div
             className={`text-lg font-bold font-mono mt-1 ${
               calc.status === 'Safe' ? 'text-emerald-700' : 'text-rose-700'
@@ -1025,7 +1063,7 @@ export default function WaterBudgetForm({
               calc.status === 'Safe' ? 'text-emerald-700' : 'text-rose-700'
             }`}
           >
-            {calc.status === 'Safe' ? 'सुरक्षित स्थिति (Safe)' : 'असुरक्षित स्थिति (Unsafe)'}
+            {calc.status === 'Safe' ? t.safeBadge : t.unsafeBadge}
           </div>
         </div>
       </div>
@@ -1043,31 +1081,30 @@ export default function WaterBudgetForm({
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                {isEditing
-                  ? 'Edit Water Budget (पानी का बजट संशोधित करें)'
-                  : 'Form 9: पानी का बजट (Village Water Budget Calculator)'}
+                {isEditing ? t.formTitleEdit : t.formTitle}
               </h3>
               <p className="text-xs text-slate-500">
-                केवल मानक फॉर्मूले के साथ खाली फॉर्म — गाँव के आंकड़े भरें और सभी जल उपलब्धता, फसल मांग व सूचकांक अपने आप कैलकुलेट होंगे।
+                {t.formSubtitle}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {renderLangToggle()}
             <button
               type="button"
               onClick={resetForm}
               className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Clear Form
+              {t.clearForm}
             </button>
             <button
               type="submit"
               className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm"
             >
               <Save className="w-3.5 h-3.5" />
-              {isEditing ? 'Update Water Budget' : 'Save Water Budget'}
+              {isEditing ? t.updateWaterBudget : t.saveWaterBudget}
             </button>
           </div>
         </div>
@@ -1075,9 +1112,7 @@ export default function WaterBudgetForm({
         {/* Locked Standard Constants Notice */}
         <div className="px-5 py-2.5 bg-amber-50/80 border-b border-amber-200/80 flex items-center gap-2 text-[11px] font-semibold text-amber-900">
           <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-          <span>
-            Pre-provided standard constants (Soil Moisture %, Groundwater %, Structure Evaporation %, Drinking daily norms, ET mm & Crop water rates) are fixed and locked for all user roles.
-          </span>
+          <span>{t.lockedNotice}</span>
         </div>
 
         {/* Project / Geo & Village / Period Header Inputs */}
@@ -1089,7 +1124,17 @@ export default function WaterBudgetForm({
               setVillage((next.villageName || '') as VillageType);
             }}
             showVillage
-            requiredFields={{ villageName: true }}
+            requiredFields={{
+              organizationId: true,
+              projectId: true,
+              stateName: true,
+              districtName: true,
+              tehsilName: true,
+              blockName: true,
+              clusterName: true,
+              gramPanchayat: true,
+              villageName: true,
+            }}
           />
 
           <DatePeriodPicker
@@ -1099,13 +1144,13 @@ export default function WaterBudgetForm({
             onChangeMonth={setBudgetMonth}
             date={entryDate}
             onChangeDate={setEntryDate}
-            dateLabel="Survey / Entry Date"
+            dateLabel={t.surveyDateLabel}
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                1. गाँव का क्षेत्रफल (हेक्टेयर) <span className="text-rose-500">*</span>
+                {t.villageAreaLabel} <span className="text-rose-500">*</span>
               </label>
               <input
                 type="number"
@@ -1114,14 +1159,14 @@ export default function WaterBudgetForm({
                 required
                 value={villageAreaHa}
                 onChange={(e) => setVillageAreaHa(e.target.value)}
-                placeholder="Enter village area (ha)"
+                placeholder={t.villageAreaPlaceholder}
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
               />
             </div>
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                1. वर्षा (मिलीमीटर / mm) <span className="text-rose-500">*</span>
+                {t.rainfallLabel} <span className="text-rose-500">*</span>
               </label>
               <input
                 type="number"
@@ -1130,7 +1175,7 @@ export default function WaterBudgetForm({
                 required
                 value={rainfallMm}
                 onChange={(e) => setRainfallMm(e.target.value)}
-                placeholder="Enter rainfall (mm)"
+                placeholder={t.rainfallPlaceholder}
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
               />
             </div>
@@ -1139,18 +1184,18 @@ export default function WaterBudgetForm({
 
         {/* Section Filter Bar */}
         <div className="px-5 py-3 bg-white border-b border-slate-200 flex flex-wrap gap-1.5">
-          {SECTION_TABS.map((t) => (
+          {SECTION_TAB_IDS.map((tabId) => (
             <button
-              key={t.id}
+              key={tabId}
               type="button"
-              onClick={() => setActiveTab(t.id)}
+              onClick={() => setActiveTab(tabId)}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
-                activeTab === t.id
+                activeTab === tabId
                   ? 'bg-sky-600 text-white border-sky-600'
                   : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
               }`}
             >
-              {t.label}
+              {t.tabs[tabId]}
             </button>
           ))}
         </div>
@@ -1176,26 +1221,26 @@ export default function WaterBudgetForm({
                 {/* 1. Rainfall Water Box */}
                 <div className="lg:col-span-5 bg-sky-50/60 rounded-xl border border-sky-200 p-4 space-y-3">
                   <h4 className="text-xs font-bold text-sky-900">
-                    1. गाँव में उपलब्ध कुल वर्षा जल
+                    {t.sec1.title}
                   </h4>
                   <div className="text-[11px] text-slate-600 font-mono bg-white p-2.5 rounded-lg border border-sky-100">
-                    Formula: 4 = (क्षेत्रफल × वर्षा) / 1000
+                    {t.sec1.formula}
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-center">
                     <div className="bg-white p-2.5 rounded-lg border border-slate-200">
-                      <div className="text-[10px] text-slate-500">क्षेत्रफल (हे)</div>
+                      <div className="text-[10px] text-slate-500">{t.sec1.areaLabel}</div>
                       <div className="text-sm font-bold font-mono text-slate-800">
                         {villageAreaHa || '0'}
                       </div>
                     </div>
                     <div className="bg-white p-2.5 rounded-lg border border-slate-200">
-                      <div className="text-[10px] text-slate-500">वर्षा (मिमी)</div>
+                      <div className="text-[10px] text-slate-500">{t.sec1.rainfallLabel}</div>
                       <div className="text-sm font-bold font-mono text-slate-800">
                         {rainfallMm || '0'}
                       </div>
                     </div>
                     <div className="bg-sky-600 text-white p-2.5 rounded-lg">
-                      <div className="text-[10px] text-sky-100">कुल वर्षा जल</div>
+                      <div className="text-[10px] text-sky-100">{t.sec1.totalRainLabel}</div>
                       <div className="text-sm font-bold font-mono">
                         {fmt(calc.totalRainfallWater)} Cr L
                       </div>
@@ -1207,27 +1252,27 @@ export default function WaterBudgetForm({
                 <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 overflow-hidden">
                   <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200">
                     <h4 className="text-xs font-bold text-slate-800">
-                      2. गाँव में मिट्टी की नमी और भूजल पुनर्भरण से प्राप्त कुल पानी
+                      {t.sec2.title}
                     </h4>
                   </div>
                   <table className="w-full text-xs text-left border-collapse">
                     <thead>
                       <tr className="bg-slate-50/60 border-b border-slate-200 text-slate-600 text-[11px]">
-                        <th className="py-2 px-3">अ क्र</th>
-                        <th className="py-2 px-3">विभाजन का प्रकार</th>
-                        <th className="py-2 px-3 text-right">प्रतिशत (%)</th>
-                        <th className="py-2 px-3 text-right">कुल वर्षा जल (Cr L)</th>
-                        <th className="py-2 px-3 text-right bg-sky-50/70">उपलब्ध पानी (Cr L)</th>
+                        <th className="py-2 px-3">{t.sec2.colSr}</th>
+                        <th className="py-2 px-3">{t.sec2.colType}</th>
+                        <th className="py-2 px-3 text-right">{t.sec2.colPct}</th>
+                        <th className="py-2 px-3 text-right">{t.sec2.colTotalRain}</th>
+                        <th className="py-2 px-3 text-right bg-sky-50/70">{t.sec2.colAvailable}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       <tr>
                         <td className="py-2 px-3 font-mono text-slate-500">2.1</td>
-                        <td className="py-2 px-3 font-medium">मिट्टी की नमी (Soil Moisture)</td>
+                        <td className="py-2 px-3 font-medium">{t.sec2.soilMoisture}</td>
                         <td className="py-2 px-3 text-right">
                           <span
                             className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 font-mono text-xs font-bold text-slate-700 select-none"
-                            title="Fixed constant — locked for all users"
+                            title={t.lockedConstantTitle}
                           >
                             <Lock className="w-3 h-3 text-slate-400" />
                             {budget.soilMoisturePct}%
@@ -1242,11 +1287,11 @@ export default function WaterBudgetForm({
                       </tr>
                       <tr>
                         <td className="py-2 px-3 font-mono text-slate-500">2.2</td>
-                        <td className="py-2 px-3 font-medium">प्राकृतिक भूजल भण्डार (Groundwater)</td>
+                        <td className="py-2 px-3 font-medium">{t.sec2.groundwater}</td>
                         <td className="py-2 px-3 text-right">
                           <span
                             className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 font-mono text-xs font-bold text-slate-700 select-none"
-                            title="Fixed constant — locked for all users"
+                            title={t.lockedConstantTitle}
                           >
                             <Lock className="w-3 h-3 text-slate-400" />
                             {budget.groundwaterPct}%
@@ -1261,7 +1306,7 @@ export default function WaterBudgetForm({
                       </tr>
                       <tr className="bg-slate-50 font-bold">
                         <td className="py-2 px-3 font-mono">2.3</td>
-                        <td className="py-2 px-3">कुल (Total Natural Water)</td>
+                        <td className="py-2 px-3">{t.sec2.totalNatural}</td>
                         <td className="py-2 px-3 text-right font-mono">{fmt(calc.totalNaturalPct, 0)}%</td>
                         <td className="py-2 px-3" />
                         <td className="py-2 px-3 text-right font-mono text-sky-900 bg-sky-100/70">
@@ -1277,48 +1322,48 @@ export default function WaterBudgetForm({
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
                 <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
                   <h4 className="text-xs font-bold text-slate-800">
-                    3.1 मिट्टी और जल के संरचनाओं में रुकने वाला पानी (करोड़ लीटर)
+                    {t.sec31.title}
                   </h4>
                   <span className="text-xs font-bold font-mono text-sky-700">
-                    कुल: {fmt(calc.structuresWater)} करोड़ ली.
+                    {t.totalPrefix}: {fmt(calc.structuresWater)} {t.unitCrLShort}
                   </span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-[11px]">
                     <thead>
                       <tr className="bg-slate-50/70 border-b border-slate-200 text-slate-600">
-                        <th className="py-2 px-2.5">अ क्र</th>
-                        <th className="py-2 px-2.5 min-w-[200px]">उपचार / संरचना</th>
+                        <th className="py-2 px-2.5">{t.sec31.colSr}</th>
+                        <th className="py-2 px-2.5 min-w-[200px]">{t.sec31.colStructure}</th>
                         <th className="py-2 px-2 text-right">
-                          संख्या / हे.
+                          {t.sec31.colCount}
                           <div className="text-[9px] font-mono text-slate-400">3</div>
                         </th>
                         <th className="py-2 px-2 text-right">
-                          कुल भंडारण क्षमता
+                          {t.sec31.colTotalCap}
                           <div className="text-[9px] font-mono text-slate-400">4</div>
                         </th>
                         <th className="py-2 px-2 text-right">
-                          वास्तविक जल भंडारण
+                          {t.sec31.colActualCap}
                           <div className="text-[9px] font-mono text-slate-400">5</div>
                         </th>
                         <th className="py-2 px-2 text-right">
-                          भरने की संख्या
+                          {t.sec31.colFillings}
                           <div className="text-[9px] font-mono text-slate-400">6</div>
                         </th>
                         <th className="py-2 px-2 text-right bg-sky-50/50">
-                          प्रभावी क्षमता
+                          {t.sec31.colEffective}
                           <div className="text-[9px] font-mono text-sky-600">7 = 5×6</div>
                         </th>
                         <th className="py-2 px-2 text-right">
-                          वाष्पीकरण (%)
+                          {t.sec31.colEvap}
                           <div className="text-[9px] font-mono text-slate-400">8</div>
                         </th>
                         <th className="py-2 px-2 text-right bg-slate-100/60">
-                          शेष पानी (%)
+                          {t.sec31.colRemaining}
                           <div className="text-[9px] font-mono text-slate-500">9 = 100-8</div>
                         </th>
                         <th className="py-2 px-2.5 text-right bg-emerald-50/70 text-emerald-800">
-                          कुल उपलब्ध जल
+                          {t.sec31.colAvailable}
                           <div className="text-[9px] font-mono text-emerald-600">10 = 7×9/100</div>
                         </th>
                       </tr>
@@ -1329,7 +1374,9 @@ export default function WaterBudgetForm({
                         return (
                           <tr key={s.id} className="hover:bg-slate-50/70">
                             <td className="py-1.5 px-2.5 font-mono text-slate-400">{idx + 1}</td>
-                            <td className="py-1.5 px-2.5 font-medium text-slate-800">{s.name}</td>
+                            <td className="py-1.5 px-2.5 font-medium text-slate-800">
+                              {getWaterBudgetRowLabel(s.id, s.name, lang)}
+                            </td>
                             <td className="py-1.5 px-1.5">
                               <input
                                 type="number"
@@ -1386,7 +1433,7 @@ export default function WaterBudgetForm({
                             <td className="py-1.5 px-1.5 text-right">
                               <span
                                 className="inline-flex items-center justify-end gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-mono font-semibold text-slate-700 select-none"
-                                title="Fixed evaporation % — locked for all users"
+                                title={t.lockedEvapTitle}
                               >
                                 <Lock className="w-2.5 h-2.5 text-slate-400" />
                                 {s.evaporationPct}%
@@ -1403,7 +1450,7 @@ export default function WaterBudgetForm({
                       })}
                       <tr className="bg-slate-50 font-bold border-t border-slate-200">
                         <td colSpan={6} className="py-2 px-3 text-right">
-                          कुल (3.1 Total)
+                          {t.sec31.totalRow}
                         </td>
                         <td className="py-2 px-2 text-right font-mono text-sky-900">
                           {fmt(calc.structuresEffectiveTotal)}
@@ -1422,24 +1469,24 @@ export default function WaterBudgetForm({
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
                 <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
                   <h4 className="text-xs font-bold text-slate-800">
-                    3.2 गाँव के बाहर से गाँव में आयात होने वाला पानी (नहर, बांध, झील, नदियाँ, आदि)
+                    {t.sec32.title}
                   </h4>
                   <span className="text-xs font-bold font-mono text-sky-700">
-                    कुल: {fmt(calc.importedWater)} करोड़ ली.
+                    {t.totalPrefix}: {fmt(calc.importedWater)} {t.unitCrLShort}
                   </span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-[11px]">
                     <thead>
                       <tr className="bg-slate-50/70 border-b border-slate-200 text-slate-600">
-                        <th className="py-2 px-3">अ क्र</th>
-                        <th className="py-2 px-3">पानी का स्रोत</th>
-                        <th className="py-2 px-2 text-right">पंप की कुल संख्या (3)</th>
-                        <th className="py-2 px-2 text-right">प्रति घंटे डिस्चार्ज (लीटर) (4)</th>
-                        <th className="py-2 px-2 text-right">साल में कुल दिन (5)</th>
-                        <th className="py-2 px-2 text-right">प्रतिदिन औसत घंटे (6)</th>
+                        <th className="py-2 px-3">{t.sec32.colSr}</th>
+                        <th className="py-2 px-3">{t.sec32.colSource}</th>
+                        <th className="py-2 px-2 text-right">{t.sec32.colPumps}</th>
+                        <th className="py-2 px-2 text-right">{t.sec32.colDischarge}</th>
+                        <th className="py-2 px-2 text-right">{t.sec32.colDays}</th>
+                        <th className="py-2 px-2 text-right">{t.sec32.colHours}</th>
                         <th className="py-2 px-3 text-right bg-emerald-50/70 text-emerald-800">
-                          कुल आयात (करोड़ ली.)
+                          {t.sec32.colTotal}
                           <div className="text-[9px] font-mono text-emerald-600">
                             7 = (3×4×5×6) / 1,00,00,000
                           </div>
@@ -1450,7 +1497,9 @@ export default function WaterBudgetForm({
                       {budget.imports.map((imp, idx) => (
                         <tr key={imp.id} className="hover:bg-slate-50/70">
                           <td className="py-1.5 px-3 font-mono text-slate-400">{idx + 1}</td>
-                          <td className="py-1.5 px-3 font-medium text-slate-800">{imp.source}</td>
+                          <td className="py-1.5 px-3 font-medium text-slate-800">
+                            {getWaterBudgetRowLabel(imp.id, imp.source, lang)}
+                          </td>
                           <td className="py-1.5 px-2">
                             <input
                               type="number"
@@ -1509,11 +1558,11 @@ export default function WaterBudgetForm({
               <div className="rounded-xl bg-blue-50 border border-blue-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h4 className="text-xs font-bold text-blue-900">
-                    3.3 गांव में सभी जरूरतों के लिए उपलब्ध पानी (करोड़ लीटर)
+                    {t.sec33.title}
                   </h4>
                   <p className="text-[11px] text-blue-800/80 mt-0.5">
-                    उपलब्ध पानी का कुल स्टॉक = बिंदु 2.3 ({fmt(calc.totalNaturalWater)}) + बिंदु 3.1 (
-                    {fmt(calc.structuresWater)}) + बिंदु 3.2 ({fmt(calc.importedWater)})
+                    {t.sec33.formulaPrefix} ({fmt(calc.totalNaturalWater)}) + {t.sec33.point31} (
+                    {fmt(calc.structuresWater)}) + {t.sec33.point32} ({fmt(calc.importedWater)})
                   </p>
                 </div>
                 <div className="text-xl font-extrabold font-mono text-blue-900 bg-white px-4 py-2 rounded-lg border border-blue-200 shrink-0">
@@ -1530,23 +1579,23 @@ export default function WaterBudgetForm({
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
                 <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
                   <h4 className="text-xs font-bold text-slate-800">
-                    4. पीने के पानी की कुल आवश्यकता (करोड़ लीटर)
+                    {t.sec4.title}
                   </h4>
                   <span className="text-xs font-bold font-mono text-amber-700">
-                    कुल: {fmt(calc.drinkingWaterNeed)} करोड़ ली.
+                    {t.totalPrefix}: {fmt(calc.drinkingWaterNeed)} {t.unitCrLShort}
                   </span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-[11px]">
                     <thead>
                       <tr className="bg-slate-50/70 border-b border-slate-200 text-slate-600">
-                        <th className="py-2 px-3">अ क्र</th>
-                        <th className="py-2 px-3 min-w-[220px]">प्रयोग</th>
-                        <th className="py-2 px-2 text-right">कुल संख्या (2)</th>
-                        <th className="py-2 px-2 text-right">प्रतिदिन लागत (लीटर) (3)</th>
-                        <th className="py-2 px-2 text-right">दिन (4)</th>
+                        <th className="py-2 px-3">{t.sec4.colSr}</th>
+                        <th className="py-2 px-3 min-w-[220px]">{t.sec4.colUsage}</th>
+                        <th className="py-2 px-2 text-right">{t.sec4.colCount}</th>
+                        <th className="py-2 px-2 text-right">{t.sec4.colDaily}</th>
+                        <th className="py-2 px-2 text-right">{t.sec4.colDays}</th>
                         <th className="py-2 px-3 text-right bg-amber-50/70 text-amber-900">
-                          आवश्यक पानी (करोड़ ली.)
+                          {t.sec4.colNeed}
                           <div className="text-[9px] font-mono text-amber-700">
                             6 = (2×3×4) / 1,00,00,000
                           </div>
@@ -1557,7 +1606,9 @@ export default function WaterBudgetForm({
                       {budget.drinking.map((d, idx) => (
                         <tr key={d.id} className="hover:bg-slate-50/70">
                           <td className="py-1.5 px-3 font-mono text-slate-400">{idx + 1}</td>
-                          <td className="py-1.5 px-3 font-medium text-slate-800">{d.usage}</td>
+                          <td className="py-1.5 px-3 font-medium text-slate-800">
+                            {getWaterBudgetRowLabel(d.id, d.usage, lang)}
+                          </td>
                           <td className="py-1.5 px-2">
                             <input
                               type="number"
@@ -1572,7 +1623,7 @@ export default function WaterBudgetForm({
                           <td className="py-1.5 px-2 text-right">
                             <span
                               className="inline-flex items-center justify-end gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-mono font-semibold text-slate-700 select-none"
-                              title="Fixed standard daily requirement — locked for all users"
+                              title={t.lockedDailyTitle}
                             >
                               <Lock className="w-2.5 h-2.5 text-slate-400" />
                               {d.dailyNeedLiters}
@@ -1581,7 +1632,7 @@ export default function WaterBudgetForm({
                           <td className="py-1.5 px-2 text-right">
                             <span
                               className="inline-flex items-center justify-end gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-mono font-semibold text-slate-700 select-none"
-                              title="Fixed standard days — locked for all users"
+                              title={t.lockedDaysTitle}
                             >
                               <Lock className="w-2.5 h-2.5 text-slate-400" />
                               {d.days}
@@ -1594,7 +1645,7 @@ export default function WaterBudgetForm({
                       ))}
                       <tr className="bg-slate-50 font-bold border-t border-slate-200">
                         <td colSpan={5} className="py-2 px-3 text-right">
-                          साल भर पीने के लिए कुल पानी (1 + 2 + 3 + 4 + 5)
+                          {t.sec4.totalRow}
                         </td>
                         <td className="py-2 px-3 text-right font-mono text-amber-900 bg-amber-100/70">
                           {fmt(calc.drinkingWaterNeed)}
@@ -1609,21 +1660,21 @@ export default function WaterBudgetForm({
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
                 <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
                   <h4 className="text-xs font-bold text-slate-800">
-                    4.1 गैर-खेती जमीन, जंगल, बंजर जमीन, चारागाह जमीन से वाष्पोत्सर्जन (Evapotranspiration)
+                    {t.sec41.title}
                   </h4>
                   <span className="text-xs font-bold font-mono text-amber-700">
-                    कुल: {fmt(calc.nonAgriEtLoss)} करोड़ ली.
+                    {t.totalPrefix}: {fmt(calc.nonAgriEtLoss)} {t.unitCrLShort}
                   </span>
                 </div>
                 <table className="w-full text-left border-collapse text-[11px]">
                   <thead>
                     <tr className="bg-slate-50/70 border-b border-slate-200 text-slate-600">
-                      <th className="py-2 px-3">अ क्र</th>
-                      <th className="py-2 px-3">भूमि का प्रकार</th>
-                      <th className="py-2 px-2 text-right">क्षेत्र (हेक्टेयर) (3)</th>
-                      <th className="py-2 px-2 text-right">पानी का वाष्पीकरण (मिमी) (4)</th>
+                      <th className="py-2 px-3">{t.sec41.colSr}</th>
+                      <th className="py-2 px-3">{t.sec41.colLandType}</th>
+                      <th className="py-2 px-2 text-right">{t.sec41.colArea}</th>
+                      <th className="py-2 px-2 text-right">{t.sec41.colEt}</th>
                       <th className="py-2 px-3 text-right bg-amber-50/70 text-amber-900">
-                        कुल वाष्पीकरण (करोड़ ली.)
+                        {t.sec41.colLoss}
                         <div className="text-[9px] font-mono text-amber-700">5 = (3 × 4) / 1000</div>
                       </th>
                     </tr>
@@ -1632,7 +1683,9 @@ export default function WaterBudgetForm({
                     {budget.nonAgriEt.map((et, idx) => (
                       <tr key={et.id} className="hover:bg-slate-50/70">
                         <td className="py-1.5 px-3 font-mono text-slate-400">{idx + 1}</td>
-                        <td className="py-1.5 px-3 font-medium text-slate-800">{et.landType}</td>
+                        <td className="py-1.5 px-3 font-medium text-slate-800">
+                          {getWaterBudgetRowLabel(et.id, et.landType, lang)}
+                        </td>
                         <td className="py-1.5 px-2">
                           <input
                             type="number"
@@ -1647,7 +1700,7 @@ export default function WaterBudgetForm({
                         <td className="py-1.5 px-2 text-right">
                           <span
                             className="inline-flex items-center justify-end gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-mono font-semibold text-slate-700 select-none"
-                            title="Fixed ET (mm) constant — locked for all users"
+                            title={t.lockedEtTitle}
                           >
                             <Lock className="w-2.5 h-2.5 text-slate-400" />
                             {et.etMm}
@@ -1660,9 +1713,11 @@ export default function WaterBudgetForm({
                     ))}
                     <tr className="bg-slate-50 font-bold border-t border-slate-200">
                       <td colSpan={2} className="py-2 px-3 text-right">
-                        कुल
+                        {t.sec41.totalRow}
                       </td>
-                      <td className="py-2 px-2 text-right font-mono">{fmt(calc.nonAgriTotalArea)} हे.</td>
+                      <td className="py-2 px-2 text-right font-mono">
+                        {fmt(calc.nonAgriTotalArea)} {t.unitHaShort}
+                      </td>
                       <td />
                       <td className="py-2 px-3 text-right font-mono text-amber-900 bg-amber-100/70">
                         {fmt(calc.nonAgriEtLoss)}
@@ -1676,11 +1731,11 @@ export default function WaterBudgetForm({
               <div className="rounded-xl bg-teal-50 border border-teal-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h4 className="text-xs font-bold text-teal-900">
-                    4.2 फसल के लिए बचा पानी (करोड़ लीटर में)
+                    {t.sec42.title}
                   </h4>
                   <p className="text-[11px] text-teal-800/80 mt-0.5">
-                    = बिंदु 3.3 ({fmt(calc.totalAvailableWater)}) − बिंदु 4 (
-                    {fmt(calc.drinkingWaterNeed)}) − बिंदु 4.1 ({fmt(calc.nonAgriEtLoss)})
+                    = {t.sec42.point33} ({fmt(calc.totalAvailableWater)}) − {t.sec42.point4} (
+                    {fmt(calc.drinkingWaterNeed)}) − {t.sec42.point41} ({fmt(calc.nonAgriEtLoss)})
                   </p>
                 </div>
                 <div className="text-xl font-extrabold font-mono text-teal-900 bg-white px-4 py-2 rounded-lg border border-teal-200 shrink-0">
@@ -1694,43 +1749,23 @@ export default function WaterBudgetForm({
           {show('kharif') && (
             <div className="space-y-5">
               <h4 className="text-sm font-bold text-slate-900">
-                5. खरीफ फसलों के लिए पानी की आवश्यकता (करोड़ लीटर)
+                {t.sec5.title}
               </h4>
 
-              {renderCropTable(
-                '5.1 खरीफ मौसम की प्रमुख फसलें',
-                'kharifMajor',
-                budget.kharifMajor,
-                calc.kharifMajorTotal
-              )}
-              {renderCropTable(
-                '5.2 खरीफ सब्जी फसलें',
-                'kharifVegetables',
-                budget.kharifVegetables,
-                calc.kharifVegTotal
-              )}
-              {renderCropTable(
-                '5.3 खरीफ द्वि-मौसमी फसलें',
-                'kharifBiSeasonal',
-                budget.kharifBiSeasonal,
-                calc.kharifBiTotal
-              )}
-              {renderCropTable(
-                '5.4 वार्षिक / बारहमासी फसलें',
-                'kharifPerennial',
-                budget.kharifPerennial,
-                calc.kharifPerennialTotal
-              )}
+              {renderCropTable(t.sec5.t51, 'kharifMajor', budget.kharifMajor, calc.kharifMajorTotal)}
+              {renderCropTable(t.sec5.t52, 'kharifVegetables', budget.kharifVegetables, calc.kharifVegTotal)}
+              {renderCropTable(t.sec5.t53, 'kharifBiSeasonal', budget.kharifBiSeasonal, calc.kharifBiTotal)}
+              {renderCropTable(t.sec5.t54, 'kharifPerennial', budget.kharifPerennial, calc.kharifPerennialTotal)}
 
               {/* 5.5, 5.6, 5.7 Kharif Summary Cards */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 space-y-1">
                   <div className="text-xs font-bold text-indigo-900">
-                    5.5 खरीफ मौसम में फसलों की कुल पानी आवश्यकता
+                    {t.sec5.c55Title}
                   </div>
-                  <div className="text-[11px] text-indigo-700">बिंदु 5.1 + 5.2 + 5.3 + 5.4</div>
+                  <div className="text-[11px] text-indigo-700">{t.sec5.c55Formula}</div>
                   <div className="text-xl font-extrabold font-mono text-indigo-900 pt-1">
-                    {fmt(calc.kharifTotalWater)} करोड़ ली.
+                    {fmt(calc.kharifTotalWater)} {t.unitCrLShort}
                   </div>
                 </div>
 
@@ -1742,9 +1777,9 @@ export default function WaterBudgetForm({
                   }`}
                 >
                   <div className="text-xs font-bold text-slate-900">
-                    5.6 खरीफ जल-उपयोग सूचकांक
+                    {t.sec5.c56Title}
                   </div>
-                  <div className="text-[11px] text-slate-600">बिंदु 5.5 ÷ बिंदु 4.2</div>
+                  <div className="text-[11px] text-slate-600">{t.sec5.c56Formula}</div>
                   <div
                     className={`text-xl font-extrabold font-mono pt-1 ${
                       calc.kharifWaterIndex > 1 ? 'text-rose-700' : 'text-emerald-700'
@@ -1756,15 +1791,15 @@ export default function WaterBudgetForm({
 
                 <div className="p-4 rounded-xl bg-teal-50 border border-teal-200 space-y-1">
                   <div className="text-xs font-bold text-teal-900">
-                    5.7 खरीफ के बाद शेष पानी का स्टॉक
+                    {t.sec5.c57Title}
                   </div>
-                  <div className="text-[11px] text-teal-700">बिंदु 4.2 − बिंदु 5.5</div>
+                  <div className="text-[11px] text-teal-700">{t.sec5.c57Formula}</div>
                   <div
                     className={`text-xl font-extrabold font-mono pt-1 ${
                       calc.remainingAfterKharif >= 0 ? 'text-teal-900' : 'text-rose-700'
                     }`}
                   >
-                    {fmt(calc.remainingAfterKharif)} करोड़ ली.
+                    {fmt(calc.remainingAfterKharif)} {t.unitCrLShort}
                   </div>
                 </div>
               </div>
@@ -1772,9 +1807,7 @@ export default function WaterBudgetForm({
               {calc.kharifWaterIndex > 1 && (
                 <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-start gap-2.5">
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span>
-                    यदि खरीफ जल-उपयोग सूचकांक 1 से अधिक है, तो इसका मतलब है कि खरीफ मौसम की संरक्षित सिंचाई आवश्यकताओं को पूरा करने के लिए पानी का स्टॉक अपर्याप्त है और इसके लिए मिट्टी और जल संरक्षण के उपचार के माध्यम से अतिरिक्त पानी उपलब्ध कराने की आवश्यकता है।
-                  </span>
+                  <span>{t.sec5.warning}</span>
                 </div>
               )}
             </div>
@@ -1784,27 +1817,12 @@ export default function WaterBudgetForm({
           {show('rabi') && (
             <div className="space-y-5">
               <h4 className="text-sm font-bold text-slate-900">
-                6. रबी और ग्रीष्मकालीन फसलों के लिए पानी की आवश्यकता (करोड़ लीटर)
+                {t.sec6.title}
               </h4>
 
-              {renderCropTable(
-                '6.1 रबी मौसम में कुल फसलें',
-                'rabiMajor',
-                budget.rabiMajor,
-                calc.rabiMajorTotal
-              )}
-              {renderCropTable(
-                '6.2 रबी के मौसम में सब्जियों की फसलें',
-                'rabiVegetables',
-                budget.rabiVegetables,
-                calc.rabiVegTotal
-              )}
-              {renderCropTable(
-                '6.3 ग्रीष्मकालीन फसलें (Summer Crops)',
-                'summerCrops',
-                budget.summerCrops,
-                calc.summerTotal
-              )}
+              {renderCropTable(t.sec6.t61, 'rabiMajor', budget.rabiMajor, calc.rabiMajorTotal)}
+              {renderCropTable(t.sec6.t62, 'rabiVegetables', budget.rabiVegetables, calc.rabiVegTotal)}
+              {renderCropTable(t.sec6.t63, 'summerCrops', budget.summerCrops, calc.summerTotal)}
             </div>
           )}
 
@@ -1812,17 +1830,17 @@ export default function WaterBudgetForm({
           {(show('rabi') || show('summary')) && (
             <div className="space-y-4 pt-2">
               <h4 className="text-sm font-bold text-slate-900">
-                6.4 – 6.6 अंतिम जल संतुलन एवं निष्कर्ष (Final Water Balance & Conclusion)
+                {t.sec6.summaryTitle}
               </h4>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-1">
                   <div className="text-xs font-bold text-amber-900">
-                    6.4 रबी व गर्मी के मौसम में कुल पानी आवश्यकता
+                    {t.sec6.c64Title}
                   </div>
-                  <div className="text-[11px] text-amber-800">बिंदु 6.1 + 6.2 + 6.3</div>
+                  <div className="text-[11px] text-amber-800">{t.sec6.c64Formula}</div>
                   <div className="text-xl font-extrabold font-mono text-amber-900 pt-1">
-                    {fmt(calc.rabiSummerTotalWater)} करोड़ ली.
+                    {fmt(calc.rabiSummerTotalWater)} {t.unitCrLShort}
                   </div>
                 </div>
 
@@ -1834,10 +1852,10 @@ export default function WaterBudgetForm({
                   }`}
                 >
                   <div className="text-xs font-bold text-slate-900">
-                    6.5 पानी की कमी / शेष बचा हुआ पानी
+                    {t.sec6.c65Title}
                   </div>
                   <div className="text-[11px] text-slate-600">
-                    बिंदु 5.7 ({fmt(calc.remainingAfterKharif)}) − बिंदु 6.4 (
+                    {t.sec6.point57} ({fmt(calc.remainingAfterKharif)}) − {t.sec6.point64} (
                     {fmt(calc.rabiSummerTotalWater)})
                   </div>
                   <div
@@ -1845,16 +1863,16 @@ export default function WaterBudgetForm({
                       calc.finalWaterBalance < 0 ? 'text-rose-700' : 'text-emerald-700'
                     }`}
                   >
-                    {fmt(calc.finalWaterBalance)} करोड़ ली.
+                    {fmt(calc.finalWaterBalance)} {t.unitCrLShort}
                   </div>
                   <div className="text-[11px] font-semibold pt-1">
                     {calc.waterDeficit > 0 ? (
                       <span className="text-rose-700">
-                        गांव में {fmt(calc.waterDeficit)} करोड़ लीटर पानी की कमी है।
+                        {t.sec6.deficitText(fmt(calc.waterDeficit))}
                       </span>
                     ) : (
                       <span className="text-emerald-700">
-                        गांव में {fmt(calc.waterSurplus)} करोड़ लीटर पानी बचेगा।
+                        {t.sec6.surplusText(fmt(calc.waterSurplus))}
                       </span>
                     )}
                   </div>
@@ -1868,9 +1886,9 @@ export default function WaterBudgetForm({
                   }`}
                 >
                   <div className="text-xs font-bold text-slate-900">
-                    6.6 रबी जल-उपयोग सूचकांक & निष्कर्ष
+                    {t.sec6.c66Title}
                   </div>
-                  <div className="text-[11px] text-slate-600">बिंदु 6.4 ÷ बिंदु 5.7</div>
+                  <div className="text-[11px] text-slate-600">{t.sec6.c66Formula}</div>
                   <div
                     className={`text-2xl font-extrabold font-mono ${
                       calc.status === 'Safe' ? 'text-emerald-700' : 'text-rose-700'
@@ -1888,12 +1906,12 @@ export default function WaterBudgetForm({
                     {calc.status === 'Safe' ? (
                       <>
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        a) 1.00 से कम — सुरक्षित स्थिति
+                        {t.sec6.safeConclusion}
                       </>
                     ) : (
                       <>
                         <AlertTriangle className="w-3.5 h-3.5" />
-                        b) 1.00 से अधिक — असुरक्षित स्थिति
+                        {t.sec6.unsafeConclusion}
                       </>
                     )}
                   </div>
@@ -1909,14 +1927,14 @@ export default function WaterBudgetForm({
               onClick={resetForm}
               className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
             >
-              Reset All Inputs
+              {t.resetAllInputs}
             </button>
             <button
               type="submit"
               className="px-5 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm"
             >
               <Check className="w-4 h-4" />
-              {isEditing ? 'Update Water Budget' : 'Save Village Water Budget'}
+              {isEditing ? t.updateWaterBudget : t.saveVillageWaterBudget}
             </button>
           </div>
         </div>
@@ -1930,41 +1948,44 @@ export default function WaterBudgetForm({
         <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900">
-              Saved Village Water Budgets ({waterBudgets.length})
+              {t.history.title(waterBudgets.length)}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Click Edit on any saved village budget to open all its inputs and recalculate formulas.
+              {t.history.subtitle}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleExport}
-            className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {hideEntryForm && renderLangToggle()}
+            <button
+              type="button"
+              onClick={handleExport}
+              className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {t.history.exportCsv}
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                <th className="py-2.5 px-4 font-bold">गाँव & समय</th>
-                <th className="py-2.5 px-4 font-bold text-right">क्षेत्रफल / वर्षा</th>
-                <th className="py-2.5 px-4 font-bold text-right">3.3 उपलब्ध (Cr L)</th>
-                <th className="py-2.5 px-4 font-bold text-right">5.5 खरीफ (Cr L)</th>
-                <th className="py-2.5 px-4 font-bold text-right">6.4 रबी+गर्मी (Cr L)</th>
-                <th className="py-2.5 px-4 font-bold text-right">6.5 शेष/कमी (Cr L)</th>
-                <th className="py-2.5 px-4 font-bold text-center">6.6 सूचकांक & निष्कर्ष</th>
-                <th className="py-2.5 px-4 font-bold text-right">Actions</th>
+                <th className="py-2.5 px-4 font-bold">{t.history.colVillageTime}</th>
+                <th className="py-2.5 px-4 font-bold text-right">{t.history.colAreaRain}</th>
+                <th className="py-2.5 px-4 font-bold text-right">{t.history.colAvailable}</th>
+                <th className="py-2.5 px-4 font-bold text-right">{t.history.colKharif}</th>
+                <th className="py-2.5 px-4 font-bold text-right">{t.history.colRabi}</th>
+                <th className="py-2.5 px-4 font-bold text-right">{t.history.colBalance}</th>
+                <th className="py-2.5 px-4 font-bold text-center">{t.history.colIndexStatus}</th>
+                <th className="py-2.5 px-4 font-bold text-right">{t.history.colActions}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {waterBudgets.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-10 text-center text-slate-400">
-                    No village water budgets saved yet. Enter your village figures above to calculate and save.
+                    {t.history.empty}
                   </td>
                 </tr>
               ) : (
@@ -1975,8 +1996,8 @@ export default function WaterBudgetForm({
                       <div className="text-[11px] text-slate-500">{formatMonthYearFY(w.monthYear, w.month)}</div>
                     </td>
                     <td className="py-3 px-4 text-right font-mono">
-                      <div>{w.villageAreaHa} हे.</div>
-                      <div className="text-[11px] text-slate-500">{w.rainfallMm} मिमी</div>
+                      <div>{w.villageAreaHa} {t.unitHaShort}</div>
+                      <div className="text-[11px] text-slate-500">{w.rainfallMm} {t.unitMmShort}</div>
                     </td>
                     <td className="py-3 px-4 text-right font-mono font-semibold text-blue-700">
                       {fmt(w.totalAvailableWater)}
@@ -2003,7 +2024,7 @@ export default function WaterBudgetForm({
                         }`}
                       >
                         {fmt(w.rabiWaterIndex)} ·{' '}
-                        {w.status === 'Safe' ? 'सुरक्षित' : 'असुरक्षित'}
+                        {w.status === 'Safe' ? t.safeShort : t.unsafeShort}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -2012,7 +2033,7 @@ export default function WaterBudgetForm({
                           type="button"
                           onClick={() => setViewingRecord(w)}
                           className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded"
-                          title="View full water budget details"
+                          title={t.history.viewTitle}
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
@@ -2020,7 +2041,7 @@ export default function WaterBudgetForm({
                           type="button"
                           onClick={() => handleEdit(w)}
                           className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded"
-                          title="Load & edit budget"
+                          title={t.history.editTitle}
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
@@ -2028,7 +2049,7 @@ export default function WaterBudgetForm({
                           type="button"
                           onClick={() => onDelete(w.id)}
                           className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
-                          title="Delete budget"
+                          title={t.history.deleteTitle}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -2046,8 +2067,12 @@ export default function WaterBudgetForm({
       <RecordDetailModal
         isOpen={!!viewingRecord}
         onClose={() => setViewingRecord(null)}
-        title={viewingRecord ? `Water Budget — ${viewingRecord.village}` : ''}
-        subtitle={viewingRecord ? `${viewingRecord.monthYear} · Status: ${viewingRecord.status}` : undefined}
+        title={viewingRecord ? t.history.modalTitle(viewingRecord.village) : ''}
+        subtitle={
+          viewingRecord
+            ? t.history.modalSubtitle(viewingRecord.monthYear, viewingRecord.status)
+            : undefined
+        }
         record={viewingRecord}
         onEdit={
           viewingRecord

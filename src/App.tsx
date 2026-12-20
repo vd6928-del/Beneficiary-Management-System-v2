@@ -148,6 +148,7 @@ import Convergence from './components/Convergence';
 import SprinklerActivities from './components/SprinklerActivities';
 import CropDemoRegister from './components/CropDemoRegister';
 import WaterBudgetForm from './components/WaterBudgetForm';
+import { WB_TEXT, useWaterBudgetLang } from './lib/waterBudgetI18n';
 import NetPlanForm from './components/NetPlanForm';
 import RainfallLogForm from './components/RainfallLogForm';
 import DugwellMonitoringForm from './components/DugwellMonitoringForm';
@@ -315,6 +316,7 @@ export default function App() {
     locationDirectory,
   } = usePortalConfig();
   const { uiConfig, isFormHiddenForUser, getFormDisabledState } = useUiConfig();
+  const [waterBudgetLang] = useWaterBudgetLang();
 
   const { profile, activeScopedAssignment } = useMemo(
     () =>
@@ -4523,7 +4525,7 @@ export default function App() {
               {activeTab === 'convergence' && 'Form 4: Convergence Project Records'}
               {activeTab === 'sprinkler' && 'Beneficiary Cash Contribution Register'}
               {activeTab === 'cropDemo' && 'Form 8: Comprehensive Crop Demo & Farmer Progress Sheet'}
-              {activeTab === 'waterBudget' && 'Form 9: पानी का बजट (Village Water Budget)'}
+              {activeTab === 'waterBudget' && WB_TEXT[waterBudgetLang].pageHeaderTitle}
               {activeTab === 'netPlan' && 'Form 10: भूमि नियोजन पत्रिका (Net Planning Form)'}
               {activeTab === 'rainfall' && 'Form 11: Daily Rainfall Measurement & Rain Gauge Log Sheet'}
               {activeTab === 'dugwell' &&

@@ -1,0 +1,673 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useCallback, useEffect, useState } from 'react';
+
+export type WaterBudgetLang = 'en' | 'hi';
+
+const STORAGE_KEY = 'form9_water_budget_lang_v1';
+const LANG_EVENT = 'water-budget-lang-change';
+
+export function getStoredWaterBudgetLang(): WaterBudgetLang {
+  if (typeof window === 'undefined') return 'hi';
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    return saved === 'en' || saved === 'hi' ? saved : 'hi';
+  } catch {
+    return 'hi';
+  }
+}
+
+export function setStoredWaterBudgetLang(lang: WaterBudgetLang): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, lang);
+  } catch {
+    // ignore storage errors
+  }
+  window.dispatchEvent(new CustomEvent<WaterBudgetLang>(LANG_EVENT, { detail: lang }));
+}
+
+export function useWaterBudgetLang(): [WaterBudgetLang, (lang: WaterBudgetLang) => void] {
+  const [lang, setLangState] = useState<WaterBudgetLang>(() => getStoredWaterBudgetLang());
+
+  useEffect(() => {
+    const handleEvent = (e: Event) => {
+      const next = (e as CustomEvent<WaterBudgetLang>).detail;
+      if (next === 'en' || next === 'hi') {
+        setLangState(next);
+      }
+    };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY && (e.newValue === 'en' || e.newValue === 'hi')) {
+        setLangState(e.newValue);
+      }
+    };
+    window.addEventListener(LANG_EVENT, handleEvent);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(LANG_EVENT, handleEvent);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
+
+  const setLang = useCallback((next: WaterBudgetLang) => {
+    setLangState(next);
+    setStoredWaterBudgetLang(next);
+  }, []);
+
+  return [lang, setLang];
+}
+
+// Display-only translations keyed by immutable template row IDs.
+// Canonical database records and formula constants are NEVER duplicated or mutated.
+const ROW_LABELS_EN: Record<string, string> = {
+  // Structures (3.1)
+  s1: 'CCT (0.024 Cr L / ha)',
+  s2: 'WAT / CCT (0.028 Cr L / ha)',
+  s3: 'Field Bunding (0.046 Cr L / ha)',
+  s4: 'Majgi / Gabion (0.15 Cr L / ha)',
+  s5: 'Farm Pond',
+  s6: 'Earthen Dam / Bund',
+  s7: 'Check Dam',
+  s8: 'Nala Deepening',
+  s9: 'Village Pond',
+  s10: 'Irrigation Tank (Minor Irrigation Dept.)',
+  s11: 'Forest Pond',
+  s12: 'Others',
+  // External Imports (3.2)
+  imp1: 'Canal',
+  imp2: 'Dam / Pond',
+  imp3: 'River',
+  // Drinking (4)
+  d1: 'Humans',
+  d2: 'Large Animals (Ox, Cow, Buffalo, etc.)',
+  d3: 'Small Animals (Goat, Sheep, etc.)',
+  d4: 'Poultry',
+  d5: 'Public Use (Construction, Schools, Colleges, Hotels, etc.)',
+  // Non-Agri ET (4.1)
+  et1: 'Wasteland / Non-Agricultural',
+  et2: 'Grassland / Pasture',
+  et3: 'Forest / Dense Woods',
+  // Kharif Major (5.1)
+  km1: 'Pearl Millet (Bajra)',
+  km2: 'Sorghum (Jowar)',
+  km3: 'Maize (Corn)',
+  km4: 'Green Gram (Moong)',
+  km5: 'Black Gram (Urad)',
+  km6: 'Soybean',
+  km7: 'Groundnut (Peanut)',
+  km8: 'Sunflower',
+  km9: 'Paddy (Rice)',
+  km10: 'Fodder Crop',
+  km11: 'Kodo Millet',
+  km12: 'Little Millet (Kutki)',
+  // Kharif Vegetables (5.2)
+  kv1: 'Bitter Gourd (Karela)',
+  kv2: 'Tomato',
+  kv3: 'Chilli',
+  kv4: 'Brinjal (Eggplant)',
+  kv5: 'Cabbage',
+  kv6: 'Potato',
+  kv7: 'Okra (Ladyfinger)',
+  // Kharif Bi-Seasonal (5.3)
+  kb1: 'Pigeon Pea (Arhar / Tur)',
+  kb2: 'Ginger / Turmeric',
+  // Kharif Perennial (5.4)
+  kp1: 'Sugarcane',
+  kp2: 'Pomegranate',
+  kp3: 'Mango',
+  kp4: 'Custard Apple',
+  kp5: 'Coconut',
+  // Rabi Major (6.1)
+  rm1: 'Sorghum (Jowar)',
+  rm2: 'Chickpea (Gram)',
+  rm3: 'Wheat',
+  rm4: 'Maize (Corn)',
+  rm5: 'Batri (Grass Pea)',
+  rm6: 'Lentil (Masur)',
+  rm7: 'Fodder Crop',
+  rm8: 'Oilseeds',
+  // Rabi Vegetables (6.2)
+  rv1: 'Onion',
+  rv2: 'Chilli',
+  rv3: 'Brinjal (Eggplant)',
+  rv4: 'Tomato',
+  rv5: 'Potato',
+  rv6: 'Okra (Ladyfinger)',
+  rv7: 'Cluster Bean (Guar)',
+  rv8: 'Bottle Gourd (Lauki)',
+  rv9: 'Cowpea (Barbati)',
+  // Summer Crops (6.3)
+  sc1: 'Onion',
+  sc2: 'Vegetables',
+  sc3: 'Black Gram (Urad)',
+  sc4: 'Groundnut (Peanut)',
+  sc5: 'Fodder Crop',
+};
+
+const ROW_LABELS_HI: Record<string, string> = {
+  s1: 'सी सी टी (0.024 करोड़ ली / हे)',
+  s2: 'WAT / सी सी टी (0.028 करोड़ ली / हे)',
+  s3: 'मेढ़बंधान (0.046 करोड़ ली / हे)',
+  s4: 'मजगी (0.15 करोड़ ली / हे)',
+  s5: 'खेत तालाब',
+  s6: 'मिट्टी का बांध',
+  s7: 'चेक डैम',
+  s8: 'नाला गहरीकरण',
+  s9: 'गांव का तालाब',
+  s10: 'सिंचाई तालाब (सूक्ष्म एवं लघु सिंचाई विभाग)',
+  s11: 'वन तालाब',
+  s12: 'अन्य',
+  imp1: 'नहर (कैनाल)',
+  imp2: 'बाँध / तालाब',
+  imp3: 'नदी',
+  d1: 'मनुष्य (Humans)',
+  d2: 'बड़े जानवर (बैल, गाय, भैंस, आदि)',
+  d3: 'छोटे जानवर (बकरी, भेड़, आदि)',
+  d4: 'मुर्गियों की संख्या (Poultry)',
+  d5: 'सार्वजनिक स्थानों का उपयोग (भवन निर्माण, स्कूल, कॉलेज, होटल आदि)',
+  et1: 'बंजर भूमि / गैर-कृषि',
+  et2: 'घास / चरागाह',
+  et3: 'वनक्षेत्र / घने जंगल',
+  km1: 'बाजरा',
+  km2: 'जवार',
+  km3: 'मक्का',
+  km4: 'मूंग',
+  km5: 'उड़द',
+  km6: 'सोयाबीन',
+  km7: 'मूँगफली',
+  km8: 'सूरजमुखी',
+  km9: 'धान',
+  km10: 'चारे की फसल',
+  km11: 'कोदो',
+  km12: 'कुटकी',
+  kv1: 'करेला (Karela)',
+  kv2: 'टमाटर',
+  kv3: 'मिर्च',
+  kv4: 'बैंगन',
+  kv5: 'बंदगोभी',
+  kv6: 'आलू',
+  kv7: 'भिंडी',
+  kb1: 'अरहर',
+  kb2: 'अदरक / हल्दी',
+  kp1: 'गन्ना',
+  kp2: 'अनार',
+  kp3: 'आम',
+  kp4: 'सीताफल',
+  kp5: 'नारियल',
+  rm1: 'जवार',
+  rm2: 'चने',
+  rm3: 'गेहूँ',
+  rm4: 'मक्का',
+  rm5: 'बटरी (Batri)',
+  rm6: 'मसूर (Masur)',
+  rm7: 'चारे की फसल',
+  rm8: 'तिलहन',
+  rv1: 'प्याज',
+  rv2: 'मिर्च',
+  rv3: 'बैंगन',
+  rv4: 'टमाटर',
+  rv5: 'आलू',
+  rv6: 'भिंडी',
+  rv7: 'गवार',
+  rv8: 'लौकी',
+  rv9: 'बरबटी',
+  sc1: 'प्याज',
+  sc2: 'सब्जियाँ (Vegetables)',
+  sc3: 'उड़द',
+  sc4: 'मूँगफली',
+  sc5: 'चारे की फसल',
+};
+
+export function getWaterBudgetRowLabel(
+  id: string,
+  fallback: string,
+  lang: WaterBudgetLang
+): string {
+  if (id.startsWith('custom_')) return fallback;
+  return (lang === 'en' ? ROW_LABELS_EN[id] : ROW_LABELS_HI[id]) || fallback;
+}
+
+export const WB_TEXT = {
+  hi: {
+    pageHeaderTitle: 'Form 9: पानी का बजट (Village Water Budget)',
+    formTitle: 'Form 9: पानी का बजट (Village Water Budget Calculator)',
+    formTitleEdit: 'पानी का बजट संशोधित करें (Edit Water Budget)',
+    formSubtitle:
+      'केवल मानक फॉर्मूले के साथ खाली फॉर्म — गाँव के आंकड़े भरें और सभी जल उपलब्धता, फसल मांग व सूचकांक अपने आप कैलकुलेट होंगे।',
+    clearForm: 'फॉर्म साफ करें',
+    saveWaterBudget: 'पानी का बजट सेव करें',
+    updateWaterBudget: 'पानी का बजट अपडेट करें',
+    resetAllInputs: 'सभी इनपुट रीसेट करें',
+    saveVillageWaterBudget: 'गाँव का पानी बजट सेव करें',
+    lockedNotice:
+      'पूर्व-निर्धारित मानक मान (मिट्टी की नमी %, भूजल %, वाष्पीकरण %, पीने के दैनिक मानक, ET मिमी व फसल जल दरें) सभी उपयोगकर्ता भूमिकाओं के लिए स्थिर और लॉक हैं।',
+    lockedConstantTitle: 'स्थिर मानक मान — सभी उपयोगकर्ताओं के लिए लॉक',
+    lockedCropTitle: 'स्थिर मानक फसल — संशोधित नहीं की जा सकती',
+    lockedRateTitle: 'स्थिर जल दर — सभी उपयोगकर्ताओं के लिए लॉक',
+    lockedEvapTitle: 'स्थिर वाष्पीकरण % — सभी उपयोगकर्ताओं के लिए लॉक',
+    lockedDailyTitle: 'स्थिर दैनिक आवश्यकता मानक — सभी उपयोगकर्ताओं के लिए लॉक',
+    lockedDaysTitle: 'स्थिर दिन संख्या — सभी उपयोगकर्ताओं के लिए लॉक',
+    lockedEtTitle: 'स्थिर ET (मिमी) मानक — सभी उपयोगकर्ताओं के लिए लॉक',
+    surveyDateLabel: 'सर्वेक्षण / प्रविष्टि तिथि',
+    villageAreaLabel: '1. गाँव का क्षेत्रफल (हेक्टेयर)',
+    villageAreaPlaceholder: 'गाँव का क्षेत्रफल (हेक्टेयर) दर्ज करें',
+    rainfallLabel: '1. वर्षा (मिलीमीटर / mm)',
+    rainfallPlaceholder: 'वर्षा (मिमी) दर्ज करें',
+    errSelectVillage: 'कृपया गाँव का नाम (Village) चुनें।',
+    errRequiredHeader:
+      'कृपया महीना और साल (Month & Year), गाँव का क्षेत्रफल (हेक्टेयर), और वर्षा (मिमी) दर्ज करें।',
+    tabs: {
+      all: 'पूरा फॉर्म (All)',
+      supply: '1–3. जल उपलब्धता',
+      noncrop: '4. पीने व वाष्पीकरण',
+      kharif: '5. खरीफ फसलें',
+      rabi: '6. रबी व गर्मी',
+      summary: 'निष्कर्ष',
+    },
+    unitCrL: 'करोड़ लीटर',
+    unitCrLShort: 'करोड़ ली.',
+    unitHaShort: 'हे.',
+    unitMmShort: 'मिमी',
+    totalPrefix: 'कुल',
+    safeBadge: 'सुरक्षित स्थिति (Safe)',
+    unsafeBadge: 'असुरक्षित स्थिति (Unsafe)',
+    safeShort: 'सुरक्षित',
+    unsafeShort: 'असुरक्षित',
+    kpi: {
+      rainfallTitle: '1. कुल वर्षा जल',
+      availableTitle: '3.3 कुल उपलब्ध पानी',
+      leftForCropsTitle: '4.2 फसल हेतु बचा पानी',
+      kharifTitle: '5.5 खरीफ मांग / सूचकांक',
+      remainingPrefix: 'शेष 5.7',
+      rabiTitle: '6.4 रबी+गर्मी मांग',
+      finalBalancePrefix: 'शेष 6.5',
+      rabiIndexTitle: '6.6 रबी सूचकांक / स्थिति',
+    },
+    sec1: {
+      title: '1. गाँव में उपलब्ध कुल वर्षा जल',
+      formula: 'सूत्र: 4 = (क्षेत्रफल × वर्षा) / 1000',
+      areaLabel: 'क्षेत्रफल (हे)',
+      rainfallLabel: 'वर्षा (मिमी)',
+      totalRainLabel: 'कुल वर्षा जल',
+    },
+    sec2: {
+      title: '2. गाँव में मिट्टी की नमी और भूजल पुनर्भरण से प्राप्त कुल पानी',
+      colSr: 'अ क्र',
+      colType: 'विभाजन का प्रकार',
+      colPct: 'प्रतिशत (%)',
+      colTotalRain: 'कुल वर्षा जल (Cr L)',
+      colAvailable: 'उपलब्ध पानी (Cr L)',
+      soilMoisture: 'मिट्टी की नमी (Soil Moisture)',
+      groundwater: 'प्राकृतिक भूजल भण्डार (Groundwater)',
+      totalNatural: 'कुल प्राकृतिक जल (Total Natural Water)',
+    },
+    sec31: {
+      title: '3.1 मिट्टी और जल के संरचनाओं में रुकने वाला पानी (करोड़ लीटर)',
+      colSr: 'अ क्र',
+      colStructure: 'उपचार / संरचना',
+      colCount: 'संख्या / हे.',
+      colTotalCap: 'कुल भंडारण क्षमता',
+      colActualCap: 'वास्तविक जल भंडारण',
+      colFillings: 'भरने की संख्या',
+      colEffective: 'प्रभावी क्षमता',
+      colEvap: 'वाष्पीकरण (%)',
+      colRemaining: 'शेष पानी (%)',
+      colAvailable: 'कुल उपलब्ध जल',
+      totalRow: 'कुल (3.1 Total)',
+    },
+    sec32: {
+      title: '3.2 गाँव के बाहर से गाँव में आयात होने वाला पानी (नहर, बांध, झील, नदियाँ, आदि)',
+      colSr: 'अ क्र',
+      colSource: 'पानी का स्रोत',
+      colPumps: 'पंप की कुल संख्या (3)',
+      colDischarge: 'प्रति घंटे डिस्चार्ज (लीटर) (4)',
+      colDays: 'साल में कुल दिन (5)',
+      colHours: 'प्रतिदिन औसत घंटे (6)',
+      colTotal: 'कुल आयात (करोड़ ली.)',
+    },
+    sec33: {
+      title: '3.3 गांव में सभी जरूरतों के लिए उपलब्ध पानी (करोड़ लीटर)',
+      formulaPrefix: 'उपलब्ध पानी का कुल स्टॉक = बिंदु 2.3',
+      point31: 'बिंदु 3.1',
+      point32: 'बिंदु 3.2',
+    },
+    sec4: {
+      title: '4. पीने के पानी की कुल आवश्यकता (करोड़ लीटर)',
+      colSr: 'अ क्र',
+      colUsage: 'प्रयोग',
+      colCount: 'कुल संख्या (2)',
+      colDaily: 'प्रतिदिन लागत (लीटर) (3)',
+      colDays: 'दिन (4)',
+      colNeed: 'आवश्यक पानी (करोड़ ली.)',
+      totalRow: 'साल भर पीने के लिए कुल पानी (1 + 2 + 3 + 4 + 5)',
+    },
+    sec41: {
+      title: '4.1 गैर-खेती जमीन, जंगल, बंजर जमीन, चारागाह जमीन से वाष्पोत्सर्जन (Evapotranspiration)',
+      colSr: 'अ क्र',
+      colLandType: 'भूमि का प्रकार',
+      colArea: 'क्षेत्र (हेक्टेयर) (3)',
+      colEt: 'पानी का वाष्पीकरण (मिमी) (4)',
+      colLoss: 'कुल वाष्पीकरण (करोड़ ली.)',
+      totalRow: 'कुल',
+    },
+    sec42: {
+      title: '4.2 फसल के लिए बचा पानी (करोड़ लीटर में)',
+      point33: 'बिंदु 3.3',
+      point4: 'बिंदु 4',
+      point41: 'बिंदु 4.1',
+    },
+    cropTable: {
+      addCrop: 'फसल जोड़ें',
+      newCropDefault: 'नई फसल',
+      removeCropTitle: 'कस्टम फसल पंक्ति हटाएं',
+      colCrop: 'फसल का नाम',
+      colTotalArea: 'कुल क्षेत्र (हे)',
+      colRainfedArea: 'वर्षा सिंचित (हे)',
+      colReqPerHa: 'प्रति हे. पानी',
+      colReqWater: 'आवश्यक जल',
+      colFloodArea: 'बाढ़ सिंचाई (हे)',
+      colMicroArea: 'सूक्ष्म सिंचाई (हे)',
+      colMicroRate: 'सूक्ष्म/हे. (60%)',
+      colTotalWater: 'कुल पानी (करोड़ ली.)',
+      totalRow: 'कुल आवश्यक पानी (करोड़ लीटर)',
+    },
+    sec5: {
+      title: '5. खरीफ फसलों के लिए पानी की आवश्यकता (करोड़ लीटर)',
+      t51: '5.1 खरीफ मौसम की प्रमुख फसलें',
+      t52: '5.2 खरीफ सब्जी फसलें',
+      t53: '5.3 खरीफ द्वि-मौसमी फसलें',
+      t54: '5.4 वार्षिक / बारहमासी फसलें',
+      c55Title: '5.5 खरीफ मौसम में फसलों की कुल पानी आवश्यकता',
+      c55Formula: 'बिंदु 5.1 + 5.2 + 5.3 + 5.4',
+      c56Title: '5.6 खरीफ जल-उपयोग सूचकांक',
+      c56Formula: 'बिंदु 5.5 ÷ बिंदु 4.2',
+      c57Title: '5.7 खरीफ के बाद शेष पानी का स्टॉक',
+      c57Formula: 'बिंदु 4.2 − बिंदु 5.5',
+      warning:
+        'यदि खरीफ जल-उपयोग सूचकांक 1 से अधिक है, तो इसका मतलब है कि खरीफ मौसम की संरक्षित सिंचाई आवश्यकताओं को पूरा करने के लिए पानी का स्टॉक अपर्याप्त है और इसके लिए मिट्टी और जल संरक्षण के उपचार के माध्यम से अतिरिक्त पानी उपलब्ध कराने की आवश्यकता है।',
+    },
+    sec6: {
+      title: '6. रबी और ग्रीष्मकालीन फसलों के लिए पानी की आवश्यकता (करोड़ लीटर)',
+      t61: '6.1 रबी मौसम में कुल फसलें',
+      t62: '6.2 रबी के मौसम में सब्जियों की फसलें',
+      t63: '6.3 ग्रीष्मकालीन फसलें (Summer Crops)',
+      summaryTitle: '6.4 – 6.6 अंतिम जल संतुलन एवं निष्कर्ष (Final Water Balance & Conclusion)',
+      c64Title: '6.4 रबी व गर्मी के मौसम में कुल पानी आवश्यकता',
+      c64Formula: 'बिंदु 6.1 + 6.2 + 6.3',
+      c65Title: '6.5 पानी की कमी / शेष बचा हुआ पानी',
+      point57: 'बिंदु 5.7',
+      point64: 'बिंदु 6.4',
+      deficitText: (val: string) => `गांव में ${val} करोड़ लीटर पानी की कमी है।`,
+      surplusText: (val: string) => `गांव में ${val} करोड़ लीटर पानी बचेगा।`,
+      c66Title: '6.6 रबी जल-उपयोग सूचकांक & निष्कर्ष',
+      c66Formula: 'बिंदु 6.4 ÷ बिंदु 5.7',
+      safeConclusion: 'a) 1.00 से कम — सुरक्षित स्थिति',
+      unsafeConclusion: 'b) 1.00 से अधिक — असुरक्षित स्थिति',
+    },
+    history: {
+      title: (count: number) => `सहेजे गए ग्राम जल बजट (${count})`,
+      subtitle: 'सभी इनपुट खोलने और फॉर्मूला पुनः कैलकुलेट करने के लिए किसी भी रिकॉर्ड पर Edit दबाएं।',
+      exportCsv: 'CSV एक्सपोर्ट करें',
+      colVillageTime: 'गाँव & समय',
+      colAreaRain: 'क्षेत्रफल / वर्षा',
+      colAvailable: '3.3 उपलब्ध (Cr L)',
+      colKharif: '5.5 खरीफ (Cr L)',
+      colRabi: '6.4 रबी+गर्मी (Cr L)',
+      colBalance: '6.5 शेष/कमी (Cr L)',
+      colIndexStatus: '6.6 सूचकांक & निष्कर्ष',
+      colActions: 'कार्य',
+      empty: 'अभी कोई ग्राम जल बजट सहेजा नहीं गया है। कैलकुलेट और सेव करने के लिए ऊपर गाँव के आंकड़े दर्ज करें।',
+      viewTitle: 'पूरा जल बजट विवरण देखें',
+      editTitle: 'बजट लोड करें व संशोधित करें',
+      deleteTitle: 'बजट हटाएं',
+      modalTitle: (village: string) => `पानी का बजट — ${village}`,
+      modalSubtitle: (monthYear: string, status: string) =>
+        `${monthYear} · स्थिति: ${status === 'Safe' ? 'सुरक्षित' : 'असुरक्षित'}`,
+    },
+    csv: {
+      sn: 'क्र.सं.',
+      village: 'गाँव (Village)',
+      monthYear: 'महीना और साल',
+      area: 'गाँव का क्षेत्रफल (हे.)',
+      rainfall: 'वर्षा (मिमी)',
+      totalRain: '1. कुल वर्षा जल (Cr L)',
+      natural: '2.3 प्राकृतिक नमी + भूजल (Cr L)',
+      structures: '3.1 संरचना भंडारण (Cr L)',
+      imports: '3.2 बाहरी आयात (Cr L)',
+      available: '3.3 कुल उपलब्ध पानी (Cr L)',
+      drinking: '4. पीने के पानी की मांग (Cr L)',
+      etLoss: '4.1 गैर-कृषि ET हानि (Cr L)',
+      leftForCrops: '4.2 फसल हेतु बचा पानी (Cr L)',
+      kharif: '5.5 खरीफ मांग (Cr L)',
+      kharifIndex: '5.6 खरीफ जल-उपयोग सूचकांक',
+      remKharif: '5.7 खरीफ के बाद शेष पानी (Cr L)',
+      rabiSummer: '6.4 रबी + गर्मी मांग (Cr L)',
+      finalBal: '6.5 अंतिम संतुलन (Cr L)',
+      rabiIndex: '6.6 रबी जल-उपयोग सूचकांक',
+      status: 'निष्कर्ष (Status)',
+    },
+  },
+  en: {
+    pageHeaderTitle: 'Form 9: Village Water Budget',
+    formTitle: 'Form 9: Village Water Budget Calculator',
+    formTitleEdit: 'Edit Village Water Budget',
+    formSubtitle:
+      'Blank template with standard formulas — enter village figures to automatically calculate water availability, crop demand, and sustainability indices.',
+    clearForm: 'Clear Form',
+    saveWaterBudget: 'Save Water Budget',
+    updateWaterBudget: 'Update Water Budget',
+    resetAllInputs: 'Reset All Inputs',
+    saveVillageWaterBudget: 'Save Village Water Budget',
+    lockedNotice:
+      'Pre-provided standard constants (Soil Moisture %, Groundwater %, Structure Evaporation %, Drinking daily norms, ET mm & Crop water rates) are fixed and locked for all user roles.',
+    lockedConstantTitle: 'Fixed constant — locked for all users',
+    lockedCropTitle: 'Fixed standard crop — cannot be modified by any user',
+    lockedRateTitle: 'Fixed standard water rate — locked for all users',
+    lockedEvapTitle: 'Fixed evaporation % — locked for all users',
+    lockedDailyTitle: 'Fixed standard daily requirement — locked for all users',
+    lockedDaysTitle: 'Fixed standard days — locked for all users',
+    lockedEtTitle: 'Fixed ET (mm) constant — locked for all users',
+    surveyDateLabel: 'Survey / Entry Date',
+    villageAreaLabel: '1. Village Area (Hectares)',
+    villageAreaPlaceholder: 'Enter village area (ha)',
+    rainfallLabel: '1. Rainfall (Millimeters / mm)',
+    rainfallPlaceholder: 'Enter rainfall (mm)',
+    errSelectVillage: 'Please select a Village name.',
+    errRequiredHeader:
+      'Please enter Month & Year, Village Area (ha), and Rainfall (mm).',
+    tabs: {
+      all: 'All Sections',
+      supply: '1–3. Water Supply',
+      noncrop: '4. Drinking & ET',
+      kharif: '5. Kharif Crops',
+      rabi: '6. Rabi & Summer',
+      summary: 'Conclusion',
+    },
+    unitCrL: 'Cr Liters',
+    unitCrLShort: 'Cr L',
+    unitHaShort: 'ha',
+    unitMmShort: 'mm',
+    totalPrefix: 'Total',
+    safeBadge: 'Safe Status',
+    unsafeBadge: 'Unsafe Status',
+    safeShort: 'Safe',
+    unsafeShort: 'Unsafe',
+    kpi: {
+      rainfallTitle: '1. Total Rainfall Water',
+      availableTitle: '3.3 Total Available',
+      leftForCropsTitle: '4.2 Left for Crops',
+      kharifTitle: '5.5 Kharif Demand / Index',
+      remainingPrefix: 'Bal 5.7',
+      rabiTitle: '6.4 Rabi+Summer Demand',
+      finalBalancePrefix: 'Bal 6.5',
+      rabiIndexTitle: '6.6 Rabi Index / Status',
+    },
+    sec1: {
+      title: '1. Total Rainfall Water Available in Village',
+      formula: 'Formula: 4 = (Area × Rainfall) / 1000',
+      areaLabel: 'Area (ha)',
+      rainfallLabel: 'Rainfall (mm)',
+      totalRainLabel: 'Total Rainfall',
+    },
+    sec2: {
+      title: '2. Total Water from Soil Moisture & Natural Groundwater Recharge',
+      colSr: 'S.N.',
+      colType: 'Category',
+      colPct: 'Percentage (%)',
+      colTotalRain: 'Total Rainfall (Cr L)',
+      colAvailable: 'Available Water (Cr L)',
+      soilMoisture: 'Soil Moisture',
+      groundwater: 'Natural Groundwater Recharge',
+      totalNatural: 'Total Natural Water',
+    },
+    sec31: {
+      title: '3.1 Water Stored in Soil & Water Conservation Structures (Cr L)',
+      colSr: 'S.N.',
+      colStructure: 'Treatment / Structure',
+      colCount: 'Count / ha',
+      colTotalCap: 'Total Storage Capacity',
+      colActualCap: 'Actual Water Stored',
+      colFillings: 'No. of Fillings',
+      colEffective: 'Effective Capacity',
+      colEvap: 'Evaporation (%)',
+      colRemaining: 'Remaining (%)',
+      colAvailable: 'Net Available Water',
+      totalRow: 'Total (3.1)',
+    },
+    sec32: {
+      title: '3.2 External Water Imported into Village (Canal, Dam, Pond, River, etc.)',
+      colSr: 'S.N.',
+      colSource: 'Water Source',
+      colPumps: 'No. of Pumps (3)',
+      colDischarge: 'Discharge / hr (L) (4)',
+      colDays: 'Days per Year (5)',
+      colHours: 'Avg Hours / Day (6)',
+      colTotal: 'Total Imported (Cr L)',
+    },
+    sec33: {
+      title: '3.3 Total Water Available for All Village Needs (Cr L)',
+      formulaPrefix: 'Total Available Water = Point 2.3',
+      point31: 'Point 3.1',
+      point32: 'Point 3.2',
+    },
+    sec4: {
+      title: '4. Total Drinking Water Requirement (Cr L)',
+      colSr: 'S.N.',
+      colUsage: 'Usage Category',
+      colCount: 'Total Count (2)',
+      colDaily: 'Daily Need (L) (3)',
+      colDays: 'Days (4)',
+      colNeed: 'Water Required (Cr L)',
+      totalRow: 'Total Annual Drinking Water (1 + 2 + 3 + 4 + 5)',
+    },
+    sec41: {
+      title: '4.1 Evapotranspiration (ET) Loss from Non-Agri, Forest, Wasteland & Pasture',
+      colSr: 'S.N.',
+      colLandType: 'Land Type',
+      colArea: 'Area (ha) (3)',
+      colEt: 'ET Rate (mm) (4)',
+      colLoss: 'Total ET Loss (Cr L)',
+      totalRow: 'Total',
+    },
+    sec42: {
+      title: '4.2 Water Remaining for Crops (Cr Liters)',
+      point33: 'Point 3.3',
+      point4: 'Point 4',
+      point41: 'Point 4.1',
+    },
+    cropTable: {
+      addCrop: 'Add Crop',
+      newCropDefault: 'New Crop',
+      removeCropTitle: 'Remove custom crop row',
+      colCrop: 'Crop Name',
+      colTotalArea: 'Total Area (ha)',
+      colRainfedArea: 'Rainfed (ha)',
+      colReqPerHa: 'Water / ha',
+      colReqWater: 'Water Needed',
+      colFloodArea: 'Flood Irrig. (ha)',
+      colMicroArea: 'Micro Irrig. (ha)',
+      colMicroRate: 'Micro / ha (60%)',
+      colTotalWater: 'Total Water (Cr L)',
+      totalRow: 'Total Water Required (Cr Liters)',
+    },
+    sec5: {
+      title: '5. Water Requirement for Kharif Crops (Cr Liters)',
+      t51: '5.1 Kharif Major Crops',
+      t52: '5.2 Kharif Vegetable Crops',
+      t53: '5.3 Kharif Bi-Seasonal Crops',
+      t54: '5.4 Annual / Perennial Crops',
+      c55Title: '5.5 Total Kharif Crop Water Requirement',
+      c55Formula: 'Point 5.1 + 5.2 + 5.3 + 5.4',
+      c56Title: '5.6 Kharif Water Use Index',
+      c56Formula: 'Point 5.5 ÷ Point 4.2',
+      c57Title: '5.7 Water Remaining After Kharif',
+      c57Formula: 'Point 4.2 − Point 5.5',
+      warning:
+        'A Kharif Water Use Index above 1.00 indicates insufficient water stock to meet protective irrigation needs during Kharif. Additional soil and water conservation measures are recommended.',
+    },
+    sec6: {
+      title: '6. Water Requirement for Rabi & Summer Crops (Cr Liters)',
+      t61: '6.1 Rabi Major Crops',
+      t62: '6.2 Rabi Vegetable Crops',
+      t63: '6.3 Summer Crops',
+      summaryTitle: '6.4 – 6.6 Final Water Balance & Conclusion',
+      c64Title: '6.4 Total Rabi & Summer Water Requirement',
+      c64Formula: 'Point 6.1 + 6.2 + 6.3',
+      c65Title: '6.5 Water Deficit / Surplus Balance',
+      point57: 'Point 5.7',
+      point64: 'Point 6.4',
+      deficitText: (val: string) => `The village has a water deficit of ${val} Cr Liters.`,
+      surplusText: (val: string) => `The village has a water surplus of ${val} Cr Liters.`,
+      c66Title: '6.6 Rabi Water Use Index & Conclusion',
+      c66Formula: 'Point 6.4 ÷ Point 5.7',
+      safeConclusion: 'a) Below 1.00 — Safe Status',
+      unsafeConclusion: 'b) Above 1.00 — Unsafe Status',
+    },
+    history: {
+      title: (count: number) => `Saved Village Water Budgets (${count})`,
+      subtitle: 'Click Edit on any saved village budget to open all its inputs and recalculate formulas.',
+      exportCsv: 'Export CSV',
+      colVillageTime: 'Village & Period',
+      colAreaRain: 'Area / Rainfall',
+      colAvailable: '3.3 Available (Cr L)',
+      colKharif: '5.5 Kharif (Cr L)',
+      colRabi: '6.4 Rabi+Summer (Cr L)',
+      colBalance: '6.5 Balance (Cr L)',
+      colIndexStatus: '6.6 Index & Status',
+      colActions: 'Actions',
+      empty: 'No village water budgets saved yet. Enter your village figures above to calculate and save.',
+      viewTitle: 'View full water budget details',
+      editTitle: 'Load & edit budget',
+      deleteTitle: 'Delete budget',
+      modalTitle: (village: string) => `Water Budget — ${village}`,
+      modalSubtitle: (monthYear: string, status: string) =>
+        `${monthYear} · Status: ${status === 'Safe' ? 'Safe' : 'Unsafe'}`,
+    },
+    csv: {
+      sn: 'S.N.',
+      village: 'Village',
+      monthYear: 'Month & Year',
+      area: 'Village Area (ha)',
+      rainfall: 'Rainfall (mm)',
+      totalRain: '1. Total Rainfall Water (Cr L)',
+      natural: '2.3 Natural Moisture + GW (Cr L)',
+      structures: '3.1 Structures Storage (Cr L)',
+      imports: '3.2 External Import (Cr L)',
+      available: '3.3 Total Available Water (Cr L)',
+      drinking: '4. Drinking Water Need (Cr L)',
+      etLoss: '4.1 Non-Agri ET Loss (Cr L)',
+      leftForCrops: '4.2 Water Left for Crops (Cr L)',
+      kharif: '5.5 Kharif Demand (Cr L)',
+      kharifIndex: '5.6 Kharif Water Use Index',
+      remKharif: '5.7 Remaining After Kharif (Cr L)',
+      rabiSummer: '6.4 Rabi + Summer Demand (Cr L)',
+      finalBal: '6.5 Final Balance Deficit/Surplus (Cr L)',
+      rabiIndex: '6.6 Rabi Water Use Index',
+      status: 'Status',
+    },
+  },
+} as const;

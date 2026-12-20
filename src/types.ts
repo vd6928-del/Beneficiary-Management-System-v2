@@ -611,6 +611,7 @@ export interface Form1CRAActivity extends RecordAuditGeoMetadata {
 }
 
 export interface TrainingParticipant {
+  familyUniqueId?: string;
   uniqueId: string;
   nameOfParticipant: string;
   fatherHusbandName: string;

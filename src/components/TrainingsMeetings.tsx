@@ -22,6 +22,7 @@ import {
   isValidMeetingId,
 } from '../lib/trainingMeetingUtils';
 import { sameGeo } from '../lib/geoHierarchy';
+import { resolveBeneficiaryFamilyUniqueId } from '../lib/beneficiaryId';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { EMPTY_COST_ALLOCATION } from './CostAllocationFields';
 import CaptchaLockIndicator from './CaptchaLockIndicator';
@@ -249,6 +250,7 @@ export default function TrainingsMeetings({
 
   // Multi-beneficiary selection state
   const [participants, setParticipants] = useState<TrainingParticipant[]>([]);
+  const [selectedFamilyUniqueId, setSelectedFamilyUniqueId] = useState('');
   const [selectedBeneficiaryUniqueId, setSelectedBeneficiaryUniqueId] = useState('');
   const [beneficiarySearch, setBeneficiarySearch] = useState('');
   const [includeAllProjectVillages, setIncludeAllProjectVillages] = useState(false);
@@ -355,11 +357,63 @@ export default function TrainingsMeetings({
       .sort((a, b) => a.uniqueId.localeCompare(b.uniqueId));
   }, [beneficiaries, projectGeo, includeAllProjectVillages]);
 
+  const getBeneficiaryFamilyId = (b?: Beneficiary | null): string =>
+    b ? resolveBeneficiaryFamilyUniqueId(b) || b.familyUniqueId || '' : '';
+
+  const familyDropdownOptions = useMemo(() => {
+    const map = new Map<
+      string,
+      { familyId: string; count: number; headName: string; village: string }
+    >();
+    for (const b of geoScopedBeneficiaries) {
+      const famId = getBeneficiaryFamilyId(b).trim();
+      if (!famId) continue;
+      const existing = map.get(famId);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(famId, {
+          familyId: famId,
+          count: 1,
+          headName: b.name || '',
+          village: b.village || '',
+        });
+      }
+    }
+    const q = beneficiarySearch.trim().toLowerCase();
+    const list = Array.from(map.values()).sort((a, b) =>
+      a.familyId.localeCompare(b.familyId)
+    );
+    if (!q) return list;
+    const matchingFamIds = new Set(
+      geoScopedBeneficiaries
+        .filter(
+          (b) =>
+            getBeneficiaryFamilyId(b).toLowerCase().includes(q) ||
+            b.uniqueId.toLowerCase().includes(q) ||
+            b.name.toLowerCase().includes(q) ||
+            (b.fatherHusbandName && b.fatherHusbandName.toLowerCase().includes(q)) ||
+            (b.category && b.category.toLowerCase().includes(q)) ||
+            (b.hamletTola && b.hamletTola.toLowerCase().includes(q)) ||
+            b.village.toLowerCase().includes(q) ||
+            (b.aadhaarNo && b.aadhaarNo.toLowerCase().includes(q)) ||
+            (b.mobileNo && b.mobileNo.includes(q))
+        )
+        .map((b) => getBeneficiaryFamilyId(b).trim())
+        .filter(Boolean)
+    );
+    return list.filter((item) => matchingFamIds.has(item.familyId));
+  }, [geoScopedBeneficiaries, beneficiarySearch]);
+
   const dropdownFilteredBeneficiaries = useMemo(() => {
     const q = beneficiarySearch.trim().toLowerCase();
-    if (!q) return geoScopedBeneficiaries;
-    return geoScopedBeneficiaries.filter(
-      (b) =>
+    const famFilter = selectedFamilyUniqueId.trim().toLowerCase();
+    return geoScopedBeneficiaries.filter((b) => {
+      const famId = getBeneficiaryFamilyId(b);
+      if (famFilter && famId.trim().toLowerCase() !== famFilter) return false;
+      if (!q) return true;
+      return (
+        famId.toLowerCase().includes(q) ||
         b.uniqueId.toLowerCase().includes(q) ||
         b.name.toLowerCase().includes(q) ||
         (b.fatherHusbandName && b.fatherHusbandName.toLowerCase().includes(q)) ||
@@ -368,8 +422,9 @@ export default function TrainingsMeetings({
         b.village.toLowerCase().includes(q) ||
         (b.aadhaarNo && b.aadhaarNo.toLowerCase().includes(q)) ||
         (b.mobileNo && b.mobileNo.includes(q))
-    );
-  }, [geoScopedBeneficiaries, beneficiarySearch]);
+      );
+    });
+  }, [geoScopedBeneficiaries, beneficiarySearch, selectedFamilyUniqueId]);
 
   const selectedLinkedBeneficiary = useMemo(() => {
     if (!selectedBeneficiaryUniqueId) return null;
@@ -386,6 +441,8 @@ export default function TrainingsMeetings({
     setCluster(next.clusterName || '');
     setGramPanchayat(next.gramPanchayat || '');
     setVillage(next.villageName || '');
+    setSelectedFamilyUniqueId('');
+    setSelectedBeneficiaryUniqueId('');
   };
 
   const syncGeoFromBeneficiaryIfEmpty = (b: Beneficiary) => {
@@ -426,6 +483,7 @@ export default function TrainingsMeetings({
       return;
     }
     const nextRow: TrainingParticipant = {
+      familyUniqueId: getBeneficiaryFamilyId(selectedLinkedBeneficiary),
       uniqueId: selectedLinkedBeneficiary.uniqueId,
       nameOfParticipant: selectedLinkedBeneficiary.name,
       fatherHusbandName: selectedLinkedBeneficiary.fatherHusbandName || '',
@@ -460,6 +518,7 @@ export default function TrainingsMeetings({
       if (!b) continue;
       if (!firstBen) firstBen = b;
       toAdd.push({
+        familyUniqueId: getBeneficiaryFamilyId(b),
         uniqueId: b.uniqueId,
         nameOfParticipant: b.name,
         fatherHusbandName: b.fatherHusbandName || '',
@@ -499,6 +558,7 @@ export default function TrainingsMeetings({
         idx === rowIndex
           ? {
               ...row,
+              familyUniqueId: getBeneficiaryFamilyId(matched),
               uniqueId: matched.uniqueId,
               nameOfParticipant: matched.name,
               fatherHusbandName: matched.fatherHusbandName || '',
@@ -564,6 +624,7 @@ export default function TrainingsMeetings({
         const master = beneficiaryLookup.get(p.uniqueId.trim().toLowerCase());
         return {
           ...p,
+          familyUniqueId: p.familyUniqueId || getBeneficiaryFamilyId(master),
           category: p.category || master?.category || '',
           hamletTola: p.hamletTola || master?.hamletTola || '',
           aadhaarNo: p.aadhaarNo || master?.aadhaarNo || '',
@@ -571,6 +632,7 @@ export default function TrainingsMeetings({
         };
       })
     );
+    setSelectedFamilyUniqueId('');
     setSelectedBeneficiaryUniqueId('');
     setShowMultiPicker(false);
     setMultiCheckedIds([]);
@@ -610,6 +672,7 @@ export default function TrainingsMeetings({
     setAgenda('');
     setRemarks('');
     setParticipants([]);
+    setSelectedFamilyUniqueId('');
     setSelectedBeneficiaryUniqueId('');
     setBeneficiarySearch('');
     setShowMultiPicker(false);
@@ -618,8 +681,23 @@ export default function TrainingsMeetings({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!village) {
-      setFormError('Please select Project & Village before saving the meeting form.');
+    const missingGeoFields: string[] = [];
+    if (!projectGeo.organizationId?.trim()) missingGeoFields.push('Organization');
+    if (!projectGeo.projectId?.trim()) missingGeoFields.push('Project Name');
+    if (!projectGeo.stateName?.trim()) missingGeoFields.push('State');
+    if (!projectGeo.districtName?.trim()) missingGeoFields.push('District');
+    if (!projectGeo.tehsilName?.trim()) missingGeoFields.push('Tehsil');
+    if (!projectGeo.blockName?.trim()) missingGeoFields.push('Block');
+    if (!(projectGeo.clusterName || cluster).trim()) missingGeoFields.push('Cluster');
+    if (!(projectGeo.gramPanchayat || gramPanchayat).trim()) {
+      missingGeoFields.push('Gram Panchayat');
+    }
+    if (!(projectGeo.villageName || village).trim()) missingGeoFields.push('Village');
+    if (missingGeoFields.length > 0) {
+      setFormError(
+        `Please select all required Project & Geography Selection fields: ${missingGeoFields.join(', ')}.`
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (!activityName.trim() || !dateOfTrainingMeeting) {
@@ -646,10 +724,11 @@ export default function TrainingsMeetings({
       derivedPeriod.fyYear || formatYearFY(year, dateOfTrainingMeeting);
     const resolvedMonth = derivedPeriod.month || month || undefined;
 
-    // Ensure every participant's Name, Father/Husband Name, Gender, Category, Hamlet / Tola, Aadhaar & Mobile stay linked to Master if present
+    // Ensure every participant's Family ID, Name, Father/Husband Name, Gender, Category, Hamlet / Tola, Aadhaar & Mobile stay linked to Master if present
     const linkedParticipants: TrainingParticipant[] = participants.map((p) => {
       const master = beneficiaryLookup.get(p.uniqueId.trim().toLowerCase());
       return {
+        familyUniqueId: (getBeneficiaryFamilyId(master) || p.familyUniqueId || '').trim() || undefined,
         uniqueId: master?.uniqueId || p.uniqueId.trim(),
         nameOfParticipant: master?.name || p.nameOfParticipant.trim(),
         fatherHusbandName: master?.fatherHusbandName || p.fatherHusbandName.trim(),
@@ -797,13 +876,17 @@ export default function TrainingsMeetings({
         t.costCategoryName || '',
         t.costCentreName || '',
         fy,
-        ...list.flatMap((p) => [
-          p.uniqueId,
-          p.nameOfParticipant,
-          p.fatherHusbandName,
-          p.aadhaarNo || '',
-          p.mobileNo || '',
-        ]),
+        ...list.flatMap((p) => {
+          const master = beneficiaryLookup.get(p.uniqueId.trim().toLowerCase());
+          return [
+            p.familyUniqueId || getBeneficiaryFamilyId(master),
+            p.uniqueId,
+            p.nameOfParticipant,
+            p.fatherHusbandName,
+            p.aadhaarNo || '',
+            p.mobileNo || '',
+          ];
+        }),
       ]
         .join(' ')
         .toLowerCase();
@@ -904,6 +987,7 @@ export default function TrainingsMeetings({
           'Activity / Meeting': m.activityName,
           Agenda: m.agenda,
           'Total Beneficiaries': 0,
+          'Family Unique ID': '',
           'Beneficiary Unique ID': '',
           'Beneficiary Name': '',
           'Father / Husband Name': '',
@@ -933,6 +1017,7 @@ export default function TrainingsMeetings({
             Agenda: m.agenda,
             'Total Beneficiaries': list.length,
             'Participant Sr. No.': idx + 1,
+            'Family Unique ID': p.familyUniqueId || getBeneficiaryFamilyId(master) || '',
             'Beneficiary Unique ID': p.uniqueId,
             'Beneficiary Name': p.nameOfParticipant,
             'Father / Husband Name': p.fatherHusbandName,
@@ -1039,7 +1124,17 @@ export default function TrainingsMeetings({
           <ProjectGeoLinkSelector
             value={projectGeo}
             onChange={handleProjectGeoChange}
-            requiredFields={{ villageName: true }}
+            requiredFields={{
+              organizationId: true,
+              projectId: true,
+              stateName: true,
+              districtName: true,
+              tehsilName: true,
+              blockName: true,
+              clusterName: true,
+              gramPanchayat: true,
+              villageName: true,
+            }}
           />
 
           <form onSubmit={handleSubmit} className="space-y-5">
@@ -1139,7 +1234,7 @@ export default function TrainingsMeetings({
                     </span>
                   </h3>
                   <p className="text-[11px] text-emerald-800/80 mt-0.5">
-                    Select Beneficiary Unique ID to auto-link Name, Father/Husband Name, Gender, Category, Hamlet / Tola, Aadhaar No. &amp; Mobile No.
+                    Select Family Unique ID or Beneficiary Unique ID to auto-link Name, Father/Husband Name, Gender, Category, Hamlet / Tola, Aadhaar No. &amp; Mobile No.
                   </p>
                 </div>
 
@@ -1176,7 +1271,7 @@ export default function TrainingsMeetings({
                   type="text"
                   value={beneficiarySearch}
                   onChange={(e) => setBeneficiarySearch(e.target.value)}
-                  placeholder="Filter Beneficiary Unique ID dropdown by ID, name, father/husband, village, Aadhaar or mobile..."
+                  placeholder="Filter by Family Unique ID, Beneficiary ID, name, father/husband, village, Aadhaar or mobile..."
                   className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
                 {beneficiarySearch && (
@@ -1191,24 +1286,76 @@ export default function TrainingsMeetings({
                 )}
               </div>
 
-              {/* Linked Beneficiary Unique ID Dropdown + Auto-linked Read-only Fields */}
+              {/* Linked Family & Beneficiary Unique ID Dropdowns + Auto-linked Read-only Fields */}
               <div className="p-3 bg-white rounded-xl border border-emerald-200 space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                  <div className="sm:col-span-8">
+                  <div className="sm:col-span-4">
                     <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      Beneficiary Unique ID (Linked Dropdown · {dropdownFilteredBeneficiaries.length})
+                      Family Unique ID (Linked · {familyDropdownOptions.length})
+                    </label>
+                    <select
+                      value={selectedFamilyUniqueId}
+                      onChange={(e) => {
+                        const nextFam = e.target.value;
+                        setSelectedFamilyUniqueId(nextFam);
+                        if (!nextFam) {
+                          setSelectedBeneficiaryUniqueId('');
+                          return;
+                        }
+                        const members = geoScopedBeneficiaries.filter(
+                          (b) =>
+                            getBeneficiaryFamilyId(b).trim().toLowerCase() ===
+                            nextFam.trim().toLowerCase()
+                        );
+                        if (members.length === 1) {
+                          setSelectedBeneficiaryUniqueId(members[0].uniqueId);
+                        } else if (
+                          !members.some(
+                            (m) =>
+                              m.uniqueId.trim().toLowerCase() ===
+                              selectedBeneficiaryUniqueId.trim().toLowerCase()
+                          )
+                        ) {
+                          setSelectedBeneficiaryUniqueId('');
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    >
+                      <option value="">-- All Families --</option>
+                      {familyDropdownOptions.map((f) => (
+                        <option key={f.familyId} value={f.familyId}>
+                          {f.familyId} — {f.headName} ({f.count}{' '}
+                          {f.count === 1 ? 'member' : 'members'})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-5">
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Beneficiary Unique ID (Linked · {dropdownFilteredBeneficiaries.length})
                     </label>
                     <select
                       value={selectedBeneficiaryUniqueId}
-                      onChange={(e) => setSelectedBeneficiaryUniqueId(e.target.value)}
+                      onChange={(e) => {
+                        const nextUid = e.target.value;
+                        setSelectedBeneficiaryUniqueId(nextUid);
+                        if (nextUid) {
+                          const matched = beneficiaryLookup.get(nextUid.trim().toLowerCase());
+                          const famId = getBeneficiaryFamilyId(matched);
+                          if (famId) setSelectedFamilyUniqueId(famId);
+                        }
+                      }}
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     >
                       <option value="">-- Select Beneficiary Unique ID --</option>
                       {dropdownFilteredBeneficiaries.map((b) => {
                         const isAdded = alreadyAddedKeys.has(b.uniqueId.trim().toLowerCase());
+                        const famId = getBeneficiaryFamilyId(b);
                         return (
                           <option key={b.id} value={b.uniqueId} disabled={isAdded}>
-                            #{b.uniqueId} — {b.name} (Rel: {b.fatherHusbandName || 'N/A'} · {b.gender}
+                            #{b.uniqueId}
+                            {famId ? ` [Fam: ${famId}]` : ''} — {b.name} (Rel:{' '}
+                            {b.fatherHusbandName || 'N/A'} · {b.gender}
                             {b.category ? ` · ${b.category}` : ''}
                             {b.hamletTola ? ` · ${b.hamletTola}` : ''} · {b.village})
                             {isAdded ? ' [Added]' : ''}
@@ -1217,7 +1364,7 @@ export default function TrainingsMeetings({
                       })}
                     </select>
                   </div>
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-3">
                     <button
                       type="button"
                       onClick={handleAddSingleLinkedBeneficiary}
@@ -1231,7 +1378,23 @@ export default function TrainingsMeetings({
                 </div>
 
                 {/* Auto-linked preview fields from selected Unique ID */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-1">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                      Family Unique ID (Linked)
+                    </label>
+                    <input
+                      type="text"
+                      value={
+                        getBeneficiaryFamilyId(selectedLinkedBeneficiary) ||
+                        selectedFamilyUniqueId ||
+                        ''
+                      }
+                      readOnly
+                      placeholder="Auto-filled from Beneficiary"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-mono text-xs font-semibold text-indigo-800 cursor-not-allowed"
+                    />
+                  </div>
                   <div>
                     <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
                       Beneficiary Name (Linked)
@@ -1393,6 +1556,11 @@ export default function TrainingsMeetings({
                                 <span className="font-mono font-bold text-emerald-800 mr-2">
                                   #{b.uniqueId}
                                 </span>
+                                {getBeneficiaryFamilyId(b) && (
+                                  <span className="font-mono text-[11px] font-semibold text-indigo-700 mr-2">
+                                    [Fam: {getBeneficiaryFamilyId(b)}]
+                                  </span>
+                                )}
                                 <span className="font-semibold">{b.name}</span>
                                 <span className="text-slate-500 ml-2">
                                   · {b.fatherHusbandName || 'N/A'}
@@ -1434,6 +1602,7 @@ export default function TrainingsMeetings({
                       <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0 z-10">
                         <tr>
                           <th className="px-2.5 py-2 font-semibold w-8">#</th>
+                          <th className="px-2.5 py-2 font-semibold">Family Unique ID</th>
                           <th className="px-2.5 py-2 font-semibold">Beneficiary Unique ID</th>
                           <th className="px-2.5 py-2 font-semibold">Beneficiary Name</th>
                           <th className="px-2.5 py-2 font-semibold">Father / Husband Name</th>
@@ -1451,12 +1620,17 @@ export default function TrainingsMeetings({
                           const master = beneficiaryLookup.get(
                             row.uniqueId.trim().toLowerCase()
                           );
+                          const displayFamilyId =
+                            row.familyUniqueId || getBeneficiaryFamilyId(master) || '—';
                           const displayCategory = row.category || master?.category || '—';
                           const displayHamlet = row.hamletTola || master?.hamletTola || '—';
                           return (
                           <tr key={`${row.uniqueId}-${idx}`} className="hover:bg-slate-50/70">
                             <td className="px-2.5 py-2 font-mono tabular-nums text-slate-400">
                               {idx + 1}
+                            </td>
+                            <td className="px-2.5 py-2 font-mono font-semibold text-indigo-800 whitespace-nowrap">
+                              {displayFamilyId}
                             </td>
                             <td className="px-2.5 py-2 min-w-[165px]">
                               <select
@@ -2022,6 +2196,7 @@ export default function TrainingsMeetings({
                             <thead>
                               <tr className="bg-white border-b border-slate-200 text-[11px] text-slate-500">
                                 <th className="px-3 py-1.5 font-semibold w-10">#</th>
+                                <th className="px-3 py-1.5 font-semibold">Family Unique ID</th>
                                 <th className="px-3 py-1.5 font-semibold">Beneficiary Unique ID</th>
                                 <th className="px-3 py-1.5 font-semibold">Beneficiary Name</th>
                                 <th className="px-3 py-1.5 font-semibold">Father / Husband Name</th>
@@ -2042,6 +2217,9 @@ export default function TrainingsMeetings({
                                 <tr key={`${p.uniqueId}-${idx}`} className="hover:bg-slate-50/60">
                                   <td className="px-3 py-1.5 font-mono tabular-nums text-slate-400">
                                     {idx + 1}
+                                  </td>
+                                  <td className="px-3 py-1.5 font-mono font-semibold text-indigo-800 whitespace-nowrap">
+                                    {p.familyUniqueId || getBeneficiaryFamilyId(master) || '—'}
                                   </td>
                                   <td className="px-3 py-1.5 font-mono font-semibold text-indigo-800 whitespace-nowrap">
                                     #{p.uniqueId || '—'}
@@ -2394,6 +2572,7 @@ export default function TrainingsMeetings({
                     <thead>
                       <tr className="bg-white border-b border-slate-200 text-slate-500">
                         <th className="px-3 py-2 font-semibold w-10">#</th>
+                        <th className="px-3 py-2 font-semibold">Family Unique ID</th>
                         <th className="px-3 py-2 font-semibold">Beneficiary Unique ID</th>
                         <th className="px-3 py-2 font-semibold">Beneficiary Name</th>
                         <th className="px-3 py-2 font-semibold">Father / Husband Name</th>
@@ -2415,6 +2594,9 @@ export default function TrainingsMeetings({
                         <tr key={`${p.uniqueId}-${idx}`} className="hover:bg-slate-50/70">
                           <td className="px-3 py-2 font-mono tabular-nums text-slate-400">
                             {idx + 1}
+                          </td>
+                          <td className="px-3 py-2 font-mono font-bold text-indigo-800 whitespace-nowrap">
+                            {p.familyUniqueId || getBeneficiaryFamilyId(master) || '—'}
                           </td>
                           <td className="px-3 py-2 font-mono font-bold text-indigo-800 whitespace-nowrap">
                             #{p.uniqueId || '—'}
