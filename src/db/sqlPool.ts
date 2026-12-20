@@ -210,11 +210,13 @@ CREATE TABLE IF NOT EXISTS "land_records" (
   "forest_revenue_land_type" text DEFAULT 'Private Revenue Land' NOT NULL,
   "existing_trees_count" integer DEFAULT 0 NOT NULL,
   "fodder_pasture_area_ha" double precision DEFAULT 0 NOT NULL,
+  "barren_wasteland_non_agri_area_ha" double precision DEFAULT 0 NOT NULL,
   "organic_farming_area_ha" double precision DEFAULT 0 NOT NULL,
   "gps_coordinates" text DEFAULT '' NOT NULL
 );
 ALTER TABLE "land_records" ADD COLUMN IF NOT EXISTS "gender" text DEFAULT '' NOT NULL;
 ALTER TABLE "land_records" ADD COLUMN IF NOT EXISTS "category" text DEFAULT '' NOT NULL;
+ALTER TABLE "land_records" ADD COLUMN IF NOT EXISTS "barren_wasteland_non_agri_area_ha" double precision DEFAULT 0 NOT NULL;
 CREATE INDEX IF NOT EXISTS "idx_land_records_owner_uid" ON "land_records" ("owner_uid");
 CREATE INDEX IF NOT EXISTS "idx_land_records_project_id" ON "land_records" ("project_id");
 `;

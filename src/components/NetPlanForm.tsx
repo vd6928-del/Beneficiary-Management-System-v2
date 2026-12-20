@@ -7,6 +7,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Beneficiary,
   Form10NetPlanRecord,
+  LandRecord,
   NetPlanCultivableWorkRow,
   NetPlanCultivationRow,
   NetPlanData,
@@ -16,6 +17,7 @@ import {
   VillageType,
 } from '../types';
 import { generateId } from '../utils';
+import { resolveBeneficiaryFamilyUniqueId } from '../lib/beneficiaryId';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
 import {
@@ -25,7 +27,9 @@ import {
   DropdownManagerButton,
   EMPTY_PROJECT_GEO,
   ProjectGeoSelection,
+  MONTH_OPTIONS,
   deriveYearMonthFromDate,
+  formatYearFY,
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import {
@@ -54,6 +58,7 @@ import {
 interface NetPlanFormProps {
   netPlans: Form10NetPlanRecord[];
   beneficiaries: Beneficiary[];
+  landRecords?: LandRecord[];
   permissionError?: string | null;
   onRetrySync?: () => void;
   onAdd: (record: Form10NetPlanRecord) => void;
@@ -188,6 +193,8 @@ const normalizeNetPlanData = (raw?: Partial<NetPlanData> | null): NetPlanData =>
   const base = createDefaultNetPlanData();
   if (!raw || typeof raw !== 'object') return base;
   return {
+    familyUniqueId: typeof raw.familyUniqueId === 'string' ? raw.familyUniqueId : undefined,
+    landRecordId: typeof raw.landRecordId === 'string' ? raw.landRecordId : undefined,
     cultivationRows:
       Array.isArray(raw.cultivationRows) && raw.cultivationRows.length > 0
         ? raw.cultivationRows.map((r) => ({ ...createCultivationRow(), ...r, id: r.id || generateId() }))
@@ -231,6 +238,7 @@ const normalizeNetPlanData = (raw?: Partial<NetPlanData> | null): NetPlanData =>
 export default function NetPlanForm({
   netPlans,
   beneficiaries,
+  landRecords = [],
   permissionError = null,
   onRetrySync,
   onAdd,
@@ -264,10 +272,83 @@ export default function NetPlanForm({
   const [village, setVillage] = useState<VillageType>('');
   const [farmerName, setFarmerName] = useState<string>('');
   const [uniqueId, setUniqueId] = useState<string>('');
+  const [familyUniqueId, setFamilyUniqueId] = useState<string>('');
+  const [selectedLandRecordId, setSelectedLandRecordId] = useState<string>('');
   const [khasraNo, setKhasraNo] = useState<string>('');
   const [planDate, setPlanDate] = useState<string>('');
   const [planYear, setPlanYear] = useState<string>('');
   const [planMonth, setPlanMonth] = useState<string>('');
+
+  const buildPlanDateForMonth = (
+    fyYearInput: string,
+    monthName: string,
+    currentDate: string
+  ): { nextDate: string; nextFyYear: string } => {
+    const monthIdx = MONTH_OPTIONS.indexOf(monthName);
+    if (monthIdx < 0) {
+      return { nextDate: '', nextFyYear: fyYearInput };
+    }
+    const monthNumber = monthIdx + 1;
+    const today = new Date();
+    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const resolvedFy =
+      formatYearFY(fyYearInput) ||
+      deriveYearMonthFromDate(currentDate).fyYear ||
+      deriveYearMonthFromDate(todayIso).fyYear;
+    const fyStartMatch = resolvedFy.match(/^(\d{4})-/);
+    const fyStartYear = fyStartMatch ? Number(fyStartMatch[1]) : today.getFullYear();
+    const calendarYear = monthNumber >= 4 ? fyStartYear : fyStartYear + 1;
+    const maxDay = new Date(calendarYear, monthNumber, 0).getDate();
+
+    let targetDay = 1;
+    if (currentDate && /^\d{4}-\d{2}-\d{2}$/.test(currentDate)) {
+      const existingDay = Number(currentDate.split('-')[2]);
+      if (Number.isFinite(existingDay) && existingDay >= 1) {
+        targetDay = Math.min(existingDay, maxDay);
+      }
+    } else if (today.getFullYear() === calendarYear && today.getMonth() + 1 === monthNumber) {
+      targetDay = today.getDate();
+    }
+
+    const nextDate = `${calendarYear}-${String(monthNumber).padStart(2, '0')}-${String(targetDay).padStart(2, '0')}`;
+    return { nextDate, nextFyYear: resolvedFy };
+  };
+
+  const handlePlanYearChange = (nextYear: string) => {
+    const normalized = formatYearFY(nextYear);
+    setPlanYear(normalized);
+    if (!normalized) return;
+    const activeMonth = planMonth || deriveYearMonthFromDate(planDate).month;
+    if (activeMonth) {
+      const { nextDate } = buildPlanDateForMonth(normalized, activeMonth, planDate);
+      setPlanMonth(activeMonth);
+      setPlanDate(nextDate);
+    }
+  };
+
+  const handlePlanMonthChange = (nextMonth: string) => {
+    setPlanMonth(nextMonth);
+    if (!nextMonth) {
+      setPlanDate('');
+      return;
+    }
+    const { nextDate, nextFyYear } = buildPlanDateForMonth(planYear, nextMonth, planDate);
+    setPlanDate(nextDate);
+    if (nextFyYear && nextFyYear !== planYear) {
+      setPlanYear(nextFyYear);
+    }
+  };
+
+  const handlePlanDateChange = (nextDate: string) => {
+    setPlanDate(nextDate);
+    if (!nextDate) {
+      setPlanMonth('');
+      return;
+    }
+    const derived = deriveYearMonthFromDate(nextDate);
+    if (derived.fyYear) setPlanYear(derived.fyYear);
+    if (derived.month) setPlanMonth(derived.month);
+  };
   const [irrigatedLandHa, setIrrigatedLandHa] = useState<string>('');
   const [unirrigatedLandHa, setUnirrigatedLandHa] = useState<string>('');
   const [wastelandHa, setWastelandHa] = useState<string>('');
@@ -290,6 +371,108 @@ export default function NetPlanForm({
     if (manualTotalArea.trim() !== '') return Number(toNum(manualTotalArea).toFixed(3));
     return computedSumAreaHa;
   }, [manualTotalArea, computedSumAreaHa]);
+
+  // Matching Land Records linked to the selected beneficiary (or their Family Unique ID)
+  const beneficiaryLandRecords = useMemo(() => {
+    const cleanUid = uniqueId.trim().toLowerCase();
+    const cleanFamilyId = familyUniqueId.trim().toLowerCase();
+    const cleanName = farmerName.trim().toLowerCase();
+    if (!cleanUid && !cleanFamilyId && !cleanName) return [];
+
+    if (cleanUid) {
+      const byUid = landRecords.filter(
+        (lr) => String(lr.uniqueId ?? '').trim().toLowerCase() === cleanUid
+      );
+      if (byUid.length > 0) return byUid;
+    }
+
+    if (cleanFamilyId) {
+      const familyMemberUids = new Set(
+        beneficiaries
+          .filter(
+            (b) => resolveBeneficiaryFamilyUniqueId(b).trim().toLowerCase() === cleanFamilyId
+          )
+          .map((b) => String(b.uniqueId ?? '').trim().toLowerCase())
+          .filter(Boolean)
+      );
+      if (familyMemberUids.size > 0) {
+        const byFamily = landRecords.filter((lr) =>
+          familyMemberUids.has(String(lr.uniqueId ?? '').trim().toLowerCase())
+        );
+        if (byFamily.length > 0) return byFamily;
+      }
+    }
+
+    if (!cleanName) return [];
+    return landRecords.filter((lr) => {
+      const lrName = String(lr.farmerName ?? '').trim().toLowerCase();
+      if (lrName !== cleanName) return false;
+      const activeVillage = (projectGeo.villageName || village || '').trim().toLowerCase();
+      if (activeVillage && lr.village) {
+        return lr.village.trim().toLowerCase() === activeVillage;
+      }
+      return true;
+    });
+  }, [landRecords, beneficiaries, uniqueId, familyUniqueId, farmerName, projectGeo.villageName, village]);
+
+  const linkedLandRecord = useMemo(
+    () => beneficiaryLandRecords.find((lr) => lr.id === selectedLandRecordId) || null,
+    [beneficiaryLandRecords, selectedLandRecordId]
+  );
+
+  // Kul Rakba dropdown options derived from the selected Khasra's Land Record
+  const kulRakbaOptions = useMemo(() => {
+    const opts: Array<{ value: string; label: string }> = [];
+    const seen = new Set<string>();
+    const addOpt = (num: number, desc: string) => {
+      if (!Number.isFinite(num) || num <= 0) return;
+      const val = String(Number(num.toFixed(3)));
+      const key = Number(num.toFixed(3)).toFixed(3);
+      if (seen.has(key)) return;
+      seen.add(key);
+      opts.push({ value: val, label: `${Number(num.toFixed(3)).toFixed(2)} हे. — ${desc}` });
+    };
+
+    if (linkedLandRecord) {
+      addOpt(toNum(linkedLandRecord.totalLandHoldingHa), 'कुल जोत रकबा (Total Holding)');
+      addOpt(toNum(linkedLandRecord.cultivableAreaHa), 'कृषि योग्य रकबा (Cultivable)');
+      addOpt(toNum(linkedLandRecord.netSownAreaHa), 'शुद्ध बोया रकबा (Net Sown)');
+    }
+
+    if (computedSumAreaHa > 0) {
+      addOpt(computedSumAreaHa, 'दर्ज भूमि योग (सिंचित + असिंचित + बंजर)');
+    }
+
+    const manualNum = toNum(manualTotalArea);
+    if (manualTotalArea.trim() !== '' && manualNum > 0) {
+      addOpt(manualNum, 'सहेजा गया कुल रकबा');
+    }
+
+    return opts;
+  }, [linkedLandRecord, computedSumAreaHa, manualTotalArea]);
+
+  const handleKhasraSelect = (recordId: string) => {
+    setSelectedLandRecordId(recordId);
+    if (!recordId) {
+      setKhasraNo('');
+      setManualTotalArea('');
+      return;
+    }
+    const lr = beneficiaryLandRecords.find((item) => item.id === recordId) || null;
+    if (!lr) {
+      setKhasraNo('');
+      setManualTotalArea('');
+      return;
+    }
+    setKhasraNo(lr.khasraNumber || '');
+    const primaryArea =
+      toNum(lr.totalLandHoldingHa) > 0
+        ? toNum(lr.totalLandHoldingHa)
+        : toNum(lr.cultivableAreaHa) > 0
+          ? toNum(lr.cultivableAreaHa)
+          : toNum(lr.netSownAreaHa);
+    setManualTotalArea(primaryArea > 0 ? String(Number(primaryArea.toFixed(3))) : '');
+  };
 
   const wastelandBreakdownTotalHa = useMemo(
     () =>
@@ -338,6 +521,8 @@ export default function NetPlanForm({
     setVillage('');
     setFarmerName('');
     setUniqueId('');
+    setFamilyUniqueId('');
+    setSelectedLandRecordId('');
     setKhasraNo('');
     setPlanDate('');
     setPlanYear('');
@@ -352,6 +537,10 @@ export default function NetPlanForm({
   const handleBeneficiaryAutofill = (b: Beneficiary) => {
     setFarmerName(b.name);
     setUniqueId(b.uniqueId);
+    setFamilyUniqueId(resolveBeneficiaryFamilyUniqueId(b));
+    setSelectedLandRecordId('');
+    setKhasraNo('');
+    setManualTotalArea('');
     const resolvedGeo = resolveGeoSelection({
       organizationId: b.organizationId || projectGeo.organizationId,
       organizationName: b.organizationName || projectGeo.organizationName,
@@ -381,6 +570,10 @@ export default function NetPlanForm({
   const handleClearBeneficiary = () => {
     setFarmerName('');
     setUniqueId('');
+    setFamilyUniqueId('');
+    setSelectedLandRecordId('');
+    setKhasraNo('');
+    setManualTotalArea('');
   };
 
   // Updaters for Page 1
@@ -538,14 +731,26 @@ export default function NetPlanForm({
     e.preventDefault();
     setFormError(null);
 
-    if (!farmerName.trim() || !uniqueId.trim()) {
-      setFormError('कृपया Beneficiary Master से पंजीकृत कृषक का चयन करें (Farmer must be strictly selected from Beneficiary Master)।');
-      setActivePage(1);
+    const missingGeoFields: string[] = [];
+    if (!projectGeo.organizationId?.trim()) missingGeoFields.push('Organization');
+    if (!projectGeo.projectId?.trim()) missingGeoFields.push('Project Name');
+    if (!projectGeo.stateName?.trim()) missingGeoFields.push('State');
+    if (!projectGeo.districtName?.trim()) missingGeoFields.push('District');
+    if (!projectGeo.tehsilName?.trim()) missingGeoFields.push('Tehsil');
+    if (!projectGeo.blockName?.trim()) missingGeoFields.push('Block');
+    if (!projectGeo.clusterName?.trim()) missingGeoFields.push('Cluster');
+    if (!projectGeo.gramPanchayat?.trim()) missingGeoFields.push('Gram Panchayat');
+    if (!(projectGeo.villageName || village).trim()) missingGeoFields.push('Village');
+    if (missingGeoFields.length > 0) {
+      setFormError(
+        `कृपया Project & Geography Selection के सभी अनिवार्य फ़ील्ड चुनें: ${missingGeoFields.join(', ')}।`
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
-    if (!village.trim()) {
-      setFormError('कृपया गाँव (Village) का चयन करें।');
+    if (!farmerName.trim() || !uniqueId.trim()) {
+      setFormError('कृपया Beneficiary Master से पंजीकृत कृषक का चयन करें (Farmer must be strictly selected from Beneficiary Master)।');
       setActivePage(1);
       return;
     }
@@ -563,9 +768,10 @@ export default function NetPlanForm({
       tehsilName: projectGeo.tehsilName || undefined,
       blockName: projectGeo.blockName || undefined,
       clusterName: projectGeo.clusterName || undefined,
+      gramPanchayat: projectGeo.gramPanchayat || undefined,
       month: planMonth || undefined,
       entryDate: planDate || undefined,
-      village,
+      village: (projectGeo.villageName || village) as VillageType,
       farmerName: farmerName.trim(),
       uniqueId: uniqueId.trim(),
       khasraNo: khasraNo.trim(),
@@ -574,7 +780,11 @@ export default function NetPlanForm({
       irrigatedLandHa: Number(toNum(irrigatedLandHa).toFixed(3)),
       unirrigatedLandHa: Number(toNum(unirrigatedLandHa).toFixed(3)),
       wastelandHa: Number(toNum(wastelandHa).toFixed(3)),
-      netPlanData,
+      netPlanData: {
+        ...netPlanData,
+        familyUniqueId: familyUniqueId.trim() || undefined,
+        landRecordId: selectedLandRecordId || undefined,
+      },
       createdAt: existing?.createdAt || new Date().toISOString(),
     };
 
@@ -601,18 +811,44 @@ export default function NetPlanForm({
       tehsilName: record.tehsilName || '',
       blockName: record.blockName || '',
       clusterName: record.clusterName || '',
+      gramPanchayat: record.gramPanchayat || '',
       villageName: record.village || '',
     });
     setProjectGeo(resolvedGeo);
     setVillage(resolvedGeo.villageName || record.village || '');
     setFarmerName(record.farmerName || '');
     setUniqueId(record.uniqueId || '');
+    const normalizedData = normalizeNetPlanData(record.netPlanData);
+    const matchedBeneficiary = record.uniqueId
+      ? beneficiaries.find(
+          (b) => b.uniqueId.trim().toLowerCase() === record.uniqueId.trim().toLowerCase()
+        )
+      : undefined;
+    const resolvedFamId =
+      normalizedData.familyUniqueId ||
+      (matchedBeneficiary ? resolveBeneficiaryFamilyUniqueId(matchedBeneficiary) : '') ||
+      (record.uniqueId ? resolveBeneficiaryFamilyUniqueId({ uniqueId: record.uniqueId }) : '');
+    setFamilyUniqueId(resolvedFamId);
+    const matchedLr =
+      (normalizedData.landRecordId &&
+        landRecords.find((lr) => lr.id === normalizedData.landRecordId)) ||
+      (record.khasraNo
+        ? landRecords.find(
+            (lr) =>
+              String(lr.khasraNumber ?? '').trim().toLowerCase() ===
+                record.khasraNo.trim().toLowerCase() &&
+              (!record.uniqueId ||
+                !lr.uniqueId ||
+                lr.uniqueId.trim().toLowerCase() === record.uniqueId.trim().toLowerCase())
+          )
+        : undefined);
+    setSelectedLandRecordId(matchedLr?.id || '');
     setKhasraNo(record.khasraNo || '');
     const pDate = record.planDate || record.entryDate || '';
     setPlanDate(pDate);
     const derived = deriveYearMonthFromDate(pDate);
     setPlanYear(derived.fyYear || '');
-    setPlanMonth(record.month || derived.month || '');
+    setPlanMonth(derived.month || record.month || '');
     setIrrigatedLandHa(record.irrigatedLandHa ? String(record.irrigatedLandHa) : '');
     setUnirrigatedLandHa(record.unirrigatedLandHa ? String(record.unirrigatedLandHa) : '');
     setWastelandHa(record.wastelandHa ? String(record.wastelandHa) : '');
@@ -620,11 +856,13 @@ export default function NetPlanForm({
       ((record.irrigatedLandHa || 0) + (record.unirrigatedLandHa || 0) + (record.wastelandHa || 0)).toFixed(3)
     );
     setManualTotalArea(
-      record.totalAreaHa && Math.abs(record.totalAreaHa - sum) > 0.001
-        ? String(record.totalAreaHa)
-        : ''
+      record.totalAreaHa && record.totalAreaHa > 0
+        ? String(Number(record.totalAreaHa.toFixed(3)))
+        : sum > 0
+          ? ''
+          : ''
     );
-    setNetPlanData(normalizeNetPlanData(record.netPlanData));
+    setNetPlanData(normalizedData);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -645,7 +883,8 @@ export default function NetPlanForm({
         rec.farmerName.toLowerCase().includes(q) ||
         rec.village.toLowerCase().includes(q) ||
         (rec.khasraNo || '').toLowerCase().includes(q) ||
-        (rec.uniqueId || '').toLowerCase().includes(q)
+        (rec.uniqueId || '').toLowerCase().includes(q) ||
+        (rec.netPlanData?.familyUniqueId || '').toLowerCase().includes(q)
       );
     });
   }, [netPlans, searchQuery, villageFilter]);
@@ -673,6 +912,7 @@ export default function NetPlanForm({
         'S.No': idx + 1,
         'गाँव का नाम (Village)': rec.village,
         'कृषक का नाम (Farmer)': rec.farmerName,
+        'Family Unique ID': data.familyUniqueId || '',
         'Unique ID': rec.uniqueId || '',
         'खसरा क्रं. (Khasra No)': rec.khasraNo || '',
         'नियोजन दिनांक (Plan Date)': rec.planDate || '',
@@ -783,7 +1023,17 @@ export default function NetPlanForm({
               setVillage((next.villageName || '') as VillageType);
             }}
             showVillage
-            requiredFields={{ villageName: true }}
+            requiredFields={{
+              organizationId: true,
+              projectId: true,
+              stateName: true,
+              districtName: true,
+              tehsilName: true,
+              blockName: true,
+              clusterName: true,
+              gramPanchayat: true,
+              villageName: true,
+            }}
           />
         </div>
 
@@ -893,30 +1143,32 @@ export default function NetPlanForm({
               {/* Period Selection */}
               <DatePeriodPicker
                 year={planYear}
-                onChangeYear={setPlanYear}
+                onChangeYear={handlePlanYearChange}
                 month={planMonth}
-                onChangeMonth={setPlanMonth}
+                onChangeMonth={handlePlanMonthChange}
                 date={planDate}
-                onChangeDate={(d) => {
-                  setPlanDate(d);
-                  const derived = deriveYearMonthFromDate(d);
-                  if (derived.fyYear) setPlanYear(derived.fyYear);
-                  if (derived.month) setPlanMonth(derived.month);
-                }}
+                onChangeDate={handlePlanDateChange}
                 dateLabel="नियोजन दिनांक (Plan Date)"
+                skipAutoSyncOnDateChange
               />
 
               {/* Farmer & Land Holding Header Fields */}
               <div className="p-5 rounded-xl border border-slate-200 bg-slate-50/60 space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
                   <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                     <FileText className="w-4 h-4 text-emerald-600" />
                     मूलभूत भूमि एवं कृषक विवरण
                   </h4>
-                  <span className="text-[11px] text-slate-500">सभी क्षेत्रफल हेक्टेयर (Ha) में दर्ज करें</span>
+                  <span className="text-[11px] text-slate-500">
+                    {uniqueId
+                      ? beneficiaryLandRecords.length > 0
+                        ? `${beneficiaryLandRecords.length} खसरा रिकॉर्ड Land Records से लिंक`
+                        : 'इस कृषक के लिए कोई खसरा रिकॉर्ड नहीं मिला — मैनुअल दर्ज करें'
+                      : 'सभी क्षेत्रफल हेक्टेयर (Ha) में दर्ज करें'}
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       कृषक का नाम <span className="text-rose-500">*</span>
@@ -928,6 +1180,19 @@ export default function NetPlanForm({
                       placeholder="ऊपर मास्टर सूची से कृषक चुनें"
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-700 font-semibold text-sm cursor-not-allowed"
                       required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Family Unique ID (परिवार ID)
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={familyUniqueId}
+                      placeholder="मास्टर सूची से स्वतः भरा जाएगा"
+                      className="w-full px-3 py-2 rounded-lg border border-indigo-200 bg-indigo-50/70 text-indigo-800 font-mono font-semibold text-sm cursor-not-allowed"
                     />
                   </div>
 
@@ -948,13 +1213,44 @@ export default function NetPlanForm({
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       खसरा क्रं. (Khasra No.)
                     </label>
-                    <input
-                      type="text"
-                      value={khasraNo}
-                      onChange={(e) => setKhasraNo(e.target.value)}
-                      placeholder="उदा. 142/2, 145"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
-                    />
+                    {beneficiaryLandRecords.length > 0 ? (
+                      <select
+                        value={selectedLandRecordId}
+                        onChange={(e) => handleKhasraSelect(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                      >
+                        <option value="">-- खसरा क्रं. चुनें --</option>
+                        {beneficiaryLandRecords.map((lr) => {
+                          const area =
+                            toNum(lr.totalLandHoldingHa) > 0
+                              ? toNum(lr.totalLandHoldingHa)
+                              : toNum(lr.cultivableAreaHa);
+                          return (
+                            <option key={lr.id} value={lr.id}>
+                              {lr.khasraNumber || 'Unnamed Khasra'} — {area.toFixed(2)} हे. (
+                              {lr.ownershipType || 'Land'})
+                            </option>
+                          );
+                        })}
+                        {!selectedLandRecordId && khasraNo.trim() && (
+                          <option value="__legacy__" disabled>
+                            {khasraNo} (सहेजा गया)
+                          </option>
+                        )}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        value={khasraNo}
+                        onChange={(e) => setKhasraNo(e.target.value)}
+                        placeholder={
+                          uniqueId
+                            ? 'खसरा क्रं. दर्ज करें (उदा. 142/2)'
+                            : 'पहले कृषक चुनें'
+                        }
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                      />
+                    )}
                   </div>
                 </div>
 
@@ -1006,17 +1302,32 @@ export default function NetPlanForm({
 
                   <div>
                     <label className="block text-xs font-semibold text-emerald-800 mb-1">
-                      कुल क्षेत्र (हेक्टेयर)
+                      कुल रकबा / क्षेत्र (हेक्टेयर)
                     </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={manualTotalArea !== '' ? manualTotalArea : computedSumAreaHa ? String(computedSumAreaHa) : ''}
+                    <select
+                      value={
+                        manualTotalArea !== ''
+                          ? manualTotalArea
+                          : computedSumAreaHa > 0
+                            ? String(Number(computedSumAreaHa.toFixed(3)))
+                            : ''
+                      }
                       onChange={(e) => setManualTotalArea(e.target.value)}
-                      placeholder={computedSumAreaHa.toFixed(2)}
                       className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50/70 text-sm font-bold text-emerald-900 focus:ring-2 focus:ring-emerald-500 outline-none"
-                    />
+                    >
+                      <option value="">
+                        {linkedLandRecord
+                          ? '-- खसरा के अनुसार कुल रकबा चुनें --'
+                          : beneficiaryLandRecords.length > 0
+                            ? '-- पहले खसरा क्रं. चुनें --'
+                            : '-- कुल रकबा चुनें --'}
+                      </option>
+                      {kulRakbaOptions.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
               </div>
@@ -2151,6 +2462,7 @@ export default function NetPlanForm({
                         <div className="font-bold text-slate-900">{rec.farmerName}</div>
                         <div className="text-[11px] text-slate-500">
                           खसरा: <span className="font-medium text-slate-700">{rec.khasraNo || '—'}</span>
+                          {data.familyUniqueId ? ` · Family ID: ${data.familyUniqueId}` : ''}
                           {rec.uniqueId ? ` · ID: ${rec.uniqueId}` : ''}
                         </div>
                       </td>
@@ -2227,7 +2539,7 @@ export default function NetPlanForm({
                     भूमि नियोजन पत्रिका — {viewingRecord.farmerName} ({viewingRecord.village})
                   </h4>
                   <p className="text-xs text-emerald-200 mt-0.5">
-                    खसरा क्रं.: {viewingRecord.khasraNo || '—'} · दिनांक: {viewingRecord.planDate || '—'} · कुल क्षेत्र: {Number(viewingRecord.totalAreaHa || 0).toFixed(2)} हे.
+                    {d.familyUniqueId ? `Family ID: ${d.familyUniqueId} · ` : ''}खसरा क्रं.: {viewingRecord.khasraNo || '—'} · दिनांक: {viewingRecord.planDate || '—'} · कुल क्षेत्र: {Number(viewingRecord.totalAreaHa || 0).toFixed(2)} हे.
                   </p>
                 </div>
                 <button

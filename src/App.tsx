@@ -5344,6 +5344,7 @@ export default function App() {
               <NetPlanForm
                 netPlans={orgScopedNetPlans}
                 beneficiaries={orgScopedBeneficiaries}
+                landRecords={orgScopedLandRecords}
                 permissionError={moduleErrors.netPlans || null}
                 onRetrySync={loadMasterData}
                 onAdd={(n) => handleCreateRecord('netPlans', n, setNetPlans)}

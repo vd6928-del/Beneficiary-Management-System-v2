@@ -1169,6 +1169,7 @@ export const landRecords = pgTable(
     forestRevenueLandType: text('forest_revenue_land_type').notNull().default('Private Revenue Land'),
     existingTreesCount: integer('existing_trees_count').notNull().default(0),
     fodderPastureAreaHa: doublePrecision('fodder_pasture_area_ha').notNull().default(0),
+    barrenWastelandNonAgriAreaHa: doublePrecision('barren_wasteland_non_agri_area_ha').notNull().default(0),
     organicFarmingAreaHa: doublePrecision('organic_farming_area_ha').notNull().default(0),
     gpsCoordinates: text('gps_coordinates').notNull().default(''),
   },

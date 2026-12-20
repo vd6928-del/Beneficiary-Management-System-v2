@@ -1912,14 +1912,18 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         0,
         Number(asNumber(body.fodderPastureAreaHa).toFixed(4))
       );
+      const barrenWastelandNonAgriAreaHa = Math.max(
+        0,
+        Number(asNumber(body.barrenWastelandNonAgriAreaHa).toFixed(4))
+      );
 
       const expectedTotalHoldingHa = Number(
-        (horticulturePlantationAreaHa + fodderPastureAreaHa + cultivableAreaHa).toFixed(4)
+        (horticulturePlantationAreaHa + fodderPastureAreaHa + barrenWastelandNonAgriAreaHa).toFixed(4)
       );
       if (Math.abs(totalLandHoldingHa - expectedTotalHoldingHa) > 1e-6) {
         throw new HttpStatusError(
           400,
-          `Validation failed: Total Land Holding (${totalLandHoldingHa} ha) must equal Horticulture / Plantation (${horticulturePlantationAreaHa} ha) + Fodder / Pasture (${fodderPastureAreaHa} ha) + Cultivable Area (${cultivableAreaHa} ha) = ${expectedTotalHoldingHa} ha.`
+          `Validation failed: Total Land Holding (${totalLandHoldingHa} ha) must equal Horticulture / Plantation (${horticulturePlantationAreaHa} ha) + Fodder / Pasture (${fodderPastureAreaHa} ha) + Barren Land / Wasteland / Non-Agricultural (${barrenWastelandNonAgriAreaHa} ha) = ${expectedTotalHoldingHa} ha.`
         );
       }
 
@@ -2081,6 +2085,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         forestRevenueLandType,
         existingTreesCount: Math.max(0, asInt(body.existingTreesCount)),
         fodderPastureAreaHa,
+        barrenWastelandNonAgriAreaHa,
         organicFarmingAreaHa: Math.max(0, Number(asNumber(body.organicFarmingAreaHa).toFixed(4))),
         gpsCoordinates: asString(body.gpsCoordinates, '', 120),
       };

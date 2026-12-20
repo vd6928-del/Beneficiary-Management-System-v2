@@ -2071,6 +2071,7 @@ interface DatePeriodPickerProps {
   useFinancialYearOnDateSync?: boolean;
   hideDate?: boolean;
   lockYearMonth?: boolean;
+  skipAutoSyncOnDateChange?: boolean;
 }
 
 /**
@@ -2090,6 +2091,7 @@ export function DatePeriodPicker({
   useFinancialYearOnDateSync = true,
   hideDate = false,
   lockYearMonth = false,
+  skipAutoSyncOnDateChange = false,
 }: DatePeriodPickerProps) {
   const { getOptions } = usePortalConfig();
   const normalizedYear = formatYearFY(year, lockYearMonth ? date : undefined);
@@ -2108,6 +2110,7 @@ export function DatePeriodPicker({
 
   const handleDateChange = (nextDate: string) => {
     onChangeDate(nextDate);
+    if (skipAutoSyncOnDateChange) return;
     if (nextDate) {
       const derived = deriveYearMonthFromDate(nextDate);
       if (derived.month) onChangeMonth(derived.month);

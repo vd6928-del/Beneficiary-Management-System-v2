@@ -1009,6 +1009,10 @@ export interface NetPlanCultivableWorkRow {
 }
 
 export interface NetPlanData {
+  // Linked identifiers (stored inside net_plan_data JSONB)
+  familyUniqueId?: string;
+  landRecordId?: string;
+
   // Page 1: वर्तमान में जमीन का उपयोग
   cultivationRows: NetPlanCultivationRow[];
   wastelandBreakdown: {
@@ -1246,6 +1250,7 @@ export interface LandRecord extends RecordAuditGeoMetadata {
   forestRevenueLandType: string;
   existingTreesCount: number;
   fodderPastureAreaHa: number;
+  barrenWastelandNonAgriAreaHa?: number;
   organicFarmingAreaHa: number;
   gpsCoordinates: string;
 }

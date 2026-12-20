@@ -499,6 +499,7 @@ export default function LandRecordsForm({
   const [forestRevenueLandType, setForestRevenueLandType] = useState('Private Revenue Land');
   const [existingTreesCount, setExistingTreesCount] = useState('0.00');
   const [fodderPastureAreaHa, setFodderPastureAreaHa] = useState('0.00');
+  const [barrenWastelandNonAgriAreaHa, setBarrenWastelandNonAgriAreaHa] = useState('0.00');
   const [organicFarmingAreaHa, setOrganicFarmingAreaHa] = useState('0.00');
   const [gpsCoordinates, setGpsCoordinates] = useState('');
 
@@ -578,15 +579,15 @@ export default function LandRecordsForm({
     () =>
       validateTotalLandHolding({
         totalLandHoldingHa,
-        cultivableAreaHa,
         horticulturePlantationAreaHa,
         fodderPastureAreaHa,
+        barrenWastelandNonAgriAreaHa,
       }),
     [
       totalLandHoldingHa,
-      cultivableAreaHa,
       horticulturePlantationAreaHa,
       fodderPastureAreaHa,
+      barrenWastelandNonAgriAreaHa,
     ]
   );
 
@@ -815,6 +816,7 @@ export default function LandRecordsForm({
     setForestRevenueLandType('Private Revenue Land');
     setExistingTreesCount('0.00');
     setFodderPastureAreaHa('0.00');
+    setBarrenWastelandNonAgriAreaHa('0.00');
     setOrganicFarmingAreaHa('0.00');
     setGpsCoordinates('');
     setFormError(null);
@@ -972,6 +974,11 @@ export default function LandRecordsForm({
       rec.fodderPastureAreaHa === undefined || rec.fodderPastureAreaHa === null
         ? '0.00'
         : String(rec.fodderPastureAreaHa)
+    );
+    setBarrenWastelandNonAgriAreaHa(
+      rec.barrenWastelandNonAgriAreaHa === undefined || rec.barrenWastelandNonAgriAreaHa === null
+        ? '0.00'
+        : String(rec.barrenWastelandNonAgriAreaHa)
     );
     setOrganicFarmingAreaHa(
       rec.organicFarmingAreaHa === undefined || rec.organicFarmingAreaHa === null
@@ -1223,6 +1230,7 @@ export default function LandRecordsForm({
       forestRevenueLandType: forestRevenueLandType.trim() || 'Private Revenue Land',
       existingTreesCount: Math.max(0, Math.round(parseAreaValue(existingTreesCount))),
       fodderPastureAreaHa: parseAreaValue(fodderPastureAreaHa),
+      barrenWastelandNonAgriAreaHa: parseAreaValue(barrenWastelandNonAgriAreaHa),
       organicFarmingAreaHa: parseAreaValue(organicFarmingAreaHa),
       gpsCoordinates: gpsCoordinates.trim(),
       createdAt:
@@ -1783,7 +1791,7 @@ export default function LandRecordsForm({
                     required
                   />
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Must equal Horticulture + Fodder + Cultivable Area
+                    Must equal Horticulture + Fodder + Barren / Wasteland / Non-Agri Area
                   </p>
                 </div>
                 <div>
@@ -2033,7 +2041,7 @@ export default function LandRecordsForm({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
                 <div>
                   <label className={labelCls}>Horticulture / Plantation Area (ha)</label>
                   <input
@@ -2063,6 +2071,27 @@ export default function LandRecordsForm({
                     onChange={(e) => setFodderPastureAreaHa(e.target.value)}
                     onBlur={(e) => {
                       if (e.target.value.trim() === '') setFodderPastureAreaHa('0.00');
+                    }}
+                    placeholder="0.00"
+                    className={`${inputCls} ${
+                      totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid
+                        ? 'border-rose-300'
+                        : ''
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>
+                    Barren Land / Wasteland / Non-Agricultural Area (ha)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.0001"
+                    value={barrenWastelandNonAgriAreaHa}
+                    onChange={(e) => setBarrenWastelandNonAgriAreaHa(e.target.value)}
+                    onBlur={(e) => {
+                      if (e.target.value.trim() === '') setBarrenWastelandNonAgriAreaHa('0.00');
                     }}
                     placeholder="0.00"
                     className={`${inputCls} ${
@@ -2535,6 +2564,10 @@ export default function LandRecordsForm({
                       'Total Land Holding (ha)': r.totalLandHoldingHa ?? '',
                       'Cultivable Area (ha)': r.cultivableAreaHa ?? '',
                       'Net Sown Area (ha)': r.netSownAreaHa ?? '',
+                      'Horticulture / Plantation Area (ha)': r.horticulturePlantationAreaHa ?? '',
+                      'Fodder / Pasture Area (ha)': r.fodderPastureAreaHa ?? '',
+                      'Barren Land / Wasteland / Non-Agricultural Area (ha)':
+                        r.barrenWastelandNonAgriAreaHa ?? '',
                       'Irrigation Status': r.irrigationStatus || '',
                       'Irrigation Sources': (r.irrigationSources || []).join('; '),
                       'Irrigation Source Area (ha)': formatAreaBreakdownCsv(r.irrigationSourceAreas),

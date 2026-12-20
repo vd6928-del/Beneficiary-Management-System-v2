@@ -164,6 +164,7 @@ function formatLabel(key: string): string {
     forestRevenueLandType: 'Forest / Revenue Land Type',
     existingTreesCount: 'Existing Fruit / Timber Trees',
     fodderPastureAreaHa: 'Fodder / Pasture Area (ha)',
+    barrenWastelandNonAgriAreaHa: 'Barren Land / Wasteland / Non-Agricultural Area (ha)',
     organicFarmingAreaHa: 'Organic / Natural Farming Area (ha)',
     familyUniqueId: 'Family Unique ID',
     memberUniqueId: 'Member Unique ID',
