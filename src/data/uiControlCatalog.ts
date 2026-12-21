@@ -370,7 +370,7 @@ export const FORM_TARGET_CATALOG: readonly FormTargetCatalogItem[] = [
   },
   {
     key: 'netPlan',
-    label: 'Form 10: भूमि नियोजन पत्रिका (Net Plan)',
+    label: 'Form 10: Net Planning',
     shortLabel: 'Net Plan',
     categoryId: 'watershed_development',
     categoryLabel: CATEGORY_LABEL_MAP.get('watershed_development') || 'Watershed Development',

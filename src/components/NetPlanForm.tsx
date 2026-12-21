@@ -18,6 +18,7 @@ import {
 } from '../types';
 import { generateId } from '../utils';
 import { resolveBeneficiaryFamilyUniqueId } from '../lib/beneficiaryId';
+import { NP_TEXT, translateNetPlanOption, useNetPlanLang } from '../lib/netPlanI18n';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
 import {
@@ -41,6 +42,7 @@ import {
   Edit2,
   Eye,
   FileText,
+  Languages,
   Layers,
   Map as MapIcon,
   Plus,
@@ -253,6 +255,8 @@ export default function NetPlanForm({
 }: NetPlanFormProps) {
   const { allVillages, getOptions } = usePortalConfig();
   const resolveGeoSelection = useGeoSelectionResolver();
+  const [lang, setLang] = useNetPlanLang();
+  const t = NP_TEXT[lang];
   const seasonOptions = useMemo(() => getOptions('netplan_season', SEASON_OPTIONS), [getOptions]);
   const irrigationOptions = useMemo(() => getOptions('netplan_irrigation', IRRIGATION_OPTIONS), [getOptions]);
   const slopeOptions = useMemo(() => getOptions('netplan_slope', SLOPE_OPTIONS), [getOptions]);
@@ -430,26 +434,26 @@ export default function NetPlanForm({
       const key = Number(num.toFixed(3)).toFixed(3);
       if (seen.has(key)) return;
       seen.add(key);
-      opts.push({ value: val, label: `${Number(num.toFixed(3)).toFixed(2)} हे. — ${desc}` });
+      opts.push({ value: val, label: `${Number(num.toFixed(3)).toFixed(2)} ${t.unitHa} — ${desc}` });
     };
 
     if (linkedLandRecord) {
-      addOpt(toNum(linkedLandRecord.totalLandHoldingHa), 'कुल जोत रकबा (Total Holding)');
-      addOpt(toNum(linkedLandRecord.cultivableAreaHa), 'कृषि योग्य रकबा (Cultivable)');
-      addOpt(toNum(linkedLandRecord.netSownAreaHa), 'शुद्ध बोया रकबा (Net Sown)');
+      addOpt(toNum(linkedLandRecord.totalLandHoldingHa), t.basic.rakbaTotalHolding);
+      addOpt(toNum(linkedLandRecord.cultivableAreaHa), t.basic.rakbaCultivable);
+      addOpt(toNum(linkedLandRecord.netSownAreaHa), t.basic.rakbaNetSown);
     }
 
     if (computedSumAreaHa > 0) {
-      addOpt(computedSumAreaHa, 'दर्ज भूमि योग (सिंचित + असिंचित + बंजर)');
+      addOpt(computedSumAreaHa, t.basic.rakbaComputedSum);
     }
 
     const manualNum = toNum(manualTotalArea);
     if (manualTotalArea.trim() !== '' && manualNum > 0) {
-      addOpt(manualNum, 'सहेजा गया कुल रकबा');
+      addOpt(manualNum, t.basic.rakbaSaved);
     }
 
     return opts;
-  }, [linkedLandRecord, computedSumAreaHa, manualTotalArea]);
+  }, [linkedLandRecord, computedSumAreaHa, manualTotalArea, t]);
 
   const handleKhasraSelect = (recordId: string) => {
     setSelectedLandRecordId(recordId);
@@ -742,15 +746,13 @@ export default function NetPlanForm({
     if (!projectGeo.gramPanchayat?.trim()) missingGeoFields.push('Gram Panchayat');
     if (!(projectGeo.villageName || village).trim()) missingGeoFields.push('Village');
     if (missingGeoFields.length > 0) {
-      setFormError(
-        `कृपया Project & Geography Selection के सभी अनिवार्य फ़ील्ड चुनें: ${missingGeoFields.join(', ')}।`
-      );
+      setFormError(t.errors.missingGeo(missingGeoFields.join(', ')));
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
     if (!farmerName.trim() || !uniqueId.trim()) {
-      setFormError('कृपया Beneficiary Master से पंजीकृत कृषक का चयन करें (Farmer must be strictly selected from Beneficiary Master)।');
+      setFormError(t.errors.missingFarmer);
       setActivePage(1);
       return;
     }
@@ -895,12 +897,12 @@ export default function NetPlanForm({
       const wastelandActs = WASTELAND_ACTIVITY_ITEMS.filter(
         (i) => data.wastelandActivities[i.key]
       )
-        .map((i) => i.label)
+        .map((i) => t.page2.activities[i.key])
         .join(', ');
       const cultivableActs = CULTIVABLE_ACTIVITY_ITEMS.filter(
         (i) => data.cultivableActivities[i.key]
       )
-        .map((i) => i.label)
+        .map((i) => t.page3.activities[i.key])
         .join(', ');
       const plants = data.wastelandWorks.reduce(
         (s, r) => s + Math.max(0, Math.round(toNum(r.plantCount))),
@@ -910,34 +912,83 @@ export default function NetPlanForm({
 
       return {
         'S.No': idx + 1,
-        'गाँव का नाम (Village)': rec.village,
-        'कृषक का नाम (Farmer)': rec.farmerName,
-        'Family Unique ID': data.familyUniqueId || '',
-        'Unique ID': rec.uniqueId || '',
-        'खसरा क्रं. (Khasra No)': rec.khasraNo || '',
-        'नियोजन दिनांक (Plan Date)': rec.planDate || '',
-        'कुल क्षेत्र (हे.)': rec.totalAreaHa,
-        'सिंचित भूमि (हे.)': rec.irrigatedLandHa,
-        'असिंचित भूमि (हे.)': rec.unirrigatedLandHa,
-        'बंजर भूमि (हे.)': rec.wastelandHa,
-        'चराई की जमीन (हे.)': data.wastelandBreakdown.grazingLandHa,
-        'झाड़ियाँ (हे.)': data.wastelandBreakdown.bushesLandHa,
-        'पथरीली जमीन (हे.)': data.wastelandBreakdown.stonyLandHa,
-        'बंजर प्रस्तावित कार्य': wastelandActs,
-        'बंजर कार्य संख्या': data.wastelandWorks.filter((r) => r.treatment.trim()).length,
-        'प्रस्तावित पौधों की संख्या': plants,
-        'नाला उपचार संख्या': data.nalaWorks.filter((r) => r.treatmentType.trim()).length,
-        'नाला कुल घन खुदाई (m³)': Number(earthwork.toFixed(2)),
-        'खेती योग्य प्रस्तावित कार्य': cultivableActs,
-        'खेती योग्य उपचार संख्या': data.cultivableWorks.filter((r) => r.treatmentType.trim()).length,
-        'किसान दंपत्ति': data.signatures.farmerCouple,
-        'तकनीकी कार्यकर्ता': data.signatures.technicalWorker,
-        'वसुंधरा सेवक': data.signatures.vasundharaSevak,
-        'सामुदायिक संगठक': data.signatures.communityOrganizer,
+        [t.csv.village]: rec.village,
+        [t.csv.farmer]: rec.farmerName,
+        [t.csv.familyId]: data.familyUniqueId || '',
+        [t.csv.uniqueId]: rec.uniqueId || '',
+        [t.csv.khasra]: rec.khasraNo || '',
+        [t.csv.planDate]: rec.planDate || '',
+        [t.csv.totalArea]: rec.totalAreaHa,
+        [t.csv.irrigated]: rec.irrigatedLandHa,
+        [t.csv.unirrigated]: rec.unirrigatedLandHa,
+        [t.csv.wasteland]: rec.wastelandHa,
+        [t.csv.grazing]: data.wastelandBreakdown.grazingLandHa,
+        [t.csv.bushes]: data.wastelandBreakdown.bushesLandHa,
+        [t.csv.stony]: data.wastelandBreakdown.stonyLandHa,
+        [t.csv.wastelandActs]: wastelandActs,
+        [t.csv.wastelandCount]: data.wastelandWorks.filter((r) => r.treatment.trim()).length,
+        [t.csv.plantCount]: plants,
+        [t.csv.nalaCount]: data.nalaWorks.filter((r) => r.treatmentType.trim()).length,
+        [t.csv.nalaEarthwork]: Number(earthwork.toFixed(2)),
+        [t.csv.cultivableActs]: cultivableActs,
+        [t.csv.cultivableCount]: data.cultivableWorks.filter((r) => r.treatmentType.trim()).length,
+        [t.csv.sigFarmer]: data.signatures.farmerCouple,
+        [t.csv.sigTech]: data.signatures.technicalWorker,
+        [t.csv.sigVasundhara]: data.signatures.vasundharaSevak,
+        [t.csv.sigCommunity]: data.signatures.communityOrganizer,
       };
     });
     onExportCSV(rows, 'Bhumi_Niyojan_Patrika_Form10');
   };
+
+  const renderLangToggle = (variant: 'dark' | 'light' = 'dark') => (
+    <div
+      className={`inline-flex items-center rounded-lg border p-0.5 text-[11px] font-bold shrink-0 ${
+        variant === 'dark'
+          ? 'border-white/25 bg-white/10'
+          : 'border-slate-200 bg-slate-100'
+      }`}
+      role="group"
+      aria-label="Form 10 Language Switch"
+      title={lang === 'hi' ? 'भाषा बदलें (EN / HI)' : 'Switch Language (EN / HI)'}
+    >
+      <span
+        className={`pl-1.5 pr-1 ${
+          variant === 'dark' ? 'text-emerald-100/80' : 'text-slate-400'
+        }`}
+      >
+        <Languages className="w-3.5 h-3.5" />
+      </span>
+      <button
+        type="button"
+        onClick={() => setLang('en')}
+        aria-pressed={lang === 'en'}
+        className={`px-2 py-1 rounded-md transition ${
+          lang === 'en'
+            ? 'bg-emerald-500 text-white shadow-xs'
+            : variant === 'dark'
+              ? 'text-emerald-100 hover:text-white'
+              : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        EN
+      </button>
+      <button
+        type="button"
+        onClick={() => setLang('hi')}
+        aria-pressed={lang === 'hi'}
+        className={`px-2 py-1 rounded-md transition ${
+          lang === 'hi'
+            ? 'bg-emerald-500 text-white shadow-xs'
+            : variant === 'dark'
+              ? 'text-emerald-100 hover:text-white'
+              : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        HI
+      </button>
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -947,7 +998,7 @@ export default function NetPlanForm({
             <div className="flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div>
-                <p className="font-bold">Cloud Database sync notice for Net Plans (Form 10)</p>
+                <p className="font-bold">{t.syncNoticeTitle}</p>
                 <p className="text-[11px] text-amber-800 mt-0.5">{permissionError}</p>
               </div>
             </div>
@@ -958,7 +1009,7 @@ export default function NetPlanForm({
                 className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-semibold transition flex items-center gap-1.5 shrink-0 self-start sm:self-center"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>Retry Sync</span>
+                <span>{t.retrySync}</span>
               </button>
             )}
           </div>
@@ -975,32 +1026,33 @@ export default function NetPlanForm({
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-xl font-bold tracking-tight">भूमि नियोजन पत्रिका</h3>
+                <h3 className="text-xl font-bold tracking-tight">{t.formTitle}</h3>
                 <span className="px-2 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-300/30 text-[11px] font-semibold text-emerald-100">
-                  Net Planning · Form 10
+                  {t.badge}
                 </span>
                 {editingId && (
                   <span className="px-2 py-0.5 rounded-md bg-amber-400/20 border border-amber-300/40 text-[11px] font-semibold text-amber-200">
-                    संपादन मोड (Editing)
+                    {t.editingBadge}
                   </span>
                 )}
               </div>
               <p className="text-xs text-emerald-100/85 mt-1">
-                कृषक की वर्तमान भूमि उपयोग, क्षमता वर्गीकरण एवं प्रस्तावित जल-मृदा संरक्षण कार्यों का पूर्ण नियोजन प्रपत्र (3 पृष्ठ)
+                {t.formSubtitle}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {renderLangToggle('dark')}
             <DropdownManagerButton
-              formTitle="Form 10: भूमि नियोजन पत्रिका (Net Plan)"
+              formTitle={t.dropdownManagerTitle}
               fields={[
-                { fieldKey: 'netplan_season', label: 'Seasons (मौसम)' },
-                { fieldKey: 'netplan_irrigation', label: 'Irrigation Types' },
-                { fieldKey: 'netplan_slope', label: 'Slope % (ढलान)' },
-                { fieldKey: 'netplan_soil_depth', label: 'Soil Depth (मिट्टी की गहराई)' },
-                { fieldKey: 'netplan_soil_type', label: 'Soil Types (मिट्टी के प्रकार)' },
-                { fieldKey: 'netplan_erosion', label: 'Erosion Status (कटाव की स्थिति)' },
+                { fieldKey: 'netplan_season', label: t.ddLabels.season },
+                { fieldKey: 'netplan_irrigation', label: t.ddLabels.irrigation },
+                { fieldKey: 'netplan_slope', label: t.ddLabels.slope },
+                { fieldKey: 'netplan_soil_depth', label: t.ddLabels.soilDepth },
+                { fieldKey: 'netplan_soil_type', label: t.ddLabels.soilType },
+                { fieldKey: 'netplan_erosion', label: t.ddLabels.erosion },
               ]}
             />
             <button
@@ -1009,7 +1061,7 @@ export default function NetPlanForm({
               className="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white transition flex items-center gap-1.5"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>नया प्रपत्र (Reset)</span>
+              <span>{t.resetBtn}</span>
             </button>
           </div>
         </div>
@@ -1040,34 +1092,34 @@ export default function NetPlanForm({
         {/* Live KPI Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200 bg-slate-50/70 border-b border-slate-200">
           <div className="p-4">
-            <p className="text-[11px] font-semibold text-slate-500">कुल क्षेत्रफल (Total Area)</p>
+            <p className="text-[11px] font-semibold text-slate-500">{t.kpi.totalArea}</p>
             <p className="text-lg font-bold text-slate-900 mt-0.5">
-              {effectiveTotalAreaHa.toFixed(2)} <span className="text-xs font-medium text-slate-500">हे.</span>
+              {effectiveTotalAreaHa.toFixed(2)} <span className="text-xs font-medium text-slate-500">{t.unitHa}</span>
             </p>
             <p className="text-[10px] text-slate-500 mt-0.5">
-              सिंचित {toNum(irrigatedLandHa)} · असिंचित {toNum(unirrigatedLandHa)} · बंजर {toNum(wastelandHa)}
+              {t.kpi.irrigated} {toNum(irrigatedLandHa)} · {t.kpi.unirrigated} {toNum(unirrigatedLandHa)} · {t.kpi.wasteland} {toNum(wastelandHa)}
             </p>
           </div>
           <div className="p-4">
-            <p className="text-[11px] font-semibold text-slate-500">प्रस्तावित कार्य (Planned Works)</p>
+            <p className="text-[11px] font-semibold text-slate-500">{t.kpi.plannedWorks}</p>
             <p className="text-lg font-bold text-emerald-700 mt-0.5">
-              {totalPlannedWorksCount} <span className="text-xs font-medium text-slate-500">उपचार</span>
+              {totalPlannedWorksCount} <span className="text-xs font-medium text-slate-500">{t.kpi.treatmentsUnit}</span>
             </p>
-            <p className="text-[10px] text-slate-500 mt-0.5">बंजर, नाला एवं खेती योग्य भूमि</p>
+            <p className="text-[10px] text-slate-500 mt-0.5">{t.kpi.plannedWorksSub}</p>
           </div>
           <div className="p-4">
-            <p className="text-[11px] font-semibold text-slate-500">नाला कुल घन खुदाई</p>
+            <p className="text-[11px] font-semibold text-slate-500">{t.kpi.nalaEarthwork}</p>
             <p className="text-lg font-bold text-sky-700 mt-0.5">
-              {totalNalaEarthworkCum.toFixed(2)} <span className="text-xs font-medium text-slate-500">घन मी.</span>
+              {totalNalaEarthworkCum.toFixed(2)} <span className="text-xs font-medium text-slate-500">{t.unitCum}</span>
             </p>
-            <p className="text-[10px] text-slate-500 mt-0.5">लंबाई × चौड़ाई × औसत ऊँचाई</p>
+            <p className="text-[10px] text-slate-500 mt-0.5">{t.kpi.nalaEarthworkSub}</p>
           </div>
           <div className="p-4">
-            <p className="text-[11px] font-semibold text-slate-500">प्रस्तावित पौधरोपण</p>
+            <p className="text-[11px] font-semibold text-slate-500">{t.kpi.proposedPlants}</p>
             <p className="text-lg font-bold text-teal-700 mt-0.5">
-              {totalProposedPlants} <span className="text-xs font-medium text-slate-500">पौधे</span>
+              {totalProposedPlants} <span className="text-xs font-medium text-slate-500">{t.kpi.plantsUnit}</span>
             </p>
-            <p className="text-[10px] text-slate-500 mt-0.5">बंजर भूमि उपचार से कुल पौधे</p>
+            <p className="text-[10px] text-slate-500 mt-0.5">{t.kpi.proposedPlantsSub}</p>
           </div>
         </div>
 
@@ -1076,20 +1128,20 @@ export default function NetPlanForm({
           {[
             {
               page: 1 as const,
-              title: 'पृष्ठ 1: भूमि विवरण व वर्तमान उपयोग',
-              subtitle: 'कृषक, खसरा, फसल एवं भूमि क्षमता',
+              title: t.tabs.p1Title,
+              subtitle: t.tabs.p1Sub,
               icon: Layers,
             },
             {
               page: 2 as const,
-              title: 'पृष्ठ 2: बंजर भूमि व नाला उपचार',
-              subtitle: 'प्रस्तावित कार्य भाग 1 एवं 2',
+              title: t.tabs.p2Title,
+              subtitle: t.tabs.p2Sub,
               icon: Trees,
             },
             {
               page: 3 as const,
-              title: 'पृष्ठ 3: खेती योग्य कार्य व हस्ताक्षर',
-              subtitle: 'उपचार मापन एवं सत्यापन हस्ताक्षर',
+              title: t.tabs.p3Title,
+              subtitle: t.tabs.p3Sub,
               icon: Sprout,
             },
           ].map((tab) => {
@@ -1136,7 +1188,7 @@ export default function NetPlanForm({
                 selectedName={farmerName}
                 onClear={handleClearBeneficiary}
                 geoFilter={projectGeo}
-                label="पंजीकृत कृषक चयन (Required: Strictly from Beneficiary Master)"
+                label={t.beneficiarySelectLabel}
                 required
               />
 
@@ -1148,7 +1200,7 @@ export default function NetPlanForm({
                 onChangeMonth={handlePlanMonthChange}
                 date={planDate}
                 onChangeDate={handlePlanDateChange}
-                dateLabel="नियोजन दिनांक (Plan Date)"
+                dateLabel={t.planDateLabel}
                 skipAutoSyncOnDateChange
               />
 
@@ -1157,27 +1209,27 @@ export default function NetPlanForm({
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
                   <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                     <FileText className="w-4 h-4 text-emerald-600" />
-                    मूलभूत भूमि एवं कृषक विवरण
+                    {t.basic.title}
                   </h4>
                   <span className="text-[11px] text-slate-500">
                     {uniqueId
                       ? beneficiaryLandRecords.length > 0
-                        ? `${beneficiaryLandRecords.length} खसरा रिकॉर्ड Land Records से लिंक`
-                        : 'इस कृषक के लिए कोई खसरा रिकॉर्ड नहीं मिला — मैनुअल दर्ज करें'
-                      : 'सभी क्षेत्रफल हेक्टेयर (Ha) में दर्ज करें'}
+                        ? t.basic.linkedHint(beneficiaryLandRecords.length)
+                        : t.basic.noKhasraHint
+                      : t.basic.defaultHint}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      कृषक का नाम <span className="text-rose-500">*</span>
+                      {t.basic.farmerName} <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="text"
                       readOnly
                       value={farmerName}
-                      placeholder="ऊपर मास्टर सूची से कृषक चुनें"
+                      placeholder={t.basic.farmerNamePh}
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-700 font-semibold text-sm cursor-not-allowed"
                       required
                     />
@@ -1185,33 +1237,33 @@ export default function NetPlanForm({
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Family Unique ID (परिवार ID)
+                      {t.basic.familyUniqueId}
                     </label>
                     <input
                       type="text"
                       readOnly
                       value={familyUniqueId}
-                      placeholder="मास्टर सूची से स्वतः भरा जाएगा"
+                      placeholder={t.basic.autoFillPh}
                       className="w-full px-3 py-2 rounded-lg border border-indigo-200 bg-indigo-50/70 text-indigo-800 font-mono font-semibold text-sm cursor-not-allowed"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      किसान Unique ID <span className="text-rose-500">*</span>
+                      {t.basic.uniqueId} <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="text"
                       readOnly
                       value={uniqueId}
-                      placeholder="मास्टर सूची से स्वतः भरा जाएगा"
+                      placeholder={t.basic.autoFillPh}
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-700 font-mono text-sm cursor-not-allowed"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      खसरा क्रं. (Khasra No.)
+                      {t.basic.khasraNo}
                     </label>
                     {beneficiaryLandRecords.length > 0 ? (
                       <select
@@ -1219,7 +1271,7 @@ export default function NetPlanForm({
                         onChange={(e) => handleKhasraSelect(e.target.value)}
                         className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                       >
-                        <option value="">-- खसरा क्रं. चुनें --</option>
+                        <option value="">{t.basic.selectKhasra}</option>
                         {beneficiaryLandRecords.map((lr) => {
                           const area =
                             toNum(lr.totalLandHoldingHa) > 0
@@ -1227,14 +1279,14 @@ export default function NetPlanForm({
                               : toNum(lr.cultivableAreaHa);
                           return (
                             <option key={lr.id} value={lr.id}>
-                              {lr.khasraNumber || 'Unnamed Khasra'} — {area.toFixed(2)} हे. (
-                              {lr.ownershipType || 'Land'})
+                              {lr.khasraNumber || t.basic.unnamedKhasra} — {area.toFixed(2)} {t.unitHa} (
+                              {lr.ownershipType || t.basic.landFallback})
                             </option>
                           );
                         })}
                         {!selectedLandRecordId && khasraNo.trim() && (
                           <option value="__legacy__" disabled>
-                            {khasraNo} (सहेजा गया)
+                            {khasraNo} ({t.basic.savedSuffix})
                           </option>
                         )}
                       </select>
@@ -1245,8 +1297,8 @@ export default function NetPlanForm({
                         onChange={(e) => setKhasraNo(e.target.value)}
                         placeholder={
                           uniqueId
-                            ? 'खसरा क्रं. दर्ज करें (उदा. 142/2)'
-                            : 'पहले कृषक चुनें'
+                            ? t.basic.khasraManualPh
+                            : t.basic.selectFarmerFirstPh
                         }
                         className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                       />
@@ -1257,7 +1309,7 @@ export default function NetPlanForm({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-1">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      1. सिंचित भूमि (हे.)
+                      {t.basic.irrigatedHa}
                     </label>
                     <input
                       type="number"
@@ -1272,7 +1324,7 @@ export default function NetPlanForm({
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      2. असिंचित भूमि (हे.)
+                      {t.basic.unirrigatedHa}
                     </label>
                     <input
                       type="number"
@@ -1287,7 +1339,7 @@ export default function NetPlanForm({
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      3. बंजर भूमि (हे.)
+                      {t.basic.wastelandHa}
                     </label>
                     <input
                       type="number"
@@ -1302,7 +1354,7 @@ export default function NetPlanForm({
 
                   <div>
                     <label className="block text-xs font-semibold text-emerald-800 mb-1">
-                      कुल रकबा / क्षेत्र (हेक्टेयर)
+                      {t.basic.kulRakba}
                     </label>
                     <select
                       value={
@@ -1317,10 +1369,10 @@ export default function NetPlanForm({
                     >
                       <option value="">
                         {linkedLandRecord
-                          ? '-- खसरा के अनुसार कुल रकबा चुनें --'
+                          ? t.basic.selectRakbaFromKhasra
                           : beneficiaryLandRecords.length > 0
-                            ? '-- पहले खसरा क्रं. चुनें --'
-                            : '-- कुल रकबा चुनें --'}
+                            ? t.basic.selectKhasraFirst
+                            : t.basic.selectRakba}
                       </option>
                       {kulRakbaOptions.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -1337,10 +1389,10 @@ export default function NetPlanForm({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b-2 border-emerald-600 pb-2">
                   <div>
                     <h4 className="text-sm font-bold text-slate-900">
-                      वर्तमान में जमीन का उपयोग — 1. खेती के अन्दर आने वाला क्षेत्र
+                      {t.cultivation.title}
                     </h4>
                     <p className="text-[11px] text-slate-500">
-                      मौसम के अनुसार फसल, क्षेत्रफल तथा अनाज/चारा उत्पादन दर्ज करें
+                      {t.cultivation.subtitle}
                     </p>
                   </div>
                   <button
@@ -1349,7 +1401,7 @@ export default function NetPlanForm({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>पंक्ति जोड़ें</span>
+                    <span>{t.cultivation.addRow}</span>
                   </button>
                 </div>
 
@@ -1358,30 +1410,30 @@ export default function NetPlanForm({
                     <thead>
                       <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
                         <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          मौसम
+                          {t.cultivation.colSeason}
                         </th>
                         <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          सिंचित या असिंचित
+                          {t.cultivation.colIrrigation}
                         </th>
                         <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          फसल का प्रकार
+                          {t.cultivation.colCropType}
                         </th>
                         <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          क्षेत्र (हेक्टर)
+                          {t.cultivation.colArea}
                         </th>
                         <th colSpan={2} className="px-3 py-1.5 text-center font-bold border-b border-r border-slate-200 bg-emerald-50/80 text-emerald-900">
-                          उत्पादन
+                          {t.cultivation.colProduction}
                         </th>
                         <th rowSpan={2} className="px-2 py-2.5 text-center font-bold w-10">
-                          हटाएं
+                          {t.cultivation.colDelete}
                         </th>
                       </tr>
                       <tr className="bg-emerald-50/40 text-slate-700 border-b border-slate-200">
                         <th className="px-3 py-1.5 text-left font-semibold border-r border-slate-200">
-                          अनाज
+                          {t.cultivation.colGrain}
                         </th>
                         <th className="px-3 py-1.5 text-left font-semibold border-r border-slate-200">
-                          चारा
+                          {t.cultivation.colFodder}
                         </th>
                       </tr>
                     </thead>
@@ -1396,7 +1448,7 @@ export default function NetPlanForm({
                             >
                               {seasonOptions.map((opt) => (
                                 <option key={opt} value={opt}>
-                                  {opt}
+                                  {translateNetPlanOption(opt, lang)}
                                 </option>
                               ))}
                             </select>
@@ -1409,7 +1461,7 @@ export default function NetPlanForm({
                             >
                               {irrigationOptions.map((opt) => (
                                 <option key={opt} value={opt}>
-                                  {opt}
+                                  {translateNetPlanOption(opt, lang)}
                                 </option>
                               ))}
                             </select>
@@ -1419,7 +1471,7 @@ export default function NetPlanForm({
                               type="text"
                               value={row.cropType}
                               onChange={(e) => updateCultivationRow(row.id, 'cropType', e.target.value)}
-                              placeholder="उदा. धान, गेहूँ, कोदो, चना"
+                              placeholder={t.cultivation.cropTypePh}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
@@ -1439,7 +1491,7 @@ export default function NetPlanForm({
                               type="text"
                               value={row.grainProduction}
                               onChange={(e) => updateCultivationRow(row.id, 'grainProduction', e.target.value)}
-                              placeholder="क्विंटल / किग्रा"
+                              placeholder={t.cultivation.grainPh}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
@@ -1448,7 +1500,7 @@ export default function NetPlanForm({
                               type="text"
                               value={row.fodderProduction}
                               onChange={(e) => updateCultivationRow(row.id, 'fodderProduction', e.target.value)}
-                              placeholder="क्विंटल / बंडल"
+                              placeholder={t.cultivation.fodderPh}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
@@ -1458,7 +1510,7 @@ export default function NetPlanForm({
                               onClick={() => removeCultivationRow(row.id)}
                               disabled={netPlanData.cultivationRows.length <= 1}
                               className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 transition"
-                              title="पंक्ति हटाएं"
+                              title={t.cultivation.deleteRowTitle}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1473,16 +1525,16 @@ export default function NetPlanForm({
                 <div className="p-4 rounded-xl border border-amber-200/80 bg-amber-50/40 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h5 className="text-xs font-bold text-amber-950">
-                      2. बंजर जमीन क्षेत्र (Wasteland Area Breakdown)
+                      {t.wastelandBreakdown.title}
                     </h5>
                     <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-md">
-                      कुल उप-योग: {wastelandBreakdownTotalHa.toFixed(2)} हे.
+                      {t.wastelandBreakdown.subtotalPrefix}: {wastelandBreakdownTotalHa.toFixed(2)} {t.unitHa}
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        (अ) चराई की जमीन (हे.)
+                        {t.wastelandBreakdown.grazing}
                       </label>
                       <input
                         type="number"
@@ -1504,7 +1556,7 @@ export default function NetPlanForm({
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        (ब) झाड़ियाँ (हे.)
+                        {t.wastelandBreakdown.bushes}
                       </label>
                       <input
                         type="number"
@@ -1526,7 +1578,7 @@ export default function NetPlanForm({
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        (स) पथरीली जमीन (हे.)
+                        {t.wastelandBreakdown.stony}
                       </label>
                       <input
                         type="number"
@@ -1554,10 +1606,10 @@ export default function NetPlanForm({
               <div className="space-y-3">
                 <div className="border-b-2 border-slate-800 pb-2">
                   <h4 className="text-sm font-bold text-slate-900">
-                    जमीन की क्षमता का वर्गीकरण, आवश्यक जानकारियाँ
+                    {t.capability.title}
                   </h4>
                   <p className="text-[11px] text-slate-500">
-                    सिंचित क्षेत्र, असिंचित क्षेत्र एवं बंजर भूमि के लिए ढलान, मिट्टी की गहराई, प्रकार और कटाव का चयन करें
+                    {t.capability.subtitle}
                   </p>
                 </div>
 
@@ -1566,16 +1618,16 @@ export default function NetPlanForm({
                     <thead>
                       <tr className="bg-slate-800 text-white">
                         <th className="px-4 py-2.5 text-left font-bold w-1/4 border-r border-slate-700">
-                          आवश्यक जानकारी / मापदंड
+                          {t.capability.colParam}
                         </th>
                         <th className="px-4 py-2.5 text-left font-bold w-1/4 border-r border-slate-700">
-                          सिंचित क्षेत्र
+                          {t.capability.colIrrigated}
                         </th>
                         <th className="px-4 py-2.5 text-left font-bold w-1/4 border-r border-slate-700">
-                          असिंचित क्षेत्र
+                          {t.capability.colUnirrigated}
                         </th>
                         <th className="px-4 py-2.5 text-left font-bold w-1/4">
-                          बंजर भूमि
+                          {t.capability.colWasteland}
                         </th>
                       </tr>
                     </thead>
@@ -1583,7 +1635,7 @@ export default function NetPlanForm({
                       {/* Row 1: क्षेत्र (हेक्टर) */}
                       <tr>
                         <td className="px-4 py-2.5 font-bold text-slate-800 bg-slate-50 border-r border-slate-200">
-                          क्षेत्र (हेक्टर)
+                          {t.capability.rowArea}
                         </td>
                         {(['irrigated', 'unirrigated', 'wasteland'] as const).map((colKey) => (
                           <td key={colKey} className="p-2 border-r last:border-r-0 border-slate-200">
@@ -1593,7 +1645,7 @@ export default function NetPlanForm({
                               min="0"
                               value={netPlanData.landCapability[colKey].areaHa}
                               onChange={(e) => updateLandCapability(colKey, 'areaHa', e.target.value)}
-                              placeholder="0.00 हे."
+                              placeholder={`0.00 ${t.unitHa}`}
                               className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
@@ -1603,7 +1655,7 @@ export default function NetPlanForm({
                       {/* Row 2: ढलान (%) */}
                       <tr>
                         <td className="px-4 py-2.5 font-bold text-slate-800 bg-slate-50 border-r border-slate-200">
-                          <div>ढलान (%)</div>
+                          <div>{t.capability.rowSlope}</div>
                           <div className="text-[10px] font-normal text-slate-500 mt-0.5">
                             0-1, 1-3, 3-5, 5-10, 10-15, 15-25, 25-33, &gt;33
                           </div>
@@ -1615,7 +1667,7 @@ export default function NetPlanForm({
                               onChange={(e) => updateLandCapability(colKey, 'slopePct', e.target.value)}
                               className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             >
-                              <option value="">-- चुनें --</option>
+                              <option value="">{t.capability.selectPh}</option>
                               {slopeOptions.map((opt) => (
                                 <option key={opt} value={opt}>
                                   {opt}%
@@ -1629,7 +1681,7 @@ export default function NetPlanForm({
                       {/* Row 3: मिट्टी की गहराई (से.मी.) */}
                       <tr>
                         <td className="px-4 py-2.5 font-bold text-slate-800 bg-slate-50 border-r border-slate-200">
-                          <div>मिट्टी की गहराई (से.मी.)</div>
+                          <div>{t.capability.rowSoilDepth}</div>
                           <div className="text-[10px] font-normal text-slate-500 mt-0.5">
                             0-7.5, 7.5-22.5, 22.5-45, 45-90, &gt;90
                           </div>
@@ -1641,10 +1693,10 @@ export default function NetPlanForm({
                               onChange={(e) => updateLandCapability(colKey, 'soilDepthCm', e.target.value)}
                               className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             >
-                              <option value="">-- चुनें --</option>
+                              <option value="">{t.capability.selectPh}</option>
                               {soilDepthOptions.map((opt) => (
                                 <option key={opt} value={opt}>
-                                  {opt} से.मी.
+                                  {opt} {t.unitCm}
                                 </option>
                               ))}
                             </select>
@@ -1655,9 +1707,9 @@ export default function NetPlanForm({
                       {/* Row 4: मिट्टी के प्रकार */}
                       <tr>
                         <td className="px-4 py-2.5 font-bold text-slate-800 bg-slate-50 border-r border-slate-200">
-                          <div>मिट्टी के प्रकार</div>
+                          <div>{t.capability.rowSoilType}</div>
                           <div className="text-[10px] font-normal text-slate-500 mt-0.5">
-                            काली, दोमट, रेतीली, सेहेरा, मुरमीली
+                            {t.capability.rowSoilTypeHint}
                           </div>
                         </td>
                         {(['irrigated', 'unirrigated', 'wasteland'] as const).map((colKey) => (
@@ -1667,10 +1719,10 @@ export default function NetPlanForm({
                               onChange={(e) => updateLandCapability(colKey, 'soilType', e.target.value)}
                               className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             >
-                              <option value="">-- चुनें --</option>
+                              <option value="">{t.capability.selectPh}</option>
                               {soilTypeOptions.map((opt) => (
                                 <option key={opt} value={opt}>
-                                  {opt}
+                                  {translateNetPlanOption(opt, lang)}
                                 </option>
                               ))}
                             </select>
@@ -1681,9 +1733,9 @@ export default function NetPlanForm({
                       {/* Row 5: कटाव की स्थिति */}
                       <tr>
                         <td className="px-4 py-2.5 font-bold text-slate-800 bg-slate-50 border-r border-slate-200">
-                          <div>कटाव की स्थिति</div>
+                          <div>{t.capability.rowErosion}</div>
                           <div className="text-[10px] font-normal text-slate-500 mt-0.5">
-                            बिल्कुल नहीं, थोड़ी बहुत, साधारण, अधिक
+                            {t.capability.rowErosionHint}
                           </div>
                         </td>
                         {(['irrigated', 'unirrigated', 'wasteland'] as const).map((colKey) => (
@@ -1693,10 +1745,10 @@ export default function NetPlanForm({
                               onChange={(e) => updateLandCapability(colKey, 'erosionStatus', e.target.value)}
                               className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             >
-                              <option value="">-- चुनें --</option>
+                              <option value="">{t.capability.selectPh}</option>
                               {erosionOptions.map((opt) => (
                                 <option key={opt} value={opt}>
-                                  {opt}
+                                  {translateNetPlanOption(opt, lang)}
                                 </option>
                               ))}
                             </select>
@@ -1717,10 +1769,10 @@ export default function NetPlanForm({
                 <Trees className="w-5 h-5 text-teal-700 shrink-0" />
                 <div>
                   <h4 className="text-sm font-bold text-teal-950">
-                    जमीन के उपयोग के अनुसार प्रस्तावित कार्य (भाग 1 एवं 2)
+                    {t.page2.bannerTitle}
                   </h4>
                   <p className="text-[11px] text-teal-800">
-                    बंजर भूमि उपचार, पौधरोपण एवं नाला उपचार के मापन व कुल घन खुदाई दर्ज करें
+                    {t.page2.bannerSub}
                   </p>
                 </div>
               </div>
@@ -1729,7 +1781,7 @@ export default function NetPlanForm({
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b-2 border-emerald-600 pb-2">
                   <h4 className="text-sm font-bold text-slate-900">
-                    1. बंजर भूमि पर होने वाले कार्य
+                    {t.page2.wastelandTitle}
                   </h4>
                   <button
                     type="button"
@@ -1737,7 +1789,7 @@ export default function NetPlanForm({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>उपचार जोड़ें</span>
+                    <span>{t.page2.addTreatment}</span>
                   </button>
                 </div>
 
@@ -1768,7 +1820,7 @@ export default function NetPlanForm({
                           }
                           className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
                         />
-                        <span className="text-xs">{item.label}</span>
+                        <span className="text-xs">{t.page2.activities[item.key]}</span>
                       </label>
                     );
                   })}
@@ -1780,27 +1832,27 @@ export default function NetPlanForm({
                     <thead>
                       <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
                         <th className="px-3 py-2.5 text-center font-bold border-r border-slate-200 w-12">
-                          क्र.
+                          {t.page2.colSr}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          उपचार
+                          {t.page2.colTreatment}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          लम्बाई (मी.)
+                          {t.page2.colLength}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          चौड़ाई (मी.)
+                          {t.page2.colWidth}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          ऊँचाई (मी.)
+                          {t.page2.colHeight}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          पौधों की संख्या
+                          {t.page2.colPlantCount}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          पौधों का प्रकार
+                          {t.page2.colPlantType}
                         </th>
-                        <th className="px-2 py-2.5 text-center font-bold w-10">हटाएं</th>
+                        <th className="px-2 py-2.5 text-center font-bold w-10">{t.page2.colDelete}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 bg-white">
@@ -1814,7 +1866,7 @@ export default function NetPlanForm({
                               type="text"
                               value={row.treatment}
                               onChange={(e) => updateWastelandWorkRow(row.id, 'treatment', e.target.value)}
-                              placeholder="उदा. CCT, WAT, गड्ढे"
+                              placeholder={t.page2.treatmentPh}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
@@ -1866,7 +1918,7 @@ export default function NetPlanForm({
                               type="text"
                               value={row.plantType}
                               onChange={(e) => updateWastelandWorkRow(row.id, 'plantType', e.target.value)}
-                              placeholder="उदा. आम, आंवला, बांस"
+                              placeholder={t.page2.plantTypePh}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
@@ -1876,7 +1928,7 @@ export default function NetPlanForm({
                               onClick={() => removeWastelandWorkRow(row.id)}
                               disabled={netPlanData.wastelandWorks.length <= 1}
                               className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 transition"
-                              title="पंक्ति हटाएं"
+                              title={t.cultivation.deleteRowTitle}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1894,10 +1946,10 @@ export default function NetPlanForm({
                   <div>
                     <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                       <Waves className="w-4 h-4 text-sky-600" />
-                      2. नाला उपचार (Drainage Line / Nala Treatment)
+                      {t.page2.nalaTitle}
                     </h4>
                     <p className="text-[11px] text-slate-500">
-                      लम्बाई, चौड़ाई और औसत ऊँचाई दर्ज करने पर कुल घन खुदाई (L × W × H) स्वतः गणना होगी (आवश्यक होने पर संपादन योग्य)
+                      {t.page2.nalaSub}
                     </p>
                   </div>
                   <button
@@ -1906,7 +1958,7 @@ export default function NetPlanForm({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>नाला उपचार जोड़ें</span>
+                    <span>{t.page2.addNalaTreatment}</span>
                   </button>
                 </div>
 
@@ -1915,24 +1967,24 @@ export default function NetPlanForm({
                     <thead>
                       <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
                         <th className="px-3 py-2.5 text-center font-bold border-r border-slate-200 w-12">
-                          क्र.
+                          {t.page2.colSr}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          उपचार का प्रकार
+                          {t.page2.nalaColType}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          लम्बाई (मी.)
+                          {t.page2.colLength}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          चौड़ाई (मी.)
+                          {t.page2.colWidth}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          ऊँचाई (मी.) (सभी ऊँचाईयों का औसत)
+                          {t.page2.nalaColAvgHeight}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200 bg-sky-50/70 text-sky-900">
-                          जमीन पर कुल घन खुदाई
+                          {t.page2.nalaColEarthwork}
                         </th>
-                        <th className="px-2 py-2.5 text-center font-bold w-10">हटाएं</th>
+                        <th className="px-2 py-2.5 text-center font-bold w-10">{t.page2.colDelete}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 bg-white">
@@ -1946,7 +1998,7 @@ export default function NetPlanForm({
                               type="text"
                               value={row.treatmentType}
                               onChange={(e) => updateNalaWorkRow(row.id, 'treatmentType', e.target.value)}
-                              placeholder="उदा. लूज बोल्डर, गैबियन, मिट्टी बांध"
+                              placeholder={t.page2.nalaTypePh}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-sky-500 outline-none"
                             />
                           </td>
@@ -2000,7 +2052,7 @@ export default function NetPlanForm({
                               onClick={() => removeNalaWorkRow(row.id)}
                               disabled={netPlanData.nalaWorks.length <= 1}
                               className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 transition"
-                              title="पंक्ति हटाएं"
+                              title={t.cultivation.deleteRowTitle}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -2011,9 +2063,9 @@ export default function NetPlanForm({
                     <tfoot>
                       <tr className="bg-sky-50 border-t border-sky-200 font-bold text-sky-950">
                         <td colSpan={5} className="px-4 py-2 text-right">
-                          कुल घन खुदाई योग (Total Earthwork):
+                          {t.page2.nalaTotalFooter}
                         </td>
-                        <td className="px-3 py-2 text-left">{totalNalaEarthworkCum.toFixed(2)} घन मी.</td>
+                        <td className="px-3 py-2 text-left">{totalNalaEarthworkCum.toFixed(2)} {t.unitCum}</td>
                         <td />
                       </tr>
                     </tfoot>
@@ -2030,10 +2082,10 @@ export default function NetPlanForm({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b-2 border-emerald-600 pb-2">
                   <div>
                     <h4 className="text-sm font-bold text-slate-900">
-                      3. खेती योग्य जमीन में होने वाले कार्य
+                      {t.page3.title}
                     </h4>
                     <p className="text-[11px] text-slate-500">
-                      प्रस्तावित फसल प्रणाली चुनें तथा मेड़बंदी/उपचारों का विस्तृत मापन एवं पौधरोपण विवरण दर्ज करें
+                      {t.page3.subtitle}
                     </p>
                   </div>
                   <button
@@ -2042,7 +2094,7 @@ export default function NetPlanForm({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>उपचार जोड़ें</span>
+                    <span>{t.page3.addTreatment}</span>
                   </button>
                 </div>
 
@@ -2073,7 +2125,7 @@ export default function NetPlanForm({
                           }
                           className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
                         />
-                        <span className="text-xs">{item.label}</span>
+                        <span className="text-xs">{t.page3.activities[item.key]}</span>
                       </label>
                     );
                   })}
@@ -2085,39 +2137,39 @@ export default function NetPlanForm({
                     <thead>
                       <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
                         <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          सिंचित / असिंचित
+                          {t.page3.colIrrType}
                         </th>
                         <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          उपचार का प्रकार
+                          {t.page3.colTreatmentType}
                         </th>
                         <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          बाँध क्रमांक
+                          {t.page3.colBundNo}
                         </th>
                         <th
                           colSpan={4}
                           className="px-3 py-1.5 text-center font-bold border-b border-r border-slate-200 bg-emerald-50/80 text-emerald-900"
                         >
-                          उपचारों का मापन
+                          {t.page3.colMeasurements}
                         </th>
                         <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          पौधों का प्रकार एवं संख्या
+                          {t.page3.colPlantInfo}
                         </th>
                         <th rowSpan={2} className="px-2 py-2.5 text-center font-bold w-10">
-                          हटाएं
+                          {t.page3.colDelete}
                         </th>
                       </tr>
                       <tr className="bg-emerald-50/40 text-slate-700 border-b border-slate-200">
                         <th className="px-2.5 py-1.5 text-left font-semibold border-r border-slate-200">
-                          प्रस्तावित लंबाई
+                          {t.page3.colProposedLen}
                         </th>
                         <th className="px-2.5 py-1.5 text-left font-semibold border-r border-slate-200">
-                          वर्तमान (चौ.ग.ऊ.)
+                          {t.page3.colCurrentDim}
                         </th>
                         <th className="px-2.5 py-1.5 text-left font-semibold border-r border-slate-200">
-                          प्रस्तावित (चौ.ग.ऊ.)
+                          {t.page3.colProposedDim}
                         </th>
                         <th className="px-2.5 py-1.5 text-left font-semibold border-r border-slate-200">
-                          निकास
+                          {t.page3.colOutlet}
                         </th>
                       </tr>
                     </thead>
@@ -2132,9 +2184,9 @@ export default function NetPlanForm({
                               }
                               className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             >
-                              <option value="सिंचित">सिंचित</option>
-                              <option value="असिंचित">असिंचित</option>
-                              <option value="दोनों">दोनों</option>
+                              <option value="सिंचित">{translateNetPlanOption('सिंचित', lang)}</option>
+                              <option value="असिंचित">{translateNetPlanOption('असिंचित', lang)}</option>
+                              <option value="दोनों">{translateNetPlanOption('दोनों', lang)}</option>
                             </select>
                           </td>
                           <td className="p-2 border-r border-slate-200 min-w-[160px]">
@@ -2144,7 +2196,7 @@ export default function NetPlanForm({
                               onChange={(e) =>
                                 updateCultivableWorkRow(row.id, 'treatmentType', e.target.value)
                               }
-                              placeholder="उदा. फार्म बंड, खेत तालाब"
+                              placeholder={t.page3.treatmentPh}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
@@ -2164,7 +2216,7 @@ export default function NetPlanForm({
                               onChange={(e) =>
                                 updateCultivableWorkRow(row.id, 'proposedLength', e.target.value)
                               }
-                              placeholder="मी."
+                              placeholder={t.unitMeter}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
@@ -2175,7 +2227,7 @@ export default function NetPlanForm({
                               onChange={(e) =>
                                 updateCultivableWorkRow(row.id, 'currentDimensions', e.target.value)
                               }
-                              placeholder="चौ. × ग. × ऊ."
+                              placeholder={t.page3.dimPh}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
@@ -2186,7 +2238,7 @@ export default function NetPlanForm({
                               onChange={(e) =>
                                 updateCultivableWorkRow(row.id, 'proposedDimensions', e.target.value)
                               }
-                              placeholder="चौ. × ग. × ऊ."
+                              placeholder={t.page3.dimPh}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
@@ -2195,7 +2247,7 @@ export default function NetPlanForm({
                               type="text"
                               value={row.outlet}
                               onChange={(e) => updateCultivableWorkRow(row.id, 'outlet', e.target.value)}
-                              placeholder="पत्थर/पाइप"
+                              placeholder={t.page3.outletPh}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
@@ -2206,7 +2258,7 @@ export default function NetPlanForm({
                               onChange={(e) =>
                                 updateCultivableWorkRow(row.id, 'plantTypeAndCount', e.target.value)
                               }
-                              placeholder="उदा. आम (15), अमरूद (10)"
+                              placeholder={t.page3.plantPh}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
@@ -2216,7 +2268,7 @@ export default function NetPlanForm({
                               onClick={() => removeCultivableWorkRow(row.id)}
                               disabled={netPlanData.cultivableWorks.length <= 1}
                               className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 transition"
-                              title="पंक्ति हटाएं"
+                              title={t.cultivation.deleteRowTitle}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -2231,19 +2283,19 @@ export default function NetPlanForm({
               {/* Motto Quote from PDF */}
               <div className="py-3.5 px-5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-center">
                 <p className="text-sm font-bold text-emerald-900 tracking-wide">
-                  &ldquo;अपने ज्ञान का उपयोग कीजिए, अपनी मिट्टी के लिए&rdquo;
+                  {t.page3.motto}
                 </p>
               </div>
 
               {/* Signatures Section */}
               <div className="p-5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-4">
                 <h4 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2">
-                  हस्ताक्षर एवं सत्यापन विवरण (Signatures / Verification)
+                  {t.page3.signaturesTitle}
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      किसान दंपत्ति के हस्ताक्षर (नाम)
+                      {t.page3.sigFarmer}
                     </label>
                     <input
                       type="text"
@@ -2254,13 +2306,13 @@ export default function NetPlanForm({
                           signatures: { ...prev.signatures, farmerCouple: e.target.value },
                         }))
                       }
-                      placeholder="किसान दंपत्ति का नाम"
+                      placeholder={t.page3.sigFarmerPh}
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      तकनीकी कार्यकर्ता के हस्ताक्षर (नाम)
+                      {t.page3.sigTech}
                     </label>
                     <input
                       type="text"
@@ -2271,13 +2323,13 @@ export default function NetPlanForm({
                           signatures: { ...prev.signatures, technicalWorker: e.target.value },
                         }))
                       }
-                      placeholder="तकनीकी कार्यकर्ता का नाम"
+                      placeholder={t.page3.sigTechPh}
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      वसुंधरा सेवक के हस्ताक्षर (नाम)
+                      {t.page3.sigVasundhara}
                     </label>
                     <input
                       type="text"
@@ -2288,13 +2340,13 @@ export default function NetPlanForm({
                           signatures: { ...prev.signatures, vasundharaSevak: e.target.value },
                         }))
                       }
-                      placeholder="वसुंधरा सेवक का नाम"
+                      placeholder={t.page3.sigVasundharaPh}
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      सामुदायिक संगठक के हस्ताक्षर (नाम)
+                      {t.page3.sigCommunity}
                     </label>
                     <input
                       type="text"
@@ -2305,7 +2357,7 @@ export default function NetPlanForm({
                           signatures: { ...prev.signatures, communityOrganizer: e.target.value },
                         }))
                       }
-                      placeholder="सामुदायिक संगठक का नाम"
+                      placeholder={t.page3.sigCommunityPh}
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
                     />
                   </div>
@@ -2324,7 +2376,7 @@ export default function NetPlanForm({
                   className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition flex items-center gap-1.5"
                 >
                   <ChevronLeft className="w-4 h-4" />
-                  <span>पिछला पृष्ठ</span>
+                  <span>{t.nav.prevPage}</span>
                 </button>
               )}
               {activePage < 3 && (
@@ -2333,7 +2385,7 @@ export default function NetPlanForm({
                   onClick={() => setActivePage((p) => (p === 1 ? 2 : 3))}
                   className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition flex items-center gap-1.5"
                 >
-                  <span>अगला पृष्ठ (पृष्ठ {activePage + 1})</span>
+                  <span>{t.nav.nextPage(activePage + 1)}</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
               )}
@@ -2346,7 +2398,7 @@ export default function NetPlanForm({
                   onClick={resetForm}
                   className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold transition"
                 >
-                  रद्द करें (Cancel Edit)
+                  {t.nav.cancelEdit}
                 </button>
               )}
               <button
@@ -2355,9 +2407,7 @@ export default function NetPlanForm({
               >
                 <Save className="w-4 h-4" />
                 <span>
-                  {editingId
-                    ? 'भूमि नियोजन पत्रिका अपडेट करें (Update)'
-                    : 'भूमि नियोजन पत्रिका सहेजें (Save to Cloud)'}
+                  {editingId ? t.nav.updateBtn : t.nav.saveBtn}
                 </span>
               </button>
             </div>
@@ -2372,21 +2422,22 @@ export default function NetPlanForm({
         <div className="p-5 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
             <h4 className="text-sm font-bold text-slate-900">
-              सहेजी गई भूमि नियोजन पत्रिकाएँ (Saved Net Plans)
+              {t.registry.title}
             </h4>
             <p className="text-xs text-slate-500 mt-0.5">
-              कुल {filteredRecords.length} प्रविष्टियाँ Cloud Database में सुरक्षित हैं
+              {t.registry.subtitle(filteredRecords.length)}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {hideEntryForm && renderLangToggle('light')}
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="कृषक, गाँव या खसरा खोजें..."
+                placeholder={t.registry.searchPh}
                 className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-500 outline-none w-52"
               />
             </div>
@@ -2396,7 +2447,7 @@ export default function NetPlanForm({
               onChange={(e) => setVillageFilter(e.target.value)}
               className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none"
             >
-              <option value="ALL">सभी गाँव</option>
+              <option value="ALL">{t.registry.allVillages}</option>
               {Array.from(
                 new Set([
                   ...allVillages,
@@ -2418,7 +2469,7 @@ export default function NetPlanForm({
               className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 disabled:opacity-40 text-white text-xs font-semibold transition flex items-center gap-1.5"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Export CSV</span>
+              <span>{t.registry.exportCsv}</span>
             </button>
           </div>
         </div>
@@ -2427,19 +2478,19 @@ export default function NetPlanForm({
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[10px]">
               <tr>
-                <th className="px-4 py-3 font-bold">गाँव / दिनांक</th>
-                <th className="px-4 py-3 font-bold">कृषक का नाम / खसरा क्रं.</th>
-                <th className="px-4 py-3 font-bold">कुल क्षेत्र (हे.)</th>
-                <th className="px-4 py-3 font-bold">भूमि विवरण (सिं. / असिं. / बंजर)</th>
-                <th className="px-4 py-3 font-bold">प्रस्तावित कार्य सारांश</th>
-                <th className="px-4 py-3 font-bold text-right">कार्रवाई</th>
+                <th className="px-4 py-3 font-bold">{t.registry.colVillageDate}</th>
+                <th className="px-4 py-3 font-bold">{t.registry.colFarmerKhasra}</th>
+                <th className="px-4 py-3 font-bold">{t.registry.colTotalArea}</th>
+                <th className="px-4 py-3 font-bold">{t.registry.colLandBreakdown}</th>
+                <th className="px-4 py-3 font-bold">{t.registry.colWorksSummary}</th>
+                <th className="px-4 py-3 font-bold text-right">{t.registry.colActions}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {filteredRecords.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-6 py-10 text-center text-slate-500">
-                    अभी कोई भूमि नियोजन पत्रिका दर्ज नहीं की गई है। ऊपर दिए गए प्रपत्र को भरकर सहेजें।
+                    {t.registry.empty}
                   </td>
                 </tr>
               ) : (
@@ -2461,31 +2512,31 @@ export default function NetPlanForm({
                       <td className="px-4 py-3">
                         <div className="font-bold text-slate-900">{rec.farmerName}</div>
                         <div className="text-[11px] text-slate-500">
-                          खसरा: <span className="font-medium text-slate-700">{rec.khasraNo || '—'}</span>
+                          {t.registry.khasraLabel}: <span className="font-medium text-slate-700">{rec.khasraNo || '—'}</span>
                           {data.familyUniqueId ? ` · Family ID: ${data.familyUniqueId}` : ''}
                           {rec.uniqueId ? ` · ID: ${rec.uniqueId}` : ''}
                         </div>
                       </td>
                       <td className="px-4 py-3 font-bold text-emerald-700">
-                        {Number(rec.totalAreaHa || 0).toFixed(2)} हे.
+                        {Number(rec.totalAreaHa || 0).toFixed(2)} {t.unitHa}
                       </td>
                       <td className="px-4 py-3 text-slate-600">
-                        <span>सिंचित: {Number(rec.irrigatedLandHa || 0).toFixed(2)}</span>
+                        <span>{t.registry.irrigatedShort}: {Number(rec.irrigatedLandHa || 0).toFixed(2)}</span>
                         <span className="mx-1.5 text-slate-300">|</span>
-                        <span>असिंचित: {Number(rec.unirrigatedLandHa || 0).toFixed(2)}</span>
+                        <span>{t.registry.unirrigatedShort}: {Number(rec.unirrigatedLandHa || 0).toFixed(2)}</span>
                         <span className="mx-1.5 text-slate-300">|</span>
-                        <span>बंजर: {Number(rec.wastelandHa || 0).toFixed(2)}</span>
+                        <span>{t.registry.wastelandShort}: {Number(rec.wastelandHa || 0).toFixed(2)}</span>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-1.5">
                           <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-semibold">
-                            बंजर: {wCount}
+                            {t.registry.badgeWasteland}: {wCount}
                           </span>
                           <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-semibold">
-                            नाला: {nCount} ({earthwork.toFixed(1)} m³)
+                            {t.registry.badgeNala}: {nCount} ({earthwork.toFixed(1)} {t.unitCum})
                           </span>
                           <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
-                            खेती: {cCount}
+                            {t.registry.badgeCultivable}: {cCount}
                           </span>
                         </div>
                       </td>
@@ -2495,7 +2546,7 @@ export default function NetPlanForm({
                             type="button"
                             onClick={() => setViewingRecord(rec)}
                             className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 transition"
-                            title="पूरा विवरण देखें"
+                            title={t.registry.viewTitle}
                           >
                             <Eye className="w-4 h-4" />
                           </button>
@@ -2503,7 +2554,7 @@ export default function NetPlanForm({
                             type="button"
                             onClick={() => handleLoadForEdit(rec)}
                             className="p-1.5 rounded-lg text-slate-500 hover:text-blue-700 hover:bg-blue-50 transition"
-                            title="संपादित करें"
+                            title={t.registry.editTitle}
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
@@ -2511,7 +2562,7 @@ export default function NetPlanForm({
                             type="button"
                             onClick={() => setPendingDelete(rec)}
                             className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition"
-                            title="हटाएं"
+                            title={t.registry.deleteTitle}
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -2536,10 +2587,10 @@ export default function NetPlanForm({
               <div className="px-6 py-4 bg-emerald-900 text-white flex items-center justify-between">
                 <div>
                   <h4 className="text-base font-bold">
-                    भूमि नियोजन पत्रिका — {viewingRecord.farmerName} ({viewingRecord.village})
+                    {t.modal.heading} — {viewingRecord.farmerName} ({viewingRecord.village})
                   </h4>
                   <p className="text-xs text-emerald-200 mt-0.5">
-                    {d.familyUniqueId ? `Family ID: ${d.familyUniqueId} · ` : ''}खसरा क्रं.: {viewingRecord.khasraNo || '—'} · दिनांक: {viewingRecord.planDate || '—'} · कुल क्षेत्र: {Number(viewingRecord.totalAreaHa || 0).toFixed(2)} हे.
+                    {d.familyUniqueId ? `Family ID: ${d.familyUniqueId} · ` : ''}{t.modal.khasraPrefix}: {viewingRecord.khasraNo || '—'} · {t.modal.datePrefix}: {viewingRecord.planDate || '—'} · {t.modal.totalAreaPrefix}: {Number(viewingRecord.totalAreaHa || 0).toFixed(2)} {t.unitHa}
                   </p>
                 </div>
                 <button
@@ -2555,43 +2606,43 @@ export default function NetPlanForm({
                 {/* Summary */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <div className="text-[10px] text-slate-500 font-semibold">कुल क्षेत्र</div>
-                    <div className="text-sm font-bold text-slate-900 mt-0.5">{viewingRecord.totalAreaHa} हे.</div>
+                    <div className="text-[10px] text-slate-500 font-semibold">{t.modal.summaryTotal}</div>
+                    <div className="text-sm font-bold text-slate-900 mt-0.5">{viewingRecord.totalAreaHa} {t.unitHa}</div>
                   </div>
                   <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                    <div className="text-[10px] text-emerald-700 font-semibold">सिंचित भूमि</div>
-                    <div className="text-sm font-bold text-emerald-900 mt-0.5">{viewingRecord.irrigatedLandHa} हे.</div>
+                    <div className="text-[10px] text-emerald-700 font-semibold">{t.modal.summaryIrrigated}</div>
+                    <div className="text-sm font-bold text-emerald-900 mt-0.5">{viewingRecord.irrigatedLandHa} {t.unitHa}</div>
                   </div>
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
-                    <div className="text-[10px] text-amber-700 font-semibold">असिंचित भूमि</div>
-                    <div className="text-sm font-bold text-amber-900 mt-0.5">{viewingRecord.unirrigatedLandHa} हे.</div>
+                    <div className="text-[10px] text-amber-700 font-semibold">{t.modal.summaryUnirrigated}</div>
+                    <div className="text-sm font-bold text-amber-900 mt-0.5">{viewingRecord.unirrigatedLandHa} {t.unitHa}</div>
                   </div>
                   <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
-                    <div className="text-[10px] text-rose-700 font-semibold">बंजर भूमि</div>
-                    <div className="text-sm font-bold text-rose-900 mt-0.5">{viewingRecord.wastelandHa} हे.</div>
+                    <div className="text-[10px] text-rose-700 font-semibold">{t.modal.summaryWasteland}</div>
+                    <div className="text-sm font-bold text-rose-900 mt-0.5">{viewingRecord.wastelandHa} {t.unitHa}</div>
                   </div>
                 </div>
 
                 {/* Page 1: Cultivation & Land Capability */}
                 <div>
-                  <h5 className="font-bold text-slate-800 mb-2">1. खेती के अन्दर आने वाला क्षेत्र</h5>
+                  <h5 className="font-bold text-slate-800 mb-2">{t.modal.sec1Title}</h5>
                   <div className="overflow-x-auto border border-slate-200 rounded-lg">
                     <table className="w-full text-xs">
                       <thead className="bg-slate-100 text-slate-700">
                         <tr>
-                          <th className="px-3 py-2 text-left">मौसम</th>
-                          <th className="px-3 py-2 text-left">सिंचित/असिंचित</th>
-                          <th className="px-3 py-2 text-left">फसल का प्रकार</th>
-                          <th className="px-3 py-2 text-left">क्षेत्र (हे.)</th>
-                          <th className="px-3 py-2 text-left">अनाज</th>
-                          <th className="px-3 py-2 text-left">चारा</th>
+                          <th className="px-3 py-2 text-left">{t.cultivation.colSeason}</th>
+                          <th className="px-3 py-2 text-left">{t.modal.colIrrShort}</th>
+                          <th className="px-3 py-2 text-left">{t.cultivation.colCropType}</th>
+                          <th className="px-3 py-2 text-left">{t.cultivation.colArea}</th>
+                          <th className="px-3 py-2 text-left">{t.cultivation.colGrain}</th>
+                          <th className="px-3 py-2 text-left">{t.cultivation.colFodder}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
                         {d.cultivationRows.map((r) => (
                           <tr key={r.id}>
-                            <td className="px-3 py-1.5">{r.season || '—'}</td>
-                            <td className="px-3 py-1.5">{r.irrigationType || '—'}</td>
+                            <td className="px-3 py-1.5">{r.season ? translateNetPlanOption(r.season, lang) : '—'}</td>
+                            <td className="px-3 py-1.5">{r.irrigationType ? translateNetPlanOption(r.irrigationType, lang) : '—'}</td>
                             <td className="px-3 py-1.5">{r.cropType || '—'}</td>
                             <td className="px-3 py-1.5">{r.areaHa || '—'}</td>
                             <td className="px-3 py-1.5">{r.grainProduction || '—'}</td>
@@ -2602,53 +2653,53 @@ export default function NetPlanForm({
                     </table>
                   </div>
                   <div className="mt-2 text-[11px] text-slate-600">
-                    <strong>बंजर जमीन विवरण:</strong> चराई: {d.wastelandBreakdown.grazingLandHa || '0'} हे. · झाड़ियाँ:{' '}
-                    {d.wastelandBreakdown.bushesLandHa || '0'} हे. · पथरीली: {d.wastelandBreakdown.stonyLandHa || '0'} हे.
+                    <strong>{t.modal.wastelandDetailLabel}</strong> {t.modal.grazingShort}: {d.wastelandBreakdown.grazingLandHa || '0'} {t.unitHa} · {t.modal.bushesShort}:{' '}
+                    {d.wastelandBreakdown.bushesLandHa || '0'} {t.unitHa} · {t.modal.stonyShort}: {d.wastelandBreakdown.stonyLandHa || '0'} {t.unitHa}
                   </div>
                 </div>
 
                 <div>
-                  <h5 className="font-bold text-slate-800 mb-2">जमीन की क्षमता का वर्गीकरण</h5>
+                  <h5 className="font-bold text-slate-800 mb-2">{t.modal.capTitle}</h5>
                   <div className="overflow-x-auto border border-slate-200 rounded-lg">
                     <table className="w-full text-xs">
                       <thead className="bg-slate-100 text-slate-700">
                         <tr>
-                          <th className="px-3 py-2 text-left">मापदंड</th>
-                          <th className="px-3 py-2 text-left">सिंचित क्षेत्र</th>
-                          <th className="px-3 py-2 text-left">असिंचित क्षेत्र</th>
-                          <th className="px-3 py-2 text-left">बंजर भूमि</th>
+                          <th className="px-3 py-2 text-left">{t.modal.capParam}</th>
+                          <th className="px-3 py-2 text-left">{t.capability.colIrrigated}</th>
+                          <th className="px-3 py-2 text-left">{t.capability.colUnirrigated}</th>
+                          <th className="px-3 py-2 text-left">{t.capability.colWasteland}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
                         <tr>
-                          <td className="px-3 py-1.5 font-semibold">क्षेत्र (हेक्टर)</td>
+                          <td className="px-3 py-1.5 font-semibold">{t.capability.rowArea}</td>
                           <td className="px-3 py-1.5">{d.landCapability.irrigated.areaHa || '—'}</td>
                           <td className="px-3 py-1.5">{d.landCapability.unirrigated.areaHa || '—'}</td>
                           <td className="px-3 py-1.5">{d.landCapability.wasteland.areaHa || '—'}</td>
                         </tr>
                         <tr>
-                          <td className="px-3 py-1.5 font-semibold">ढलान (%)</td>
+                          <td className="px-3 py-1.5 font-semibold">{t.capability.rowSlope}</td>
                           <td className="px-3 py-1.5">{d.landCapability.irrigated.slopePct || '—'}</td>
                           <td className="px-3 py-1.5">{d.landCapability.unirrigated.slopePct || '—'}</td>
                           <td className="px-3 py-1.5">{d.landCapability.wasteland.slopePct || '—'}</td>
                         </tr>
                         <tr>
-                          <td className="px-3 py-1.5 font-semibold">मिट्टी की गहराई (से.मी.)</td>
+                          <td className="px-3 py-1.5 font-semibold">{t.capability.rowSoilDepth}</td>
                           <td className="px-3 py-1.5">{d.landCapability.irrigated.soilDepthCm || '—'}</td>
                           <td className="px-3 py-1.5">{d.landCapability.unirrigated.soilDepthCm || '—'}</td>
                           <td className="px-3 py-1.5">{d.landCapability.wasteland.soilDepthCm || '—'}</td>
                         </tr>
                         <tr>
-                          <td className="px-3 py-1.5 font-semibold">मिट्टी के प्रकार</td>
-                          <td className="px-3 py-1.5">{d.landCapability.irrigated.soilType || '—'}</td>
-                          <td className="px-3 py-1.5">{d.landCapability.unirrigated.soilType || '—'}</td>
-                          <td className="px-3 py-1.5">{d.landCapability.wasteland.soilType || '—'}</td>
+                          <td className="px-3 py-1.5 font-semibold">{t.capability.rowSoilType}</td>
+                          <td className="px-3 py-1.5">{d.landCapability.irrigated.soilType ? translateNetPlanOption(d.landCapability.irrigated.soilType, lang) : '—'}</td>
+                          <td className="px-3 py-1.5">{d.landCapability.unirrigated.soilType ? translateNetPlanOption(d.landCapability.unirrigated.soilType, lang) : '—'}</td>
+                          <td className="px-3 py-1.5">{d.landCapability.wasteland.soilType ? translateNetPlanOption(d.landCapability.wasteland.soilType, lang) : '—'}</td>
                         </tr>
                         <tr>
-                          <td className="px-3 py-1.5 font-semibold">कटाव की स्थिति</td>
-                          <td className="px-3 py-1.5">{d.landCapability.irrigated.erosionStatus || '—'}</td>
-                          <td className="px-3 py-1.5">{d.landCapability.unirrigated.erosionStatus || '—'}</td>
-                          <td className="px-3 py-1.5">{d.landCapability.wasteland.erosionStatus || '—'}</td>
+                          <td className="px-3 py-1.5 font-semibold">{t.capability.rowErosion}</td>
+                          <td className="px-3 py-1.5">{d.landCapability.irrigated.erosionStatus ? translateNetPlanOption(d.landCapability.irrigated.erosionStatus, lang) : '—'}</td>
+                          <td className="px-3 py-1.5">{d.landCapability.unirrigated.erosionStatus ? translateNetPlanOption(d.landCapability.unirrigated.erosionStatus, lang) : '—'}</td>
+                          <td className="px-3 py-1.5">{d.landCapability.wasteland.erosionStatus ? translateNetPlanOption(d.landCapability.wasteland.erosionStatus, lang) : '—'}</td>
                         </tr>
                       </tbody>
                     </table>
@@ -2658,16 +2709,16 @@ export default function NetPlanForm({
                 {/* Page 2: Wasteland & Nala Works */}
                 <div className="space-y-3">
                   <h5 className="font-bold text-slate-800">
-                    प्रस्तावित कार्य — बंजर भूमि ({WASTELAND_ACTIVITY_ITEMS.filter((i) => d.wastelandActivities[i.key]).map((i) => i.label).join(', ') || 'कोई चयन नहीं'})
+                    {t.modal.wastelandWorksTitle} ({WASTELAND_ACTIVITY_ITEMS.filter((i) => d.wastelandActivities[i.key]).map((i) => t.page2.activities[i.key]).join(', ') || t.modal.noneSelected})
                   </h5>
                   <div className="overflow-x-auto border border-slate-200 rounded-lg">
                     <table className="w-full text-xs">
                       <thead className="bg-slate-100 text-slate-700">
                         <tr>
-                          <th className="px-3 py-2 text-left">क्र.</th>
-                          <th className="px-3 py-2 text-left">उपचार</th>
-                          <th className="px-3 py-2 text-left">ल. × चौ. × ऊ. (मी.)</th>
-                          <th className="px-3 py-2 text-left">पौधे (संख्या / प्रकार)</th>
+                          <th className="px-3 py-2 text-left">{t.page2.colSr}</th>
+                          <th className="px-3 py-2 text-left">{t.page2.colTreatment}</th>
+                          <th className="px-3 py-2 text-left">{t.modal.dimsLabel}</th>
+                          <th className="px-3 py-2 text-left">{t.modal.plantsLabel}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
@@ -2687,15 +2738,15 @@ export default function NetPlanForm({
                     </table>
                   </div>
 
-                  <h5 className="font-bold text-slate-800 pt-1">नाला उपचार</h5>
+                  <h5 className="font-bold text-slate-800 pt-1">{t.modal.nalaWorksTitle}</h5>
                   <div className="overflow-x-auto border border-slate-200 rounded-lg">
                     <table className="w-full text-xs">
                       <thead className="bg-slate-100 text-slate-700">
                         <tr>
-                          <th className="px-3 py-2 text-left">क्र.</th>
-                          <th className="px-3 py-2 text-left">उपचार का प्रकार</th>
-                          <th className="px-3 py-2 text-left">ल. × चौ. × औसत ऊ.</th>
-                          <th className="px-3 py-2 text-left">कुल घन खुदाई</th>
+                          <th className="px-3 py-2 text-left">{t.page2.colSr}</th>
+                          <th className="px-3 py-2 text-left">{t.page2.nalaColType}</th>
+                          <th className="px-3 py-2 text-left">{t.modal.nalaDimsLabel}</th>
+                          <th className="px-3 py-2 text-left">{t.modal.nalaEarthworkLabel}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
@@ -2707,7 +2758,7 @@ export default function NetPlanForm({
                               {r.lengthM || '0'} × {r.widthM || '0'} × {r.avgHeightM || '0'}
                             </td>
                             <td className="px-3 py-1.5 font-semibold text-sky-800">
-                              {r.totalEarthworkCum || '0'} घन मी.
+                              {r.totalEarthworkCum || '0'} {t.unitCum}
                             </td>
                           </tr>
                         ))}
@@ -2719,25 +2770,25 @@ export default function NetPlanForm({
                 {/* Page 3: Cultivable Works & Signatures */}
                 <div className="space-y-3">
                   <h5 className="font-bold text-slate-800">
-                    खेती योग्य जमीन में कार्य ({CULTIVABLE_ACTIVITY_ITEMS.filter((i) => d.cultivableActivities[i.key]).map((i) => i.label).join(', ') || 'कोई चयन नहीं'})
+                    {t.modal.cultivableWorksTitle} ({CULTIVABLE_ACTIVITY_ITEMS.filter((i) => d.cultivableActivities[i.key]).map((i) => t.page3.activities[i.key]).join(', ') || t.modal.noneSelected})
                   </h5>
                   <div className="overflow-x-auto border border-slate-200 rounded-lg">
                     <table className="w-full text-xs">
                       <thead className="bg-slate-100 text-slate-700">
                         <tr>
-                          <th className="px-3 py-2 text-left">सिं./असिं.</th>
-                          <th className="px-3 py-2 text-left">उपचार</th>
-                          <th className="px-3 py-2 text-left">बाँध क्र.</th>
-                          <th className="px-3 py-2 text-left">प्रस्तावित ल.</th>
-                          <th className="px-3 py-2 text-left">वर्तमान / प्रस्तावित (चौ.ग.ऊ.)</th>
-                          <th className="px-3 py-2 text-left">निकास</th>
-                          <th className="px-3 py-2 text-left">पौधे</th>
+                          <th className="px-3 py-2 text-left">{t.modal.colIrrShort}</th>
+                          <th className="px-3 py-2 text-left">{t.page2.colTreatment}</th>
+                          <th className="px-3 py-2 text-left">{t.modal.colBundShort}</th>
+                          <th className="px-3 py-2 text-left">{t.modal.colPropLenShort}</th>
+                          <th className="px-3 py-2 text-left">{t.modal.colCurPropDimShort}</th>
+                          <th className="px-3 py-2 text-left">{t.page3.colOutlet}</th>
+                          <th className="px-3 py-2 text-left">{t.modal.colPlantsShort}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
                         {d.cultivableWorks.map((r) => (
                           <tr key={r.id}>
-                            <td className="px-3 py-1.5">{r.irrigationType || '—'}</td>
+                            <td className="px-3 py-1.5">{r.irrigationType ? translateNetPlanOption(r.irrigationType, lang) : '—'}</td>
                             <td className="px-3 py-1.5">{r.treatmentType || '—'}</td>
                             <td className="px-3 py-1.5">{r.bundNo || '—'}</td>
                             <td className="px-3 py-1.5">{r.proposedLength || '—'}</td>
@@ -2754,19 +2805,19 @@ export default function NetPlanForm({
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-200">
                     <div>
-                      <span className="text-[10px] text-slate-500 block">किसान दंपत्ति</span>
+                      <span className="text-[10px] text-slate-500 block">{t.modal.sigFarmer}</span>
                       <span className="font-bold text-slate-800">{d.signatures.farmerCouple || '—'}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-500 block">तकनीकी कार्यकर्ता</span>
+                      <span className="text-[10px] text-slate-500 block">{t.modal.sigTech}</span>
                       <span className="font-bold text-slate-800">{d.signatures.technicalWorker || '—'}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-500 block">वसुंधरा सेवक</span>
+                      <span className="text-[10px] text-slate-500 block">{t.modal.sigVasundhara}</span>
                       <span className="font-bold text-slate-800">{d.signatures.vasundharaSevak || '—'}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-500 block">सामुदायिक संगठक</span>
+                      <span className="text-[10px] text-slate-500 block">{t.modal.sigCommunity}</span>
                       <span className="font-bold text-slate-800">{d.signatures.communityOrganizer || '—'}</span>
                     </div>
                   </div>
@@ -2784,14 +2835,14 @@ export default function NetPlanForm({
                   className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition flex items-center gap-1.5"
                 >
                   <Edit2 className="w-3.5 h-3.5" />
-                  <span>संपादित करें (Edit)</span>
+                  <span>{t.modal.editBtn}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewingRecord(null)}
                   className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold transition"
                 >
-                  बंद करें (Close)
+                  {t.modal.closeBtn}
                 </button>
               </div>
             </div>
@@ -2809,11 +2860,14 @@ export default function NetPlanForm({
               </div>
               <div>
                 <h4 className="text-sm font-bold text-slate-900">
-                  भूमि नियोजन पत्रिका हटाएं?
+                  {t.deleteModal.title}
                 </h4>
                 <p className="text-xs text-slate-600 mt-1">
-                  क्या आप वाकई <strong>{pendingDelete.farmerName}</strong> ({pendingDelete.village}, खसरा:{' '}
-                  {pendingDelete.khasraNo || '—'}) का यह रिकॉर्ड Cloud Database से स्थायी रूप से हटाना चाहते हैं?
+                  {t.deleteModal.confirmBody(
+                    pendingDelete.farmerName,
+                    pendingDelete.village,
+                    pendingDelete.khasraNo || '—'
+                  )}
                 </p>
               </div>
             </div>
@@ -2823,7 +2877,7 @@ export default function NetPlanForm({
                 onClick={() => setPendingDelete(null)}
                 className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold transition"
               >
-                रद्द करें
+                {t.deleteModal.cancelBtn}
               </button>
               <button
                 type="button"
@@ -2836,7 +2890,7 @@ export default function NetPlanForm({
                 className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition flex items-center gap-1.5"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>हाँ, हटाएं</span>
+                <span>{t.deleteModal.confirmBtn}</span>
               </button>
             </div>
           </div>

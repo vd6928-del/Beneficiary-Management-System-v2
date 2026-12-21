@@ -1033,7 +1033,7 @@ const STATIC_FLOW_SPECS: StaticFormFlowSpec[] = [
   },
   {
     formKey: 'netPlan',
-    label: 'Form 10: भूमि नियोजन पत्रिका (Net Plan)',
+    label: 'Form 10: Net Planning',
     shortLabel: 'Net Plan',
     categoryId: 'watershed_development',
     categoryLabel: 'Watershed Development',

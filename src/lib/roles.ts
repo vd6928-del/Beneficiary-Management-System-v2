@@ -80,7 +80,7 @@ export const ASSIGNABLE_FORMS: readonly AssignableFormOption[] = [
   { key: 'sprinkler', label: 'Beneficiary Cash Contribution Register', shortLabel: 'Beneficiary Cash Contribution Register', categoryId: 'sustainable_agriculture' },
   { key: 'cropDemo', label: 'Form 8: Crop Demo Sheet', shortLabel: 'Form 8: Crop Demo', categoryId: 'sustainable_agriculture' },
   { key: 'waterBudget', label: 'Form 9: Water Budget', shortLabel: 'Form 9: Water Budget', categoryId: 'watershed_development' },
-  { key: 'netPlan', label: 'Form 10: भूमि नियोजन पत्रिका (Net Plan)', shortLabel: 'Form 10: Net Plan', categoryId: 'watershed_development' },
+  { key: 'netPlan', label: 'Form 10: Net Planning', shortLabel: 'Form 10: Net Planning', categoryId: 'watershed_development' },
   { key: 'rainfall', label: 'Form 11: Daily Rainfall Log', shortLabel: 'Form 11: Rainfall', categoryId: 'watershed_development' },
   { key: 'dugwell', label: 'Form 12: Dugwell Water Level', shortLabel: 'Form 12: Dugwell', categoryId: 'watershed_development' },
   { key: 'waterStorageStructure', label: 'Water Storage Structure (WHS) Details', shortLabel: 'Water Storage Structure (WHS)', categoryId: 'watershed_development' },

@@ -150,6 +150,7 @@ import CropDemoRegister from './components/CropDemoRegister';
 import WaterBudgetForm from './components/WaterBudgetForm';
 import { WB_TEXT, useWaterBudgetLang } from './lib/waterBudgetI18n';
 import NetPlanForm from './components/NetPlanForm';
+import { NP_TEXT, useNetPlanLang } from './lib/netPlanI18n';
 import RainfallLogForm from './components/RainfallLogForm';
 import DugwellMonitoringForm from './components/DugwellMonitoringForm';
 import WaterStorageStructureForm from './components/WaterStorageStructureForm';
@@ -317,6 +318,7 @@ export default function App() {
   } = usePortalConfig();
   const { uiConfig, isFormHiddenForUser, getFormDisabledState } = useUiConfig();
   const [waterBudgetLang] = useWaterBudgetLang();
+  const [netPlanLang] = useNetPlanLang();
 
   const { profile, activeScopedAssignment } = useMemo(
     () =>
@@ -2604,7 +2606,7 @@ export default function App() {
     { id: 'sprinkler', label: 'Beneficiary Cash Contribution Register', icon: Droplets, formNumber: 5 },
     { id: 'cropDemo', label: 'Crop Demo Sheet', icon: Wheat, formNumber: 8 },
     { id: 'waterBudget', label: 'Water Budget', icon: Waves, formNumber: 9 },
-    { id: 'netPlan', label: 'भूमि नियोजन पत्रिका', icon: MapIcon, formNumber: 10 },
+    { id: 'netPlan', label: 'Net Planning', icon: MapIcon, formNumber: 10 },
     { id: 'rainfall', label: 'Daily Rainfall Log', icon: CloudRain, formNumber: 11 },
     { id: 'dugwell', label: 'Dugwell Water Level', icon: Gauge, formNumber: 12 },
     { id: 'waterStorageStructure', label: 'Water Storage Structure (WHS)', icon: Waves, formNumber: null },
@@ -4526,7 +4528,7 @@ export default function App() {
               {activeTab === 'sprinkler' && 'Beneficiary Cash Contribution Register'}
               {activeTab === 'cropDemo' && 'Form 8: Comprehensive Crop Demo & Farmer Progress Sheet'}
               {activeTab === 'waterBudget' && WB_TEXT[waterBudgetLang].pageHeaderTitle}
-              {activeTab === 'netPlan' && 'Form 10: भूमि नियोजन पत्रिका (Net Planning Form)'}
+              {activeTab === 'netPlan' && NP_TEXT[netPlanLang].pageHeaderTitle}
               {activeTab === 'rainfall' && 'Form 11: Daily Rainfall Measurement & Rain Gauge Log Sheet'}
               {activeTab === 'dugwell' &&
                 'Form 12: Dugwell Groundwater Level Monitoring & Measurement Form'}

@@ -994,12 +994,31 @@ export default function WaterBudgetForm({
     sectionKey: CropSectionKey,
     rows: CropWaterRow[],
     sectionTotal: number
-  ) => (
+  ) => {
+    const isBlueHeader =
+      sectionKey === 'kharifVegetables' ||
+      sectionKey === 'kharifBiSeasonal' ||
+      sectionKey === 'kharifPerennial' ||
+      sectionKey === 'rabiVegetables' ||
+      sectionKey === 'summerCrops';
+    return (
     <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-      <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
-        <h5 className="text-xs font-bold text-slate-800">{title}</h5>
+      <div
+        className={`px-4 py-3 border-b flex items-center justify-between gap-2 ${
+          isBlueHeader
+            ? 'bg-[#C6D9FC] border-[#B2CAFA]'
+            : 'bg-slate-50 border-slate-200'
+        }`}
+      >
+        <h5 className={`text-xs font-bold ${isBlueHeader ? 'text-slate-900' : 'text-slate-800'}`}>
+          {title}
+        </h5>
         <div className="flex items-center gap-3">
-          <span className="text-xs font-bold text-sky-700 font-mono">
+          <span
+            className={`text-xs font-bold font-mono ${
+              isBlueHeader ? 'text-sky-900' : 'text-sky-700'
+            }`}
+          >
             {t.totalPrefix}: {fmt(sectionTotal)} {t.unitCrLShort}
           </span>
           <button
@@ -1218,7 +1237,8 @@ export default function WaterBudgetForm({
         </table>
       </div>
     </div>
-  );
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -1291,6 +1311,7 @@ export default function WaterBudgetForm({
               gramPanchayat: true,
               villageName: true,
             }}
+            headerClassName="bg-[#C6D9FC] border border-[#B2CAFA] rounded-lg px-3 py-2"
           />
 
           {/* Year → Water Budgeting Season → Locked Month → Locked Date */}
@@ -1573,11 +1594,11 @@ export default function WaterBudgetForm({
 
               {/* 3.1 Soil & Water Conservation Structures */}
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-slate-800">
+                <div className="px-4 py-3 bg-[#C6D9FC] border-b border-[#B2CAFA] flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-slate-900">
                     {t.sec31.title}
                   </h4>
-                  <span className="text-xs font-bold font-mono text-sky-700">
+                  <span className="text-xs font-bold font-mono text-sky-900">
                     {t.totalPrefix}: {fmt(calc.structuresWater)} {t.unitCrLShort}
                   </span>
                 </div>
@@ -1720,11 +1741,11 @@ export default function WaterBudgetForm({
 
               {/* 3.2 External Imported Water */}
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-slate-800">
+                <div className="px-4 py-3 bg-[#C6D9FC] border-b border-[#B2CAFA] flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-slate-900">
                     {t.sec32.title}
                   </h4>
-                  <span className="text-xs font-bold font-mono text-sky-700">
+                  <span className="text-xs font-bold font-mono text-sky-900">
                     {t.totalPrefix}: {fmt(calc.importedWater)} {t.unitCrLShort}
                   </span>
                 </div>
@@ -1830,11 +1851,11 @@ export default function WaterBudgetForm({
             <div className="space-y-6">
               {/* 4. Drinking Water Requirement */}
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-slate-800">
+                <div className="px-4 py-3 bg-[#C6D9FC] border-b border-[#B2CAFA] flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-slate-900">
                     {t.sec4.title}
                   </h4>
-                  <span className="text-xs font-bold font-mono text-amber-700">
+                  <span className="text-xs font-bold font-mono text-amber-900">
                     {t.totalPrefix}: {fmt(calc.drinkingWaterNeed)} {t.unitCrLShort}
                   </span>
                 </div>
@@ -1911,11 +1932,11 @@ export default function WaterBudgetForm({
 
               {/* 4.1 Non-Agri ET Loss */}
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-slate-800">
+                <div className="px-4 py-3 bg-[#C6D9FC] border-b border-[#B2CAFA] flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-slate-900">
                     {t.sec41.title}
                   </h4>
-                  <span className="text-xs font-bold font-mono text-amber-700">
+                  <span className="text-xs font-bold font-mono text-amber-900">
                     {t.totalPrefix}: {fmt(calc.nonAgriEtLoss)} {t.unitCrLShort}
                   </span>
                 </div>
@@ -2001,7 +2022,7 @@ export default function WaterBudgetForm({
           {/* ================= SECTION 5 (KHARIF CROPS) ================= */}
           {show('kharif') && (
             <div className="space-y-5">
-              <h4 className="text-sm font-bold text-slate-900">
+              <h4 className="text-sm font-bold text-slate-900 bg-[#C6D9FC] border border-[#B2CAFA] rounded-lg px-3.5 py-2">
                 {t.sec5.title}
               </h4>
 
@@ -2069,7 +2090,7 @@ export default function WaterBudgetForm({
           {/* ================= SECTION 6 (RABI & SUMMER CROPS) ================= */}
           {show('rabi') && (
             <div className="space-y-5">
-              <h4 className="text-sm font-bold text-slate-900">
+              <h4 className="text-sm font-bold text-slate-900 bg-[#C6D9FC] border border-[#B2CAFA] rounded-lg px-3.5 py-2">
                 {t.sec6.title}
               </h4>
 
@@ -2082,7 +2103,7 @@ export default function WaterBudgetForm({
           {/* ================= SECTION 6.4 - 6.6 & CONCLUSION ================= */}
           {(show('rabi') || show('summary')) && (
             <div className="space-y-4 pt-2">
-              <h4 className="text-sm font-bold text-slate-900">
+              <h4 className="text-sm font-bold text-slate-900 bg-[#C6D9FC] border border-[#B2CAFA] rounded-lg px-3.5 py-2">
                 {t.sec6.summaryTitle}
               </h4>
 
