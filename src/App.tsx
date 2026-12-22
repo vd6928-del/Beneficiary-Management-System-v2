@@ -3208,11 +3208,11 @@ export default function App() {
         <nav
           ref={sidebarNavRef}
           onScroll={updateSidebarFlyoutPosition}
-          className="flex-1 py-4 overflow-y-auto space-y-3"
+          className="flex-1 py-2 overflow-y-auto space-y-1.5"
         >
           {/* Platform Owner Console — Strictly SUPER_ADMIN Only */}
           {isAppOwner && (
-            <div className="px-3">
+            <div className="px-2.5">
               <button
                 type="button"
                 data-ui-sidebar-active={activeTab === 'ownerPanel' ? 'true' : undefined}
@@ -3220,23 +3220,23 @@ export default function App() {
                   setActiveTab('ownerPanel');
                   setActiveSidebarFlyout(null);
                 }}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-left transition-colors ${
+                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left transition-colors ${
                   activeTab === 'ownerPanel'
                     ? 'bg-slate-900 border-slate-950 text-white shadow-sm'
                     : 'border-indigo-400 bg-indigo-50/90 text-slate-900 hover:bg-indigo-100/90'
                 }`}
                 title="Platform Owner Console — SUPER_ADMIN Exclusive"
               >
-                <span className="flex items-center gap-2.5 min-w-0">
+                <span className="flex items-center gap-2 min-w-0">
                   <Shield
-                    className={`w-4 h-4 shrink-0 ${
+                    className={`w-3.5 h-3.5 shrink-0 ${
                       activeTab === 'ownerPanel' ? 'text-amber-300' : 'text-indigo-700'
                     }`}
                   />
-                  <span className="text-xs font-bold truncate">Owner Panel</span>
+                  <span className="text-[11px] leading-tight font-bold truncate">Owner Panel</span>
                 </span>
                 <span
-                  className={`text-[9px] font-mono px-1.5 py-0.5 rounded font-bold uppercase tracking-wider shrink-0 ${
+                  className={`text-[9px] leading-tight font-mono px-1.5 py-px rounded font-bold uppercase tracking-wider shrink-0 ${
                     activeTab === 'ownerPanel'
                       ? 'bg-amber-400/20 text-amber-200 border border-amber-300/40'
                       : 'bg-slate-900 text-amber-300'
@@ -3250,7 +3250,7 @@ export default function App() {
 
           {/* Standalone Entry: My Dashboard (Above Core Systems) */}
           {canOpenMyDashboard && (
-            <div className="px-3">
+            <div className="px-2.5">
               <button
                 type="button"
                 data-ui-sidebar-active={activeTab === 'myDashboard' ? 'true' : undefined}
@@ -3258,22 +3258,22 @@ export default function App() {
                   setActiveTab('myDashboard');
                   setActiveSidebarFlyout(null);
                 }}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-left transition-colors ${
+                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left transition-colors ${
                   activeTab === 'myDashboard'
                     ? 'bg-blue-600 border-blue-700 text-white shadow-sm'
                     : 'border-[#7894F2] bg-white/60 text-slate-900 hover:bg-white/85'
                 }`}
               >
-                <span className="flex items-center gap-2.5 min-w-0">
+                <span className="flex items-center gap-2 min-w-0">
                   <BarChart3
-                    className={`w-4 h-4 shrink-0 ${
+                    className={`w-3.5 h-3.5 shrink-0 ${
                       activeTab === 'myDashboard' ? 'text-white' : 'text-blue-800'
                     }`}
                   />
-                  <span className="text-xs font-bold truncate">My Dashboard</span>
+                  <span className="text-[11px] leading-tight font-bold truncate">My Dashboard</span>
                 </span>
                 <span
-                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold shrink-0 ${
+                  className={`text-[9px] leading-tight font-mono px-1.5 py-px rounded font-semibold shrink-0 ${
                     activeTab === 'myDashboard'
                       ? 'bg-white/20 text-white'
                       : 'bg-white text-slate-800 border border-[#7894F2]/60'
@@ -3287,8 +3287,8 @@ export default function App() {
 
           {/* CATEGORY 1: Core Systems (Forms open on right side) */}
           {coreSystemCount > 0 && (
-          <div className="px-3">
-            <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
+          <div className="px-2.5">
+            <div className="rounded-lg border border-[#7894F2] bg-white/60 overflow-hidden">
               <button
                 ref={(el) => {
                   sidebarCategoryTriggerRefs.current.core = el;
@@ -3309,7 +3309,7 @@ export default function App() {
                 }
                 onClick={() => setActiveSidebarFlyout((prev) => (prev === 'core' ? null : 'core'))}
                 aria-expanded={activeSidebarFlyout === 'core'}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                className={`w-full flex items-center justify-between px-2.5 py-1.5 text-left transition-colors ${
                   activeSidebarFlyout === 'core'
                     ? 'bg-blue-600 text-white'
                     : ([
@@ -3324,17 +3324,17 @@ export default function App() {
                       : 'text-slate-900 hover:bg-white/80'
                 }`}
               >
-                <span className="flex items-center gap-2.5 min-w-0">
+                <span className="flex items-center gap-2 min-w-0">
                   <LayoutDashboard
-                    className={`w-4 h-4 shrink-0 ${
+                    className={`w-3.5 h-3.5 shrink-0 ${
                       activeSidebarFlyout === 'core' ? 'text-white' : 'text-blue-800'
                     }`}
                   />
-                  <span className="text-xs font-bold truncate">Core Systems</span>
+                  <span className="text-[11px] leading-tight font-bold truncate">Core Systems</span>
                 </span>
-                <span className="flex items-center gap-1.5 shrink-0">
+                <span className="flex items-center gap-1 shrink-0">
                   <span
-                    className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                    className={`text-[9px] leading-tight font-mono px-1.5 py-px rounded font-semibold ${
                       activeSidebarFlyout === 'core'
                         ? 'bg-blue-700 text-white'
                         : 'bg-blue-900/10 text-slate-800'
@@ -3343,7 +3343,7 @@ export default function App() {
                     {coreSystemCount}
                   </span>
                   <ChevronRight
-                    className={`w-3.5 h-3.5 transition-transform ${
+                    className={`w-3 h-3 transition-transform ${
                       activeSidebarFlyout === 'core'
                         ? 'text-white translate-x-0.5'
                         : 'text-slate-600'
@@ -3357,8 +3357,8 @@ export default function App() {
 
           {/* CATEGORY 2: Baseline & Household Data (Forms open on right side) */}
           {(canOpenDirectory || canOpenLandRecords) && (
-            <div className="px-3">
-              <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
+            <div className="px-2.5">
+              <div className="rounded-lg border border-[#7894F2] bg-white/60 overflow-hidden">
                 <button
                   ref={(el) => {
                     sidebarCategoryTriggerRefs.current.baseline = el;
@@ -3375,7 +3375,7 @@ export default function App() {
                     setActiveSidebarFlyout((prev) => (prev === 'baseline' ? null : 'baseline'))
                   }
                   aria-expanded={activeSidebarFlyout === 'baseline'}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 text-left transition-colors ${
                     activeSidebarFlyout === 'baseline'
                       ? 'bg-blue-600 text-white'
                       : activeTab === 'directory' || activeTab === 'landRecords'
@@ -3383,17 +3383,17 @@ export default function App() {
                         : 'text-slate-900 hover:bg-white/80'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="flex items-center gap-2 min-w-0">
                     <Users
-                      className={`w-4 h-4 shrink-0 ${
+                      className={`w-3.5 h-3.5 shrink-0 ${
                         activeSidebarFlyout === 'baseline' ? 'text-white' : 'text-blue-800'
                       }`}
                     />
-                    <span className="text-xs font-bold truncate">Baseline &amp; Household Data</span>
+                    <span className="text-[11px] leading-tight font-bold truncate">Baseline &amp; Household Data</span>
                   </span>
-                  <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="flex items-center gap-1 shrink-0">
                     <span
-                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                      className={`text-[9px] leading-tight font-mono px-1.5 py-px rounded font-semibold ${
                         activeSidebarFlyout === 'baseline'
                           ? 'bg-blue-700 text-white'
                           : 'bg-blue-900/10 text-slate-800'
@@ -3402,7 +3402,7 @@ export default function App() {
                       {(canOpenDirectory ? 1 : 0) + (canOpenLandRecords ? 1 : 0)}
                     </span>
                     <ChevronRight
-                      className={`w-3.5 h-3.5 transition-transform ${
+                      className={`w-3 h-3 transition-transform ${
                         activeSidebarFlyout === 'baseline'
                           ? 'text-white translate-x-0.5'
                           : 'text-slate-600'
@@ -3416,8 +3416,8 @@ export default function App() {
 
           {/* CATEGORY 3: Pre-defined Forms (Forms open on right side) */}
           {visiblePredefinedTabs.length > 0 && (
-            <div className="px-3">
-              <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
+            <div className="px-2.5">
+              <div className="rounded-lg border border-[#7894F2] bg-white/60 overflow-hidden">
                 <button
                   ref={(el) => {
                     sidebarCategoryTriggerRefs.current.predefined = el;
@@ -3433,7 +3433,7 @@ export default function App() {
                     setActiveSidebarFlyout((prev) => (prev === 'predefined' ? null : 'predefined'))
                   }
                   aria-expanded={activeSidebarFlyout === 'predefined'}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 text-left transition-colors ${
                     activeSidebarFlyout === 'predefined'
                       ? 'bg-blue-600 text-white'
                       : visiblePredefinedTabs.some(({ tab }) => tab.id === activeTab)
@@ -3441,17 +3441,17 @@ export default function App() {
                         : 'text-slate-900 hover:bg-white/80'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="flex items-center gap-2 min-w-0">
                     <ClipboardList
-                      className={`w-4 h-4 shrink-0 ${
+                      className={`w-3.5 h-3.5 shrink-0 ${
                         activeSidebarFlyout === 'predefined' ? 'text-white' : 'text-blue-800'
                       }`}
                     />
-                    <span className="text-xs font-bold truncate">Pre-defined Forms</span>
+                    <span className="text-[11px] leading-tight font-bold truncate">Pre-defined Forms</span>
                   </span>
-                  <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="flex items-center gap-1 shrink-0">
                     <span
-                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                      className={`text-[9px] leading-tight font-mono px-1.5 py-px rounded font-semibold ${
                         activeSidebarFlyout === 'predefined'
                           ? 'bg-blue-700 text-white'
                           : 'bg-blue-900/10 text-slate-800'
@@ -3460,7 +3460,7 @@ export default function App() {
                       {visiblePredefinedTabs.length}
                     </span>
                     <ChevronRight
-                      className={`w-3.5 h-3.5 transition-transform ${
+                      className={`w-3 h-3 transition-transform ${
                         activeSidebarFlyout === 'predefined'
                           ? 'text-white translate-x-0.5'
                           : 'text-slate-600'
@@ -3474,8 +3474,8 @@ export default function App() {
 
           {/* CATEGORY 4: Temporary Forms (Forms open on right side) */}
           {canOpenTempForms && (
-            <div className="px-3">
-              <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
+            <div className="px-2.5">
+              <div className="rounded-lg border border-[#7894F2] bg-white/60 overflow-hidden">
                 <button
                   ref={(el) => {
                     sidebarCategoryTriggerRefs.current.temporary = el;
@@ -3490,7 +3490,7 @@ export default function App() {
                     setActiveSidebarFlyout((prev) => (prev === 'temporary' ? null : 'temporary'))
                   }
                   aria-expanded={activeSidebarFlyout === 'temporary'}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 text-left transition-colors ${
                     activeSidebarFlyout === 'temporary'
                       ? 'bg-blue-600 text-white'
                       : activeTab === 'tempForms'
@@ -3498,17 +3498,17 @@ export default function App() {
                         : 'text-slate-900 hover:bg-white/80'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="flex items-center gap-2 min-w-0">
                     <FilePlus2
-                      className={`w-4 h-4 shrink-0 ${
+                      className={`w-3.5 h-3.5 shrink-0 ${
                         activeSidebarFlyout === 'temporary' ? 'text-white' : 'text-blue-800'
                       }`}
                     />
-                    <span className="text-xs font-bold truncate">Create Own Forms</span>
+                    <span className="text-[11px] leading-tight font-bold truncate">Create Own Forms</span>
                   </span>
-                  <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="flex items-center gap-1 shrink-0">
                     <span
-                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                      className={`text-[9px] leading-tight font-mono px-1.5 py-px rounded font-semibold ${
                         activeSidebarFlyout === 'temporary'
                           ? 'bg-blue-700 text-white'
                           : 'bg-blue-900/10 text-slate-800'
@@ -3517,7 +3517,7 @@ export default function App() {
                       {activeScopedTempForms.length}
                     </span>
                     <ChevronRight
-                      className={`w-3.5 h-3.5 transition-transform ${
+                      className={`w-3 h-3 transition-transform ${
                         activeSidebarFlyout === 'temporary'
                           ? 'text-white translate-x-0.5'
                           : 'text-slate-600'
@@ -3531,8 +3531,8 @@ export default function App() {
 
           {/* CATEGORY 5: Finance Management (Sub-categories open on right side) */}
           {financeModuleCount > 0 && (
-            <div className="px-3">
-              <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
+            <div className="px-2.5">
+              <div className="rounded-lg border border-[#7894F2] bg-white/60 overflow-hidden">
                 <button
                   ref={(el) => {
                     sidebarCategoryTriggerRefs.current.finance = el;
@@ -3556,7 +3556,7 @@ export default function App() {
                     setActiveSidebarFlyout((prev) => (prev === 'finance' ? null : 'finance'))
                   }
                   aria-expanded={activeSidebarFlyout === 'finance'}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 text-left transition-colors ${
                     activeSidebarFlyout === 'finance'
                       ? 'bg-blue-600 text-white'
                       : activeTab === 'financeGrants' ||
@@ -3572,17 +3572,17 @@ export default function App() {
                         : 'text-slate-900 hover:bg-white/80'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="flex items-center gap-2 min-w-0">
                     <Wallet
-                      className={`w-4 h-4 shrink-0 ${
+                      className={`w-3.5 h-3.5 shrink-0 ${
                         activeSidebarFlyout === 'finance' ? 'text-white' : 'text-blue-800'
                       }`}
                     />
-                    <span className="text-xs font-bold truncate">Finance Management</span>
+                    <span className="text-[11px] leading-tight font-bold truncate">Finance Management</span>
                   </span>
-                  <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="flex items-center gap-1 shrink-0">
                     <span
-                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                      className={`text-[9px] leading-tight font-mono px-1.5 py-px rounded font-semibold ${
                         activeSidebarFlyout === 'finance'
                           ? 'bg-blue-700 text-white'
                           : 'bg-blue-900/10 text-slate-800'
@@ -3591,7 +3591,7 @@ export default function App() {
                       {financeModuleCount}
                     </span>
                     <ChevronRight
-                      className={`w-3.5 h-3.5 transition-transform ${
+                      className={`w-3 h-3 transition-transform ${
                         activeSidebarFlyout === 'finance'
                           ? 'text-white translate-x-0.5'
                           : 'text-slate-600'
@@ -3604,8 +3604,8 @@ export default function App() {
           )}
           {/* CATEGORY 6: Inventory & Assets (Below Finance Management, opens on right side) */}
           {inventoryModuleCount > 0 && (
-            <div className="px-3">
-              <div className="rounded-xl border border-[#7894F2] bg-white/60 overflow-hidden">
+            <div className="px-2.5">
+              <div className="rounded-lg border border-[#7894F2] bg-white/60 overflow-hidden">
                 <button
                   ref={(el) => {
                     sidebarCategoryTriggerRefs.current.inventory = el;
@@ -3627,7 +3627,7 @@ export default function App() {
                     )
                   }
                   aria-expanded={activeSidebarFlyout === 'inventory'}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors ${
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 text-left transition-colors ${
                     activeSidebarFlyout === 'inventory'
                       ? 'bg-blue-600 text-white'
                       : activeTab === 'inventoryGodowns' ||
@@ -3639,17 +3639,17 @@ export default function App() {
                         : 'text-slate-900 hover:bg-white/80'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="flex items-center gap-2 min-w-0">
                     <Warehouse
-                      className={`w-4 h-4 shrink-0 ${
+                      className={`w-3.5 h-3.5 shrink-0 ${
                         activeSidebarFlyout === 'inventory' ? 'text-white' : 'text-blue-800'
                       }`}
                     />
-                    <span className="text-xs font-bold truncate">Inventory &amp; Assets</span>
+                    <span className="text-[11px] leading-tight font-bold truncate">Inventory &amp; Assets</span>
                   </span>
-                  <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="flex items-center gap-1 shrink-0">
                     <span
-                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                      className={`text-[9px] leading-tight font-mono px-1.5 py-px rounded font-semibold ${
                         activeSidebarFlyout === 'inventory'
                           ? 'bg-blue-700 text-white'
                           : 'bg-blue-900/10 text-slate-800'
@@ -3658,7 +3658,7 @@ export default function App() {
                       {inventoryModuleCount}
                     </span>
                     <ChevronRight
-                      className={`w-3.5 h-3.5 transition-transform ${
+                      className={`w-3 h-3 transition-transform ${
                         activeSidebarFlyout === 'inventory'
                           ? 'text-white translate-x-0.5'
                           : 'text-slate-600'
@@ -3674,13 +3674,13 @@ export default function App() {
         {/* Sidebar Footer */}
         <div
           data-ui-sidebar-footer="true"
-          className="p-4 bg-[#99B1FF] border-t border-[#7894F2] space-y-2"
+          className="px-2.5 py-2 bg-[#99B1FF] border-t border-[#7894F2] space-y-1.5"
         >
           <button
             onClick={logout}
-            className="w-full py-2 bg-white/75 hover:bg-white text-slate-900 border border-[#7894F2] rounded text-xs font-semibold transition-colors flex items-center justify-center gap-2"
+            className="w-full py-1.5 bg-white/75 hover:bg-white text-slate-900 border border-[#7894F2] rounded-lg text-[11px] leading-tight font-semibold transition-colors flex items-center justify-center gap-1.5"
           >
-            <LogOut className="w-3.5 h-3.5" />
+            <LogOut className="w-3 h-3" />
             Sign Out
           </button>
         </div>
@@ -4431,10 +4431,10 @@ export default function App() {
         {/* Header Bar */}
         <header
           data-ui-header="true"
-          className="h-16 bg-[#99B1FF] text-slate-900 border-b border-[#7894F2] flex items-center justify-between px-6 lg:px-8 shrink-0"
+          className="min-h-[38px] py-1.5 bg-[#99B1FF] text-slate-900 border-b border-[#7894F2] flex items-center justify-between gap-3 px-4 lg:px-6 shrink-0 overflow-x-auto"
         >
-          <div className="flex items-center space-x-3 min-w-0">
-            <span className="bg-white/75 text-slate-900 border border-[#7894F2] px-2.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="bg-white/75 text-slate-900 border border-[#7894F2] px-2 py-0.5 rounded text-[10px] leading-tight font-mono font-bold uppercase tracking-wider shrink-0">
               {activeTab === 'ownerPanel'
                 ? 'SUPER_ADMIN'
                 : activeTab === 'myDashboard'
@@ -4493,7 +4493,7 @@ export default function App() {
                                                               ? 'SWC'
                                                               : `CRA-${String(tabs.find((t) => t.id === activeTab)?.formNumber ?? '').padStart(2, '0')}`}
             </span>
-            <h2 className="text-base font-bold text-slate-900 truncate">
+            <h2 className="text-sm font-bold leading-tight text-slate-900 truncate">
               {activeTab === 'ownerPanel' && 'Owner Panel — Platform Owner Console'}
               {activeTab === 'myDashboard' && 'My Dashboard — Self-Service Analytics & Report Builder'}
               {activeTab === 'dashboard' && 'System Dashboard & All Forms Summary'}
@@ -4566,7 +4566,7 @@ export default function App() {
             </h2>
             {activeOrganization && (
               <span
-                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-white/75 text-slate-900 border border-[#7894F2] text-[11px] font-semibold shrink-0 max-w-[190px]"
+                className="hidden xl:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/75 text-slate-900 border border-[#7894F2] text-[10px] leading-tight font-semibold shrink-0 max-w-[180px]"
                 title={`All records and forms are strictly isolated to ${activeOrganization.name}`}
               >
                 <Building2 className="w-3 h-3 text-amber-700 shrink-0" />
@@ -4575,7 +4575,7 @@ export default function App() {
             )}
             {selectedProjectObj && (
               <span
-                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-white/75 text-slate-900 border border-[#7894F2] text-[11px] font-semibold shrink-0 max-w-[190px]"
+                className="hidden xl:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/75 text-slate-900 border border-[#7894F2] text-[10px] leading-tight font-semibold shrink-0 max-w-[180px]"
                 title={`Project data strictly isolated to ${selectedProjectObj.name}`}
               >
                 <FolderKanban className="w-3 h-3 text-emerald-700 shrink-0" />
@@ -4585,7 +4585,7 @@ export default function App() {
           </div>
 
           {/* Header Controls & Role Indicator */}
-          <div className="flex items-center space-x-2.5 text-xs shrink-0">
+          <div className="flex items-center gap-1.5 text-xs shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -4594,7 +4594,7 @@ export default function App() {
                 void loadProjectsAndLocations();
               }}
               disabled={dataLoading}
-              className="px-2.5 py-1.5 bg-white/75 hover:bg-white disabled:opacity-60 text-slate-900 border border-[#7894F2] font-semibold rounded transition flex items-center gap-1.5 whitespace-nowrap"
+              className="px-2.5 py-1 bg-white/75 hover:bg-white disabled:opacity-60 text-slate-900 border border-[#7894F2] text-xs leading-4 font-semibold rounded transition flex items-center gap-1 whitespace-nowrap"
               title="Refresh live data from Cloud Database"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${dataLoading ? 'animate-spin' : ''}`} />
@@ -4602,7 +4602,7 @@ export default function App() {
             </button>
 
             <span
-              className={`px-2.5 py-1 rounded border text-[11px] font-bold whitespace-nowrap ${roleMeta.badgeColor}`}
+              className={`px-2 py-0.5 rounded border text-[10px] leading-4 font-bold whitespace-nowrap ${roleMeta.badgeColor}`}
               title={
                 activeScopedAssignment
                   ? `Scoped Role for ${
@@ -4621,12 +4621,12 @@ export default function App() {
 
             {permissions.canBackupDatabase && (
               <>
-                <span className="h-4 w-px bg-blue-900/20" />
+                <span className="h-3.5 w-px bg-blue-900/20" />
                 <button
                   type="button"
                   onClick={handleBackupData}
                   disabled={backingUp}
-                  className="px-3 py-1.5 bg-white/75 hover:bg-white disabled:opacity-60 text-slate-900 border border-[#7894F2] font-semibold rounded transition flex items-center gap-1 whitespace-nowrap"
+                  className="px-2.5 py-1 bg-white/75 hover:bg-white disabled:opacity-60 text-slate-900 border border-[#7894F2] text-xs leading-4 font-semibold rounded transition flex items-center gap-1 whitespace-nowrap"
                   title="Download full Cloud Database dataset backup (all forms, projects & temporary forms)"
                 >
                   <FolderDown className="w-3.5 h-3.5" />
@@ -4639,11 +4639,11 @@ export default function App() {
               allFormTabIds.includes(activeTab) &&
               activeTab !== 'inventoryReports' && (
                 <>
-                  <span className="h-4 w-px bg-blue-900/20" />
+                  <span className="h-3.5 w-px bg-blue-900/20" />
                   <button
                     type="button"
                     onClick={toggleEntryForm}
-                    className={`px-2.5 py-1.5 rounded font-semibold transition flex items-center gap-1.5 whitespace-nowrap border ${
+                    className={`px-2.5 py-1 rounded text-xs leading-4 font-semibold transition flex items-center gap-1 whitespace-nowrap border ${
                       hideEntryForm
                         ? 'bg-blue-600 border-blue-700 text-white hover:bg-blue-700'
                         : 'bg-white/75 border-[#7894F2] text-slate-900 hover:bg-white'
@@ -4666,7 +4666,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={toggleFormSummaryTable}
-                      className={`px-2.5 py-1.5 rounded font-semibold transition flex items-center gap-1.5 whitespace-nowrap border ${
+                      className={`px-2.5 py-1 rounded text-xs leading-4 font-semibold transition flex items-center gap-1 whitespace-nowrap border ${
                         hideFormSummaryTable
                           ? 'bg-blue-600 border-blue-700 text-white hover:bg-blue-700'
                           : 'bg-white/75 border-[#7894F2] text-slate-900 hover:bg-white'
@@ -4688,11 +4688,11 @@ export default function App() {
                 </>
               )}
 
-            <span className="h-4 w-px bg-blue-900/20" />
+            <span className="h-3.5 w-px bg-blue-900/20" />
             <button
               type="button"
               onClick={() => setRightSidebarOpen((prev) => !prev)}
-              className={`px-2.5 py-1.5 rounded font-semibold transition flex items-center gap-1.5 whitespace-nowrap border ${
+              className={`px-2.5 py-1 rounded text-xs leading-4 font-semibold transition flex items-center gap-1 whitespace-nowrap border ${
                 rightSidebarOpen
                   ? 'bg-blue-600 border-blue-700 text-white hover:bg-blue-700'
                   : 'bg-white/75 border-[#7894F2] text-slate-900 hover:bg-white'

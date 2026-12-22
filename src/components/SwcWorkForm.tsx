@@ -144,6 +144,55 @@ function getDefaultMonthName(): string {
   return SWC_MONTH_OPTIONS[idx] || 'January';
 }
 
+function deriveFyAndMonthFromIsoDate(isoDate: string): { fyYear: string; month: string } {
+  const match = String(isoDate || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return { fyYear: '', month: '' };
+  const year = Number(match[1]);
+  const monthNum = Number(match[2]);
+  if (!Number.isFinite(year) || !Number.isFinite(monthNum) || monthNum < 1 || monthNum > 12) {
+    return { fyYear: '', month: '' };
+  }
+  const fyStartYear = monthNum >= 4 ? year : year - 1;
+  const fyYear = `${fyStartYear}-${String((fyStartYear + 1) % 100).padStart(2, '0')}`;
+  const month = SWC_MONTH_OPTIONS[monthNum - 1] || '';
+  return { fyYear, month };
+}
+
+function buildIsoDateForFyMonth(
+  fyYearInput: string,
+  monthName: string,
+  existingDate: string,
+  defaultDay: 'first' | 'last' = 'first'
+): { nextDate: string; nextFyYear: string } {
+  const monthIdx = (SWC_MONTH_OPTIONS as readonly string[]).indexOf(monthName);
+  if (monthIdx < 0) {
+    return { nextDate: '', nextFyYear: fyYearInput };
+  }
+  const monthNumber = monthIdx + 1;
+  const today = new Date();
+  const cleanFy = String(fyYearInput || '').trim();
+  const fallbackFy =
+    deriveFyAndMonthFromIsoDate(existingDate).fyYear || getDefaultFinancialYear();
+  const fyMatch = cleanFy.match(/^(\d{4})-(\d{2}|\d{4})$/);
+  const resolvedFy = fyMatch ? cleanFy : fallbackFy;
+  const resolvedMatch = resolvedFy.match(/^(\d{4})-/);
+  const fyStartYear = resolvedMatch ? Number(resolvedMatch[1]) : today.getFullYear();
+  const calendarYear = monthNumber >= 4 ? fyStartYear : fyStartYear + 1;
+  const maxDay = new Date(calendarYear, monthNumber, 0).getDate();
+
+  let targetDay = defaultDay === 'last' ? maxDay : 1;
+  const existingMatch = String(existingDate || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (existingMatch) {
+    const existingDay = Number(existingMatch[3]);
+    if (Number.isFinite(existingDay) && existingDay >= 1) {
+      targetDay = Math.min(existingDay, maxDay);
+    }
+  }
+
+  const nextDate = `${calendarYear}-${String(monthNumber).padStart(2, '0')}-${String(targetDay).padStart(2, '0')}`;
+  return { nextDate, nextFyYear: resolvedFy };
+}
+
 function getBeneficiaryAadhaar(b: Beneficiary): string {
   return String((b as any).aadhaarNo || (b as any).aadhaarNumber || '').trim();
 }
@@ -303,6 +352,102 @@ export default function SwcWorkForm({
     () => validateSwcWorkDates(workStartingDate, workEndDate),
     [workStartingDate, workEndDate]
   );
+
+  const handleWorkYearChange = (nextYear: string) => {
+    setWorkYear(nextYear);
+    if (!nextYear) return;
+    const activeMonth =
+      workMonth || deriveFyAndMonthFromIsoDate(workStartingDate || workEndDate).month;
+    if (!activeMonth) return;
+
+    const { nextDate: nextStart } = buildIsoDateForFyMonth(
+      nextYear,
+      activeMonth,
+      workStartingDate,
+      'first'
+    );
+    if (workStartingDate) {
+      setWorkStartingDate(nextStart);
+    }
+    if (workEndDate) {
+      const startInfo = deriveFyAndMonthFromIsoDate(workStartingDate);
+      const endInfo = deriveFyAndMonthFromIsoDate(workEndDate);
+      if (!workStartingDate || endInfo.month === startInfo.month) {
+        const { nextDate: nextEnd } = buildIsoDateForFyMonth(
+          nextYear,
+          activeMonth,
+          workEndDate,
+          'last'
+        );
+        setWorkEndDate(workStartingDate && nextEnd < nextStart ? nextStart : nextEnd);
+      } else if (workStartingDate && workEndDate < nextStart) {
+        setWorkEndDate(nextStart);
+      }
+    }
+    if (!workMonth) setWorkMonth(activeMonth);
+  };
+
+  const handleWorkMonthChange = (nextMonth: string) => {
+    setWorkMonth(nextMonth);
+    if (!nextMonth) {
+      setWorkStartingDate('');
+      setWorkEndDate('');
+      return;
+    }
+    const { nextDate: nextStart, nextFyYear } = buildIsoDateForFyMonth(
+      workYear,
+      nextMonth,
+      workStartingDate,
+      'first'
+    );
+    const { nextDate: rawEnd } = buildIsoDateForFyMonth(
+      nextFyYear,
+      nextMonth,
+      workEndDate,
+      'last'
+    );
+    const nextEnd = rawEnd && rawEnd < nextStart ? nextStart : rawEnd;
+    setWorkStartingDate(nextStart);
+    setWorkEndDate(nextEnd);
+    if (nextFyYear && nextFyYear !== workYear) {
+      setWorkYear(nextFyYear);
+    }
+  };
+
+  const handleWorkStartingDateChange = (nextDate: string) => {
+    setWorkStartingDate(nextDate);
+    if (!nextDate) {
+      if (workEndDate) {
+        const derived = deriveFyAndMonthFromIsoDate(workEndDate);
+        if (derived.fyYear) setWorkYear(derived.fyYear);
+        if (derived.month) setWorkMonth(derived.month);
+      } else {
+        setWorkMonth('');
+      }
+      return;
+    }
+    const derived = deriveFyAndMonthFromIsoDate(nextDate);
+    if (derived.fyYear) setWorkYear(derived.fyYear);
+    if (derived.month) setWorkMonth(derived.month);
+    if (workEndDate && workEndDate < nextDate) {
+      setWorkEndDate(nextDate);
+    }
+  };
+
+  const handleWorkEndDateChange = (nextDate: string) => {
+    setWorkEndDate(nextDate);
+    if (!nextDate) {
+      if (!workStartingDate) {
+        setWorkMonth('');
+      }
+      return;
+    }
+    if (!workStartingDate) {
+      const derived = deriveFyAndMonthFromIsoDate(nextDate);
+      if (derived.fyYear) setWorkYear(derived.fyYear);
+      if (derived.month) setWorkMonth(derived.month);
+    }
+  };
 
   const handleCategoryChange = (nextCategory: string) => {
     setSwcWorkCategory(nextCategory);
@@ -657,8 +802,11 @@ export default function SwcWorkForm({
     setActivityWork(rec.activityWork || allowedActs[0] || '');
     setTypeOfWork(rec.typeOfWork || 'New');
     setWorkStatus(rec.workStatus || 'Planned');
-    setWorkYear(rec.workYear || getDefaultFinancialYear());
-    setWorkMonth(rec.workMonth || getDefaultMonthName());
+    const editDerived = deriveFyAndMonthFromIsoDate(
+      rec.workStartingDate || rec.workEndDate || ''
+    );
+    setWorkYear(rec.workYear || editDerived.fyYear || getDefaultFinancialYear());
+    setWorkMonth(rec.workMonth || editDerived.month || getDefaultMonthName());
     setWorkStartingDate(rec.workStartingDate || '');
     setWorkEndDate(rec.workEndDate || '');
     setGpsCoordinates(rec.gpsCoordinates || '');
@@ -1551,14 +1699,14 @@ export default function SwcWorkForm({
                   fieldKey="swc_work_year"
                   label="Year of Work"
                   value={workYear}
-                  onChange={setWorkYear}
+                  onChange={handleWorkYearChange}
                   defaultOptions={[...SWC_YEAR_OPTIONS]}
                 />
                 <ManagedDropdown
                   fieldKey="swc_work_month"
                   label="Month of Work"
                   value={workMonth}
-                  onChange={setWorkMonth}
+                  onChange={handleWorkMonthChange}
                   defaultOptions={[...SWC_MONTH_OPTIONS]}
                 />
                 <div>
@@ -1566,7 +1714,7 @@ export default function SwcWorkForm({
                   <input
                     type="date"
                     value={workStartingDate}
-                    onChange={(e) => setWorkStartingDate(e.target.value)}
+                    onChange={(e) => handleWorkStartingDateChange(e.target.value)}
                     className={inputCls}
                   />
                 </div>
@@ -1576,7 +1724,7 @@ export default function SwcWorkForm({
                     type="date"
                     min={workStartingDate || undefined}
                     value={workEndDate}
-                    onChange={(e) => setWorkEndDate(e.target.value)}
+                    onChange={(e) => handleWorkEndDateChange(e.target.value)}
                     className={`${inputCls} ${dateValidationError ? 'border-rose-400 focus:ring-rose-500' : ''}`}
                   />
                   {dateValidationError && (
