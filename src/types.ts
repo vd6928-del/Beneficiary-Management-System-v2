@@ -980,6 +980,7 @@ export interface NetPlanLandCapability {
 export interface NetPlanWastelandWorkRow {
   id: string;
   treatment: string; // उपचार
+  areaCoveredHa?: string; // आच्छादित क्षेत्र (हे.)
   lengthM: string; // लम्बाई (मी.)
   widthM: string; // चौड़ाई (मी.)
   heightM: string; // ऊँचाई (मी.)
@@ -991,6 +992,8 @@ export interface NetPlanWastelandWorkRow {
 export interface NetPlanNalaWorkRow {
   id: string;
   treatmentType: string; // उपचार का प्रकार
+  number?: string; // संख्या
+  areaCoveredHa?: string; // आच्छादित क्षेत्र (हे.)
   lengthM: string; // लम्बाई (मी.)
   widthM: string; // चौड़ाई (मी.)
   avgHeightM: string; // ऊँचाई (मी.) (सभी ऊँचाईयों का औसत)
@@ -1003,11 +1006,15 @@ export interface NetPlanCultivableWorkRow {
   irrigationType: string; // सिंचित / असिंचित
   treatmentType: string; // उपचार का प्रकार
   bundNo: string; // बाँध क्रमांक
+  number?: string; // संख्या
+  areaCoveredHa?: string; // आच्छादित क्षेत्र (हे.)
   proposedLength: string; // प्रस्तावित लंबाई
   currentDimensions: string; // वर्तमान (चौ.ग.ऊ.)
   proposedDimensions: string; // प्रस्तावित (चौ.ग.ऊ.)
   outlet: string; // निकास
-  plantTypeAndCount: string; // पौधों का प्रकार एवं संख्या
+  plantSpeciesName?: string; // पौधे की प्रजाति का नाम
+  plantCount?: string; // पौधों की संख्या
+  plantTypeAndCount: string; // पौधों का प्रकार एवं संख्या (legacy)
 }
 
 export interface NetPlanData {

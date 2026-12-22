@@ -22,6 +22,8 @@ import { resolveBeneficiaryFamilyUniqueId } from '../lib/beneficiaryId';
 import { NP_TEXT, translateNetPlanOption, useNetPlanLang } from '../lib/netPlanI18n';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
+import ArithmeticCaptchaDeleteModal from './ArithmeticCaptchaDeleteModal';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import {
   ProjectGeoLinkSelector,
   DatePeriodPicker,
@@ -568,6 +570,8 @@ const IMPLEMENTING_AGENCY_OPTIONS = [
   'Irrigation department',
 ];
 
+const OUTLET_OPTIONS = ['Pipe outlet', 'Stone outlet'];
+
 interface TreatmentSingleSelectProps {
   fieldKey: string;
   defaultOptions: string[];
@@ -893,6 +897,7 @@ const createCultivationRow = (season = ''): NetPlanCultivationRow => ({
 const createWastelandWorkRow = (): NetPlanWastelandWorkRow => ({
   id: generateId(),
   treatment: '',
+  areaCoveredHa: '',
   lengthM: '',
   widthM: '',
   heightM: '',
@@ -904,6 +909,8 @@ const createWastelandWorkRow = (): NetPlanWastelandWorkRow => ({
 const createNalaWorkRow = (): NetPlanNalaWorkRow => ({
   id: generateId(),
   treatmentType: '',
+  number: '',
+  areaCoveredHa: '',
   lengthM: '',
   widthM: '',
   avgHeightM: '',
@@ -916,10 +923,14 @@ const createCultivableWorkRow = (): NetPlanCultivableWorkRow => ({
   irrigationType: '',
   treatmentType: '',
   bundNo: '',
+  number: '',
+  areaCoveredHa: '',
   proposedLength: '',
   currentDimensions: '',
   proposedDimensions: '',
   outlet: '',
+  plantSpeciesName: '',
+  plantCount: '',
   plantTypeAndCount: '',
 });
 
@@ -2947,6 +2958,9 @@ export default function NetPlanForm({
                           {t.page2.colTreatment}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
+                          {t.page2.colAreaCoveredHa}
+                        </th>
+                        <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
                           {t.page2.colLength}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
@@ -2981,6 +2995,19 @@ export default function NetPlanForm({
                               placeholder={t.page2.treatmentPh}
                               accent="emerald"
                               onChange={(val) => updateWastelandWorkRow(row.id, 'treatment', val)}
+                            />
+                          </td>
+                          <td className="p-2 border-r border-slate-200 min-w-[115px]">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={row.areaCoveredHa || ''}
+                              onChange={(e) =>
+                                updateWastelandWorkRow(row.id, 'areaCoveredHa', e.target.value)
+                              }
+                              placeholder="0.00"
+                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
                           <td className="p-2 border-r border-slate-200 min-w-[90px]">
@@ -3098,6 +3125,12 @@ export default function NetPlanForm({
                           {t.page2.nalaColType}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
+                          {t.page2.colNumber}
+                        </th>
+                        <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
+                          {t.page2.colAreaCoveredHa}
+                        </th>
+                        <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
                           {t.page2.colLength}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
@@ -3129,6 +3162,30 @@ export default function NetPlanForm({
                               placeholder={t.page2.nalaTypePh}
                               accent="sky"
                               onChange={(val) => updateNalaWorkRow(row.id, 'treatmentType', val)}
+                            />
+                          </td>
+                          <td className="p-2 border-r border-slate-200 min-w-[85px]">
+                            <input
+                              type="number"
+                              step="1"
+                              min="0"
+                              value={row.number || ''}
+                              onChange={(e) => updateNalaWorkRow(row.id, 'number', e.target.value)}
+                              placeholder="0"
+                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-sky-500 outline-none"
+                            />
+                          </td>
+                          <td className="p-2 border-r border-slate-200 min-w-[115px]">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={row.areaCoveredHa || ''}
+                              onChange={(e) =>
+                                updateNalaWorkRow(row.id, 'areaCoveredHa', e.target.value)
+                              }
+                              placeholder="0.00"
+                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-sky-500 outline-none"
                             />
                           </td>
                           <td className="p-2 border-r border-slate-200 min-w-[95px]">
@@ -3203,7 +3260,7 @@ export default function NetPlanForm({
                     </tbody>
                     <tfoot>
                       <tr className="bg-sky-50 border-t border-sky-200 font-bold text-sky-950">
-                        <td colSpan={5} className="px-4 py-2 text-right">
+                        <td colSpan={7} className="px-4 py-2 text-right">
                           {t.page2.nalaTotalFooter}
                         </td>
                         <td className="px-3 py-2 text-left">{totalNalaEarthworkCum.toFixed(2)} {t.unitCum}</td>
@@ -3287,6 +3344,12 @@ export default function NetPlanForm({
                         <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
                           {t.page3.colBundNo}
                         </th>
+                        <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
+                          {t.page2.colNumber}
+                        </th>
+                        <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
+                          {t.page2.colAreaCoveredHa}
+                        </th>
                         <th
                           colSpan={4}
                           className="px-3 py-1.5 text-center font-bold border-b border-r border-slate-200 bg-emerald-50/80 text-emerald-900"
@@ -3294,7 +3357,10 @@ export default function NetPlanForm({
                           {t.page3.colMeasurements}
                         </th>
                         <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          {t.page3.colPlantInfo}
+                          {t.page3.colPlantSpeciesName}
+                        </th>
+                        <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
+                          {t.page3.colNoOfPlants}
                         </th>
                         <th rowSpan={2} className="px-2 py-2.5 text-center font-bold w-10">
                           {t.page3.colDelete}
@@ -3352,6 +3418,32 @@ export default function NetPlanForm({
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
+                          <td className="p-2 border-r border-slate-200 min-w-[85px]">
+                            <input
+                              type="number"
+                              step="1"
+                              min="0"
+                              value={row.number || ''}
+                              onChange={(e) =>
+                                updateCultivableWorkRow(row.id, 'number', e.target.value)
+                              }
+                              placeholder="0"
+                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
+                            />
+                          </td>
+                          <td className="p-2 border-r border-slate-200 min-w-[115px]">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={row.areaCoveredHa || ''}
+                              onChange={(e) =>
+                                updateCultivableWorkRow(row.id, 'areaCoveredHa', e.target.value)
+                              }
+                              placeholder="0.00"
+                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
+                            />
+                          </td>
                           <td className="p-2 border-r border-slate-200 min-w-[100px]">
                             <input
                               type="text"
@@ -3385,23 +3477,47 @@ export default function NetPlanForm({
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
-                          <td className="p-2 border-r border-slate-200 min-w-[95px]">
-                            <input
-                              type="text"
+                          <td className="p-2 border-r border-slate-200 min-w-[130px]">
+                            <select
                               value={row.outlet}
-                              onChange={(e) => updateCultivableWorkRow(row.id, 'outlet', e.target.value)}
-                              placeholder={t.page3.outletPh}
-                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
-                            />
+                              onChange={(e) =>
+                                updateCultivableWorkRow(row.id, 'outlet', e.target.value)
+                              }
+                              className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
+                            >
+                              <option value="">{t.page3.outletPh}</option>
+                              {row.outlet &&
+                                !OUTLET_OPTIONS.some(
+                                  (opt) => opt.toLowerCase() === row.outlet.trim().toLowerCase()
+                                ) && <option value={row.outlet}>{row.outlet}</option>}
+                              {OUTLET_OPTIONS.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                            </select>
                           </td>
                           <td className="p-2 border-r border-slate-200 min-w-[160px]">
                             <input
                               type="text"
-                              value={row.plantTypeAndCount}
+                              value={row.plantSpeciesName ?? ''}
                               onChange={(e) =>
-                                updateCultivableWorkRow(row.id, 'plantTypeAndCount', e.target.value)
+                                updateCultivableWorkRow(row.id, 'plantSpeciesName', e.target.value)
                               }
-                              placeholder={t.page3.plantPh}
+                              placeholder={t.page3.plantSpeciesPh}
+                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
+                            />
+                          </td>
+                          <td className="p-2 border-r border-slate-200 min-w-[100px]">
+                            <input
+                              type="number"
+                              step="1"
+                              min="0"
+                              value={row.plantCount ?? ''}
+                              onChange={(e) =>
+                                updateCultivableWorkRow(row.id, 'plantCount', e.target.value)
+                              }
+                              placeholder="0"
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
@@ -3704,10 +3820,11 @@ export default function NetPlanForm({
                           <button
                             type="button"
                             onClick={() => setPendingDelete(rec)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition"
-                            title={t.registry.deleteTitle}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition inline-flex items-center gap-0.5"
+                            title={`${t.registry.deleteTitle} (Arithmetic CAPTCHA Protected)`}
                           >
                             <Trash2 className="w-4 h-4" />
+                            <CaptchaLockIndicator size="xs" />
                           </button>
                         </div>
                       </td>
@@ -3860,6 +3977,7 @@ export default function NetPlanForm({
                         <tr>
                           <th className="px-3 py-2 text-left">{t.page2.colSr}</th>
                           <th className="px-3 py-2 text-left">{t.page2.colTreatment}</th>
+                          <th className="px-3 py-2 text-left">{t.page2.colAreaCoveredHa}</th>
                           <th className="px-3 py-2 text-left">{t.modal.dimsLabel}</th>
                           <th className="px-3 py-2 text-left">{t.modal.plantsLabel}</th>
                           <th className="px-3 py-2 text-left">{t.page2.colImplementingAgency}</th>
@@ -3870,6 +3988,7 @@ export default function NetPlanForm({
                           <tr key={r.id}>
                             <td className="px-3 py-1.5">{idx + 1}</td>
                             <td className="px-3 py-1.5">{r.treatment || '—'}</td>
+                            <td className="px-3 py-1.5">{r.areaCoveredHa || '—'}</td>
                             <td className="px-3 py-1.5">
                               {r.lengthM || '0'} × {r.widthM || '0'} × {r.heightM || '0'}
                             </td>
@@ -3890,6 +4009,8 @@ export default function NetPlanForm({
                         <tr>
                           <th className="px-3 py-2 text-left">{t.page2.colSr}</th>
                           <th className="px-3 py-2 text-left">{t.page2.nalaColType}</th>
+                          <th className="px-3 py-2 text-left">{t.page2.colNumber}</th>
+                          <th className="px-3 py-2 text-left">{t.page2.colAreaCoveredHa}</th>
                           <th className="px-3 py-2 text-left">{t.modal.nalaDimsLabel}</th>
                           <th className="px-3 py-2 text-left">{t.modal.nalaEarthworkLabel}</th>
                           <th className="px-3 py-2 text-left">{t.page2.colImplementingAgency}</th>
@@ -3900,6 +4021,8 @@ export default function NetPlanForm({
                           <tr key={r.id}>
                             <td className="px-3 py-1.5">{idx + 1}</td>
                             <td className="px-3 py-1.5">{r.treatmentType || '—'}</td>
+                            <td className="px-3 py-1.5">{r.number || '—'}</td>
+                            <td className="px-3 py-1.5">{r.areaCoveredHa || '—'}</td>
                             <td className="px-3 py-1.5">
                               {r.lengthM || '0'} × {r.widthM || '0'} × {r.avgHeightM || '0'}
                             </td>
@@ -3926,10 +4049,13 @@ export default function NetPlanForm({
                           <th className="px-3 py-2 text-left">{t.modal.colIrrShort}</th>
                           <th className="px-3 py-2 text-left">{t.page2.colTreatment}</th>
                           <th className="px-3 py-2 text-left">{t.modal.colBundShort}</th>
+                          <th className="px-3 py-2 text-left">{t.page2.colNumber}</th>
+                          <th className="px-3 py-2 text-left">{t.page2.colAreaCoveredHa}</th>
                           <th className="px-3 py-2 text-left">{t.modal.colPropLenShort}</th>
                           <th className="px-3 py-2 text-left">{t.modal.colCurPropDimShort}</th>
                           <th className="px-3 py-2 text-left">{t.page3.colOutlet}</th>
-                          <th className="px-3 py-2 text-left">{t.modal.colPlantsShort}</th>
+                          <th className="px-3 py-2 text-left">{t.page3.colPlantSpeciesName}</th>
+                          <th className="px-3 py-2 text-left">{t.page3.colNoOfPlants}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
@@ -3938,12 +4064,17 @@ export default function NetPlanForm({
                             <td className="px-3 py-1.5">{r.irrigationType ? translateNetPlanOption(r.irrigationType, lang) : '—'}</td>
                             <td className="px-3 py-1.5">{r.treatmentType || '—'}</td>
                             <td className="px-3 py-1.5">{r.bundNo || '—'}</td>
+                            <td className="px-3 py-1.5">{r.number || '—'}</td>
+                            <td className="px-3 py-1.5">{r.areaCoveredHa || '—'}</td>
                             <td className="px-3 py-1.5">{r.proposedLength || '—'}</td>
                             <td className="px-3 py-1.5">
                               {r.currentDimensions || '—'} / {r.proposedDimensions || '—'}
                             </td>
                             <td className="px-3 py-1.5">{r.outlet || '—'}</td>
-                            <td className="px-3 py-1.5">{r.plantTypeAndCount || '—'}</td>
+                            <td className="px-3 py-1.5">
+                              {r.plantSpeciesName || (!r.plantCount && r.plantTypeAndCount ? r.plantTypeAndCount : '—')}
+                            </td>
+                            <td className="px-3 py-1.5">{r.plantCount || '—'}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -3997,52 +4128,41 @@ export default function NetPlanForm({
         );
       })()}
 
-      {/* Inline Delete Confirmation Modal */}
-      {pendingDelete && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-slate-900">
-                  {t.deleteModal.title}
-                </h4>
-                <p className="text-xs text-slate-600 mt-1">
-                  {t.deleteModal.confirmBody(
-                    pendingDelete.farmerName,
-                    pendingDelete.village,
-                    pendingDelete.khasraNo || '—'
-                  )}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setPendingDelete(null)}
-                className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold transition"
-              >
-                {t.deleteModal.cancelBtn}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const id = pendingDelete.id;
-                  setPendingDelete(null);
-                  if (editingId === id) resetForm();
-                  onDelete(id);
-                }}
-                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition flex items-center gap-1.5"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{t.deleteModal.confirmBtn}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Arithmetic CAPTCHA Protected Delete Confirmation Modal */}
+      <ArithmeticCaptchaDeleteModal
+        isOpen={Boolean(pendingDelete)}
+        title={t.deleteModal.title}
+        itemLabel={
+          pendingDelete
+            ? `${pendingDelete.farmerName} — ${pendingDelete.village}`
+            : ''
+        }
+        itemSublabel={
+          pendingDelete
+            ? `${t.registry.khasraLabel}: ${pendingDelete.khasraNo || '—'}${
+                pendingDelete.planDate ? ` · ${t.modal.datePrefix}: ${pendingDelete.planDate}` : ''
+              } · ${t.modal.summaryTotal}: ${Number(pendingDelete.totalAreaHa || 0).toFixed(2)} ${t.unitHa}`
+            : undefined
+        }
+        warningMessage={
+          pendingDelete
+            ? t.deleteModal.confirmBody(
+                pendingDelete.farmerName,
+                pendingDelete.village,
+                pendingDelete.khasraNo || '—'
+              )
+            : undefined
+        }
+        confirmButtonLabel={t.deleteModal.confirmBtn}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={async () => {
+          if (!pendingDelete) return;
+          const id = pendingDelete.id;
+          setPendingDelete(null);
+          if (editingId === id) resetForm();
+          await Promise.resolve(onDelete(id));
+        }}
+      />
     </div>
   );
 }
