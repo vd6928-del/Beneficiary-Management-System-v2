@@ -1230,33 +1230,43 @@ export default function OrganicFertilizersFormulationsForm({
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Aadhaar Number{' '}
-                    <span className="text-emerald-600">(Auto-fetch)</span>
+                    <span className="text-emerald-600">
+                      {linkedBeneficiary ? '(Locked · Register)' : '(Auto-fetch)'}
+                    </span>
                   </label>
                   <input
                     type="text"
-                    readOnly={beneficiaryHasAadhaar}
-                    value={aadhaarNo}
-                    onChange={(e) => setAadhaarNo(e.target.value)}
+                    readOnly={Boolean(linkedBeneficiary)}
+                    value={linkedBeneficiary ? linkedBeneficiary.aadhaarNo || '' : aadhaarNo}
+                    onChange={(e) => {
+                      if (linkedBeneficiary) return;
+                      setAadhaarNo(e.target.value);
+                    }}
                     placeholder={
-                      beneficiaryHasAadhaar ? 'Auto-fetched' : 'Not in Master (optional)'
+                      linkedBeneficiary ? 'Edit in Beneficiary Register only' : 'Auto-fetched'
                     }
-                    className={beneficiaryHasAadhaar ? readOnlyCls : inputCls}
+                    className={linkedBeneficiary ? readOnlyCls : inputCls}
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Mobile Number{' '}
-                    <span className="text-emerald-600">(Auto-fetch)</span>
+                    <span className="text-emerald-600">
+                      {linkedBeneficiary ? '(Locked · Register)' : '(Auto-fetch)'}
+                    </span>
                   </label>
                   <input
                     type="text"
-                    readOnly={beneficiaryHasMobile}
-                    value={mobileNo}
-                    onChange={(e) => setMobileNo(e.target.value)}
+                    readOnly={Boolean(linkedBeneficiary)}
+                    value={linkedBeneficiary ? linkedBeneficiary.mobileNo || '' : mobileNo}
+                    onChange={(e) => {
+                      if (linkedBeneficiary) return;
+                      setMobileNo(e.target.value);
+                    }}
                     placeholder={
-                      beneficiaryHasMobile ? 'Auto-fetched' : 'Not in Master (optional)'
+                      linkedBeneficiary ? 'Edit in Beneficiary Register only' : 'Auto-fetched'
                     }
-                    className={beneficiaryHasMobile ? readOnlyCls : inputCls}
+                    className={linkedBeneficiary ? readOnlyCls : inputCls}
                   />
                 </div>
 

@@ -947,17 +947,24 @@ export default function CropRotationPracticesForm({
                     <label className="text-xs font-semibold text-slate-700">
                       Father / Husband Name
                     </label>
-                    {linkedBeneficiary && fatherHusbandName && (
-                      <span className="text-[10px] font-semibold text-emerald-700">Auto-fetched</span>
+                    {linkedBeneficiary && (
+                      <span className="text-[10px] font-semibold text-emerald-700">Locked · Register</span>
                     )}
                   </div>
                   <input
                     type="text"
-                    value={fatherHusbandName}
-                    readOnly={Boolean(linkedBeneficiary && fatherHusbandName)}
-                    onChange={(e) => setFatherHusbandName(e.target.value)}
+                    value={
+                      linkedBeneficiary
+                        ? linkedBeneficiary.fatherHusbandName || ''
+                        : fatherHusbandName
+                    }
+                    readOnly={Boolean(linkedBeneficiary)}
+                    onChange={(e) => {
+                      if (linkedBeneficiary) return;
+                      setFatherHusbandName(e.target.value);
+                    }}
                     placeholder="Auto-fetched Father / Husband Name"
-                    className={linkedBeneficiary && fatherHusbandName ? autoInputCls : inputCls}
+                    className={linkedBeneficiary ? autoInputCls : inputCls}
                   />
                 </div>
 

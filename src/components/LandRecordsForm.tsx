@@ -1857,13 +1857,14 @@ export default function LandRecordsForm({
                         Family Unique ID
                       </label>
                       {linkedFamilyUniqueId && (
-                        <span className="text-[10px] font-semibold text-emerald-700">Linked</span>
+                        <span className="text-[10px] font-semibold text-emerald-700">Locked · Register</span>
                       )}
                     </div>
                     <input
                       type="text"
                       value={linkedFamilyUniqueId || familyUniqueId}
                       onChange={(e) => {
+                        if (linkedBeneficiary) return;
                         const val = e.target.value.toUpperCase();
                         setFamilyUniqueId(val);
                         const members = beneficiariesByFamilyId.get(val.trim());
@@ -1871,12 +1872,10 @@ export default function LandRecordsForm({
                           handleBeneficiarySelect(members[0]);
                         }
                       }}
-                      readOnly={Boolean(linkedBeneficiary && linkedFamilyUniqueId)}
+                      readOnly={Boolean(linkedBeneficiary)}
                       placeholder="Auto-filled Family Unique ID"
                       className={`${inputCls} font-mono font-semibold text-indigo-800 ${
-                        linkedBeneficiary && linkedFamilyUniqueId
-                          ? 'bg-slate-100 cursor-not-allowed'
-                          : ''
+                        linkedBeneficiary ? 'bg-slate-100 cursor-not-allowed' : ''
                       }`}
                     />
                   </div>
@@ -1884,13 +1883,14 @@ export default function LandRecordsForm({
                     <div className="flex items-center justify-between gap-1 mb-1">
                       <label className="block text-xs font-semibold text-slate-700">Unique ID</label>
                       {linkedBeneficiary && (
-                        <span className="text-[10px] font-semibold text-emerald-700">Linked</span>
+                        <span className="text-[10px] font-semibold text-emerald-700">Locked · Register</span>
                       )}
                     </div>
                     <input
                       type="text"
-                      value={uniqueId}
+                      value={linkedBeneficiary ? linkedBeneficiary.uniqueId : uniqueId}
                       onChange={(e) => {
+                        if (linkedBeneficiary) return;
                         const val = e.target.value;
                         setUniqueId(val);
                         const matched = beneficiaryByUniqueId.get(val.trim().toLowerCase());
@@ -1898,8 +1898,11 @@ export default function LandRecordsForm({
                           handleBeneficiarySelect(matched);
                         }
                       }}
+                      readOnly={Boolean(linkedBeneficiary)}
                       placeholder="Auto-filled Unique ID"
-                      className={`${inputCls} font-mono`}
+                      className={`${inputCls} font-mono ${
+                        linkedBeneficiary ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : ''
+                      }`}
                     />
                   </div>
                   <div>
@@ -1908,19 +1911,20 @@ export default function LandRecordsForm({
                         Beneficiary Name
                       </label>
                       {linkedBeneficiary && (
-                        <span className="text-[10px] font-semibold text-emerald-700">Linked</span>
+                        <span className="text-[10px] font-semibold text-emerald-700">Locked · Register</span>
                       )}
                     </div>
                     <input
                       type="text"
-                      value={farmerName}
-                      onChange={(e) => setFarmerName(e.target.value)}
-                      readOnly={Boolean(linkedBeneficiary && linkedBeneficiary.name)}
+                      value={linkedBeneficiary ? linkedBeneficiary.name || '' : farmerName}
+                      onChange={(e) => {
+                        if (linkedBeneficiary) return;
+                        setFarmerName(e.target.value);
+                      }}
+                      readOnly={Boolean(linkedBeneficiary)}
                       placeholder="Auto-filled from Register"
                       className={`${inputCls} ${
-                        linkedBeneficiary && linkedBeneficiary.name
-                          ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
-                          : ''
+                        linkedBeneficiary ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : ''
                       }`}
                     />
                   </div>
@@ -1929,53 +1933,62 @@ export default function LandRecordsForm({
                       <label className="block text-xs font-semibold text-slate-700">
                         Father / Husband Name
                       </label>
-                      {linkedBeneficiary && linkedBeneficiary.fatherHusbandName && (
-                        <span className="text-[10px] font-semibold text-emerald-700">Linked</span>
+                      {linkedBeneficiary && (
+                        <span className="text-[10px] font-semibold text-emerald-700">Locked · Register</span>
                       )}
                     </div>
                     <input
                       type="text"
-                      value={fatherHusbandName}
-                      onChange={(e) => setFatherHusbandName(e.target.value)}
-                      readOnly={Boolean(linkedBeneficiary && linkedBeneficiary.fatherHusbandName)}
+                      value={
+                        linkedBeneficiary
+                          ? linkedBeneficiary.fatherHusbandName || ''
+                          : fatherHusbandName
+                      }
+                      onChange={(e) => {
+                        if (linkedBeneficiary) return;
+                        setFatherHusbandName(e.target.value);
+                      }}
+                      readOnly={Boolean(linkedBeneficiary)}
                       placeholder="Auto-filled S/O or W/O"
                       className={`${inputCls} ${
-                        linkedBeneficiary && linkedBeneficiary.fatherHusbandName
-                          ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
-                          : ''
+                        linkedBeneficiary ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : ''
                       }`}
                     />
                   </div>
                   <div>
                     <ManagedDropdown
                       fieldKey="land_gender"
-                      label={linkedGenderValue ? 'Gender (Linked)' : 'Gender'}
-                      value={gender}
-                      onChange={(val) =>
-                        setGender(val as '' | 'Male' | 'Female' | 'Other')
-                      }
+                      label={linkedBeneficiary ? 'Gender (Locked · Register)' : 'Gender'}
+                      value={linkedBeneficiary ? linkedGenderValue : gender}
+                      onChange={(val) => {
+                        if (linkedBeneficiary) return;
+                        setGender(val as '' | 'Male' | 'Female' | 'Other');
+                      }}
                       defaultOptions={[...GENDER_OPTIONS]}
                       placeholder="-- Select Gender --"
-                      disabled={Boolean(linkedBeneficiary && linkedGenderValue)}
+                      disabled={Boolean(linkedBeneficiary)}
                     />
                   </div>
                   <div>
                     <ManagedDropdown
                       fieldKey="beneficiary_category"
-                      label={linkedCategoryValue ? 'Category (Linked)' : 'Category'}
-                      value={category}
-                      onChange={setCategory}
+                      label={linkedBeneficiary ? 'Category (Locked · Register)' : 'Category'}
+                      value={linkedBeneficiary ? linkedCategoryValue : category}
+                      onChange={(val) => {
+                        if (linkedBeneficiary) return;
+                        setCategory(val);
+                      }}
                       defaultOptions={[...BENEFICIARY_CATEGORY_OPTIONS]}
                       placeholder="-- Select Category --"
-                      disabled={Boolean(linkedBeneficiary && linkedCategoryValue)}
+                      disabled={Boolean(linkedBeneficiary)}
                     />
-                    {linkedBeneficiary && !linkedCategoryValue && (
-                      <p className="text-[10px] text-amber-700 mt-1">
-                        Category not set in Beneficiary Register — select here if applicable.
-                      </p>
-                    )}
                   </div>
                 </div>
+                {linkedBeneficiary && (
+                  <p className="text-[11px] font-medium text-emerald-800 bg-emerald-100/70 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                    Beneficiary details are fetched read-only. To update any detail (Name, Father/Husband Name, Gender, Category, or IDs), edit it only in the Beneficiary Register.
+                  </p>
+                )}
               </div>
             </div>
 

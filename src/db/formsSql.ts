@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { and, desc, eq, getTableColumns, isNull, ne, or, sql } from 'drizzle-orm';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import {
+  ensureBeneficiariesSchemaOnDemand,
   ensureCostAllocationSchemaOnDemand,
   ensureCraActivitiesSchemaOnDemand,
   ensureFinanceSchemaOnDemand,
@@ -4389,6 +4390,7 @@ async function withLandRecordsSchemaRecovery<T>(
       if (healed) {
         return await operation();
       }
+      console.error('Land Records schema recovery failed:', err);
       throw new HttpStatusError(
         503,
         'Land Records database table is not initialized yet. Please retry after schema update or grant CREATE/ALTER privilege on schema public.',
@@ -5035,6 +5037,8 @@ export async function createModuleRecordSql(
     resolvedBody = await enrichLandRecordPayloadWithBeneficiary(actor, resolvedBody);
   } else if (module === 'trainings') {
     resolvedBody = await enrichTrainingMeetingPayload(actor, resolvedBody);
+  } else {
+    resolvedBody = await enforceBeneficiaryMasterFieldsSql(actor, module, resolvedBody);
   }
 
   const table = FORM_MODULE_TABLES[module] as any;
@@ -5394,6 +5398,106 @@ async function resolveOptionalCostAllocationSql(
   mutableCols.costCentreName = '';
 }
 
+interface BeneficiaryMasterLookupRow {
+  id: string;
+  uniqueId: string;
+  familyUniqueId: string | null;
+  name: string;
+  fatherHusbandName: string;
+  gender: string;
+  category: string | null;
+  hamletTola: string | null;
+  aadhaarNo: string | null;
+  mobileNo: string | null;
+  village: string;
+}
+
+async function selectBeneficiaryMasterRowsSafe(
+  whereExpr: any,
+  limitCount?: number
+): Promise<BeneficiaryMasterLookupRow[]> {
+  const runFullSelect = () => {
+    const q = sqlDb
+      .select({
+        id: beneficiaries.id,
+        uniqueId: beneficiaries.uniqueId,
+        familyUniqueId: beneficiaries.familyUniqueId,
+        name: beneficiaries.name,
+        fatherHusbandName: beneficiaries.fatherHusbandName,
+        gender: beneficiaries.gender,
+        category: beneficiaries.category,
+        hamletTola: beneficiaries.hamletTola,
+        aadhaarNo: beneficiaries.aadhaarNo,
+        mobileNo: beneficiaries.mobileNo,
+        village: beneficiaries.village,
+      })
+      .from(beneficiaries)
+      .where(whereExpr);
+    return limitCount ? q.limit(limitCount) : q;
+  };
+
+  try {
+    return (await runFullSelect()) as BeneficiaryMasterLookupRow[];
+  } catch (err) {
+    const code = extractSqlErrorCode(err);
+    if (code === '42P01' || code === '42703') {
+      const healed = await ensureBeneficiariesSchemaOnDemand();
+      if (healed) {
+        return (await runFullSelect()) as BeneficiaryMasterLookupRow[];
+      }
+      if (code === '42703') {
+        const existingCols = await getExistingTableColumns(beneficiaries);
+        if (existingCols.size > 0 && existingCols.has('unique_id')) {
+          const allCols = getTableColumns(beneficiaries) as Record<string, any>;
+          const wantedKeys = [
+            'id',
+            'uniqueId',
+            'familyUniqueId',
+            'name',
+            'fatherHusbandName',
+            'gender',
+            'category',
+            'hamletTola',
+            'aadhaarNo',
+            'mobileNo',
+            'village',
+          ];
+          const selectShape: Record<string, any> = {};
+          for (const key of wantedKeys) {
+            const colDef = allCols[key];
+            if (colDef && typeof colDef.name === 'string' && existingCols.has(colDef.name)) {
+              selectShape[key] = colDef;
+            }
+          }
+          if (selectShape.uniqueId) {
+            const fallbackQuery = sqlDb
+              .select(selectShape)
+              .from(beneficiaries)
+              .where(whereExpr);
+            const rawRows = (await (limitCount
+              ? fallbackQuery.limit(limitCount)
+              : fallbackQuery)) as Record<string, any>[];
+            return rawRows.map((r) => ({
+              id: String(r.id ?? ''),
+              uniqueId: String(r.uniqueId ?? ''),
+              familyUniqueId: r.familyUniqueId ?? null,
+              name: String(r.name ?? ''),
+              fatherHusbandName: String(r.fatherHusbandName ?? ''),
+              gender: String(r.gender ?? ''),
+              category: r.category ?? null,
+              hamletTola: r.hamletTola ?? null,
+              aadhaarNo: r.aadhaarNo ?? null,
+              mobileNo: r.mobileNo ?? null,
+              village: String(r.village ?? ''),
+            }));
+          }
+        }
+      }
+    }
+    throw err;
+  }
+}
+
 async function enrichLandRecordPayloadWithBeneficiary(
   actor: BackendActor,
   body: Record<string, unknown>
@@ -5406,30 +5510,169 @@ async function enrichLandRecordPayloadWithBeneficiary(
       ? or(eq(beneficiaries.ownerUid, actor.ownerUid), isNull(beneficiaries.ownerUid))
       : eq(beneficiaries.ownerUid, actor.ownerUid);
 
-  const matchedRows = await sqlDb
-    .select({
-      name: beneficiaries.name,
-      fatherHusbandName: beneficiaries.fatherHusbandName,
-      gender: beneficiaries.gender,
-      category: beneficiaries.category,
-    })
-    .from(beneficiaries)
-    .where(and(ownerFilter, eq(beneficiaries.uniqueId, uniqueId)))
-    .limit(1);
+  const matchedRows = await selectBeneficiaryMasterRowsSafe(
+    and(ownerFilter, eq(beneficiaries.uniqueId, uniqueId)),
+    1
+  );
 
   const master = matchedRows[0];
   if (!master) return body;
 
   return {
     ...body,
-    farmerName: asString(body.farmerName, '', 160) || master.name || '',
-    fatherHusbandName: asString(body.fatherHusbandName, '', 160) || master.fatherHusbandName || '',
-    gender:
-      normalizeLinkedGender(master.gender) ||
-      normalizeLinkedGender(asString(body.gender, '', 40)),
-    category:
-      normalizeLinkedCategory(master.category) ||
-      normalizeLinkedCategory(asString(body.category, '', 120)),
+    uniqueId: master.uniqueId || uniqueId,
+    familyUniqueId: resolveBeneficiaryFamilyUniqueId({
+      familyUniqueId: master.familyUniqueId,
+      uniqueId: master.uniqueId || uniqueId,
+    }),
+    farmerName: master.name || '',
+    fatherHusbandName: master.fatherHusbandName || '',
+    gender: normalizeLinkedGender(master.gender),
+    category: normalizeLinkedCategory(master.category),
+  };
+}
+
+async function enforceBeneficiaryMasterFieldsSql(
+  actor: BackendActor,
+  module: FormModuleKey,
+  body: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const trackedModules = new Set<FormModuleKey>([
+    'activities',
+    'nutritionLogs',
+    'sprinklers',
+    'cropDemoRecords',
+    'netPlans',
+    'waterStorageStructures',
+    'swcWorks',
+    'kharifCropSurveys',
+    'rabiCropSurveys',
+    'zaidCropSurveys',
+    'financeBeneficiaryAccounts',
+  ]);
+  if (!trackedModules.has(module)) return body;
+
+  const lookupUniqueId =
+    module === 'financeBeneficiaryAccounts'
+      ? asString(body.beneficiaryUniqueId, '', 120)
+      : module === 'waterStorageStructures' || module === 'swcWorks'
+        ? asString(body.memberUniqueId ?? body.uniqueId, '', 120)
+        : asString(body.uniqueId, '', 120);
+  if (!lookupUniqueId) return body;
+
+  const ownerFilter =
+    actor.role === 'admin' && actor.ownerUid === actor.uid
+      ? or(eq(beneficiaries.ownerUid, actor.ownerUid), isNull(beneficiaries.ownerUid))
+      : eq(beneficiaries.ownerUid, actor.ownerUid);
+
+  const matchedRows = await selectBeneficiaryMasterRowsSafe(
+    and(ownerFilter, eq(beneficiaries.uniqueId, lookupUniqueId)),
+    1
+  );
+
+  const master = matchedRows[0];
+  if (!master) return body;
+
+  const resolvedFamId = resolveBeneficiaryFamilyUniqueId({
+    familyUniqueId: master.familyUniqueId,
+    uniqueId: master.uniqueId || lookupUniqueId,
+  });
+
+  if (module === 'financeBeneficiaryAccounts') {
+    return {
+      ...body,
+      beneficiaryId: master.id,
+      beneficiaryUniqueId: master.uniqueId,
+      beneficiaryName: master.name || '',
+      fatherHusbandName: master.fatherHusbandName || '',
+      aadhaarNo: master.aadhaarNo || '',
+      mobileNo: master.mobileNo || '',
+    };
+  }
+
+  if (module === 'waterStorageStructures' || module === 'swcWorks') {
+    return {
+      ...body,
+      familyUniqueId: resolvedFamId,
+      memberUniqueId: master.uniqueId,
+      beneficiaryName: master.name || '',
+      fatherHusbandName: master.fatherHusbandName || '',
+      gender: master.gender || '',
+      aadhaarNumber: master.aadhaarNo || '',
+      mobileNumber: master.mobileNo || '',
+    };
+  }
+
+  if (module === 'sprinklers') {
+    return {
+      ...body,
+      uniqueId: master.uniqueId,
+      nameOfFarmer: master.name || '',
+      fatherHusbandName: master.fatherHusbandName || '',
+      gender: master.gender || body.gender,
+      mobileNo: master.mobileNo || '',
+    };
+  }
+
+  if (module === 'nutritionLogs') {
+    return {
+      ...body,
+      uniqueId: master.uniqueId,
+      nameOfFarmer: master.name || '',
+      fatherHusbandName: master.fatherHusbandName || '',
+      gender: master.gender || body.gender,
+    };
+  }
+
+  if (module === 'activities') {
+    const rawFormData =
+      body.formData && typeof body.formData === 'object' && !Array.isArray(body.formData)
+        ? (body.formData as Record<string, unknown>)
+        : null;
+    const nextFormData = rawFormData
+      ? {
+          ...rawFormData,
+          ...(rawFormData.familyUniqueId !== undefined ? { familyUniqueId: resolvedFamId } : {}),
+          ...(rawFormData.memberUniqueId !== undefined ? { memberUniqueId: master.uniqueId } : {}),
+          ...(rawFormData.aadhaarNo !== undefined ? { aadhaarNo: master.aadhaarNo || '' } : {}),
+          ...(rawFormData.mobileNo !== undefined ? { mobileNo: master.mobileNo || '' } : {}),
+        }
+      : body.formData;
+    return {
+      ...body,
+      uniqueId: master.uniqueId,
+      nameOfFarmer: master.name || '',
+      fatherHusbandName: master.fatherHusbandName || '',
+      gender: master.gender || body.gender,
+      ...(nextFormData !== undefined ? { formData: nextFormData } : {}),
+    };
+  }
+
+  if (
+    module === 'kharifCropSurveys' ||
+    module === 'rabiCropSurveys' ||
+    module === 'zaidCropSurveys'
+  ) {
+    return {
+      ...body,
+      uniqueId: master.uniqueId,
+      farmerName: master.name || '',
+      fatherHusbandName: master.fatherHusbandName || '',
+      gender: master.gender || '',
+      category: master.category || '',
+      aadhaarNo: master.aadhaarNo || '',
+      mobileNo: master.mobileNo || '',
+    };
+  }
+
+  return {
+    ...body,
+    uniqueId: master.uniqueId,
+    farmerName: master.name || '',
+    nameOfFarmer: master.name || '',
+    fatherHusbandName: master.fatherHusbandName || '',
+    gender: master.gender || body.gender,
+    ...(body.familyUniqueId !== undefined ? { familyUniqueId: resolvedFamId } : {}),
   };
 }
 
@@ -5491,20 +5734,7 @@ async function enrichTrainingMeetingPayload(
     };
   }
 
-  const masterRows = await sqlDb
-    .select({
-      uniqueId: beneficiaries.uniqueId,
-      name: beneficiaries.name,
-      fatherHusbandName: beneficiaries.fatherHusbandName,
-      gender: beneficiaries.gender,
-      category: beneficiaries.category,
-      hamletTola: beneficiaries.hamletTola,
-      aadhaarNo: beneficiaries.aadhaarNo,
-      mobileNo: beneficiaries.mobileNo,
-      village: beneficiaries.village,
-    })
-    .from(beneficiaries)
-    .where(ownerFilter);
+  const masterRows = await selectBeneficiaryMasterRowsSafe(ownerFilter);
 
   const masterMap = new Map<string, (typeof masterRows)[number]>();
   for (const row of masterRows) {
@@ -5518,15 +5748,19 @@ async function enrichTrainingMeetingPayload(
     const uId = asString(item.uniqueId, '', 120);
     const matched = uId ? masterMap.get(uId.toLowerCase()) : undefined;
     return {
-      uniqueId: matched?.uniqueId || uId,
-      nameOfParticipant: matched?.name || asString(item.nameOfParticipant, '', 160),
-      fatherHusbandName: matched?.fatherHusbandName || asString(item.fatherHusbandName, '', 160),
-      gender: matched?.gender ? asGender(matched.gender) : asGender(item.gender),
-      category: matched?.category || asString(item.category, '', 80) || undefined,
-      hamletTola: matched?.hamletTola || asString(item.hamletTola, '', 160) || undefined,
-      aadhaarNo: asString(item.aadhaarNo, '', 30) || matched?.aadhaarNo || undefined,
-      mobileNo: asString(item.mobileNo, '', 30) || matched?.mobileNo || undefined,
-      village: asString(item.village, '', 120) || matched?.village || asString(body.village, '', 120) || undefined,
+      uniqueId: matched ? matched.uniqueId : uId,
+      nameOfParticipant: matched ? matched.name || '' : asString(item.nameOfParticipant, '', 160),
+      fatherHusbandName: matched
+        ? matched.fatherHusbandName || ''
+        : asString(item.fatherHusbandName, '', 160),
+      gender: matched ? asGender(matched.gender) : asGender(item.gender),
+      category: matched ? matched.category || undefined : asString(item.category, '', 80) || undefined,
+      hamletTola: matched
+        ? matched.hamletTola || undefined
+        : asString(item.hamletTola, '', 160) || undefined,
+      aadhaarNo: matched ? matched.aadhaarNo || undefined : asString(item.aadhaarNo, '', 30) || undefined,
+      mobileNo: matched ? matched.mobileNo || undefined : asString(item.mobileNo, '', 30) || undefined,
+      village: matched?.village || asString(item.village, '', 120) || asString(body.village, '', 120) || undefined,
       beneficiaryType: asBeneficiaryType(item.beneficiaryType ?? body.beneficiaryType),
     };
   });
@@ -5746,7 +5980,7 @@ export async function updateModuleRecordSql(
       ? await enrichLandRecordPayloadWithBeneficiary(actor, normalizedSafeBody)
       : module === 'trainings'
         ? await enrichTrainingMeetingPayload(actor, normalizedSafeBody, existing)
-        : normalizedSafeBody;
+        : await enforceBeneficiaryMasterFieldsSql(actor, module, normalizedSafeBody);
 
   const mutableCols = buildFormMutableColumns(module, resolvedBody);
 

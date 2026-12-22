@@ -1128,17 +1128,24 @@ export default function MixedIntercroppingForm({
                     <label className="text-xs font-semibold text-slate-700">
                       Father / Husband Name
                     </label>
-                    {linkedBeneficiary && fatherHusbandName && (
-                      <span className="text-[10px] font-semibold text-emerald-700">Auto-fetched</span>
+                    {linkedBeneficiary && (
+                      <span className="text-[10px] font-semibold text-emerald-700">Locked · Register</span>
                     )}
                   </div>
                   <input
                     type="text"
-                    value={fatherHusbandName}
-                    readOnly={Boolean(linkedBeneficiary && fatherHusbandName)}
-                    onChange={(e) => setFatherHusbandName(e.target.value)}
+                    value={
+                      linkedBeneficiary
+                        ? linkedBeneficiary.fatherHusbandName || ''
+                        : fatherHusbandName
+                    }
+                    readOnly={Boolean(linkedBeneficiary)}
+                    onChange={(e) => {
+                      if (linkedBeneficiary) return;
+                      setFatherHusbandName(e.target.value);
+                    }}
                     placeholder="Auto-fetched Father / Husband Name"
-                    className={linkedBeneficiary && fatherHusbandName ? autoInputCls : inputCls}
+                    className={linkedBeneficiary ? autoInputCls : inputCls}
                   />
                 </div>
 
@@ -1146,19 +1153,22 @@ export default function MixedIntercroppingForm({
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs font-semibold text-slate-700">Aadhaar Number</label>
-                    {beneficiaryHasAadhaar && (
-                      <span className="text-[10px] font-semibold text-emerald-700">Auto-fetched</span>
+                    {linkedBeneficiary && (
+                      <span className="text-[10px] font-semibold text-emerald-700">Locked · Register</span>
                     )}
                   </div>
                   <input
                     type="text"
                     inputMode="numeric"
                     maxLength={12}
-                    value={aadhaarNo}
-                    readOnly={beneficiaryHasAadhaar}
-                    onChange={(e) => setAadhaarNo(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                    value={linkedBeneficiary ? linkedBeneficiary.aadhaarNo || '' : aadhaarNo}
+                    readOnly={Boolean(linkedBeneficiary)}
+                    onChange={(e) => {
+                      if (linkedBeneficiary) return;
+                      setAadhaarNo(e.target.value.replace(/\D/g, '').slice(0, 12));
+                    }}
                     placeholder="Auto-fetched 12-digit Aadhaar"
-                    className={`${beneficiaryHasAadhaar ? autoInputCls : inputCls} font-mono`}
+                    className={`${linkedBeneficiary ? autoInputCls : inputCls} font-mono`}
                   />
                 </div>
 
@@ -1166,19 +1176,22 @@ export default function MixedIntercroppingForm({
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs font-semibold text-slate-700">Mobile Number</label>
-                    {beneficiaryHasMobile && (
-                      <span className="text-[10px] font-semibold text-emerald-700">Auto-fetched</span>
+                    {linkedBeneficiary && (
+                      <span className="text-[10px] font-semibold text-emerald-700">Locked · Register</span>
                     )}
                   </div>
                   <input
                     type="tel"
                     inputMode="numeric"
                     maxLength={10}
-                    value={mobileNo}
-                    readOnly={beneficiaryHasMobile}
-                    onChange={(e) => setMobileNo(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    value={linkedBeneficiary ? linkedBeneficiary.mobileNo || '' : mobileNo}
+                    readOnly={Boolean(linkedBeneficiary)}
+                    onChange={(e) => {
+                      if (linkedBeneficiary) return;
+                      setMobileNo(e.target.value.replace(/\D/g, '').slice(0, 10));
+                    }}
                     placeholder="Auto-fetched 10-digit Mobile"
-                    className={`${beneficiaryHasMobile ? autoInputCls : inputCls} font-mono`}
+                    className={`${linkedBeneficiary ? autoInputCls : inputCls} font-mono`}
                   />
                 </div>
 

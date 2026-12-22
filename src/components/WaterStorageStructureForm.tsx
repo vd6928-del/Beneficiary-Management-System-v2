@@ -1223,9 +1223,13 @@ export default function WaterStorageStructureForm({
                     <input
                       type="text"
                       value={familyUniqueId}
-                      onChange={(e) => setFamilyUniqueId(e.target.value)}
+                      readOnly={Boolean(linkedBeneficiary)}
+                      onChange={(e) => {
+                        if (linkedBeneficiary) return;
+                        setFamilyUniqueId(e.target.value);
+                      }}
                       placeholder="Family Unique ID"
-                      className={`${inputCls} font-mono`}
+                      className={`${linkedBeneficiary ? readOnlyCls : inputCls} font-mono`}
                       required={isIndividual}
                     />
                   </div>
@@ -1241,14 +1245,16 @@ export default function WaterStorageStructureForm({
                     <input
                       type="text"
                       value={memberUniqueId}
+                      readOnly={Boolean(linkedBeneficiary)}
                       onChange={(e) => {
+                        if (linkedBeneficiary) return;
                         const val = e.target.value;
                         setMemberUniqueId(val);
                         const matched = beneficiaryByUniqueId.get(val.trim().toLowerCase());
                         if (matched) handleBeneficiarySelect(matched);
                       }}
                       placeholder="Member Unique ID"
-                      className={`${inputCls} font-mono`}
+                      className={`${linkedBeneficiary ? readOnlyCls : inputCls} font-mono`}
                       required={isIndividual}
                     />
                   </div>
@@ -1256,33 +1262,46 @@ export default function WaterStorageStructureForm({
                     <label className={labelCls}>Beneficiary Name</label>
                     <input
                       type="text"
-                      value={beneficiaryName}
-                      onChange={(e) => setBeneficiaryName(e.target.value)}
-                      readOnly={Boolean(linkedBeneficiary?.name)}
+                      value={linkedBeneficiary ? linkedBeneficiary.name || '' : beneficiaryName}
+                      onChange={(e) => {
+                        if (linkedBeneficiary) return;
+                        setBeneficiaryName(e.target.value);
+                      }}
+                      readOnly={Boolean(linkedBeneficiary)}
                       placeholder="Auto-fetched or enter manually"
-                      className={linkedBeneficiary?.name ? readOnlyCls : inputCls}
+                      className={linkedBeneficiary ? readOnlyCls : inputCls}
                     />
                   </div>
                   <div>
                     <label className={labelCls}>Father / Husband Name (Auto-fetch)</label>
                     <input
                       type="text"
-                      value={fatherHusbandName}
-                      onChange={(e) => setFatherHusbandName(e.target.value)}
-                      readOnly={Boolean(linkedBeneficiary?.fatherHusbandName)}
+                      value={
+                        linkedBeneficiary
+                          ? linkedBeneficiary.fatherHusbandName || ''
+                          : fatherHusbandName
+                      }
+                      onChange={(e) => {
+                        if (linkedBeneficiary) return;
+                        setFatherHusbandName(e.target.value);
+                      }}
+                      readOnly={Boolean(linkedBeneficiary)}
                       placeholder="Auto-fetched"
-                      className={linkedBeneficiary?.fatherHusbandName ? readOnlyCls : inputCls}
+                      className={linkedBeneficiary ? readOnlyCls : inputCls}
                     />
                   </div>
                   <div>
                     <label className={labelCls}>Gender (Auto-fetch)</label>
                     <input
                       type="text"
-                      value={gender}
-                      onChange={(e) => setGender(e.target.value)}
-                      readOnly={Boolean(linkedBeneficiary?.gender)}
+                      value={linkedBeneficiary ? linkedBeneficiary.gender || '' : gender}
+                      onChange={(e) => {
+                        if (linkedBeneficiary) return;
+                        setGender(e.target.value);
+                      }}
+                      readOnly={Boolean(linkedBeneficiary)}
                       placeholder="Auto-fetched"
-                      className={linkedBeneficiary?.gender ? readOnlyCls : inputCls}
+                      className={linkedBeneficiary ? readOnlyCls : inputCls}
                     />
                   </div>
                   <div>
@@ -1297,10 +1316,14 @@ export default function WaterStorageStructureForm({
                     <input
                       type="text"
                       inputMode="numeric"
-                      value={aadhaarNumber}
-                      onChange={(e) => setAadhaarNumber(e.target.value.replace(/[^\d\s]/g, '').slice(0, 16))}
+                      value={linkedBeneficiary ? linkedBeneficiary.aadhaarNo || '' : aadhaarNumber}
+                      readOnly={Boolean(linkedBeneficiary)}
+                      onChange={(e) => {
+                        if (linkedBeneficiary) return;
+                        setAadhaarNumber(e.target.value.replace(/[^\d\s]/g, '').slice(0, 16));
+                      }}
                       placeholder="Auto-fetched 12-digit Aadhaar"
-                      className={`${inputCls} font-mono`}
+                      className={`${linkedBeneficiary ? readOnlyCls : inputCls} font-mono`}
                       required={isIndividual}
                     />
                   </div>
@@ -1309,10 +1332,14 @@ export default function WaterStorageStructureForm({
                     <input
                       type="text"
                       inputMode="tel"
-                      value={mobileNumber}
-                      onChange={(e) => setMobileNumber(e.target.value.replace(/[^\d+\-\s]/g, '').slice(0, 16))}
+                      value={linkedBeneficiary ? linkedBeneficiary.mobileNo || '' : mobileNumber}
+                      readOnly={Boolean(linkedBeneficiary)}
+                      onChange={(e) => {
+                        if (linkedBeneficiary) return;
+                        setMobileNumber(e.target.value.replace(/[^\d+\-\s]/g, '').slice(0, 16));
+                      }}
                       placeholder="Auto-fetched mobile number"
-                      className={`${inputCls} font-mono`}
+                      className={`${linkedBeneficiary ? readOnlyCls : inputCls} font-mono`}
                     />
                   </div>
                   <div>

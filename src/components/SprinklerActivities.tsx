@@ -461,9 +461,9 @@ export default function SprinklerActivities({
                 <input
                   type="tel"
                   value={mobileNo}
-                  onChange={(e) => setMobileNo(e.target.value)}
-                  placeholder="Mobile Number"
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+                  readOnly
+                  placeholder="Auto-filled from Beneficiary Master"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono bg-slate-50 text-slate-700 cursor-not-allowed"
                 />
               </div>
             </div>

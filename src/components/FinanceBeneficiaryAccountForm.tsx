@@ -1104,13 +1104,15 @@ export default function FinanceBeneficiaryAccountForm({
                   <div className="flex items-center justify-between gap-1 mb-1">
                     <label className="block text-xs font-semibold text-slate-700">Unique ID</label>
                     {linkedBeneficiary && (
-                      <span className="text-[10px] font-semibold text-emerald-700">Linked</span>
+                      <span className="text-[10px] font-semibold text-emerald-700">Locked · Register</span>
                     )}
                   </div>
                   <input
                     type="text"
-                    value={beneficiaryUniqueId}
+                    value={linkedBeneficiary ? linkedBeneficiary.uniqueId : beneficiaryUniqueId}
+                    readOnly={Boolean(linkedBeneficiary)}
                     onChange={(e) => {
+                      if (linkedBeneficiary) return;
                       const val = e.target.value;
                       setBeneficiaryUniqueId(val);
                       const matched = beneficiaryByUniqueId.get(val.trim().toLowerCase());
@@ -1121,7 +1123,9 @@ export default function FinanceBeneficiaryAccountForm({
                       }
                     }}
                     placeholder="Auto-filled Unique ID"
-                    className={`${inputCls} font-mono`}
+                    className={`${inputCls} font-mono ${
+                      linkedBeneficiary ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : ''
+                    }`}
                   />
                 </div>
 
@@ -1132,20 +1136,21 @@ export default function FinanceBeneficiaryAccountForm({
                       Beneficiary Name <span className="text-rose-500">*</span>
                     </label>
                     {linkedBeneficiary && (
-                      <span className="text-[10px] font-semibold text-emerald-700">Linked</span>
+                      <span className="text-[10px] font-semibold text-emerald-700">Locked · Register</span>
                     )}
                   </div>
                   <input
                     type="text"
                     required
-                    value={beneficiaryName}
-                    onChange={(e) => setBeneficiaryName(e.target.value)}
-                    readOnly={Boolean(linkedBeneficiary && linkedBeneficiary.name)}
+                    value={linkedBeneficiary ? linkedBeneficiary.name || '' : beneficiaryName}
+                    onChange={(e) => {
+                      if (linkedBeneficiary) return;
+                      setBeneficiaryName(e.target.value);
+                    }}
+                    readOnly={Boolean(linkedBeneficiary)}
                     placeholder="Auto-filled from Register"
                     className={`${inputCls} ${
-                      linkedBeneficiary && linkedBeneficiary.name
-                        ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
-                        : ''
+                      linkedBeneficiary ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : ''
                     }`}
                   />
                 </div>
@@ -1156,20 +1161,25 @@ export default function FinanceBeneficiaryAccountForm({
                     <label className="block text-xs font-semibold text-slate-700">
                       Father / Husband Name
                     </label>
-                    {linkedBeneficiary && linkedBeneficiary.fatherHusbandName && (
-                      <span className="text-[10px] font-semibold text-emerald-700">Linked</span>
+                    {linkedBeneficiary && (
+                      <span className="text-[10px] font-semibold text-emerald-700">Locked · Register</span>
                     )}
                   </div>
                   <input
                     type="text"
-                    value={fatherHusbandName}
-                    onChange={(e) => setFatherHusbandName(e.target.value)}
-                    readOnly={Boolean(linkedBeneficiary && linkedBeneficiary.fatherHusbandName)}
+                    value={
+                      linkedBeneficiary
+                        ? linkedBeneficiary.fatherHusbandName || ''
+                        : fatherHusbandName
+                    }
+                    onChange={(e) => {
+                      if (linkedBeneficiary) return;
+                      setFatherHusbandName(e.target.value);
+                    }}
+                    readOnly={Boolean(linkedBeneficiary)}
                     placeholder="Auto-filled from Register"
                     className={`${inputCls} ${
-                      linkedBeneficiary && linkedBeneficiary.fatherHusbandName
-                        ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
-                        : ''
+                      linkedBeneficiary ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : ''
                     }`}
                   />
                 </div>
@@ -1180,25 +1190,26 @@ export default function FinanceBeneficiaryAccountForm({
                     <label className="block text-xs font-semibold text-slate-700">
                       Aadhaar Number
                     </label>
-                    {linkedBeneficiary && linkedBeneficiary.aadhaarNo && (
-                      <span className="text-[10px] font-semibold text-emerald-700">Linked</span>
+                    {linkedBeneficiary && (
+                      <span className="text-[10px] font-semibold text-emerald-700">Locked · Register</span>
                     )}
                   </div>
                   <input
                     type="text"
                     inputMode="numeric"
                     maxLength={12}
-                    value={aadhaarNo}
+                    value={linkedBeneficiary ? linkedBeneficiary.aadhaarNo || '' : aadhaarNo}
                     onChange={(e) => {
+                      if (linkedBeneficiary) return;
                       const digits = e.target.value.replace(/\D/g, '').slice(0, 12);
                       setAadhaarNo(digits);
                     }}
-                    readOnly={Boolean(linkedBeneficiary && linkedBeneficiary.aadhaarNo)}
+                    readOnly={Boolean(linkedBeneficiary)}
                     placeholder="12-digit Aadhaar No."
                     className={`${inputCls} font-mono ${
                       duplicateMatches.aadhaarDup
                         ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500'
-                        : linkedBeneficiary && linkedBeneficiary.aadhaarNo
+                        : linkedBeneficiary
                           ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
                           : aadhaarValid === false
                             ? 'border-amber-400 focus:ring-amber-500'
@@ -1229,23 +1240,24 @@ export default function FinanceBeneficiaryAccountForm({
                     <label className="block text-xs font-semibold text-slate-700">
                       Mobile Number
                     </label>
-                    {linkedBeneficiary && linkedBeneficiary.mobileNo && (
-                      <span className="text-[10px] font-semibold text-emerald-700">Linked</span>
+                    {linkedBeneficiary && (
+                      <span className="text-[10px] font-semibold text-emerald-700">Locked · Register</span>
                     )}
                   </div>
                   <input
                     type="text"
                     inputMode="numeric"
                     maxLength={10}
-                    value={mobileNo}
+                    value={linkedBeneficiary ? linkedBeneficiary.mobileNo || '' : mobileNo}
                     onChange={(e) => {
+                      if (linkedBeneficiary) return;
                       const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
                       setMobileNo(digits);
                     }}
-                    readOnly={Boolean(linkedBeneficiary && linkedBeneficiary.mobileNo)}
+                    readOnly={Boolean(linkedBeneficiary)}
                     placeholder="10-digit Mobile No."
                     className={`${inputCls} font-mono ${
-                      linkedBeneficiary && linkedBeneficiary.mobileNo
+                      linkedBeneficiary
                         ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
                         : mobileValid === false
                           ? 'border-amber-400 focus:ring-amber-500'
@@ -1259,6 +1271,11 @@ export default function FinanceBeneficiaryAccountForm({
                   )}
                 </div>
               </div>
+              {linkedBeneficiary && (
+                <p className="text-[11px] font-medium text-emerald-800 bg-emerald-100/70 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                  Beneficiary details are fetched read-only. Update any detail only in the Beneficiary Register.
+                </p>
+              )}
             </div>
 
             {/* 3. PAN & Bank Details */}

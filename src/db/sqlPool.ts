@@ -201,12 +201,14 @@ CREATE TABLE IF NOT EXISTS "land_records" (
   "zayad_sown_area_ha" double precision DEFAULT 0 NOT NULL,
   "zayad_fallow_land_ha" double precision DEFAULT 0 NOT NULL,
   "irrigation_sources" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "irrigation_source_areas" jsonb DEFAULT '{}'::jsonb NOT NULL,
   "irrigation_status" text DEFAULT 'Fully Irrigated' NOT NULL,
   "major_kharif_crops" jsonb DEFAULT '[]'::jsonb NOT NULL,
   "major_rabi_crops" jsonb DEFAULT '[]'::jsonb NOT NULL,
   "horticulture_plantation_area_ha" double precision DEFAULT 0 NOT NULL,
   "major_zayadi_crops" jsonb DEFAULT '[]'::jsonb NOT NULL,
   "micro_irrigation_systems" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "irrigation_method_areas" jsonb DEFAULT '{}'::jsonb NOT NULL,
   "land_slope" text DEFAULT 'Flat' NOT NULL,
   "forest_revenue_land_type" text DEFAULT 'Private Revenue Land' NOT NULL,
   "existing_trees_count" integer DEFAULT 0 NOT NULL,
@@ -224,6 +226,8 @@ ALTER TABLE "land_records" ADD COLUMN IF NOT EXISTS "barren_wasteland_non_agri_a
 ALTER TABLE "land_records" ADD COLUMN IF NOT EXISTS "bushes_scrub_land_area_ha" double precision DEFAULT 0 NOT NULL;
 ALTER TABLE "land_records" ADD COLUMN IF NOT EXISTS "stony_land_area_ha" double precision DEFAULT 0 NOT NULL;
 ALTER TABLE "land_records" ADD COLUMN IF NOT EXISTS "cultivable_wasteland_area_ha" double precision DEFAULT 0 NOT NULL;
+ALTER TABLE "land_records" ADD COLUMN IF NOT EXISTS "irrigation_source_areas" jsonb DEFAULT '{}'::jsonb NOT NULL;
+ALTER TABLE "land_records" ADD COLUMN IF NOT EXISTS "irrigation_method_areas" jsonb DEFAULT '{}'::jsonb NOT NULL;
 ALTER TABLE "land_records" ADD COLUMN IF NOT EXISTS "family_unique_id" text DEFAULT '' NOT NULL;
 CREATE INDEX IF NOT EXISTS "idx_land_records_owner_uid" ON "land_records" ("owner_uid");
 CREATE INDEX IF NOT EXISTS "idx_land_records_project_id" ON "land_records" ("project_id");
