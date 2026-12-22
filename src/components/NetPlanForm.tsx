@@ -483,6 +483,334 @@ function CropTypeMultiSelect({
   );
 }
 
+const WASTELAND_TREATMENT_OPTIONS = [
+  'Land Leveling',
+  'Contour Bunding',
+  'Continuous Contour Trench (CCT)',
+  'Staggered Contour Trench (SCT)',
+  'Water Absorption Trench (WAT)',
+  'Stone Bunding',
+  'Orchards',
+  'Agroforestry',
+  'Afforestation',
+  'Pasture Development',
+  'Silvipasture Development',
+  'Vegetative Bunds',
+  'Grass Sowing',
+  'Compartment Bunding',
+];
+
+const NALA_TREATMENT_OPTIONS = [
+  'Loose Boulder Structure (LBS)',
+  'Gully Plugs (GP)',
+  'Gabion',
+  'Check Dam',
+  'Earthen Gully Plug (EGP)',
+  'Nala Bund / Silt Detention Tank',
+  'Percolation Tank',
+  'Boulder Check',
+  'Nala Deepening / Desilting',
+];
+
+const CULTIVABLE_TREATMENT_OPTIONS = [
+  'Farm Pond',
+  'Farm Bunding',
+  'Compartment Bunding',
+  'Land Leveling',
+  'Deep Ploughing',
+  'Micro-irrigation',
+  'Fodder Cultivation',
+  'Grass / Vetiver Slip Plantation',
+  'Shelterbelt / Windbreak Plantation',
+  'Mixed & Intercropping',
+  'Vegetable Cultivation',
+  'Seed distribution',
+  'Demonstration',
+  'Organic Inputs',
+  'Soil Health Management',
+  'Crop Rotation',
+  'SRI / Line Sowing',
+  'Horticulture',
+];
+
+interface TreatmentSingleSelectProps {
+  fieldKey: string;
+  defaultOptions: string[];
+  value: string;
+  placeholder: string;
+  accent?: 'emerald' | 'sky';
+  onChange: (nextVal: string) => void;
+}
+
+function TreatmentSingleSelect({
+  fieldKey,
+  defaultOptions,
+  value,
+  placeholder,
+  accent = 'emerald',
+  onChange,
+}: TreatmentSingleSelectProps) {
+  const { getOptions, canManageDropdowns, addDropdownOption } = usePortalConfig();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [newOptText, setNewOptText] = useState('');
+  const [savingOpt, setSavingOpt] = useState(false);
+  const [coords, setCoords] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    openUp: boolean;
+  } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const trimmedVal = String(value || '').trim();
+
+  const allOptions = useMemo(() => {
+    const base = getOptions(fieldKey, defaultOptions);
+    const seen = new Set<string>();
+    const out: string[] = [];
+    if (trimmedVal && !base.some((b) => b.toLowerCase() === trimmedVal.toLowerCase())) {
+      seen.add(trimmedVal.toLowerCase());
+      out.push(trimmedVal);
+    }
+    for (const opt of base) {
+      const clean = String(opt || '').trim();
+      if (!clean) continue;
+      const k = clean.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(clean);
+    }
+    return out;
+  }, [getOptions, fieldKey, defaultOptions, trimmedVal]);
+
+  const filteredOptions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return allOptions;
+    return allOptions.filter((opt) => opt.toLowerCase().includes(q));
+  }, [allOptions, query]);
+
+  const updatePosition = () => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const menuWidth = Math.max(250, rect.width);
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < 280 && rect.top > spaceBelow;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
+    setCoords({
+      top: openUp ? rect.top - 4 : rect.bottom + 4,
+      left,
+      width: menuWidth,
+      openUp,
+    });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    updatePosition();
+    const onMouseDown = (ev: MouseEvent) => {
+      const target = ev.target as Node;
+      if (
+        triggerRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setOpen(false);
+    };
+    const onScrollOrResize = () => updatePosition();
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onScrollOrResize);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onScrollOrResize);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+    };
+  }, [open]);
+
+  const handleSelect = (opt: string) => {
+    onChange(opt);
+    setQuery('');
+    setOpen(false);
+  };
+
+  const handleAddOption = async () => {
+    const clean = newOptText.trim();
+    if (!clean || savingOpt) return;
+    setSavingOpt(true);
+    try {
+      if (canManageDropdowns && fieldKey) {
+        await addDropdownOption(fieldKey, clean);
+      }
+      onChange(clean);
+      setNewOptText('');
+      setQuery('');
+      setOpen(false);
+    } finally {
+      setSavingOpt(false);
+    }
+  };
+
+  const isSky = accent === 'sky';
+  const activeBorder = isSky
+    ? 'border-sky-500 bg-white ring-1 ring-sky-500'
+    : 'border-emerald-500 bg-white ring-1 ring-emerald-500';
+  const focusRing = isSky ? 'focus:ring-sky-500' : 'focus:ring-emerald-500';
+  const itemHover = isSky ? 'hover:bg-sky-50' : 'hover:bg-emerald-50';
+  const itemActive = isSky
+    ? 'bg-sky-50/80 text-sky-900 font-semibold'
+    : 'bg-emerald-50/80 text-emerald-900 font-semibold';
+  const checkColor = isSky ? 'text-sky-600' : 'text-emerald-600';
+  const addBtnClass = isSky
+    ? 'bg-sky-600 hover:bg-sky-700'
+    : 'bg-emerald-600 hover:bg-emerald-700';
+
+  return (
+    <div className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className={`w-full min-h-[30px] px-2 py-1.5 rounded border text-left text-xs flex items-center justify-between gap-1.5 transition ${
+          open
+            ? activeBorder
+            : 'border-slate-300 bg-white hover:border-slate-400'
+        }`}
+      >
+        <span className={`truncate flex-1 min-w-0 ${trimmedVal ? 'text-slate-800' : 'text-slate-400'}`}>
+          {trimmedVal || placeholder}
+        </span>
+        <span className="flex items-center gap-0.5 shrink-0">
+          {trimmedVal && (
+            <span
+              role="button"
+              tabIndex={0}
+              onClick={(e) => {
+                e.stopPropagation();
+                onChange('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onChange('');
+                }
+              }}
+              className="p-0.5 rounded text-slate-400 hover:text-rose-600 cursor-pointer"
+              aria-label="Clear selection"
+            >
+              <X className="w-3 h-3" />
+            </span>
+          )}
+          <ChevronDown
+            className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+              open ? 'rotate-180' : ''
+            }`}
+          />
+        </span>
+      </button>
+
+      {open &&
+        coords &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={{
+              position: 'fixed',
+              left: coords.left,
+              width: coords.width,
+              ...(coords.openUp
+                ? { bottom: window.innerHeight - coords.top }
+                : { top: coords.top }),
+              zIndex: 9999,
+            }}
+            className="bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden text-xs"
+          >
+            {allOptions.length > 5 && (
+              <div className="p-1.5 border-b border-slate-100 bg-slate-50">
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search option..."
+                  className={`w-full px-2 py-1 rounded border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 ${focusRing}`}
+                />
+              </div>
+            )}
+
+            <div className="max-h-56 overflow-y-auto py-1">
+              {trimmedVal && !query.trim() && (
+                <button
+                  type="button"
+                  onClick={() => handleSelect('')}
+                  className="w-full px-2.5 py-1.5 text-left text-slate-400 hover:bg-slate-50 border-b border-slate-100 italic"
+                >
+                  -- Clear selection --
+                </button>
+              )}
+              {filteredOptions.length === 0 ? (
+                <div className="px-3 py-2 text-[11px] text-slate-400">
+                  No matching options
+                </div>
+              ) : (
+                filteredOptions.map((opt) => {
+                  const isSelected = trimmedVal.toLowerCase() === opt.toLowerCase();
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => handleSelect(opt)}
+                      className={`w-full px-2.5 py-1.5 text-left flex items-center justify-between gap-2 transition ${itemHover} ${
+                        isSelected ? itemActive : 'text-slate-700'
+                      }`}
+                    >
+                      <span className="truncate">{opt}</span>
+                      {isSelected && <Check className={`w-3.5 h-3.5 shrink-0 ${checkColor}`} />}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="p-1.5 border-t border-slate-100 bg-slate-50 flex items-center gap-1">
+              <input
+                type="text"
+                value={newOptText}
+                onChange={(e) => setNewOptText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleAddOption();
+                  }
+                }}
+                placeholder="Add custom option..."
+                className={`flex-1 min-w-0 px-2 py-1 rounded border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 ${focusRing}`}
+              />
+              <button
+                type="button"
+                disabled={savingOpt || !newOptText.trim()}
+                onClick={() => void handleAddOption()}
+                className={`px-2 py-1 rounded ${addBtnClass} disabled:opacity-40 text-white font-semibold inline-flex items-center gap-0.5 shrink-0`}
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add</span>
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+}
+
 const WASTELAND_ACTIVITY_ITEMS: Array<{
   key: keyof NetPlanData['wastelandActivities'];
   label: string;
@@ -2544,13 +2872,14 @@ export default function NetPlanForm({
                           <td className="px-3 py-2 text-center font-bold text-slate-500 border-r border-slate-200">
                             {index + 1}
                           </td>
-                          <td className="p-2 border-r border-slate-200 min-w-[170px]">
-                            <input
-                              type="text"
+                          <td className="p-2 border-r border-slate-200 min-w-[200px]">
+                            <TreatmentSingleSelect
+                              fieldKey="netplan_wasteland_treatment"
+                              defaultOptions={WASTELAND_TREATMENT_OPTIONS}
                               value={row.treatment}
-                              onChange={(e) => updateWastelandWorkRow(row.id, 'treatment', e.target.value)}
                               placeholder={t.page2.treatmentPh}
-                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
+                              accent="emerald"
+                              onChange={(val) => updateWastelandWorkRow(row.id, 'treatment', val)}
                             />
                           </td>
                           <td className="p-2 border-r border-slate-200 min-w-[90px]">
@@ -2676,13 +3005,14 @@ export default function NetPlanForm({
                           <td className="px-3 py-2 text-center font-bold text-slate-500 border-r border-slate-200">
                             {index + 1}
                           </td>
-                          <td className="p-2 border-r border-slate-200 min-w-[180px]">
-                            <input
-                              type="text"
+                          <td className="p-2 border-r border-slate-200 min-w-[210px]">
+                            <TreatmentSingleSelect
+                              fieldKey="netplan_nala_treatment"
+                              defaultOptions={NALA_TREATMENT_OPTIONS}
                               value={row.treatmentType}
-                              onChange={(e) => updateNalaWorkRow(row.id, 'treatmentType', e.target.value)}
                               placeholder={t.page2.nalaTypePh}
-                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-sky-500 outline-none"
+                              accent="sky"
+                              onChange={(val) => updateNalaWorkRow(row.id, 'treatmentType', val)}
                             />
                           </td>
                           <td className="p-2 border-r border-slate-200 min-w-[95px]">
@@ -2872,15 +3202,16 @@ export default function NetPlanForm({
                               <option value="दोनों">{translateNetPlanOption('दोनों', lang)}</option>
                             </select>
                           </td>
-                          <td className="p-2 border-r border-slate-200 min-w-[160px]">
-                            <input
-                              type="text"
+                          <td className="p-2 border-r border-slate-200 min-w-[200px]">
+                            <TreatmentSingleSelect
+                              fieldKey="netplan_cultivable_treatment"
+                              defaultOptions={CULTIVABLE_TREATMENT_OPTIONS}
                               value={row.treatmentType}
-                              onChange={(e) =>
-                                updateCultivableWorkRow(row.id, 'treatmentType', e.target.value)
-                              }
                               placeholder={t.page3.treatmentPh}
-                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
+                              accent="emerald"
+                              onChange={(val) =>
+                                updateCultivableWorkRow(row.id, 'treatmentType', val)
+                              }
                             />
                           </td>
                           <td className="p-2 border-r border-slate-200 min-w-[90px]">
