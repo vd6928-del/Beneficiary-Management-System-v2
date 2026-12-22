@@ -11,3 +11,4 @@ coverage/
 *.key
 public/assets/aistudio/
 assets/.aistudio/
+hosting.*.cache
