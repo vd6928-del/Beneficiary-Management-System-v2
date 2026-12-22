@@ -29,6 +29,7 @@ import {
   normalizeLinkedCategory,
   normalizeLinkedGender,
 } from '../lib/landRecordsRules.ts';
+import { resolveBeneficiaryFamilyUniqueId } from '../lib/beneficiaryId.ts';
 import {
   computeWhsStorageMetrics,
   computeWhsTotalContribution,
@@ -1561,7 +1562,28 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
     case 'netPlans': {
       const irrigatedLandHa = asNumber(body.irrigatedLandHa);
       const unirrigatedLandHa = asNumber(body.unirrigatedLandHa);
-      const wastelandHa = asNumber(body.wastelandHa);
+      const wastelandHa = Number(asNumber(body.wastelandHa).toFixed(3));
+      const netPlanData = sanitizeJsonObject(body.netPlanData, {});
+      const rawBreakdown =
+        netPlanData &&
+        typeof netPlanData === 'object' &&
+        !Array.isArray(netPlanData) &&
+        netPlanData.wastelandBreakdown &&
+        typeof netPlanData.wastelandBreakdown === 'object'
+          ? (netPlanData.wastelandBreakdown as Record<string, unknown>)
+          : null;
+      if (rawBreakdown) {
+        const bushesHa = asNumber(rawBreakdown.bushesLandHa);
+        const stonyHa = asNumber(rawBreakdown.stonyLandHa);
+        const fodderHa = asNumber(rawBreakdown.grazingLandHa);
+        const breakdownSum = Number((bushesHa + stonyHa + fodderHa).toFixed(3));
+        if (Math.abs(wastelandHa - breakdownSum) > 1e-3 && (wastelandHa > 0 || breakdownSum > 0)) {
+          throw new HttpStatusError(
+            400,
+            `Validation failed: Barren Land / Wasteland / Non-Agricultural Area (${wastelandHa} ha) must equal Bushes / Scrub Land (${bushesHa} ha) + Stony Land (${stonyHa} ha) + Fodder / Pasture Area (${fodderHa} ha) = ${breakdownSum} ha.`
+          );
+        }
+      }
       const totalAreaRaw = asOptionalNumber(body.totalAreaHa);
       const totalAreaHa =
         totalAreaRaw !== null
@@ -1577,7 +1599,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         irrigatedLandHa,
         unirrigatedLandHa,
         wastelandHa,
-        netPlanData: sanitizeJsonObject(body.netPlanData, {}),
+        netPlanData,
       };
     }
 
@@ -1895,61 +1917,142 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
     }
 
     case 'landRecords': {
-      const totalLandHoldingHa = Math.max(0, Number(asNumber(body.totalLandHoldingHa).toFixed(4)));
-      const cultivableAreaHa = Math.max(0, Number(asNumber(body.cultivableAreaHa).toFixed(4)));
-      const netSownAreaHa = Math.max(0, Number(asNumber(body.netSownAreaHa).toFixed(4)));
-      const kharifSownAreaHa = Math.max(0, Number(asNumber(body.kharifSownAreaHa).toFixed(4)));
-      const kharifFallowLandHa = Math.max(0, Number(asNumber(body.kharifFallowLandHa).toFixed(4)));
-      const rabiSownAreaHa = Math.max(0, Number(asNumber(body.rabiSownAreaHa).toFixed(4)));
-      const rabiFallowLandHa = Math.max(0, Number(asNumber(body.rabiFallowLandHa).toFixed(4)));
-      const zayadSownAreaHa = Math.max(0, Number(asNumber(body.zayadSownAreaHa).toFixed(4)));
-      const zayadFallowLandHa = Math.max(0, Number(asNumber(body.zayadFallowLandHa).toFixed(4)));
-      const horticulturePlantationAreaHa = Math.max(
+      const AREA_TOLERANCE_HA = 0.01;
+      const numericFieldsToCheck: Array<[string, unknown]> = [
+        ['Total Land Holding (ha)', body.totalLandHoldingHa],
+        ['Cultivable Area (ha)', body.cultivableAreaHa],
+        ['Net Sown Area (ha)', body.netSownAreaHa],
+        ['Kharif Sown Area (ha)', body.kharifSownAreaHa],
+        ['Rabi Sown Area (ha)', body.rabiSownAreaHa],
+        ['Zayad Sown Area (ha)', body.zayadSownAreaHa],
+        ['Horticulture / Plantation Area (ha)', body.horticulturePlantationAreaHa],
+        ['Fodder / Pasture Area (ha)', body.fodderPastureAreaHa],
+        ['Barren Land / Wasteland / Non-Agricultural Area (ha)', body.barrenWastelandNonAgriAreaHa],
+        ['a. Bushes / Scrub Land (ha)', body.bushesScrubLandAreaHa],
+        ['b. Stony Land (ha)', body.stonyLandAreaHa],
+        ['Cultivable / Culturable Wasteland (ha)', body.cultivableWastelandAreaHa],
+        ['Organic / Natural Farming Area (ha)', body.organicFarmingAreaHa],
+      ];
+      for (const [label, rawVal] of numericFieldsToCheck) {
+        if (rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== '' && asNumber(rawVal) < 0) {
+          throw new HttpStatusError(400, `Validation failed: ${label} must be >= 0.`);
+        }
+      }
+      if (
+        body.existingTreesCount !== undefined &&
+        body.existingTreesCount !== null &&
+        String(body.existingTreesCount).trim() !== ''
+      ) {
+        const treesNum = asNumber(body.existingTreesCount);
+        if (treesNum < 0 || !Number.isInteger(treesNum)) {
+          throw new HttpStatusError(
+            400,
+            'Validation failed: Number of Existing Fruit / Timber Trees must be a non-negative integer.'
+          );
+        }
+      }
+
+      const totalLandHoldingHa = Number(asNumber(body.totalLandHoldingHa).toFixed(4));
+      const cultivableAreaHa = Number(asNumber(body.cultivableAreaHa).toFixed(4));
+      const netSownAreaHa = Number(asNumber(body.netSownAreaHa).toFixed(4));
+      const kharifSownAreaHa = Number(asNumber(body.kharifSownAreaHa).toFixed(4));
+      const rabiSownAreaHa = Number(asNumber(body.rabiSownAreaHa).toFixed(4));
+      const zayadSownAreaHa = Number(asNumber(body.zayadSownAreaHa).toFixed(4));
+      const kharifFallowLandHa = Math.max(
         0,
-        Number(asNumber(body.horticulturePlantationAreaHa).toFixed(4))
+        Number((cultivableAreaHa - kharifSownAreaHa).toFixed(4))
       );
-      const fodderPastureAreaHa = Math.max(
+      const rabiFallowLandHa = Math.max(
         0,
-        Number(asNumber(body.fodderPastureAreaHa).toFixed(4))
+        Number((cultivableAreaHa - rabiSownAreaHa).toFixed(4))
       );
-      const barrenWastelandNonAgriAreaHa = Math.max(
+      const zayadFallowLandHa = Math.max(
         0,
-        Number(asNumber(body.barrenWastelandNonAgriAreaHa).toFixed(4))
+        Number((cultivableAreaHa - zayadSownAreaHa).toFixed(4))
       );
+      const horticulturePlantationAreaHa = Number(
+        asNumber(body.horticulturePlantationAreaHa).toFixed(4)
+      );
+      const fodderPastureAreaHa = Number(asNumber(body.fodderPastureAreaHa).toFixed(4));
+      const barrenWastelandNonAgriAreaHa = Number(
+        asNumber(body.barrenWastelandNonAgriAreaHa).toFixed(4)
+      );
+      const bushesScrubLandAreaHa =
+        barrenWastelandNonAgriAreaHa > 0
+          ? Number(asNumber(body.bushesScrubLandAreaHa).toFixed(4))
+          : 0;
+      const stonyLandAreaHa =
+        barrenWastelandNonAgriAreaHa > 0
+          ? Number(asNumber(body.stonyLandAreaHa).toFixed(4))
+          : 0;
+      const cultivableWastelandAreaHa = Number(
+        asNumber(body.cultivableWastelandAreaHa).toFixed(4)
+      );
+      const organicFarmingAreaHa = Number(asNumber(body.organicFarmingAreaHa).toFixed(4));
+
+      if (cultivableAreaHa - totalLandHoldingHa > AREA_TOLERANCE_HA) {
+        throw new HttpStatusError(
+          400,
+          `Validation failed: Cultivable Area (${cultivableAreaHa.toFixed(2)} ha) cannot exceed Total Land Holding (${totalLandHoldingHa.toFixed(2)} ha).`
+        );
+      }
+
+      if (netSownAreaHa - cultivableAreaHa > AREA_TOLERANCE_HA) {
+        throw new HttpStatusError(
+          400,
+          `Validation failed: Net Sown Area (${netSownAreaHa.toFixed(2)} ha) cannot exceed Cultivable Area (${cultivableAreaHa.toFixed(2)} ha).`
+        );
+      }
+
+      if (organicFarmingAreaHa - cultivableAreaHa > AREA_TOLERANCE_HA) {
+        throw new HttpStatusError(
+          400,
+          `Validation failed: Organic / Natural Farming Area (${organicFarmingAreaHa.toFixed(2)} ha) cannot exceed Cultivable Area (${cultivableAreaHa.toFixed(2)} ha).`
+        );
+      }
 
       const expectedTotalHoldingHa = Number(
-        (horticulturePlantationAreaHa + fodderPastureAreaHa + barrenWastelandNonAgriAreaHa).toFixed(4)
+        (
+          netSownAreaHa +
+          horticulturePlantationAreaHa +
+          fodderPastureAreaHa +
+          cultivableWastelandAreaHa +
+          barrenWastelandNonAgriAreaHa
+        ).toFixed(4)
       );
-      if (Math.abs(totalLandHoldingHa - expectedTotalHoldingHa) > 1e-6) {
+      if (Math.abs(totalLandHoldingHa - expectedTotalHoldingHa) > AREA_TOLERANCE_HA) {
         throw new HttpStatusError(
           400,
-          `Validation failed: Total Land Holding (${totalLandHoldingHa} ha) must equal Horticulture / Plantation (${horticulturePlantationAreaHa} ha) + Fodder / Pasture (${fodderPastureAreaHa} ha) + Barren Land / Wasteland / Non-Agricultural (${barrenWastelandNonAgriAreaHa} ha) = ${expectedTotalHoldingHa} ha.`
+          `Validation failed: Total Land Holding (${totalLandHoldingHa.toFixed(2)} ha) must equal Net Sown (${netSownAreaHa.toFixed(2)}) + Horticulture (${horticulturePlantationAreaHa.toFixed(2)}) + Fodder (${fodderPastureAreaHa.toFixed(2)}) + Culturable Wasteland (${cultivableWastelandAreaHa.toFixed(2)}) + Barren / Wasteland / Non-Agri (${barrenWastelandNonAgriAreaHa.toFixed(2)}) = ${expectedTotalHoldingHa.toFixed(2)} ha.`
         );
       }
 
-      if (netSownAreaHa - cultivableAreaHa > 1e-6) {
+      if (kharifSownAreaHa - cultivableAreaHa > AREA_TOLERANCE_HA) {
         throw new HttpStatusError(
           400,
-          `Validation failed: Net Sown Area (${netSownAreaHa} ha) cannot exceed Cultivable Area (${cultivableAreaHa} ha).`
+          `Validation failed: Kharif Sown Area (${kharifSownAreaHa.toFixed(2)} ha) cannot exceed Cultivable Area (${cultivableAreaHa.toFixed(2)} ha).`
+        );
+      }
+      if (rabiSownAreaHa - cultivableAreaHa > AREA_TOLERANCE_HA) {
+        throw new HttpStatusError(
+          400,
+          `Validation failed: Rabi Sown Area (${rabiSownAreaHa.toFixed(2)} ha) cannot exceed Cultivable Area (${cultivableAreaHa.toFixed(2)} ha).`
+        );
+      }
+      if (zayadSownAreaHa - cultivableAreaHa > AREA_TOLERANCE_HA) {
+        throw new HttpStatusError(
+          400,
+          `Validation failed: Zayad Sown Area (${zayadSownAreaHa.toFixed(2)} ha) cannot exceed Cultivable Area (${cultivableAreaHa.toFixed(2)} ha).`
         );
       }
 
-      if (kharifSownAreaHa + kharifFallowLandHa - cultivableAreaHa > 1e-6) {
+      if (
+        barrenWastelandNonAgriAreaHa > 0 &&
+        bushesScrubLandAreaHa + stonyLandAreaHa - barrenWastelandNonAgriAreaHa > AREA_TOLERANCE_HA
+      ) {
         throw new HttpStatusError(
           400,
-          'Validation failed: Kharif Sown Area + Kharif Fallow Land cannot exceed Cultivable Area.'
-        );
-      }
-      if (rabiSownAreaHa + rabiFallowLandHa - cultivableAreaHa > 1e-6) {
-        throw new HttpStatusError(
-          400,
-          'Validation failed: Rabi Sown Area + Rabi Fallow Land cannot exceed Cultivable Area.'
-        );
-      }
-      if (zayadSownAreaHa + zayadFallowLandHa - cultivableAreaHa > 1e-6) {
-        throw new HttpStatusError(
-          400,
-          'Validation failed: Zayad Sown Area + Zayad Fallow Land cannot exceed Cultivable Area.'
+          `Validation failed: Bushes / Scrub Land (${bushesScrubLandAreaHa.toFixed(2)}) + Stony Land (${stonyLandAreaHa.toFixed(2)}) cannot exceed Barren Land / Wasteland / Non-Agricultural Area (${barrenWastelandNonAgriAreaHa.toFixed(2)} ha).`
         );
       }
 
@@ -2050,12 +2153,19 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         );
       }
 
+      const rawUniqueId = asString(body.uniqueId, '', 120);
+      const rawFamilyUniqueId = asString(body.familyUniqueId, '', 120).toUpperCase();
+      const familyUniqueId =
+        rawFamilyUniqueId ||
+        (rawUniqueId ? resolveBeneficiaryFamilyUniqueId({ uniqueId: rawUniqueId }) : '');
+
       return {
         village: asString(body.village, '', 120),
         gramPanchayat: asString(body.gramPanchayat, '', 120),
         cluster: asString(body.cluster, '', 120),
         farmerName: asString(body.farmerName, '', 160),
-        uniqueId: asString(body.uniqueId, '', 120),
+        familyUniqueId,
+        uniqueId: rawUniqueId,
         fatherHusbandName: asString(body.fatherHusbandName, '', 160),
         gender: cleanGender,
         category: cleanCategory,
@@ -2086,7 +2196,10 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         existingTreesCount: Math.max(0, asInt(body.existingTreesCount)),
         fodderPastureAreaHa,
         barrenWastelandNonAgriAreaHa,
-        organicFarmingAreaHa: Math.max(0, Number(asNumber(body.organicFarmingAreaHa).toFixed(4))),
+        bushesScrubLandAreaHa,
+        stonyLandAreaHa,
+        cultivableWastelandAreaHa,
+        organicFarmingAreaHa,
         gpsCoordinates: asString(body.gpsCoordinates, '', 120),
       };
     }

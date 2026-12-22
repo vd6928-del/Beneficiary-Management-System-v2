@@ -141,6 +141,8 @@ export const NP_TEXT = {
         `कृपया Project & Geography Selection के सभी अनिवार्य फ़ील्ड चुनें: ${fields}।`,
       missingFarmer:
         'कृपया Beneficiary Master से पंजीकृत कृषक का चयन करें (Farmer must be strictly selected from Beneficiary Master)।',
+      wastelandMismatch: (total: string, sum: string, bushes: string, stony: string, fodder: string) =>
+        `बंजर / गैर-कृषि भूमि (${total} हे.) का मान झाड़ियाँ / स्क्रब (${bushes}) + पथरीली (${stony}) + चारा / चराई (${fodder}) = ${sum} हे. के बराबर होना चाहिए।`,
     },
     beneficiarySelectLabel: 'पंजीकृत कृषक चयन (Required: Strictly from Beneficiary Master)',
     planDateLabel: 'नियोजन दिनांक (Plan Date)',
@@ -163,7 +165,7 @@ export const NP_TEXT = {
       selectFarmerFirstPh: 'पहले कृषक चुनें',
       irrigatedHa: '1. सिंचित भूमि (हे.)',
       unirrigatedHa: '2. असिंचित भूमि (हे.)',
-      wastelandHa: '3. बंजर भूमि (हे.)',
+      wastelandHa: '3. बंजर / गैर-कृषि भूमि (हे.)',
       kulRakba: 'कुल रकबा / क्षेत्र (हेक्टेयर)',
       selectRakbaFromKhasra: '-- खसरा के अनुसार कुल रकबा चुनें --',
       selectKhasraFirst: '-- पहले खसरा क्रं. चुनें --',
@@ -192,11 +194,12 @@ export const NP_TEXT = {
       deleteRowTitle: 'पंक्ति हटाएं',
     },
     wastelandBreakdown: {
-      title: '2. बंजर जमीन क्षेत्र (Wasteland Area Breakdown)',
+      title: '2. बंजर / गैर-कृषि भूमि क्षेत्र विवरण (Wasteland Breakdown)',
       subtotalPrefix: 'कुल उप-योग',
-      grazing: '(अ) चराई की जमीन (हे.)',
-      bushes: '(ब) झाड़ियाँ (हे.)',
-      stony: '(स) पथरीली जमीन (हे.)',
+      bushes: '(अ) झाड़ियाँ / स्क्रब भूमि (हे.)',
+      stony: '(ब) पथरीली जमीन (हे.)',
+      grazing: '(स) चारा / चराई की जमीन (हे.)',
+      mustEqualHint: 'उप-योग (अ + ब + स) कुल बंजर / गैर-कृषि भूमि के बराबर होना चाहिए',
     },
     capability: {
       title: 'जमीन की क्षमता का वर्गीकरण, आवश्यक जानकारियाँ',
@@ -431,6 +434,8 @@ export const NP_TEXT = {
         `Please select all required Project & Geography Selection fields: ${fields}.`,
       missingFarmer:
         'Please select a registered farmer from Beneficiary Master.',
+      wastelandMismatch: (total: string, sum: string, bushes: string, stony: string, fodder: string) =>
+        `Barren Land / Wasteland / Non-Agricultural Area (${total} ha) must equal Bushes / Scrub Land (${bushes}) + Stony Land (${stony}) + Fodder / Pasture Area (${fodder}) = ${sum} ha.`,
     },
     beneficiarySelectLabel: 'Select Registered Farmer (Required: Strictly from Beneficiary Master)',
     planDateLabel: 'Plan Date',
@@ -453,7 +458,7 @@ export const NP_TEXT = {
       selectFarmerFirstPh: 'Select farmer first',
       irrigatedHa: '1. Irrigated Land (ha)',
       unirrigatedHa: '2. Unirrigated Land (ha)',
-      wastelandHa: '3. Wasteland (ha)',
+      wastelandHa: '3. Barren / Wasteland / Non-Agri Area (ha)',
       kulRakba: 'Total Area / Kul Rakba (ha)',
       selectRakbaFromKhasra: '-- Select Total Area from Khasra --',
       selectKhasraFirst: '-- Select Khasra No. first --',
@@ -482,11 +487,12 @@ export const NP_TEXT = {
       deleteRowTitle: 'Remove row',
     },
     wastelandBreakdown: {
-      title: '2. Wasteland Area Breakdown',
+      title: '2. Barren Land / Wasteland / Non-Agricultural Area Breakdown',
       subtotalPrefix: 'Subtotal',
-      grazing: '(a) Grazing Land (ha)',
-      bushes: '(b) Bushes / Scrub Land (ha)',
-      stony: '(c) Stony Land (ha)',
+      bushes: '(a) Bushes / Scrub Land (ha)',
+      stony: '(b) Stony Land (ha)',
+      grazing: '(c) Fodder / Pasture Area (ha)',
+      mustEqualHint: 'Subtotal (a + b + c) must equal Barren / Wasteland / Non-Agri Area',
     },
     capability: {
       title: 'Land Capability Classification & Key Details',

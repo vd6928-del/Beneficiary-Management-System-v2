@@ -1220,6 +1220,7 @@ export interface LandRecord extends RecordAuditGeoMetadata {
   gramPanchayat?: string;
   cluster?: string;
   farmerName?: string;
+  familyUniqueId?: string;
   uniqueId?: string;
   fatherHusbandName?: string;
   gender?: 'Male' | 'Female' | 'Other' | '';
@@ -1251,6 +1252,9 @@ export interface LandRecord extends RecordAuditGeoMetadata {
   existingTreesCount: number;
   fodderPastureAreaHa: number;
   barrenWastelandNonAgriAreaHa?: number;
+  bushesScrubLandAreaHa?: number;
+  stonyLandAreaHa?: number;
+  cultivableWastelandAreaHa?: number;
   organicFarmingAreaHa: number;
   gpsCoordinates: string;
 }

@@ -227,6 +227,21 @@ export function formatAreaValue(value: number): string {
   return String(rounded);
 }
 
+export const AREA_TOLERANCE_HA = 0.01;
+
+export function isNegativeNumericInput(value: string | number | null | undefined): boolean {
+  if (typeof value === 'number') return Number.isFinite(value) && value < 0;
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed) return false;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) && parsed < 0;
+}
+
+export function formatAreaFixed(value: number, decimals = 2): string {
+  if (!Number.isFinite(value)) return (0).toFixed(decimals);
+  return value.toFixed(decimals);
+}
+
 /**
  * Automatically computes fallow land for a season whenever cultivable area is present:
  * Fallow Land = max(0, Cultivable Area - Season Sown Area).
@@ -240,15 +255,21 @@ export function computeAutoSeasonFallow(
   const cultivable = parseAreaValue(cultivableAreaInput);
   const sown = parseAreaValue(seasonSownInput);
   const fallow = Math.max(0, Number((cultivable - sown).toFixed(4)));
-  return formatAreaValue(fallow);
+  return formatAreaFixed(fallow, 2);
 }
 
 export interface SeasonalValidationResult {
   valid: boolean;
   errors: string[];
+  kharifSown: number;
+  rabiSown: number;
+  zayadSown: number;
   kharifTotal: number;
   rabiTotal: number;
   zayadTotal: number;
+  kharifError: string | null;
+  rabiError: string | null;
+  zayadError: string | null;
   cultivableArea: number;
 }
 
@@ -261,42 +282,44 @@ export function validateSeasonalLandAreas(params: {
   zayadSownAreaHa: string | number;
   zayadFallowLandHa: string | number;
 }): SeasonalValidationResult {
-  const cultivableArea = parseAreaValue(params.cultivableAreaHa);
-  const kharifTotal = Number(
-    (parseAreaValue(params.kharifSownAreaHa) + parseAreaValue(params.kharifFallowLandHa)).toFixed(4)
-  );
-  const rabiTotal = Number(
-    (parseAreaValue(params.rabiSownAreaHa) + parseAreaValue(params.rabiFallowLandHa)).toFixed(4)
-  );
-  const zayadTotal = Number(
-    (parseAreaValue(params.zayadSownAreaHa) + parseAreaValue(params.zayadFallowLandHa)).toFixed(4)
-  );
+  const cultivableArea = Number(parseAreaValue(params.cultivableAreaHa).toFixed(4));
+  const kharifSown = Number(parseAreaValue(params.kharifSownAreaHa).toFixed(4));
+  const rabiSown = Number(parseAreaValue(params.rabiSownAreaHa).toFixed(4));
+  const zayadSown = Number(parseAreaValue(params.zayadSownAreaHa).toFixed(4));
+  const kharifTotal = Number((kharifSown + parseAreaValue(params.kharifFallowLandHa)).toFixed(4));
+  const rabiTotal = Number((rabiSown + parseAreaValue(params.rabiFallowLandHa)).toFixed(4));
+  const zayadTotal = Number((zayadSown + parseAreaValue(params.zayadFallowLandHa)).toFixed(4));
 
   const errors: string[] = [];
-  const EPS = 1e-6;
+  let kharifError: string | null = null;
+  let rabiError: string | null = null;
+  let zayadError: string | null = null;
 
-  if (kharifTotal - cultivableArea > EPS) {
-    errors.push(
-      `Kharif Sown Area + Kharif Fallow Land (${kharifTotal} ha) must be <= Cultivable Area (${cultivableArea} ha).`
-    );
+  if (kharifSown - cultivableArea > AREA_TOLERANCE_HA) {
+    kharifError = `Kharif Sown Area (${formatAreaFixed(kharifSown)} ha) cannot exceed Cultivable Area (${formatAreaFixed(cultivableArea)} ha).`;
+    errors.push(kharifError);
   }
-  if (rabiTotal - cultivableArea > EPS) {
-    errors.push(
-      `Rabi Sown Area + Rabi Fallow Land (${rabiTotal} ha) must be <= Cultivable Area (${cultivableArea} ha).`
-    );
+  if (rabiSown - cultivableArea > AREA_TOLERANCE_HA) {
+    rabiError = `Rabi Sown Area (${formatAreaFixed(rabiSown)} ha) cannot exceed Cultivable Area (${formatAreaFixed(cultivableArea)} ha).`;
+    errors.push(rabiError);
   }
-  if (zayadTotal - cultivableArea > EPS) {
-    errors.push(
-      `Zayad Sown Area + Zayad Fallow Land (${zayadTotal} ha) must be <= Cultivable Area (${cultivableArea} ha).`
-    );
+  if (zayadSown - cultivableArea > AREA_TOLERANCE_HA) {
+    zayadError = `Zayad Sown Area (${formatAreaFixed(zayadSown)} ha) cannot exceed Cultivable Area (${formatAreaFixed(cultivableArea)} ha).`;
+    errors.push(zayadError);
   }
 
   return {
     valid: errors.length === 0,
     errors,
+    kharifSown,
+    rabiSown,
+    zayadSown,
     kharifTotal,
     rabiTotal,
     zayadTotal,
+    kharifError,
+    rabiError,
+    zayadError,
     cultivableArea,
   };
 }
@@ -304,10 +327,13 @@ export function validateSeasonalLandAreas(params: {
 export interface TotalLandHoldingValidationResult {
   valid: boolean;
   error: string | null;
+  doubleCountWarning: string | null;
   totalLandHolding: number;
   expectedTotal: number;
+  netSownArea: number;
   horticultureArea: number;
   fodderArea: number;
+  cultivableWastelandArea: number;
   barrenWastelandArea: number;
   difference: number;
   hasAnyInput: boolean;
@@ -315,36 +341,62 @@ export interface TotalLandHoldingValidationResult {
 
 export function validateTotalLandHolding(params: {
   totalLandHoldingHa: string | number;
+  netSownAreaHa?: string | number;
   horticulturePlantationAreaHa: string | number;
   fodderPastureAreaHa: string | number;
+  cultivableWastelandAreaHa?: string | number;
   barrenWastelandNonAgriAreaHa: string | number;
+  cultivableAreaHa?: string | number;
 }): TotalLandHoldingValidationResult {
   const hasAnyInput =
     hasNumericInput(params.totalLandHoldingHa) ||
+    hasNumericInput(params.netSownAreaHa) ||
     hasNumericInput(params.horticulturePlantationAreaHa) ||
     hasNumericInput(params.fodderPastureAreaHa) ||
+    hasNumericInput(params.cultivableWastelandAreaHa) ||
     hasNumericInput(params.barrenWastelandNonAgriAreaHa);
 
   const totalLandHolding = Number(parseAreaValue(params.totalLandHoldingHa).toFixed(4));
+  const netSownArea = Number(parseAreaValue(params.netSownAreaHa).toFixed(4));
   const horticultureArea = Number(parseAreaValue(params.horticulturePlantationAreaHa).toFixed(4));
   const fodderArea = Number(parseAreaValue(params.fodderPastureAreaHa).toFixed(4));
+  const cultivableWastelandArea = Number(parseAreaValue(params.cultivableWastelandAreaHa).toFixed(4));
   const barrenWastelandArea = Number(parseAreaValue(params.barrenWastelandNonAgriAreaHa).toFixed(4));
-  const expectedTotal = Number((horticultureArea + fodderArea + barrenWastelandArea).toFixed(4));
+  const cultivableArea = Number(parseAreaValue(params.cultivableAreaHa).toFixed(4));
+
+  const expectedTotal = Number(
+    (
+      netSownArea +
+      horticultureArea +
+      fodderArea +
+      cultivableWastelandArea +
+      barrenWastelandArea
+    ).toFixed(4)
+  );
   const difference = Number((totalLandHolding - expectedTotal).toFixed(4));
 
-  const EPS = 1e-6;
-  const valid = Math.abs(difference) <= EPS;
+  const valid = Math.abs(difference) <= AREA_TOLERANCE_HA;
   const error = valid
     ? null
-    : `Total Land Holding (${formatAreaValue(totalLandHolding)} ha) must equal Horticulture / Plantation (${formatAreaValue(horticultureArea)} ha) + Fodder / Pasture (${formatAreaValue(fodderArea)} ha) + Barren Land / Wasteland / Non-Agricultural (${formatAreaValue(barrenWastelandArea)} ha) = ${formatAreaValue(expectedTotal)} ha.`;
+    : `Total Land Holding (${formatAreaFixed(totalLandHolding)} ha) must equal Net Sown (${formatAreaFixed(netSownArea)}) + Horticulture (${formatAreaFixed(horticultureArea)}) + Fodder (${formatAreaFixed(fodderArea)}) + Culturable Wasteland (${formatAreaFixed(cultivableWastelandArea)}) + Barren / Wasteland / Non-Agri (${formatAreaFixed(barrenWastelandArea)}) = ${formatAreaFixed(expectedTotal)} ha.`;
+
+  const doubleCountWarning =
+    cultivableArea > 0 &&
+    (horticultureArea > 0 || fodderArea > 0) &&
+    netSownArea + horticultureArea + fodderArea - cultivableArea > AREA_TOLERANCE_HA
+      ? 'Warning: Ensure Horticulture / Plantation and Fodder / Pasture areas are not double-counted inside Cultivable Area.'
+      : null;
 
   return {
     valid,
     error,
+    doubleCountWarning,
     totalLandHolding,
     expectedTotal,
+    netSownArea,
     horticultureArea,
     fodderArea,
+    cultivableWastelandArea,
     barrenWastelandArea,
     difference,
     hasAnyInput,

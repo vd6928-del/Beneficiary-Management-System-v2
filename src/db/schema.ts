@@ -1139,6 +1139,7 @@ export const landRecords = pgTable(
     gramPanchayat: text('gram_panchayat').notNull().default(''),
     cluster: text('cluster').notNull().default(''),
     farmerName: text('farmer_name').notNull().default(''),
+    familyUniqueId: text('family_unique_id').notNull().default(''),
     uniqueId: text('unique_id').notNull().default(''),
     fatherHusbandName: text('father_husband_name').notNull().default(''),
     gender: text('gender').notNull().default(''),
@@ -1170,12 +1171,16 @@ export const landRecords = pgTable(
     existingTreesCount: integer('existing_trees_count').notNull().default(0),
     fodderPastureAreaHa: doublePrecision('fodder_pasture_area_ha').notNull().default(0),
     barrenWastelandNonAgriAreaHa: doublePrecision('barren_wasteland_non_agri_area_ha').notNull().default(0),
+    bushesScrubLandAreaHa: doublePrecision('bushes_scrub_land_area_ha').notNull().default(0),
+    stonyLandAreaHa: doublePrecision('stony_land_area_ha').notNull().default(0),
+    cultivableWastelandAreaHa: doublePrecision('cultivable_wasteland_area_ha').notNull().default(0),
     organicFarmingAreaHa: doublePrecision('organic_farming_area_ha').notNull().default(0),
     gpsCoordinates: text('gps_coordinates').notNull().default(''),
   },
   (table) => [
     index('idx_land_records_owner_uid').on(table.ownerUid),
     index('idx_land_records_project_id').on(table.projectId),
+    index('idx_land_records_family_unique_id').on(table.familyUniqueId),
   ]
 );
 

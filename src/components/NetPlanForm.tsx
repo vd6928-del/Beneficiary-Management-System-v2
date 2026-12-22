@@ -476,6 +476,21 @@ export default function NetPlanForm({
           ? toNum(lr.cultivableAreaHa)
           : toNum(lr.netSownAreaHa);
     setManualTotalArea(primaryArea > 0 ? String(Number(primaryArea.toFixed(3))) : '');
+    const barrenFromLr = toNum(lr.barrenWastelandNonAgriAreaHa);
+    const bushesFromLr = toNum(lr.bushesScrubLandAreaHa);
+    const stonyFromLr = toNum(lr.stonyLandAreaHa);
+    const fodderFromLr = toNum(lr.fodderPastureAreaHa);
+    if (barrenFromLr > 0 || bushesFromLr > 0 || stonyFromLr > 0 || fodderFromLr > 0) {
+      setWastelandHa(barrenFromLr > 0 ? String(Number(barrenFromLr.toFixed(3))) : '');
+      setNetPlanData((prev) => ({
+        ...prev,
+        wastelandBreakdown: {
+          bushesLandHa: bushesFromLr > 0 ? String(Number(bushesFromLr.toFixed(3))) : '',
+          stonyLandHa: stonyFromLr > 0 ? String(Number(stonyFromLr.toFixed(3))) : '',
+          grazingLandHa: fodderFromLr > 0 ? String(Number(fodderFromLr.toFixed(3))) : '',
+        },
+      }));
+    }
   };
 
   const wastelandBreakdownTotalHa = useMemo(
@@ -489,6 +504,11 @@ export default function NetPlanForm({
       ),
     [netPlanData.wastelandBreakdown]
   );
+
+  const wastelandTargetHa = useMemo(() => Number(toNum(wastelandHa).toFixed(3)), [wastelandHa]);
+  const isWastelandMismatch =
+    Math.abs(wastelandTargetHa - wastelandBreakdownTotalHa) > 1e-3 &&
+    (wastelandTargetHa > 0 || wastelandBreakdownTotalHa > 0);
 
   const totalProposedPlants = useMemo(
     () =>
@@ -754,6 +774,21 @@ export default function NetPlanForm({
     if (!farmerName.trim() || !uniqueId.trim()) {
       setFormError(t.errors.missingFarmer);
       setActivePage(1);
+      return;
+    }
+
+    if (isWastelandMismatch) {
+      setFormError(
+        t.errors.wastelandMismatch(
+          wastelandTargetHa.toFixed(2),
+          wastelandBreakdownTotalHa.toFixed(2),
+          toNum(netPlanData.wastelandBreakdown.bushesLandHa).toFixed(2),
+          toNum(netPlanData.wastelandBreakdown.stonyLandHa).toFixed(2),
+          toNum(netPlanData.wastelandBreakdown.grazingLandHa).toFixed(2)
+        )
+      );
+      setActivePage(1);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
@@ -1348,8 +1383,18 @@ export default function NetPlanForm({
                       value={wastelandHa}
                       onChange={(e) => setWastelandHa(e.target.value)}
                       placeholder="0.00"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                      className={`w-full px-3 py-2 rounded-lg border bg-white text-sm focus:ring-2 outline-none ${
+                        isWastelandMismatch
+                          ? 'border-rose-400 focus:ring-rose-500'
+                          : 'border-slate-300 focus:ring-emerald-500'
+                      }`}
                     />
+                    {isWastelandMismatch && (
+                      <p className="mt-1 text-[10px] font-semibold text-rose-700">
+                        {t.wastelandBreakdown.mustEqualHint} ({wastelandBreakdownTotalHa.toFixed(2)}{' '}
+                        / {wastelandTargetHa.toFixed(2)} {t.unitHa})
+                      </p>
+                    )}
                   </div>
 
                   <div>
@@ -1522,38 +1567,43 @@ export default function NetPlanForm({
                 </div>
 
                 {/* 2. बंजर जमीन क्षेत्र */}
-                <div className="p-4 rounded-xl border border-amber-200/80 bg-amber-50/40 space-y-3">
+                <div
+                  className={`p-4 rounded-xl border space-y-3 ${
+                    isWastelandMismatch
+                      ? 'border-rose-300 bg-rose-50/40'
+                      : 'border-amber-200/80 bg-amber-50/40'
+                  }`}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h5 className="text-xs font-bold text-amber-950">
                       {t.wastelandBreakdown.title}
                     </h5>
-                    <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-md">
-                      {t.wastelandBreakdown.subtotalPrefix}: {wastelandBreakdownTotalHa.toFixed(2)} {t.unitHa}
+                    <span
+                      className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-md ${
+                        isWastelandMismatch
+                          ? 'text-rose-800 bg-rose-100'
+                          : 'text-emerald-800 bg-emerald-100'
+                      }`}
+                    >
+                      {t.wastelandBreakdown.subtotalPrefix}: {wastelandBreakdownTotalHa.toFixed(2)}{' '}
+                      / {wastelandTargetHa.toFixed(2)} {t.unitHa}
                     </span>
                   </div>
+                  {isWastelandMismatch && (
+                    <p className="text-[11px] font-semibold text-rose-700 flex items-center gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {t.errors.wastelandMismatch(
+                          wastelandTargetHa.toFixed(2),
+                          wastelandBreakdownTotalHa.toFixed(2),
+                          toNum(netPlanData.wastelandBreakdown.bushesLandHa).toFixed(2),
+                          toNum(netPlanData.wastelandBreakdown.stonyLandHa).toFixed(2),
+                          toNum(netPlanData.wastelandBreakdown.grazingLandHa).toFixed(2)
+                        )}
+                      </span>
+                    </p>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {t.wastelandBreakdown.grazing}
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={netPlanData.wastelandBreakdown.grazingLandHa}
-                        onChange={(e) =>
-                          setNetPlanData((prev) => ({
-                            ...prev,
-                            wastelandBreakdown: {
-                              ...prev.wastelandBreakdown,
-                              grazingLandHa: e.target.value,
-                            },
-                          }))
-                        }
-                        placeholder="0.00"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-amber-500 outline-none"
-                      />
-                    </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
                         {t.wastelandBreakdown.bushes}
@@ -1591,6 +1641,28 @@ export default function NetPlanForm({
                             wastelandBreakdown: {
                               ...prev.wastelandBreakdown,
                               stonyLandHa: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="0.00"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-amber-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        {t.wastelandBreakdown.grazing}
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={netPlanData.wastelandBreakdown.grazingLandHa}
+                        onChange={(e) =>
+                          setNetPlanData((prev) => ({
+                            ...prev,
+                            wastelandBreakdown: {
+                              ...prev.wastelandBreakdown,
+                              grazingLandHa: e.target.value,
                             },
                           }))
                         }

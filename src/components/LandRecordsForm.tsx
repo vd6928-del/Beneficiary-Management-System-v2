@@ -9,7 +9,7 @@ import { generateId } from '../utils';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { canEditRecordForProfile } from '../lib/roles';
-import { resolveBeneficiaryFamilyUniqueId } from '../lib/beneficiaryId';
+import { isSelfHeadRelation, resolveBeneficiaryFamilyUniqueId } from '../lib/beneficiaryId';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
 import RecordDetailModal from './RecordDetailModal';
 import CaptchaLockIndicator from './CaptchaLockIndicator';
@@ -35,9 +35,12 @@ import {
   RABI_CROP_OPTIONS,
   SOIL_TYPE_OPTIONS,
   ZAYADI_CROP_OPTIONS,
+  AREA_TOLERANCE_HA,
   computeAutoSeasonFallow,
+  formatAreaFixed,
   formatAreaValue,
   hasNumericInput,
+  isNegativeNumericInput,
   normalizeLinkedCategory,
   normalizeLinkedGender,
   parseAreaValue,
@@ -459,6 +462,7 @@ export default function LandRecordsForm({
   const [editId, setEditId] = useState<string | null>(null);
 
   // Linked Beneficiary Register fields
+  const [familyUniqueId, setFamilyUniqueId] = useState('');
   const [uniqueId, setUniqueId] = useState('');
   const [farmerName, setFarmerName] = useState('');
   const [fatherHusbandName, setFatherHusbandName] = useState('');
@@ -497,9 +501,12 @@ export default function LandRecordsForm({
   const [irrigationMethodAreas, setIrrigationMethodAreas] = useState<Record<string, string>>({});
   const [landSlope, setLandSlope] = useState('Flat');
   const [forestRevenueLandType, setForestRevenueLandType] = useState('Private Revenue Land');
-  const [existingTreesCount, setExistingTreesCount] = useState('0.00');
+  const [existingTreesCount, setExistingTreesCount] = useState('0');
   const [fodderPastureAreaHa, setFodderPastureAreaHa] = useState('0.00');
   const [barrenWastelandNonAgriAreaHa, setBarrenWastelandNonAgriAreaHa] = useState('0.00');
+  const [bushesScrubLandAreaHa, setBushesScrubLandAreaHa] = useState('0.00');
+  const [stonyLandAreaHa, setStonyLandAreaHa] = useState('0.00');
+  const [cultivableWastelandAreaHa, setCultivableWastelandAreaHa] = useState('0.00');
   const [organicFarmingAreaHa, setOrganicFarmingAreaHa] = useState('0.00');
   const [gpsCoordinates, setGpsCoordinates] = useState('');
 
@@ -553,6 +560,58 @@ export default function LandRecordsForm({
     });
   }, [beneficiaries, projectGeo.organizationId, projectGeo.projectId, projectGeo.villageName]);
 
+  const beneficiariesByFamilyId = useMemo(() => {
+    const map = new Map<string, Beneficiary[]>();
+    for (const b of beneficiaries) {
+      const famId = resolveBeneficiaryFamilyUniqueId(b).trim().toUpperCase();
+      if (!famId) continue;
+      const list = map.get(famId) || [];
+      list.push(b);
+      map.set(famId, list);
+    }
+    return map;
+  }, [beneficiaries]);
+
+  const familyDropdownOptions = useMemo(() => {
+    const grouped = new Map<
+      string,
+      { familyId: string; headName: string; count: number; hasHead: boolean }
+    >();
+    for (const b of scopedBeneficiariesForDropdown) {
+      const famId = resolveBeneficiaryFamilyUniqueId(b).trim().toUpperCase();
+      if (!famId) continue;
+      const isHead = isSelfHeadRelation(b.relationWithHead);
+      const existing = grouped.get(famId);
+      if (!existing) {
+        grouped.set(famId, {
+          familyId: famId,
+          headName: b.name || '',
+          count: 1,
+          hasHead: isHead,
+        });
+      } else {
+        existing.count += 1;
+        if (isHead && !existing.hasHead) {
+          existing.headName = b.name || existing.headName;
+          existing.hasHead = true;
+        }
+      }
+    }
+    return Array.from(grouped.values()).sort((a, b) =>
+      a.familyId.localeCompare(b.familyId)
+    );
+  }, [scopedBeneficiariesForDropdown]);
+
+  const quickSelectBeneficiaries = useMemo(() => {
+    const famKey = familyUniqueId.trim().toUpperCase();
+    if (!famKey) return scopedBeneficiariesForDropdown;
+    const scopedMatches = scopedBeneficiariesForDropdown.filter(
+      (b) => resolveBeneficiaryFamilyUniqueId(b).trim().toUpperCase() === famKey
+    );
+    if (scopedMatches.length > 0) return scopedMatches;
+    return beneficiariesByFamilyId.get(famKey) || [];
+  }, [scopedBeneficiariesForDropdown, beneficiariesByFamilyId, familyUniqueId]);
+
   const seasonalValidation = useMemo(
     () =>
       validateSeasonalLandAreas({
@@ -579,28 +638,130 @@ export default function LandRecordsForm({
     () =>
       validateTotalLandHolding({
         totalLandHoldingHa,
+        netSownAreaHa,
         horticulturePlantationAreaHa,
         fodderPastureAreaHa,
+        cultivableWastelandAreaHa,
         barrenWastelandNonAgriAreaHa,
+        cultivableAreaHa,
       }),
     [
       totalLandHoldingHa,
+      netSownAreaHa,
       horticulturePlantationAreaHa,
       fodderPastureAreaHa,
+      cultivableWastelandAreaHa,
       barrenWastelandNonAgriAreaHa,
+      cultivableAreaHa,
     ]
   );
+
+  const cultivableValidation = useMemo(() => {
+    const cultivable = Number(parseAreaValue(cultivableAreaHa).toFixed(4));
+    const total = Number(parseAreaValue(totalLandHoldingHa).toFixed(4));
+    const hasInput = hasNumericInput(cultivableAreaHa) || hasNumericInput(totalLandHoldingHa);
+    const valid = !hasInput || cultivable - total <= AREA_TOLERANCE_HA;
+    const error = valid
+      ? null
+      : `Cultivable Area (${formatAreaFixed(cultivable)} ha) cannot exceed Total Land Holding (${formatAreaFixed(total)} ha).`;
+    return { valid, error, cultivable, total, hasInput };
+  }, [cultivableAreaHa, totalLandHoldingHa]);
 
   const netSownValidation = useMemo(() => {
     const netSown = Number(parseAreaValue(netSownAreaHa).toFixed(4));
     const cultivable = Number(parseAreaValue(cultivableAreaHa).toFixed(4));
     const hasInput = hasNumericInput(netSownAreaHa);
-    const valid = !hasInput || netSown - cultivable <= 1e-6;
+    const valid = !hasInput || netSown - cultivable <= AREA_TOLERANCE_HA;
     const error = valid
       ? null
-      : `Net Sown Area (${netSown} ha) cannot exceed Cultivable Area (${cultivable} ha).`;
+      : `Net Sown Area (${formatAreaFixed(netSown)} ha) cannot exceed Cultivable Area (${formatAreaFixed(cultivable)} ha).`;
     return { valid, error, netSown, cultivable, hasInput };
   }, [netSownAreaHa, cultivableAreaHa]);
+
+  const organicValidation = useMemo(() => {
+    const organic = Number(parseAreaValue(organicFarmingAreaHa).toFixed(4));
+    const cultivable = Number(parseAreaValue(cultivableAreaHa).toFixed(4));
+    const hasInput = hasNumericInput(organicFarmingAreaHa);
+    const valid = !hasInput || organic - cultivable <= AREA_TOLERANCE_HA;
+    const error = valid
+      ? null
+      : `Organic / Natural Farming Area (${formatAreaFixed(organic)} ha) cannot exceed Cultivable Area (${formatAreaFixed(cultivable)} ha).`;
+    return { valid, error, organic, cultivable, hasInput };
+  }, [organicFarmingAreaHa, cultivableAreaHa]);
+
+  const barrenBreakdownValidation = useMemo(() => {
+    const barren = Number(parseAreaValue(barrenWastelandNonAgriAreaHa).toFixed(4));
+    const bushes = Number(parseAreaValue(bushesScrubLandAreaHa).toFixed(4));
+    const stony = Number(parseAreaValue(stonyLandAreaHa).toFixed(4));
+    const subtotal = Number((bushes + stony).toFixed(4));
+    const valid = barren <= 0 || subtotal - barren <= AREA_TOLERANCE_HA;
+    const error = valid
+      ? null
+      : `Bushes / Scrub Land (${formatAreaFixed(bushes)}) + Stony Land (${formatAreaFixed(stony)}) = ${formatAreaFixed(subtotal)} ha cannot exceed Barren Land / Wasteland / Non-Agri Area (${formatAreaFixed(barren)} ha).`;
+    return { valid, error, barren, bushes, stony, subtotal };
+  }, [barrenWastelandNonAgriAreaHa, bushesScrubLandAreaHa, stonyLandAreaHa]);
+
+  const treesValidation = useMemo(() => {
+    const raw = existingTreesCount.trim();
+    if (!raw) return { valid: true, error: null as string | null };
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num < 0 || !Number.isInteger(num)) {
+      return {
+        valid: false,
+        error: 'Number of Existing Fruit / Timber Trees must be a non-negative integer.',
+      };
+    }
+    return { valid: true, error: null as string | null };
+  }, [existingTreesCount]);
+
+  const negativeAreaErrors = useMemo(() => {
+    const map: Record<string, string> = {};
+    const checks: Array<[string, string, string]> = [
+      ['totalLandHoldingHa', totalLandHoldingHa, 'Total Land Holding (ha)'],
+      ['cultivableAreaHa', cultivableAreaHa, 'Cultivable Area (ha)'],
+      ['netSownAreaHa', netSownAreaHa, 'Net Sown Area (ha)'],
+      ['kharifSownAreaHa', kharifSownAreaHa, 'Kharif Sown Area (ha)'],
+      ['rabiSownAreaHa', rabiSownAreaHa, 'Rabi Sown Area (ha)'],
+      ['zayadSownAreaHa', zayadSownAreaHa, 'Zayad Sown Area (ha)'],
+      ['horticulturePlantationAreaHa', horticulturePlantationAreaHa, 'Horticulture / Plantation Area (ha)'],
+      ['fodderPastureAreaHa', fodderPastureAreaHa, 'Fodder / Pasture Area (ha)'],
+      ['barrenWastelandNonAgriAreaHa', barrenWastelandNonAgriAreaHa, 'Barren Land / Wasteland / Non-Agri Area (ha)'],
+      ['bushesScrubLandAreaHa', bushesScrubLandAreaHa, 'a. Bushes / Scrub Land (ha)'],
+      ['stonyLandAreaHa', stonyLandAreaHa, 'b. Stony Land (ha)'],
+      ['cultivableWastelandAreaHa', cultivableWastelandAreaHa, 'Cultivable / Culturable Wasteland (ha)'],
+      ['organicFarmingAreaHa', organicFarmingAreaHa, 'Organic / Natural Farming Area (ha)'],
+    ];
+    for (const [key, val, label] of checks) {
+      if (isNegativeNumericInput(val)) {
+        map[key] = `${label} must be >= 0.`;
+      }
+    }
+    return map;
+  }, [
+    totalLandHoldingHa,
+    cultivableAreaHa,
+    netSownAreaHa,
+    kharifSownAreaHa,
+    rabiSownAreaHa,
+    zayadSownAreaHa,
+    horticulturePlantationAreaHa,
+    fodderPastureAreaHa,
+    barrenWastelandNonAgriAreaHa,
+    bushesScrubLandAreaHa,
+    stonyLandAreaHa,
+    cultivableWastelandAreaHa,
+    organicFarmingAreaHa,
+  ]);
+
+  const hasSection3Errors =
+    Object.keys(negativeAreaErrors).length > 0 ||
+    !treesValidation.valid ||
+    !cultivableValidation.valid ||
+    !netSownValidation.valid ||
+    !organicValidation.valid ||
+    !seasonalValidation.valid ||
+    !barrenBreakdownValidation.valid ||
+    (totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid);
 
   // Keep workspace defaults synced when not editing
   useEffect(() => {
@@ -610,15 +771,9 @@ export default function LandRecordsForm({
 
   const handleCultivableChange = (nextCultivable: string) => {
     setCultivableAreaHa(nextCultivable);
-    if (!manualFallow.kharif) {
-      setKharifFallowLandHa(computeAutoSeasonFallow(nextCultivable, kharifSownAreaHa));
-    }
-    if (!manualFallow.rabi) {
-      setRabiFallowLandHa(computeAutoSeasonFallow(nextCultivable, rabiSownAreaHa));
-    }
-    if (!manualFallow.zayad) {
-      setZayadFallowLandHa(computeAutoSeasonFallow(nextCultivable, zayadSownAreaHa));
-    }
+    setKharifFallowLandHa(computeAutoSeasonFallow(nextCultivable, kharifSownAreaHa));
+    setRabiFallowLandHa(computeAutoSeasonFallow(nextCultivable, rabiSownAreaHa));
+    setZayadFallowLandHa(computeAutoSeasonFallow(nextCultivable, zayadSownAreaHa));
   };
 
   const handleSeasonSownChange = (season: SeasonKey, nextSown: string) => {
@@ -773,6 +928,7 @@ export default function LandRecordsForm({
   };
 
   const clearLinkedBeneficiary = () => {
+    setFamilyUniqueId('');
     setUniqueId('');
     setFarmerName('');
     setFatherHusbandName('');
@@ -814,9 +970,12 @@ export default function LandRecordsForm({
     setIrrigationMethodAreas({});
     setLandSlope('Flat');
     setForestRevenueLandType('Private Revenue Land');
-    setExistingTreesCount('0.00');
+    setExistingTreesCount('0');
     setFodderPastureAreaHa('0.00');
     setBarrenWastelandNonAgriAreaHa('0.00');
+    setBushesScrubLandAreaHa('0.00');
+    setStonyLandAreaHa('0.00');
+    setCultivableWastelandAreaHa('0.00');
     setOrganicFarmingAreaHa('0.00');
     setGpsCoordinates('');
     setFormError(null);
@@ -848,6 +1007,11 @@ export default function LandRecordsForm({
         villageName: rec.villageName || rec.village,
       })
     );
+    const resolvedEditFamilyId = matchedMaster
+      ? resolveBeneficiaryFamilyUniqueId(matchedMaster)
+      : rec.familyUniqueId ||
+        (rec.uniqueId ? resolveBeneficiaryFamilyUniqueId({ uniqueId: rec.uniqueId }) : '');
+    setFamilyUniqueId(resolvedEditFamilyId.trim().toUpperCase());
     setUniqueId(rec.uniqueId || matchedMaster?.uniqueId || '');
     setFarmerName(rec.farmerName || matchedMaster?.name || '');
     setFatherHusbandName(rec.fatherHusbandName || matchedMaster?.fatherHusbandName || '');
@@ -881,9 +1045,7 @@ export default function LandRecordsForm({
         : String(rec.kharifSownAreaHa)
     );
     setKharifFallowLandHa(
-      rec.kharifFallowLandHa === undefined || rec.kharifFallowLandHa === null
-        ? '0.00'
-        : String(rec.kharifFallowLandHa)
+      computeAutoSeasonFallow(rec.cultivableAreaHa ?? 0, rec.kharifSownAreaHa ?? 0)
     );
     setRabiSownAreaHa(
       rec.rabiSownAreaHa === undefined || rec.rabiSownAreaHa === null
@@ -891,9 +1053,7 @@ export default function LandRecordsForm({
         : String(rec.rabiSownAreaHa)
     );
     setRabiFallowLandHa(
-      rec.rabiFallowLandHa === undefined || rec.rabiFallowLandHa === null
-        ? '0.00'
-        : String(rec.rabiFallowLandHa)
+      computeAutoSeasonFallow(rec.cultivableAreaHa ?? 0, rec.rabiSownAreaHa ?? 0)
     );
     setZayadSownAreaHa(
       rec.zayadSownAreaHa === undefined || rec.zayadSownAreaHa === null
@@ -901,9 +1061,7 @@ export default function LandRecordsForm({
         : String(rec.zayadSownAreaHa)
     );
     setZayadFallowLandHa(
-      rec.zayadFallowLandHa === undefined || rec.zayadFallowLandHa === null
-        ? '0.00'
-        : String(rec.zayadFallowLandHa)
+      computeAutoSeasonFallow(rec.cultivableAreaHa ?? 0, rec.zayadSownAreaHa ?? 0)
     );
     setManualFallow({ kharif: false, rabi: false, zayad: false });
     const recIrrigationStatus =
@@ -967,8 +1125,8 @@ export default function LandRecordsForm({
     setForestRevenueLandType(rec.forestRevenueLandType || 'Private Revenue Land');
     setExistingTreesCount(
       rec.existingTreesCount === undefined || rec.existingTreesCount === null
-        ? '0.00'
-        : String(rec.existingTreesCount)
+        ? '0'
+        : String(Math.max(0, Math.round(Number(rec.existingTreesCount) || 0)))
     );
     setFodderPastureAreaHa(
       rec.fodderPastureAreaHa === undefined || rec.fodderPastureAreaHa === null
@@ -979,6 +1137,21 @@ export default function LandRecordsForm({
       rec.barrenWastelandNonAgriAreaHa === undefined || rec.barrenWastelandNonAgriAreaHa === null
         ? '0.00'
         : String(rec.barrenWastelandNonAgriAreaHa)
+    );
+    setBushesScrubLandAreaHa(
+      rec.bushesScrubLandAreaHa === undefined || rec.bushesScrubLandAreaHa === null
+        ? '0.00'
+        : String(rec.bushesScrubLandAreaHa)
+    );
+    setStonyLandAreaHa(
+      rec.stonyLandAreaHa === undefined || rec.stonyLandAreaHa === null
+        ? '0.00'
+        : String(rec.stonyLandAreaHa)
+    );
+    setCultivableWastelandAreaHa(
+      rec.cultivableWastelandAreaHa === undefined || rec.cultivableWastelandAreaHa === null
+        ? '0.00'
+        : String(rec.cultivableWastelandAreaHa)
     );
     setOrganicFarmingAreaHa(
       rec.organicFarmingAreaHa === undefined || rec.organicFarmingAreaHa === null
@@ -1006,6 +1179,17 @@ export default function LandRecordsForm({
     return beneficiaryByUniqueId.get(key) || null;
   }, [beneficiaryByUniqueId, uniqueId]);
 
+  const linkedFamilyUniqueId = useMemo(() => {
+    if (linkedBeneficiary) {
+      return resolveBeneficiaryFamilyUniqueId(linkedBeneficiary).trim().toUpperCase();
+    }
+    const famKey = familyUniqueId.trim().toUpperCase();
+    if (famKey && beneficiariesByFamilyId.has(famKey)) {
+      return famKey;
+    }
+    return '';
+  }, [linkedBeneficiary, familyUniqueId, beneficiariesByFamilyId]);
+
   const linkedGenderValue = linkedBeneficiary
     ? normalizeLinkedGender(linkedBeneficiary.gender)
     : '';
@@ -1015,6 +1199,12 @@ export default function LandRecordsForm({
 
   useEffect(() => {
     if (!linkedBeneficiary) return;
+    const resolvedFam = resolveBeneficiaryFamilyUniqueId(linkedBeneficiary)
+      .trim()
+      .toUpperCase();
+    if (resolvedFam && familyUniqueId.trim().toUpperCase() !== resolvedFam) {
+      setFamilyUniqueId(resolvedFam);
+    }
     if (linkedBeneficiary.name && farmerName !== linkedBeneficiary.name) {
       setFarmerName(linkedBeneficiary.name);
     }
@@ -1034,6 +1224,7 @@ export default function LandRecordsForm({
     linkedBeneficiary,
     linkedGenderValue,
     linkedCategoryValue,
+    familyUniqueId,
     farmerName,
     fatherHusbandName,
     gender,
@@ -1041,6 +1232,8 @@ export default function LandRecordsForm({
   ]);
 
   const handleBeneficiarySelect = (b: Beneficiary) => {
+    const resolvedFam = resolveBeneficiaryFamilyUniqueId(b).trim().toUpperCase();
+    setFamilyUniqueId(resolvedFam);
     setUniqueId(b.uniqueId || '');
     setFarmerName(b.name || '');
     setFatherHusbandName(b.fatherHusbandName || '');
@@ -1061,6 +1254,49 @@ export default function LandRecordsForm({
         villageName: b.villageName || b.village || prev.villageName,
       })
     );
+  };
+
+  const handleFamilySelect = (nextFamilyId: string) => {
+    const cleanFam = nextFamilyId.trim().toUpperCase();
+    setFamilyUniqueId(cleanFam);
+    if (!cleanFam) {
+      clearLinkedBeneficiary();
+      return;
+    }
+    const members = beneficiariesByFamilyId.get(cleanFam) || [];
+    if (members.length === 1) {
+      handleBeneficiarySelect(members[0]);
+      return;
+    }
+    if (members.length > 1) {
+      const currentBelongs = members.some(
+        (m) => (m.uniqueId || '').trim().toLowerCase() === uniqueId.trim().toLowerCase()
+      );
+      if (!currentBelongs) {
+        setUniqueId('');
+        setFarmerName('');
+        setFatherHusbandName('');
+        setGender('');
+        setCategory('');
+      }
+      const headOrFirst =
+        members.find((m) => isSelfHeadRelation(m.relationWithHead)) || members[0];
+      setProjectGeo((prev) =>
+        resolveGeoSelection({
+          organizationId: headOrFirst.organizationId || prev.organizationId,
+          organizationName: headOrFirst.organizationName || prev.organizationName,
+          projectId: headOrFirst.projectId || prev.projectId,
+          projectName: headOrFirst.projectName || prev.projectName,
+          stateName: headOrFirst.stateName || prev.stateName,
+          districtName: headOrFirst.districtName || prev.districtName,
+          tehsilName: headOrFirst.tehsilName || prev.tehsilName,
+          blockName: headOrFirst.blockName || prev.blockName,
+          clusterName: headOrFirst.clusterName || headOrFirst.cluster || prev.clusterName,
+          gramPanchayat: headOrFirst.gramPanchayat || prev.gramPanchayat,
+          villageName: headOrFirst.villageName || headOrFirst.village || prev.villageName,
+        })
+      );
+    }
   };
 
   const handleCaptureGps = () => {
@@ -1123,6 +1359,19 @@ export default function LandRecordsForm({
       setFormError('Please enter Total Land Holding (ha).');
       return;
     }
+    const firstNegativeError = Object.values(negativeAreaErrors)[0];
+    if (firstNegativeError) {
+      setFormError(firstNegativeError);
+      return;
+    }
+    if (!treesValidation.valid && treesValidation.error) {
+      setFormError(treesValidation.error);
+      return;
+    }
+    if (!cultivableValidation.valid && cultivableValidation.error) {
+      setFormError(cultivableValidation.error);
+      return;
+    }
     if (!totalHoldingValidation.valid && totalHoldingValidation.error) {
       setFormError(totalHoldingValidation.error);
       return;
@@ -1131,8 +1380,16 @@ export default function LandRecordsForm({
       setFormError(netSownValidation.error);
       return;
     }
+    if (!organicValidation.valid && organicValidation.error) {
+      setFormError(organicValidation.error);
+      return;
+    }
     if (!seasonalValidation.valid) {
       setFormError(seasonalValidation.errors.join(' '));
+      return;
+    }
+    if (!barrenBreakdownValidation.valid && barrenBreakdownValidation.error) {
+      setFormError(barrenBreakdownValidation.error);
       return;
     }
     if (
@@ -1186,6 +1443,11 @@ export default function LandRecordsForm({
       villageName: resolvedVillage,
       village: resolvedVillage,
       cluster: projectGeo.clusterName || '',
+      familyUniqueId: (
+        linkedFamilyUniqueId ||
+        familyUniqueId.trim() ||
+        (uniqueId.trim() ? resolveBeneficiaryFamilyUniqueId({ uniqueId: uniqueId.trim() }) : '')
+      ).toUpperCase(),
       uniqueId: uniqueId.trim(),
       farmerName: (linkedBeneficiary?.name || farmerName).trim(),
       fatherHusbandName: (linkedBeneficiary?.fatherHusbandName || fatherHusbandName).trim(),
@@ -1231,6 +1493,15 @@ export default function LandRecordsForm({
       existingTreesCount: Math.max(0, Math.round(parseAreaValue(existingTreesCount))),
       fodderPastureAreaHa: parseAreaValue(fodderPastureAreaHa),
       barrenWastelandNonAgriAreaHa: parseAreaValue(barrenWastelandNonAgriAreaHa),
+      bushesScrubLandAreaHa:
+        parseAreaValue(barrenWastelandNonAgriAreaHa) > 0
+          ? parseAreaValue(bushesScrubLandAreaHa)
+          : 0,
+      stonyLandAreaHa:
+        parseAreaValue(barrenWastelandNonAgriAreaHa) > 0
+          ? parseAreaValue(stonyLandAreaHa)
+          : 0,
+      cultivableWastelandAreaHa: parseAreaValue(cultivableWastelandAreaHa),
       organicFarmingAreaHa: parseAreaValue(organicFarmingAreaHa),
       gpsCoordinates: gpsCoordinates.trim(),
       createdAt:
@@ -1249,6 +1520,7 @@ export default function LandRecordsForm({
       }
       if (keepBeneficiaryForNext) {
         resetForm(true, true);
+        setFamilyUniqueId(record.familyUniqueId || '');
         setUniqueId(record.uniqueId);
         setFarmerName(record.farmerName);
         setFatherHusbandName(record.fatherHusbandName);
@@ -1256,6 +1528,7 @@ export default function LandRecordsForm({
         setCategory(record.category);
         const farmerLabel = [
           record.farmerName,
+          record.familyUniqueId ? `Fam: ${record.familyUniqueId}` : '',
           record.uniqueId ? `#${record.uniqueId}` : '',
         ]
           .filter(Boolean)
@@ -1288,9 +1561,8 @@ export default function LandRecordsForm({
           : undefined;
         const resolvedFamilyId = matched
           ? resolveBeneficiaryFamilyUniqueId(matched)
-          : r.uniqueId
-            ? resolveBeneficiaryFamilyUniqueId({ uniqueId: r.uniqueId })
-            : '';
+          : r.familyUniqueId ||
+            (r.uniqueId ? resolveBeneficiaryFamilyUniqueId({ uniqueId: r.uniqueId }) : '');
         return {
           ...r,
           familyUniqueId: resolvedFamilyId,
@@ -1494,16 +1766,55 @@ export default function LandRecordsForm({
                   <div className="flex items-center gap-2">
                     <UserCheck className="w-4 h-4 text-emerald-700" />
                     <span className="text-xs font-bold text-emerald-950">
-                      Link Beneficiary Register Entry (Unique ID, Name, Father / Husband Name, Gender, Category)
+                      Link Beneficiary Register Entry (Family Unique ID, Unique ID, Name, Father / Husband Name, Gender, Category)
                     </span>
                   </div>
-                  <div className="w-full sm:w-80">
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-emerald-900 mb-1">
+                      Family Unique ID (Beneficiary Register · {familyDropdownOptions.length})
+                    </label>
+                    <select
+                      value={familyUniqueId}
+                      onChange={(e) => handleFamilySelect(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-lg border border-emerald-300 bg-white text-xs font-mono text-slate-800 focus:ring-2 focus:ring-emerald-500 outline-none"
+                    >
+                      <option value="">
+                        -- All Families ({familyDropdownOptions.length}) --
+                      </option>
+                      {familyDropdownOptions.map((f) => (
+                        <option key={f.familyId} value={f.familyId}>
+                          {f.familyId}
+                          {f.headName ? ` — ${f.headName}` : ''} ({f.count}{' '}
+                          {f.count === 1 ? 'member' : 'members'})
+                        </option>
+                      ))}
+                      {familyUniqueId &&
+                        !familyDropdownOptions.some(
+                          (f) => f.familyId === familyUniqueId.trim().toUpperCase()
+                        ) && (
+                          <option value={familyUniqueId.trim().toUpperCase()}>
+                            {familyUniqueId.trim().toUpperCase()}
+                          </option>
+                        )}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-emerald-900 mb-1">
+                      Quick Select Beneficiary ({quickSelectBeneficiaries.length})
+                    </label>
                     <select
                       value={uniqueId}
                       onChange={(e) => {
                         const chosenId = e.target.value;
                         if (!chosenId) {
-                          clearLinkedBeneficiary();
+                          setUniqueId('');
+                          setFarmerName('');
+                          setFatherHusbandName('');
+                          setGender('');
+                          setCategory('');
                           return;
                         }
                         const matched = beneficiaryByUniqueId.get(chosenId.trim().toLowerCase());
@@ -1512,9 +1823,11 @@ export default function LandRecordsForm({
                       className="w-full px-3 py-1.5 rounded-lg border border-emerald-300 bg-white text-xs text-slate-800 focus:ring-2 focus:ring-emerald-500 outline-none"
                     >
                       <option value="">
-                        -- Quick Select Beneficiary ({scopedBeneficiariesForDropdown.length}) --
+                        {familyUniqueId
+                          ? `-- Select Member of ${familyUniqueId} (${quickSelectBeneficiaries.length}) --`
+                          : `-- Quick Select Beneficiary (${quickSelectBeneficiaries.length}) --`}
                       </option>
-                      {scopedBeneficiariesForDropdown.map((b) => (
+                      {quickSelectBeneficiaries.map((b) => (
                         <option key={b.id} value={b.uniqueId}>
                           #{b.uniqueId} — {b.name}
                           {b.fatherHusbandName ? ` (S/O, W/O: ${b.fatherHusbandName})` : ''}
@@ -1537,7 +1850,36 @@ export default function LandRecordsForm({
                   required={false}
                 />
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div>
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Family Unique ID
+                      </label>
+                      {linkedFamilyUniqueId && (
+                        <span className="text-[10px] font-semibold text-emerald-700">Linked</span>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={linkedFamilyUniqueId || familyUniqueId}
+                      onChange={(e) => {
+                        const val = e.target.value.toUpperCase();
+                        setFamilyUniqueId(val);
+                        const members = beneficiariesByFamilyId.get(val.trim());
+                        if (members && members.length === 1) {
+                          handleBeneficiarySelect(members[0]);
+                        }
+                      }}
+                      readOnly={Boolean(linkedBeneficiary && linkedFamilyUniqueId)}
+                      placeholder="Auto-filled Family Unique ID"
+                      className={`${inputCls} font-mono font-semibold text-indigo-800 ${
+                        linkedBeneficiary && linkedFamilyUniqueId
+                          ? 'bg-slate-100 cursor-not-allowed'
+                          : ''
+                      }`}
+                    />
+                  </div>
                   <div>
                     <div className="flex items-center justify-between gap-1 mb-1">
                       <label className="block text-xs font-semibold text-slate-700">Unique ID</label>
@@ -1770,7 +2112,8 @@ export default function LandRecordsForm({
                           totalHoldingValidation.valid ? 'text-emerald-700' : 'text-rose-700'
                         }`}
                       >
-                        {totalHoldingValidation.totalLandHolding} / {totalHoldingValidation.expectedTotal} ha
+                        {formatAreaFixed(totalHoldingValidation.totalLandHolding)} /{' '}
+                        {formatAreaFixed(totalHoldingValidation.expectedTotal)} ha
                       </span>
                     )}
                   </div>
@@ -1782,22 +2125,43 @@ export default function LandRecordsForm({
                     onChange={(e) => setTotalLandHoldingHa(e.target.value)}
                     placeholder="0.00"
                     className={`${inputCls} ${
-                      totalHoldingValidation.hasAnyInput
-                        ? totalHoldingValidation.valid
-                          ? 'border-emerald-400 focus:ring-emerald-500 focus:border-emerald-500'
-                          : 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
-                        : ''
+                      negativeAreaErrors.totalLandHoldingHa
+                        ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                        : totalHoldingValidation.hasAnyInput
+                          ? totalHoldingValidation.valid
+                            ? 'border-emerald-400 focus:ring-emerald-500 focus:border-emerald-500'
+                            : 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                          : ''
                     }`}
                     required
                   />
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Must equal Horticulture + Fodder + Barren / Wasteland / Non-Agri Area
+                    Must equal Cultivable Area + Barren / Wasteland / Non-Agri Area (or Net Sown +
+                    Horticulture + Fodder + Culturable Wasteland + Barren / Wasteland / Non-Agri
+                    Area).
                   </p>
+                  {negativeAreaErrors.totalLandHoldingHa && (
+                    <p className="text-[11px] font-semibold text-rose-700 mt-1">
+                      {negativeAreaErrors.totalLandHoldingHa}
+                    </p>
+                  )}
                 </div>
                 <div>
-                  <label className={labelCls}>
-                    Cultivable Area (ha) <span className="text-rose-600">*</span>
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Cultivable Area (ha) <span className="text-rose-600">*</span>
+                    </label>
+                    {cultivableValidation.hasInput && (
+                      <span
+                        className={`text-[11px] font-mono font-semibold ${
+                          cultivableValidation.valid ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {formatAreaFixed(cultivableValidation.cultivable)} /{' '}
+                        {formatAreaFixed(cultivableValidation.total)} ha
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="number"
                     min="0"
@@ -1808,9 +2172,21 @@ export default function LandRecordsForm({
                       if (e.target.value.trim() === '') handleCultivableChange('0.00');
                     }}
                     placeholder="0.00"
-                    className={inputCls}
+                    className={`${inputCls} ${
+                      negativeAreaErrors.cultivableAreaHa || !cultivableValidation.valid
+                        ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                        : ''
+                    }`}
                     required
                   />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Must be ≤ Total Land Holding (ha)
+                  </p>
+                  {(negativeAreaErrors.cultivableAreaHa || !cultivableValidation.valid) && (
+                    <p className="text-[11px] font-semibold text-rose-700 mt-1">
+                      {negativeAreaErrors.cultivableAreaHa || cultivableValidation.error}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">
@@ -1823,7 +2199,8 @@ export default function LandRecordsForm({
                           netSownValidation.valid ? 'text-emerald-700' : 'text-rose-700'
                         }`}
                       >
-                        {netSownValidation.netSown} / {netSownValidation.cultivable} ha
+                        {formatAreaFixed(netSownValidation.netSown)} /{' '}
+                        {formatAreaFixed(netSownValidation.cultivable)} ha
                       </span>
                     )}
                   </div>
@@ -1839,16 +2216,24 @@ export default function LandRecordsForm({
                     }}
                     placeholder="0.00"
                     className={`${inputCls} ${
-                      netSownValidation.hasInput
-                        ? netSownValidation.valid
-                          ? 'border-emerald-400 focus:ring-emerald-500 focus:border-emerald-500'
-                          : 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
-                        : ''
+                      negativeAreaErrors.netSownAreaHa ||
+                      (totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid)
+                        ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                        : netSownValidation.hasInput
+                          ? netSownValidation.valid
+                            ? 'border-emerald-400 focus:ring-emerald-500 focus:border-emerald-500'
+                            : 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                          : ''
                     }`}
                   />
                   <p className="text-[11px] text-slate-500 mt-1">
                     Must be ≤ Cultivable Area (ha)
                   </p>
+                  {(negativeAreaErrors.netSownAreaHa || !netSownValidation.valid) && (
+                    <p className="text-[11px] font-semibold text-rose-700 mt-1">
+                      {negativeAreaErrors.netSownAreaHa || netSownValidation.error}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1859,10 +2244,10 @@ export default function LandRecordsForm({
                 </div>
               )}
 
-              {!netSownValidation.valid && netSownValidation.error && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2 font-semibold">
-                  <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                  <span>{netSownValidation.error}</span>
+              {totalHoldingValidation.doubleCountWarning && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2 font-semibold">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span>{totalHoldingValidation.doubleCountWarning}</span>
                 </div>
               )}
 
@@ -1870,7 +2255,7 @@ export default function LandRecordsForm({
                 {/* Kharif */}
                 <div
                   className={`rounded-xl border p-3.5 space-y-3 ${
-                    seasonalValidation.kharifTotal - seasonalValidation.cultivableArea > 1e-6
+                    seasonalValidation.kharifError || negativeAreaErrors.kharifSownAreaHa
                       ? 'bg-rose-50/70 border-rose-300'
                       : 'bg-slate-50/70 border-slate-200'
                   }`}
@@ -1879,12 +2264,11 @@ export default function LandRecordsForm({
                     <span className="text-xs font-bold text-slate-800">Kharif Season</span>
                     <span
                       className={`text-[11px] font-mono font-semibold ${
-                        seasonalValidation.kharifTotal - seasonalValidation.cultivableArea > 1e-6
-                          ? 'text-rose-700'
-                          : 'text-emerald-700'
+                        seasonalValidation.kharifError ? 'text-rose-700' : 'text-emerald-700'
                       }`}
                     >
-                      {seasonalValidation.kharifTotal} / {seasonalValidation.cultivableArea} ha
+                      {formatAreaFixed(seasonalValidation.kharifSown)} /{' '}
+                      {formatAreaFixed(seasonalValidation.cultivableArea)} ha
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
@@ -1900,31 +2284,39 @@ export default function LandRecordsForm({
                           if (e.target.value.trim() === '') handleSeasonSownChange('kharif', '0.00');
                         }}
                         placeholder="0.00"
-                        className={inputCls}
+                        className={`${inputCls} ${
+                          seasonalValidation.kharifError || negativeAreaErrors.kharifSownAreaHa
+                            ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                            : ''
+                        }`}
                       />
                     </div>
                     <div>
-                      <label className={labelCls}>Kharif Fallow Land (ha)</label>
+                      <label className={labelCls}>
+                        Kharif Fallow Land (ha){' '}
+                        <span className="text-[10px] font-medium text-emerald-700">(Auto)</span>
+                      </label>
                       <input
                         type="number"
-                        min="0"
-                        step="0.0001"
                         value={kharifFallowLandHa}
-                        onChange={(e) => handleSeasonFallowChange('kharif', e.target.value)}
-                        onBlur={(e) => {
-                          if (e.target.value.trim() === '') handleSeasonFallowChange('kharif', '0.00');
-                        }}
+                        readOnly
+                        tabIndex={-1}
                         placeholder="0.00"
-                        className={inputCls}
+                        className={`${inputCls} bg-slate-100 text-slate-700 cursor-not-allowed`}
                       />
                     </div>
                   </div>
+                  {(negativeAreaErrors.kharifSownAreaHa || seasonalValidation.kharifError) && (
+                    <p className="text-[11px] font-semibold text-rose-700">
+                      {negativeAreaErrors.kharifSownAreaHa || seasonalValidation.kharifError}
+                    </p>
+                  )}
                 </div>
 
                 {/* Rabi */}
                 <div
                   className={`rounded-xl border p-3.5 space-y-3 ${
-                    seasonalValidation.rabiTotal - seasonalValidation.cultivableArea > 1e-6
+                    seasonalValidation.rabiError || negativeAreaErrors.rabiSownAreaHa
                       ? 'bg-rose-50/70 border-rose-300'
                       : 'bg-slate-50/70 border-slate-200'
                   }`}
@@ -1933,12 +2325,11 @@ export default function LandRecordsForm({
                     <span className="text-xs font-bold text-slate-800">Rabi Season</span>
                     <span
                       className={`text-[11px] font-mono font-semibold ${
-                        seasonalValidation.rabiTotal - seasonalValidation.cultivableArea > 1e-6
-                          ? 'text-rose-700'
-                          : 'text-emerald-700'
+                        seasonalValidation.rabiError ? 'text-rose-700' : 'text-emerald-700'
                       }`}
                     >
-                      {seasonalValidation.rabiTotal} / {seasonalValidation.cultivableArea} ha
+                      {formatAreaFixed(seasonalValidation.rabiSown)} /{' '}
+                      {formatAreaFixed(seasonalValidation.cultivableArea)} ha
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
@@ -1954,31 +2345,39 @@ export default function LandRecordsForm({
                           if (e.target.value.trim() === '') handleSeasonSownChange('rabi', '0.00');
                         }}
                         placeholder="0.00"
-                        className={inputCls}
+                        className={`${inputCls} ${
+                          seasonalValidation.rabiError || negativeAreaErrors.rabiSownAreaHa
+                            ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                            : ''
+                        }`}
                       />
                     </div>
                     <div>
-                      <label className={labelCls}>Rabi Fallow Land (ha)</label>
+                      <label className={labelCls}>
+                        Rabi Fallow Land (ha){' '}
+                        <span className="text-[10px] font-medium text-emerald-700">(Auto)</span>
+                      </label>
                       <input
                         type="number"
-                        min="0"
-                        step="0.0001"
                         value={rabiFallowLandHa}
-                        onChange={(e) => handleSeasonFallowChange('rabi', e.target.value)}
-                        onBlur={(e) => {
-                          if (e.target.value.trim() === '') handleSeasonFallowChange('rabi', '0.00');
-                        }}
+                        readOnly
+                        tabIndex={-1}
                         placeholder="0.00"
-                        className={inputCls}
+                        className={`${inputCls} bg-slate-100 text-slate-700 cursor-not-allowed`}
                       />
                     </div>
                   </div>
+                  {(negativeAreaErrors.rabiSownAreaHa || seasonalValidation.rabiError) && (
+                    <p className="text-[11px] font-semibold text-rose-700">
+                      {negativeAreaErrors.rabiSownAreaHa || seasonalValidation.rabiError}
+                    </p>
+                  )}
                 </div>
 
                 {/* Zayad */}
                 <div
                   className={`rounded-xl border p-3.5 space-y-3 ${
-                    seasonalValidation.zayadTotal - seasonalValidation.cultivableArea > 1e-6
+                    seasonalValidation.zayadError || negativeAreaErrors.zayadSownAreaHa
                       ? 'bg-rose-50/70 border-rose-300'
                       : 'bg-slate-50/70 border-slate-200'
                   }`}
@@ -1987,12 +2386,11 @@ export default function LandRecordsForm({
                     <span className="text-xs font-bold text-slate-800">Zayad Season</span>
                     <span
                       className={`text-[11px] font-mono font-semibold ${
-                        seasonalValidation.zayadTotal - seasonalValidation.cultivableArea > 1e-6
-                          ? 'text-rose-700'
-                          : 'text-emerald-700'
+                        seasonalValidation.zayadError ? 'text-rose-700' : 'text-emerald-700'
                       }`}
                     >
-                      {seasonalValidation.zayadTotal} / {seasonalValidation.cultivableArea} ha
+                      {formatAreaFixed(seasonalValidation.zayadSown)} /{' '}
+                      {formatAreaFixed(seasonalValidation.cultivableArea)} ha
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
@@ -2008,40 +2406,37 @@ export default function LandRecordsForm({
                           if (e.target.value.trim() === '') handleSeasonSownChange('zayad', '0.00');
                         }}
                         placeholder="0.00"
-                        className={inputCls}
+                        className={`${inputCls} ${
+                          seasonalValidation.zayadError || negativeAreaErrors.zayadSownAreaHa
+                            ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                            : ''
+                        }`}
                       />
                     </div>
                     <div>
-                      <label className={labelCls}>Zayad Fallow Land (ha)</label>
+                      <label className={labelCls}>
+                        Zayad Fallow Land (ha){' '}
+                        <span className="text-[10px] font-medium text-emerald-700">(Auto)</span>
+                      </label>
                       <input
                         type="number"
-                        min="0"
-                        step="0.0001"
                         value={zayadFallowLandHa}
-                        onChange={(e) => handleSeasonFallowChange('zayad', e.target.value)}
-                        onBlur={(e) => {
-                          if (e.target.value.trim() === '') handleSeasonFallowChange('zayad', '0.00');
-                        }}
+                        readOnly
+                        tabIndex={-1}
                         placeholder="0.00"
-                        className={inputCls}
+                        className={`${inputCls} bg-slate-100 text-slate-700 cursor-not-allowed`}
                       />
                     </div>
                   </div>
+                  {(negativeAreaErrors.zayadSownAreaHa || seasonalValidation.zayadError) && (
+                    <p className="text-[11px] font-semibold text-rose-700">
+                      {negativeAreaErrors.zayadSownAreaHa || seasonalValidation.zayadError}
+                    </p>
+                  )}
                 </div>
               </div>
 
-              {!seasonalValidation.valid && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1">
-                  {seasonalValidation.errors.map((err) => (
-                    <div key={err} className="flex items-center gap-2 font-semibold">
-                      <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                      <span>{err}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
                   <label className={labelCls}>Horticulture / Plantation Area (ha)</label>
                   <input
@@ -2055,11 +2450,17 @@ export default function LandRecordsForm({
                     }}
                     placeholder="0.00"
                     className={`${inputCls} ${
-                      totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid
-                        ? 'border-rose-300'
+                      negativeAreaErrors.horticulturePlantationAreaHa ||
+                      (totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid)
+                        ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
                         : ''
                     }`}
                   />
+                  {negativeAreaErrors.horticulturePlantationAreaHa && (
+                    <p className="text-[11px] font-semibold text-rose-700 mt-1">
+                      {negativeAreaErrors.horticulturePlantationAreaHa}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className={labelCls}>Fodder / Pasture Area (ha)</label>
@@ -2074,11 +2475,17 @@ export default function LandRecordsForm({
                     }}
                     placeholder="0.00"
                     className={`${inputCls} ${
-                      totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid
-                        ? 'border-rose-300'
+                      negativeAreaErrors.fodderPastureAreaHa ||
+                      (totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid)
+                        ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
                         : ''
                     }`}
                   />
+                  {negativeAreaErrors.fodderPastureAreaHa && (
+                    <p className="text-[11px] font-semibold text-rose-700 mt-1">
+                      {negativeAreaErrors.fodderPastureAreaHa}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className={labelCls}>
@@ -2089,17 +2496,149 @@ export default function LandRecordsForm({
                     min="0"
                     step="0.0001"
                     value={barrenWastelandNonAgriAreaHa}
-                    onChange={(e) => setBarrenWastelandNonAgriAreaHa(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setBarrenWastelandNonAgriAreaHa(next);
+                      if (parseAreaValue(next) <= 0) {
+                        setBushesScrubLandAreaHa('0.00');
+                        setStonyLandAreaHa('0.00');
+                      }
+                    }}
                     onBlur={(e) => {
-                      if (e.target.value.trim() === '') setBarrenWastelandNonAgriAreaHa('0.00');
+                      if (e.target.value.trim() === '') {
+                        setBarrenWastelandNonAgriAreaHa('0.00');
+                        setBushesScrubLandAreaHa('0.00');
+                        setStonyLandAreaHa('0.00');
+                      }
                     }}
                     placeholder="0.00"
                     className={`${inputCls} ${
-                      totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid
-                        ? 'border-rose-300'
+                      negativeAreaErrors.barrenWastelandNonAgriAreaHa ||
+                      (totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid)
+                        ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
                         : ''
                     }`}
                   />
+                  {negativeAreaErrors.barrenWastelandNonAgriAreaHa && (
+                    <p className="text-[11px] font-semibold text-rose-700 mt-1">
+                      {negativeAreaErrors.barrenWastelandNonAgriAreaHa}
+                    </p>
+                  )}
+                </div>
+                {parseAreaValue(barrenWastelandNonAgriAreaHa) > 0 && (
+                  <div
+                    className={`col-span-full rounded-lg border p-3 ${
+                      !barrenBreakdownValidation.valid ||
+                      negativeAreaErrors.bushesScrubLandAreaHa ||
+                      negativeAreaErrors.stonyLandAreaHa
+                        ? 'border-rose-300 bg-rose-50/60'
+                        : 'border-amber-200 bg-amber-50/60'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <span
+                        className={`text-[11px] font-bold ${
+                          !barrenBreakdownValidation.valid ? 'text-rose-900' : 'text-amber-900'
+                        }`}
+                      >
+                        Barren Land / Wasteland Breakdown (ha)
+                      </span>
+                      <span
+                        className={`text-[11px] font-mono font-semibold ${
+                          !barrenBreakdownValidation.valid ? 'text-rose-700' : 'text-amber-800'
+                        }`}
+                      >
+                        Subtotal: {formatAreaFixed(barrenBreakdownValidation.subtotal)} /{' '}
+                        {formatAreaFixed(barrenBreakdownValidation.barren)} ha
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className={labelCls}>a. Bushes / Scrub Land (ha)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.0001"
+                          value={bushesScrubLandAreaHa}
+                          onChange={(e) => setBushesScrubLandAreaHa(e.target.value)}
+                          onBlur={(e) => {
+                            if (e.target.value.trim() === '') setBushesScrubLandAreaHa('0.00');
+                          }}
+                          placeholder="0.00"
+                          className={`${inputCls} ${
+                            negativeAreaErrors.bushesScrubLandAreaHa ||
+                            !barrenBreakdownValidation.valid
+                              ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                              : ''
+                          }`}
+                        />
+                        {negativeAreaErrors.bushesScrubLandAreaHa && (
+                          <p className="text-[11px] font-semibold text-rose-700 mt-1">
+                            {negativeAreaErrors.bushesScrubLandAreaHa}
+                          </p>
+                        )}
+                      </div>
+                      <div>
+                        <label className={labelCls}>b. Stony Land (ha)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.0001"
+                          value={stonyLandAreaHa}
+                          onChange={(e) => setStonyLandAreaHa(e.target.value)}
+                          onBlur={(e) => {
+                            if (e.target.value.trim() === '') setStonyLandAreaHa('0.00');
+                          }}
+                          placeholder="0.00"
+                          className={`${inputCls} ${
+                            negativeAreaErrors.stonyLandAreaHa || !barrenBreakdownValidation.valid
+                              ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                              : ''
+                          }`}
+                        />
+                        {negativeAreaErrors.stonyLandAreaHa && (
+                          <p className="text-[11px] font-semibold text-rose-700 mt-1">
+                            {negativeAreaErrors.stonyLandAreaHa}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    {!barrenBreakdownValidation.valid && barrenBreakdownValidation.error && (
+                      <p className="text-[11px] font-semibold text-rose-700 mt-2 flex items-center gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{barrenBreakdownValidation.error}</span>
+                      </p>
+                    )}
+                    <p className="text-[11px] text-amber-800/90 mt-1.5">
+                      Must be ≤ Barren Land / Wasteland / Non-Agricultural Area (remaining area can
+                      cover non-agricultural uses like house, farm road, or pond).
+                    </p>
+                  </div>
+                )}
+                <div>
+                  <label className={labelCls}>Cultivable / Culturable Wasteland (ha)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.0001"
+                    value={cultivableWastelandAreaHa}
+                    onChange={(e) => setCultivableWastelandAreaHa(e.target.value)}
+                    onBlur={(e) => {
+                      if (e.target.value.trim() === '') setCultivableWastelandAreaHa('0.00');
+                    }}
+                    placeholder="0.00"
+                    className={`${inputCls} ${
+                      negativeAreaErrors.cultivableWastelandAreaHa ||
+                      (totalHoldingValidation.hasAnyInput && !totalHoldingValidation.valid)
+                        ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                        : ''
+                    }`}
+                  />
+                  {negativeAreaErrors.cultivableWastelandAreaHa && (
+                    <p className="text-[11px] font-semibold text-rose-700 mt-1">
+                      {negativeAreaErrors.cultivableWastelandAreaHa}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className={labelCls}>Organic / Natural Farming Area (ha)</label>
@@ -2113,8 +2652,20 @@ export default function LandRecordsForm({
                       if (e.target.value.trim() === '') setOrganicFarmingAreaHa('0.00');
                     }}
                     placeholder="0.00"
-                    className={inputCls}
+                    className={`${inputCls} ${
+                      negativeAreaErrors.organicFarmingAreaHa || !organicValidation.valid
+                        ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                        : ''
+                    }`}
                   />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Must be ≤ Cultivable Area (ha)
+                  </p>
+                  {(negativeAreaErrors.organicFarmingAreaHa || !organicValidation.valid) && (
+                    <p className="text-[11px] font-semibold text-rose-700 mt-1">
+                      {negativeAreaErrors.organicFarmingAreaHa || organicValidation.error}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className={labelCls}>Number of Existing Fruit / Timber Trees</label>
@@ -2125,11 +2676,21 @@ export default function LandRecordsForm({
                     value={existingTreesCount}
                     onChange={(e) => setExistingTreesCount(e.target.value)}
                     onBlur={(e) => {
-                      if (e.target.value.trim() === '') setExistingTreesCount('0.00');
+                      const raw = e.target.value.trim();
+                      if (raw === '') setExistingTreesCount('0');
                     }}
-                    placeholder="0.00"
-                    className={inputCls}
+                    placeholder="0"
+                    className={`${inputCls} ${
+                      !treesValidation.valid
+                        ? 'border-rose-400 focus:ring-rose-500 focus:border-rose-500'
+                        : ''
+                    }`}
                   />
+                  {!treesValidation.valid && treesValidation.error && (
+                    <p className="text-[11px] font-semibold text-rose-700 mt-1">
+                      {treesValidation.error}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -2445,11 +3006,11 @@ export default function LandRecordsForm({
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || hasSection3Errors}
                 onClick={() => {
                   saveAndFillAnotherRef.current = false;
                 }}
-                className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition"
+                className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>
@@ -2462,11 +3023,11 @@ export default function LandRecordsForm({
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || hasSection3Errors}
                 onClick={() => {
                   saveAndFillAnotherRef.current = true;
                 }}
-                className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition"
+                className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition"
                 title="Save this Khasra record and immediately open a new form with the same farmer pre-filled"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -2568,6 +3129,9 @@ export default function LandRecordsForm({
                       'Fodder / Pasture Area (ha)': r.fodderPastureAreaHa ?? '',
                       'Barren Land / Wasteland / Non-Agricultural Area (ha)':
                         r.barrenWastelandNonAgriAreaHa ?? '',
+                      'a. Bushes / Scrub Land (ha)': r.bushesScrubLandAreaHa ?? '',
+                      'b. Stony Land (ha)': r.stonyLandAreaHa ?? '',
+                      'Cultivable / Culturable Wasteland (ha)': r.cultivableWastelandAreaHa ?? '',
                       'Irrigation Status': r.irrigationStatus || '',
                       'Irrigation Sources': (r.irrigationSources || []).join('; '),
                       'Irrigation Source Area (ha)': formatAreaBreakdownCsv(r.irrigationSourceAreas),
