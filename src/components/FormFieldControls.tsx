@@ -2068,6 +2068,8 @@ interface DatePeriodPickerProps {
   onChangeDate: (d: string) => void;
   dateLabel?: string;
   requireDate?: boolean;
+  requireYear?: boolean;
+  requireMonth?: boolean;
   useFinancialYearOnDateSync?: boolean;
   hideDate?: boolean;
   lockYearMonth?: boolean;
@@ -2088,6 +2090,8 @@ export function DatePeriodPicker({
   onChangeDate,
   dateLabel = 'Date',
   requireDate = false,
+  requireYear = false,
+  requireMonth = false,
   useFinancialYearOnDateSync = true,
   hideDate = false,
   lockYearMonth = false,
@@ -2131,6 +2135,7 @@ export function DatePeriodPicker({
         <span className="inline-flex items-center gap-1">
           <Calendar className="w-3 h-3 text-slate-500" />
           <span>Year</span>
+          {requireYear && <span className="text-red-500">*</span>}
         </span>
         {lockYearMonth && (
           <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-amber-700">
@@ -2141,6 +2146,7 @@ export function DatePeriodPicker({
       </label>
       <select
         value={normalizedYear}
+        required={requireYear}
         onChange={(e) => {
           if (!lockYearMonth) onChangeYear(e.target.value);
         }}
@@ -2169,7 +2175,9 @@ export function DatePeriodPicker({
   const monthField = (
     <div>
       <label className="block text-xs font-semibold text-gray-700 mb-1 flex items-center justify-between gap-1">
-        <span>Month</span>
+        <span>
+          Month {requireMonth && <span className="text-red-500">*</span>}
+        </span>
         {lockYearMonth && (
           <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-amber-700">
             <Lock className="w-2.5 h-2.5" />
@@ -2179,6 +2187,7 @@ export function DatePeriodPicker({
       </label>
       <select
         value={effectiveMonth}
+        required={requireMonth}
         onChange={(e) => {
           if (!lockYearMonth) onChangeMonth(e.target.value);
         }}

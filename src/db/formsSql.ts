@@ -1573,7 +1573,8 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         typeof netPlanData.wastelandBreakdown === 'object'
           ? (netPlanData.wastelandBreakdown as Record<string, unknown>)
           : null;
-      if (rawBreakdown) {
+      const isLandRecordLinked = Boolean(body._landRecordLinked);
+      if (rawBreakdown && !isLandRecordLinked) {
         const bushesHa = asNumber(rawBreakdown.bushesLandHa);
         const stonyHa = asNumber(rawBreakdown.stonyLandHa);
         const fodderHa = asNumber(rawBreakdown.grazingLandHa);
@@ -1590,12 +1591,26 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         totalAreaRaw !== null
           ? totalAreaRaw
           : Number((irrigatedLandHa + unirrigatedLandHa + wastelandHa).toFixed(3));
+      const planDate = asString(body.planDate ?? body.entryDate, '', 40);
+      if (!planDate) {
+        throw new HttpStatusError(
+          400,
+          'Validation failed: Year, Month, and Plan Date are required.'
+        );
+      }
+      const planMonth = asString(body.month, '', 40);
+      if (!planMonth) {
+        throw new HttpStatusError(
+          400,
+          'Validation failed: Month is required for Net Planning.'
+        );
+      }
       return {
         village: asString(body.village, '', 120),
         farmerName: asString(body.farmerName, '', 160),
         uniqueId: asString(body.uniqueId, '', 120),
         khasraNo: asString(body.khasraNo, '', 120),
-        planDate: asString(body.planDate, '', 40),
+        planDate,
         totalAreaHa,
         irrigatedLandHa,
         unirrigatedLandHa,
@@ -5039,6 +5054,9 @@ export async function createModuleRecordSql(
     resolvedBody = await enrichTrainingMeetingPayload(actor, resolvedBody);
   } else {
     resolvedBody = await enforceBeneficiaryMasterFieldsSql(actor, module, resolvedBody);
+    if (module === 'netPlans') {
+      resolvedBody = await enrichNetPlanPayloadWithLandRecord(actor, resolvedBody);
+    }
   }
 
   const table = FORM_MODULE_TABLES[module] as any;
@@ -5532,6 +5550,123 @@ async function enrichLandRecordPayloadWithBeneficiary(
   };
 }
 
+async function enrichNetPlanPayloadWithLandRecord(
+  actor: BackendActor,
+  body: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const rawNetPlanData =
+    body.netPlanData && typeof body.netPlanData === 'object' && !Array.isArray(body.netPlanData)
+      ? (body.netPlanData as Record<string, unknown>)
+      : {};
+  const landRecordId = asString(rawNetPlanData.landRecordId, '', 128);
+  const uniqueId = asString(body.uniqueId, '', 120);
+  const khasraNo = asString(body.khasraNo, '', 120);
+
+  if (!landRecordId && (!uniqueId || !khasraNo)) {
+    return body;
+  }
+
+  const ownerFilter =
+    actor.role === 'admin' && actor.ownerUid === actor.uid
+      ? or(eq(landRecords.ownerUid, actor.ownerUid), isNull(landRecords.ownerUid))
+      : eq(landRecords.ownerUid, actor.ownerUid);
+
+  let matchedRow:
+    | {
+        id: string;
+        khasraNumber: string;
+        totalLandHoldingHa: number;
+        barrenWastelandNonAgriAreaHa: number;
+        bushesScrubLandAreaHa: number;
+        stonyLandAreaHa: number;
+        fodderPastureAreaHa: number;
+      }
+    | undefined;
+
+  if (landRecordId) {
+    const rows = (await withLandRecordsSchemaRecovery('landRecords', () =>
+      sqlDb
+        .select({
+          id: landRecords.id,
+          khasraNumber: landRecords.khasraNumber,
+          totalLandHoldingHa: landRecords.totalLandHoldingHa,
+          barrenWastelandNonAgriAreaHa: landRecords.barrenWastelandNonAgriAreaHa,
+          bushesScrubLandAreaHa: landRecords.bushesScrubLandAreaHa,
+          stonyLandAreaHa: landRecords.stonyLandAreaHa,
+          fodderPastureAreaHa: landRecords.fodderPastureAreaHa,
+        })
+        .from(landRecords)
+        .where(and(ownerFilter, eq(landRecords.id, landRecordId)))
+        .limit(1)
+    )) as Array<{
+      id: string;
+      khasraNumber: string;
+      totalLandHoldingHa: number;
+      barrenWastelandNonAgriAreaHa: number;
+      bushesScrubLandAreaHa: number;
+      stonyLandAreaHa: number;
+      fodderPastureAreaHa: number;
+    }>;
+    matchedRow = rows[0];
+  }
+
+  if (!matchedRow && uniqueId && khasraNo) {
+    const rows = (await withLandRecordsSchemaRecovery('landRecords', () =>
+      sqlDb
+        .select({
+          id: landRecords.id,
+          khasraNumber: landRecords.khasraNumber,
+          totalLandHoldingHa: landRecords.totalLandHoldingHa,
+          barrenWastelandNonAgriAreaHa: landRecords.barrenWastelandNonAgriAreaHa,
+          bushesScrubLandAreaHa: landRecords.bushesScrubLandAreaHa,
+          stonyLandAreaHa: landRecords.stonyLandAreaHa,
+          fodderPastureAreaHa: landRecords.fodderPastureAreaHa,
+        })
+        .from(landRecords)
+        .where(and(ownerFilter, eq(landRecords.uniqueId, uniqueId)))
+    )) as Array<{
+      id: string;
+      khasraNumber: string;
+      totalLandHoldingHa: number;
+      barrenWastelandNonAgriAreaHa: number;
+      bushesScrubLandAreaHa: number;
+      stonyLandAreaHa: number;
+      fodderPastureAreaHa: number;
+    }>;
+    const targetKhasra = khasraNo.trim().toLowerCase();
+    matchedRow = rows.find(
+      (r) => String(r.khasraNumber || '').trim().toLowerCase() === targetKhasra
+    );
+  }
+
+  if (!matchedRow) {
+    return body;
+  }
+
+  const totalAreaHa = Number(asNumber(matchedRow.totalLandHoldingHa).toFixed(3));
+  const wastelandHa = Number(asNumber(matchedRow.barrenWastelandNonAgriAreaHa).toFixed(3));
+  const bushesHa = Number(asNumber(matchedRow.bushesScrubLandAreaHa).toFixed(3));
+  const stonyHa = Number(asNumber(matchedRow.stonyLandAreaHa).toFixed(3));
+  const fodderHa = Number(asNumber(matchedRow.fodderPastureAreaHa).toFixed(3));
+
+  return {
+    ...body,
+    khasraNo: matchedRow.khasraNumber || khasraNo,
+    totalAreaHa,
+    wastelandHa,
+    _landRecordLinked: true,
+    netPlanData: {
+      ...rawNetPlanData,
+      landRecordId: matchedRow.id,
+      wastelandBreakdown: {
+        bushesLandHa: String(bushesHa),
+        stonyLandHa: String(stonyHa),
+        grazingLandHa: String(fodderHa),
+      },
+    },
+  };
+}
+
 async function enforceBeneficiaryMasterFieldsSql(
   actor: BackendActor,
   module: FormModuleKey,
@@ -5975,12 +6110,17 @@ export async function updateModuleRecordSql(
       }
     : { ...safeBody };
 
-  const resolvedBody: Record<string, any> =
+  const preResolvedBody: Record<string, any> =
     module === 'landRecords'
       ? await enrichLandRecordPayloadWithBeneficiary(actor, normalizedSafeBody)
       : module === 'trainings'
         ? await enrichTrainingMeetingPayload(actor, normalizedSafeBody, existing)
         : await enforceBeneficiaryMasterFieldsSql(actor, module, normalizedSafeBody);
+
+  const resolvedBody: Record<string, any> =
+    module === 'netPlans'
+      ? await enrichNetPlanPayloadWithLandRecord(actor, preResolvedBody)
+      : preResolvedBody;
 
   const mutableCols = buildFormMutableColumns(module, resolvedBody);
 

@@ -141,6 +141,8 @@ export const NP_TEXT = {
         `कृपया Project & Geography Selection के सभी अनिवार्य फ़ील्ड चुनें: ${fields}।`,
       missingFarmer:
         'कृपया Beneficiary Master से पंजीकृत कृषक का चयन करें (Farmer must be strictly selected from Beneficiary Master)।',
+      missingPeriod: (fields: string) =>
+        `कृपया ये अनिवार्य फ़ील्ड भरें: ${fields}।`,
       wastelandMismatch: (total: string, sum: string, bushes: string, stony: string, fodder: string) =>
         `बंजर / गैर-कृषि भूमि (${total} हे.) का मान झाड़ियाँ / स्क्रब (${bushes}) + पथरीली (${stony}) + चारा / चराई (${fodder}) = ${sum} हे. के बराबर होना चाहिए।`,
     },
@@ -175,6 +177,7 @@ export const NP_TEXT = {
       rakbaNetSown: 'शुद्ध बोया रकबा (Net Sown)',
       rakbaComputedSum: 'दर्ज भूमि योग (सिंचित + असिंचित + बंजर)',
       rakbaSaved: 'सहेजा गया कुल रकबा',
+      lockedFromLandRecord: 'लॉक · Land Record',
     },
     cultivation: {
       title: 'वर्तमान में जमीन का उपयोग — 1. खेती के अन्दर आने वाला क्षेत्र',
@@ -200,6 +203,7 @@ export const NP_TEXT = {
       stony: '(ब) पथरीली जमीन (हे.)',
       grazing: '(स) चारा / चराई की जमीन (हे.)',
       mustEqualHint: 'उप-योग (अ + ब + स) कुल बंजर / गैर-कृषि भूमि के बराबर होना चाहिए',
+      lockedBreakdownNote: 'ये मान Land Records Detail से सीधे लॉक होकर लाए गए हैं — इनमें बदलाव केवल Land Records Detail में करें।',
     },
     capability: {
       title: 'जमीन की क्षमता का वर्गीकरण, आवश्यक जानकारियाँ',
@@ -434,6 +438,8 @@ export const NP_TEXT = {
         `Please select all required Project & Geography Selection fields: ${fields}.`,
       missingFarmer:
         'Please select a registered farmer from Beneficiary Master.',
+      missingPeriod: (fields: string) =>
+        `Please fill in all required period fields: ${fields}.`,
       wastelandMismatch: (total: string, sum: string, bushes: string, stony: string, fodder: string) =>
         `Barren Land / Wasteland / Non-Agricultural Area (${total} ha) must equal Bushes / Scrub Land (${bushes}) + Stony Land (${stony}) + Fodder / Pasture Area (${fodder}) = ${sum} ha.`,
     },
@@ -468,6 +474,7 @@ export const NP_TEXT = {
       rakbaNetSown: 'Net Sown Area',
       rakbaComputedSum: 'Entered Sum (Irrigated + Unirrigated + Wasteland)',
       rakbaSaved: 'Saved Total Area',
+      lockedFromLandRecord: 'Locked · Land Record',
     },
     cultivation: {
       title: 'Present Land Use — 1. Cultivated Area',
@@ -493,6 +500,7 @@ export const NP_TEXT = {
       stony: '(b) Stony Land (ha)',
       grazing: '(c) Fodder / Pasture Area (ha)',
       mustEqualHint: 'Subtotal (a + b + c) must equal Barren / Wasteland / Non-Agri Area',
+      lockedBreakdownNote: 'These values are strictly fetched and locked from Land Records Detail — edit them only in Land Records Detail.',
     },
     capability: {
       title: 'Land Capability Classification & Key Details',

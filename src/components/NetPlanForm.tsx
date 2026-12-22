@@ -44,6 +44,7 @@ import {
   FileText,
   Languages,
   Layers,
+  Lock,
   Map as MapIcon,
   Plus,
   RefreshCw,
@@ -371,11 +372,6 @@ export default function NetPlanForm({
     [irrigatedLandHa, unirrigatedLandHa, wastelandHa]
   );
 
-  const effectiveTotalAreaHa = useMemo(() => {
-    if (manualTotalArea.trim() !== '') return Number(toNum(manualTotalArea).toFixed(3));
-    return computedSumAreaHa;
-  }, [manualTotalArea, computedSumAreaHa]);
-
   // Matching Land Records linked to the selected beneficiary (or their Family Unique ID)
   const beneficiaryLandRecords = useMemo(() => {
     const cleanUid = uniqueId.trim().toLowerCase();
@@ -423,8 +419,44 @@ export default function NetPlanForm({
     () => beneficiaryLandRecords.find((lr) => lr.id === selectedLandRecordId) || null,
     [beneficiaryLandRecords, selectedLandRecordId]
   );
+  const isLandRecordLocked = Boolean(linkedLandRecord);
 
-  // Kul Rakba dropdown options derived from the selected Khasra's Land Record
+  const formatLrHa = (val: string | number | null | undefined): string => {
+    const num = Number(toNum(val ?? 0).toFixed(3));
+    return Number.isFinite(num) && num >= 0 ? String(num) : '0';
+  };
+
+  // Authoritative values strictly derived from linked Land Record when selected
+  const effectiveWastelandHaStr = isLandRecordLocked
+    ? formatLrHa(linkedLandRecord!.barrenWastelandNonAgriAreaHa)
+    : wastelandHa;
+  const effectiveBushesLandHaStr = isLandRecordLocked
+    ? formatLrHa(linkedLandRecord!.bushesScrubLandAreaHa)
+    : netPlanData.wastelandBreakdown.bushesLandHa;
+  const effectiveStonyLandHaStr = isLandRecordLocked
+    ? formatLrHa(linkedLandRecord!.stonyLandAreaHa)
+    : netPlanData.wastelandBreakdown.stonyLandHa;
+  const effectiveGrazingLandHaStr = isLandRecordLocked
+    ? formatLrHa(linkedLandRecord!.fodderPastureAreaHa)
+    : netPlanData.wastelandBreakdown.grazingLandHa;
+  const effectiveTotalAreaHa = useMemo(() => {
+    if (isLandRecordLocked) {
+      return Number(toNum(linkedLandRecord!.totalLandHoldingHa).toFixed(3));
+    }
+    if (manualTotalArea.trim() !== '') return Number(toNum(manualTotalArea).toFixed(3));
+    return Number(
+      (toNum(irrigatedLandHa) + toNum(unirrigatedLandHa) + toNum(effectiveWastelandHaStr)).toFixed(3)
+    );
+  }, [
+    isLandRecordLocked,
+    linkedLandRecord,
+    manualTotalArea,
+    irrigatedLandHa,
+    unirrigatedLandHa,
+    effectiveWastelandHaStr,
+  ]);
+
+  // Kul Rakba dropdown options (used only when no Land Record is linked)
   const kulRakbaOptions = useMemo(() => {
     const opts: Array<{ value: string; label: string }> = [];
     const seen = new Set<string>();
@@ -437,12 +469,6 @@ export default function NetPlanForm({
       opts.push({ value: val, label: `${Number(num.toFixed(3)).toFixed(2)} ${t.unitHa} — ${desc}` });
     };
 
-    if (linkedLandRecord) {
-      addOpt(toNum(linkedLandRecord.totalLandHoldingHa), t.basic.rakbaTotalHolding);
-      addOpt(toNum(linkedLandRecord.cultivableAreaHa), t.basic.rakbaCultivable);
-      addOpt(toNum(linkedLandRecord.netSownAreaHa), t.basic.rakbaNetSown);
-    }
-
     if (computedSumAreaHa > 0) {
       addOpt(computedSumAreaHa, t.basic.rakbaComputedSum);
     }
@@ -453,60 +479,80 @@ export default function NetPlanForm({
     }
 
     return opts;
-  }, [linkedLandRecord, computedSumAreaHa, manualTotalArea, t]);
+  }, [computedSumAreaHa, manualTotalArea, t]);
+
+  const applyLandRecordFields = (lr: LandRecord) => {
+    setKhasraNo(lr.khasraNumber || '');
+    setManualTotalArea(formatLrHa(lr.totalLandHoldingHa));
+    setWastelandHa(formatLrHa(lr.barrenWastelandNonAgriAreaHa));
+    setNetPlanData((prev) => ({
+      ...prev,
+      wastelandBreakdown: {
+        bushesLandHa: formatLrHa(lr.bushesScrubLandAreaHa),
+        stonyLandHa: formatLrHa(lr.stonyLandAreaHa),
+        grazingLandHa: formatLrHa(lr.fodderPastureAreaHa),
+      },
+    }));
+  };
+
+  const clearLandRecordFields = () => {
+    setKhasraNo('');
+    setManualTotalArea('');
+    setWastelandHa('');
+    setNetPlanData((prev) => ({
+      ...prev,
+      wastelandBreakdown: {
+        bushesLandHa: '',
+        stonyLandHa: '',
+        grazingLandHa: '',
+      },
+    }));
+  };
 
   const handleKhasraSelect = (recordId: string) => {
     setSelectedLandRecordId(recordId);
     if (!recordId) {
-      setKhasraNo('');
-      setManualTotalArea('');
+      clearLandRecordFields();
       return;
     }
     const lr = beneficiaryLandRecords.find((item) => item.id === recordId) || null;
     if (!lr) {
-      setKhasraNo('');
-      setManualTotalArea('');
+      clearLandRecordFields();
       return;
     }
-    setKhasraNo(lr.khasraNumber || '');
-    const primaryArea =
-      toNum(lr.totalLandHoldingHa) > 0
-        ? toNum(lr.totalLandHoldingHa)
-        : toNum(lr.cultivableAreaHa) > 0
-          ? toNum(lr.cultivableAreaHa)
-          : toNum(lr.netSownAreaHa);
-    setManualTotalArea(primaryArea > 0 ? String(Number(primaryArea.toFixed(3))) : '');
-    const barrenFromLr = toNum(lr.barrenWastelandNonAgriAreaHa);
-    const bushesFromLr = toNum(lr.bushesScrubLandAreaHa);
-    const stonyFromLr = toNum(lr.stonyLandAreaHa);
-    const fodderFromLr = toNum(lr.fodderPastureAreaHa);
-    if (barrenFromLr > 0 || bushesFromLr > 0 || stonyFromLr > 0 || fodderFromLr > 0) {
-      setWastelandHa(barrenFromLr > 0 ? String(Number(barrenFromLr.toFixed(3))) : '');
-      setNetPlanData((prev) => ({
-        ...prev,
-        wastelandBreakdown: {
-          bushesLandHa: bushesFromLr > 0 ? String(Number(bushesFromLr.toFixed(3))) : '',
-          stonyLandHa: stonyFromLr > 0 ? String(Number(stonyFromLr.toFixed(3))) : '',
-          grazingLandHa: fodderFromLr > 0 ? String(Number(fodderFromLr.toFixed(3))) : '',
-        },
-      }));
-    }
+    applyLandRecordFields(lr);
   };
+
+  // Auto-select when a farmer has exactly one Land Record (new entry)
+  useEffect(() => {
+    if (editingId || selectedLandRecordId) return;
+    if (beneficiaryLandRecords.length === 1) {
+      const onlyLr = beneficiaryLandRecords[0];
+      setSelectedLandRecordId(onlyLr.id);
+      applyLandRecordFields(onlyLr);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beneficiaryLandRecords, editingId, selectedLandRecordId]);
 
   const wastelandBreakdownTotalHa = useMemo(
     () =>
       Number(
         (
-          toNum(netPlanData.wastelandBreakdown.grazingLandHa) +
-          toNum(netPlanData.wastelandBreakdown.bushesLandHa) +
-          toNum(netPlanData.wastelandBreakdown.stonyLandHa)
+          toNum(effectiveGrazingLandHaStr) +
+          toNum(effectiveBushesLandHaStr) +
+          toNum(effectiveStonyLandHaStr)
         ).toFixed(3)
       ),
-    [netPlanData.wastelandBreakdown]
+    [effectiveGrazingLandHaStr, effectiveBushesLandHaStr, effectiveStonyLandHaStr]
   );
 
-  const wastelandTargetHa = useMemo(() => Number(toNum(wastelandHa).toFixed(3)), [wastelandHa]);
+  const wastelandTargetHa = useMemo(
+    () => Number(toNum(effectiveWastelandHaStr).toFixed(3)),
+    [effectiveWastelandHaStr]
+  );
+  // Enforce manual equality check only when values are NOT locked from a Land Record
   const isWastelandMismatch =
+    !isLandRecordLocked &&
     Math.abs(wastelandTargetHa - wastelandBreakdownTotalHa) > 1e-3 &&
     (wastelandTargetHa > 0 || wastelandBreakdownTotalHa > 0);
 
@@ -563,8 +609,7 @@ export default function NetPlanForm({
     setUniqueId(b.uniqueId);
     setFamilyUniqueId(resolveBeneficiaryFamilyUniqueId(b));
     setSelectedLandRecordId('');
-    setKhasraNo('');
-    setManualTotalArea('');
+    clearLandRecordFields();
     const resolvedGeo = resolveGeoSelection({
       organizationId: b.organizationId || projectGeo.organizationId,
       organizationName: b.organizationName || projectGeo.organizationName,
@@ -596,8 +641,7 @@ export default function NetPlanForm({
     setUniqueId('');
     setFamilyUniqueId('');
     setSelectedLandRecordId('');
-    setKhasraNo('');
-    setManualTotalArea('');
+    clearLandRecordFields();
   };
 
   // Updaters for Page 1
@@ -777,6 +821,17 @@ export default function NetPlanForm({
       return;
     }
 
+    const missingPeriodFields: string[] = [];
+    if (!planYear.trim()) missingPeriodFields.push('Year');
+    if (!planMonth.trim()) missingPeriodFields.push('Month');
+    if (!planDate.trim()) missingPeriodFields.push(t.planDateLabel);
+    if (missingPeriodFields.length > 0) {
+      setFormError(t.errors.missingPeriod(missingPeriodFields.join(', ')));
+      setActivePage(1);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     if (isWastelandMismatch) {
       setFormError(
         t.errors.wastelandMismatch(
@@ -816,9 +871,14 @@ export default function NetPlanForm({
       totalAreaHa: effectiveTotalAreaHa,
       irrigatedLandHa: Number(toNum(irrigatedLandHa).toFixed(3)),
       unirrigatedLandHa: Number(toNum(unirrigatedLandHa).toFixed(3)),
-      wastelandHa: Number(toNum(wastelandHa).toFixed(3)),
+      wastelandHa: Number(toNum(effectiveWastelandHaStr).toFixed(3)),
       netPlanData: {
         ...netPlanData,
+        wastelandBreakdown: {
+          bushesLandHa: effectiveBushesLandHaStr,
+          stonyLandHa: effectiveStonyLandHaStr,
+          grazingLandHa: effectiveGrazingLandHaStr,
+        },
         familyUniqueId: familyUniqueId.trim() || undefined,
         landRecordId: selectedLandRecordId || undefined,
       },
@@ -880,7 +940,7 @@ export default function NetPlanForm({
           )
         : undefined);
     setSelectedLandRecordId(matchedLr?.id || '');
-    setKhasraNo(record.khasraNo || '');
+    setKhasraNo(matchedLr ? matchedLr.khasraNumber || record.khasraNo || '' : record.khasraNo || '');
     const pDate = record.planDate || record.entryDate || '';
     setPlanDate(pDate);
     const derived = deriveYearMonthFromDate(pDate);
@@ -888,18 +948,26 @@ export default function NetPlanForm({
     setPlanMonth(derived.month || record.month || '');
     setIrrigatedLandHa(record.irrigatedLandHa ? String(record.irrigatedLandHa) : '');
     setUnirrigatedLandHa(record.unirrigatedLandHa ? String(record.unirrigatedLandHa) : '');
-    setWastelandHa(record.wastelandHa ? String(record.wastelandHa) : '');
-    const sum = Number(
-      ((record.irrigatedLandHa || 0) + (record.unirrigatedLandHa || 0) + (record.wastelandHa || 0)).toFixed(3)
-    );
-    setManualTotalArea(
-      record.totalAreaHa && record.totalAreaHa > 0
-        ? String(Number(record.totalAreaHa.toFixed(3)))
-        : sum > 0
-          ? ''
+    if (matchedLr) {
+      setWastelandHa(formatLrHa(matchedLr.barrenWastelandNonAgriAreaHa));
+      setManualTotalArea(formatLrHa(matchedLr.totalLandHoldingHa));
+      setNetPlanData({
+        ...normalizedData,
+        wastelandBreakdown: {
+          bushesLandHa: formatLrHa(matchedLr.bushesScrubLandAreaHa),
+          stonyLandHa: formatLrHa(matchedLr.stonyLandAreaHa),
+          grazingLandHa: formatLrHa(matchedLr.fodderPastureAreaHa),
+        },
+      });
+    } else {
+      setWastelandHa(record.wastelandHa ? String(record.wastelandHa) : '');
+      setManualTotalArea(
+        record.totalAreaHa && record.totalAreaHa > 0
+          ? String(Number(record.totalAreaHa.toFixed(3)))
           : ''
-    );
-    setNetPlanData(normalizedData);
+      );
+      setNetPlanData(normalizedData);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1132,7 +1200,7 @@ export default function NetPlanForm({
               {effectiveTotalAreaHa.toFixed(2)} <span className="text-xs font-medium text-slate-500">{t.unitHa}</span>
             </p>
             <p className="text-[10px] text-slate-500 mt-0.5">
-              {t.kpi.irrigated} {toNum(irrigatedLandHa)} · {t.kpi.unirrigated} {toNum(unirrigatedLandHa)} · {t.kpi.wasteland} {toNum(wastelandHa)}
+              {t.kpi.irrigated} {toNum(irrigatedLandHa)} · {t.kpi.unirrigated} {toNum(unirrigatedLandHa)} · {t.kpi.wasteland} {toNum(effectiveWastelandHaStr)}
             </p>
           </div>
           <div className="p-4">
@@ -1236,6 +1304,9 @@ export default function NetPlanForm({
                 date={planDate}
                 onChangeDate={handlePlanDateChange}
                 dateLabel={t.planDateLabel}
+                requireYear
+                requireMonth
+                requireDate
                 skipAutoSyncOnDateChange
               />
 
@@ -1373,20 +1444,31 @@ export default function NetPlanForm({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      {t.basic.wastelandHa}
+                    <label className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-700 mb-1">
+                      <span>{t.basic.wastelandHa}</span>
+                      {isLandRecordLocked && (
+                        <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700">
+                          <Lock className="w-2.5 h-2.5" />
+                          <span>{t.basic.lockedFromLandRecord}</span>
+                        </span>
+                      )}
                     </label>
                     <input
                       type="number"
                       step="0.01"
                       min="0"
-                      value={wastelandHa}
-                      onChange={(e) => setWastelandHa(e.target.value)}
+                      readOnly={isLandRecordLocked}
+                      value={effectiveWastelandHaStr}
+                      onChange={(e) => {
+                        if (!isLandRecordLocked) setWastelandHa(e.target.value);
+                      }}
                       placeholder="0.00"
-                      className={`w-full px-3 py-2 rounded-lg border bg-white text-sm focus:ring-2 outline-none ${
-                        isWastelandMismatch
-                          ? 'border-rose-400 focus:ring-rose-500'
-                          : 'border-slate-300 focus:ring-emerald-500'
+                      className={`w-full px-3 py-2 rounded-lg border text-sm outline-none ${
+                        isLandRecordLocked
+                          ? 'border-slate-200 bg-slate-100 text-slate-700 font-semibold cursor-not-allowed'
+                          : isWastelandMismatch
+                            ? 'bg-white border-rose-400 focus:ring-2 focus:ring-rose-500'
+                            : 'bg-white border-slate-300 focus:ring-2 focus:ring-emerald-500'
                       }`}
                     />
                     {isWastelandMismatch && (
@@ -1398,33 +1480,46 @@ export default function NetPlanForm({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-emerald-800 mb-1">
-                      {t.basic.kulRakba}
+                    <label className="flex items-center justify-between gap-1 text-xs font-semibold text-emerald-800 mb-1">
+                      <span>{t.basic.kulRakba}</span>
+                      {isLandRecordLocked && (
+                        <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700">
+                          <Lock className="w-2.5 h-2.5" />
+                          <span>{t.basic.lockedFromLandRecord}</span>
+                        </span>
+                      )}
                     </label>
-                    <select
-                      value={
-                        manualTotalArea !== ''
-                          ? manualTotalArea
-                          : computedSumAreaHa > 0
-                            ? String(Number(computedSumAreaHa.toFixed(3)))
-                            : ''
-                      }
-                      onChange={(e) => setManualTotalArea(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50/70 text-sm font-bold text-emerald-900 focus:ring-2 focus:ring-emerald-500 outline-none"
-                    >
-                      <option value="">
-                        {linkedLandRecord
-                          ? t.basic.selectRakbaFromKhasra
-                          : beneficiaryLandRecords.length > 0
+                    {isLandRecordLocked ? (
+                      <input
+                        type="text"
+                        readOnly
+                        value={`${effectiveTotalAreaHa.toFixed(2)} ${t.unitHa}`}
+                        className="w-full px-3 py-2 rounded-lg border border-emerald-200 bg-slate-100 text-sm font-bold text-slate-700 cursor-not-allowed outline-none"
+                      />
+                    ) : (
+                      <select
+                        value={
+                          manualTotalArea !== ''
+                            ? manualTotalArea
+                            : computedSumAreaHa > 0
+                              ? String(Number(computedSumAreaHa.toFixed(3)))
+                              : ''
+                        }
+                        onChange={(e) => setManualTotalArea(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50/70 text-sm font-bold text-emerald-900 focus:ring-2 focus:ring-emerald-500 outline-none"
+                      >
+                        <option value="">
+                          {beneficiaryLandRecords.length > 0
                             ? t.basic.selectKhasraFirst
                             : t.basic.selectRakba}
-                      </option>
-                      {kulRakbaOptions.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
                         </option>
-                      ))}
-                    </select>
+                        {kulRakbaOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1589,6 +1684,12 @@ export default function NetPlanForm({
                       / {wastelandTargetHa.toFixed(2)} {t.unitHa}
                     </span>
                   </div>
+                  {isLandRecordLocked && (
+                    <p className="text-[11px] font-semibold text-amber-800 flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.wastelandBreakdown.lockedBreakdownNote}</span>
+                    </p>
+                  )}
                   {isWastelandMismatch && (
                     <p className="text-[11px] font-semibold text-rose-700 flex items-center gap-1.5">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -1596,78 +1697,114 @@ export default function NetPlanForm({
                         {t.errors.wastelandMismatch(
                           wastelandTargetHa.toFixed(2),
                           wastelandBreakdownTotalHa.toFixed(2),
-                          toNum(netPlanData.wastelandBreakdown.bushesLandHa).toFixed(2),
-                          toNum(netPlanData.wastelandBreakdown.stonyLandHa).toFixed(2),
-                          toNum(netPlanData.wastelandBreakdown.grazingLandHa).toFixed(2)
+                          toNum(effectiveBushesLandHaStr).toFixed(2),
+                          toNum(effectiveStonyLandHaStr).toFixed(2),
+                          toNum(effectiveGrazingLandHaStr).toFixed(2)
                         )}
                       </span>
                     </p>
                   )}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {t.wastelandBreakdown.bushes}
+                      <label className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-700 mb-1">
+                        <span>{t.wastelandBreakdown.bushes}</span>
+                        {isLandRecordLocked && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700">
+                            <Lock className="w-2.5 h-2.5" />
+                            <span>{t.basic.lockedFromLandRecord}</span>
+                          </span>
+                        )}
                       </label>
                       <input
                         type="number"
                         step="0.01"
                         min="0"
-                        value={netPlanData.wastelandBreakdown.bushesLandHa}
-                        onChange={(e) =>
+                        readOnly={isLandRecordLocked}
+                        value={effectiveBushesLandHaStr}
+                        onChange={(e) => {
+                          if (isLandRecordLocked) return;
                           setNetPlanData((prev) => ({
                             ...prev,
                             wastelandBreakdown: {
                               ...prev.wastelandBreakdown,
                               bushesLandHa: e.target.value,
                             },
-                          }))
-                        }
+                          }));
+                        }}
                         placeholder="0.00"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-amber-500 outline-none"
+                        className={`w-full px-3 py-2 rounded-lg border text-sm outline-none ${
+                          isLandRecordLocked
+                            ? 'border-slate-200 bg-slate-100 text-slate-700 font-semibold cursor-not-allowed'
+                            : 'border-slate-300 bg-white focus:ring-2 focus:ring-amber-500'
+                        }`}
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {t.wastelandBreakdown.stony}
+                      <label className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-700 mb-1">
+                        <span>{t.wastelandBreakdown.stony}</span>
+                        {isLandRecordLocked && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700">
+                            <Lock className="w-2.5 h-2.5" />
+                            <span>{t.basic.lockedFromLandRecord}</span>
+                          </span>
+                        )}
                       </label>
                       <input
                         type="number"
                         step="0.01"
                         min="0"
-                        value={netPlanData.wastelandBreakdown.stonyLandHa}
-                        onChange={(e) =>
+                        readOnly={isLandRecordLocked}
+                        value={effectiveStonyLandHaStr}
+                        onChange={(e) => {
+                          if (isLandRecordLocked) return;
                           setNetPlanData((prev) => ({
                             ...prev,
                             wastelandBreakdown: {
                               ...prev.wastelandBreakdown,
                               stonyLandHa: e.target.value,
                             },
-                          }))
-                        }
+                          }));
+                        }}
                         placeholder="0.00"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-amber-500 outline-none"
+                        className={`w-full px-3 py-2 rounded-lg border text-sm outline-none ${
+                          isLandRecordLocked
+                            ? 'border-slate-200 bg-slate-100 text-slate-700 font-semibold cursor-not-allowed'
+                            : 'border-slate-300 bg-white focus:ring-2 focus:ring-amber-500'
+                        }`}
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {t.wastelandBreakdown.grazing}
+                      <label className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-700 mb-1">
+                        <span>{t.wastelandBreakdown.grazing}</span>
+                        {isLandRecordLocked && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700">
+                            <Lock className="w-2.5 h-2.5" />
+                            <span>{t.basic.lockedFromLandRecord}</span>
+                          </span>
+                        )}
                       </label>
                       <input
                         type="number"
                         step="0.01"
                         min="0"
-                        value={netPlanData.wastelandBreakdown.grazingLandHa}
-                        onChange={(e) =>
+                        readOnly={isLandRecordLocked}
+                        value={effectiveGrazingLandHaStr}
+                        onChange={(e) => {
+                          if (isLandRecordLocked) return;
                           setNetPlanData((prev) => ({
                             ...prev,
                             wastelandBreakdown: {
                               ...prev.wastelandBreakdown,
                               grazingLandHa: e.target.value,
                             },
-                          }))
-                        }
+                          }));
+                        }}
                         placeholder="0.00"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-amber-500 outline-none"
+                        className={`w-full px-3 py-2 rounded-lg border text-sm outline-none ${
+                          isLandRecordLocked
+                            ? 'border-slate-200 bg-slate-100 text-slate-700 font-semibold cursor-not-allowed'
+                            : 'border-slate-300 bg-white focus:ring-2 focus:ring-amber-500'
+                        }`}
                       />
                     </div>
                   </div>
