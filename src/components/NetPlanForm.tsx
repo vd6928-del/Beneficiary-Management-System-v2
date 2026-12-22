@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Beneficiary,
   Form10NetPlanRecord,
@@ -35,7 +36,9 @@ import {
 } from './FormFieldControls';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -81,6 +84,404 @@ const SLOPE_OPTIONS = ['0-1', '1-3', '3-5', '5-10', '10-15', '15-25', '25-33', '
 const SOIL_DEPTH_OPTIONS = ['0-7.5', '7.5-22.5', '22.5-45', '45-90', '>90'];
 const SOIL_TYPE_OPTIONS = ['काली', 'दोमट', 'रेतीली', 'सेहेरा', 'मुरमीली'];
 const EROSION_OPTIONS = ['बिल्कुल नहीं', 'थोड़ी बहुत', 'साधारण', 'अधिक'];
+
+const KHARIF_CROP_OPTIONS = [
+  'Paddy (Rice)',
+  'Maize',
+  'Pigeon Pea (Arhar / Tur)',
+  'Cotton',
+  'Soybean',
+  'Sugarcane',
+  'Groundnut',
+  'Sesame (Til)',
+  'Black Gram (Urad)',
+  'Green Gram (Moong)',
+  'Sorghum (Jowar)',
+  'Pearl Millet (Bajra)',
+  'Finger Millet (Ragi)',
+  'Kodo Millet',
+  'Little Millet (Kutki)',
+  'Foxtail Millet (Kangni)',
+  'Barnyard Millet (Sanwa)',
+  'Cowpea (Lobia)',
+  'Horse Gram (Kulthi)',
+  'Niger Seed (Ramtil)',
+  'Castor',
+  'Jute',
+  'Vegetables',
+  'Fodder',
+  'Fallow',
+  'Other',
+];
+
+const RABI_CROP_OPTIONS = [
+  'Wheat',
+  'Chickpea (Gram)',
+  'Field Pea (Batri / Matar)',
+  'Lentil (Masoor)',
+  'Barley',
+  'Oat',
+  'Mustard',
+  'Rapeseed (Toria)',
+  'Coriander',
+  'Cumin',
+  'Linseed (Flaxseed)',
+  'Safflower',
+  'Potato',
+  'Onion',
+  'Garlic',
+  'Vegetables',
+  'Fenugreek (Methi)',
+  'Fallow',
+  'Other',
+];
+
+const ZAID_CROP_OPTIONS = [
+  'Summer Maize',
+  'Summer Paddy',
+  'Maize Fodder',
+  'Pearl Millet (Bajra)',
+  'Summer Moong (Green Gram)',
+  'Summer Urad (Black Gram)',
+  'Cowpea (Lobia/Barbati)',
+  'Summer Groundnut',
+  'Summer Sesame (Til)',
+  'Sunflower (Surajmukhi)',
+  'Vegetables',
+  'Fallow',
+  'Other',
+];
+
+const ANNUAL_CROP_OPTIONS = [
+  'Cotton',
+  'Castor',
+  'Napier',
+  'Hybrid Fodder',
+  'Multi-pick / Extended Vegetables',
+  'Pigeon Pea / Arhar',
+  'Turmeric',
+  'Ginger',
+  'Potato/Onion Seed Plots',
+];
+
+const getCropFieldKeyForSeason = (season: string): string => {
+  const s = String(season || '').trim().toLowerCase();
+  if (s.includes('खरीफ') || s.includes('kharif')) return 'netplan_crop_kharif';
+  if (s.includes('रबी') || s.includes('rabi')) return 'netplan_crop_rabi';
+  if (s.includes('जायद') || s.includes('zaid') || s.includes('zayad')) return 'netplan_crop_zaid';
+  if (s.includes('वार्षिक') || s.includes('annual')) return 'netplan_crop_annual';
+  return '';
+};
+
+const getCropOptionsForSeason = (season: string): string[] => {
+  const s = String(season || '').trim().toLowerCase();
+  if (!s) return [];
+  if (s.includes('खरीफ') || s.includes('kharif')) return KHARIF_CROP_OPTIONS;
+  if (s.includes('रबी') || s.includes('rabi')) return RABI_CROP_OPTIONS;
+  if (s.includes('जायद') || s.includes('zaid') || s.includes('zayad')) return ZAID_CROP_OPTIONS;
+  if (s.includes('वार्षिक') || s.includes('annual')) return ANNUAL_CROP_OPTIONS;
+  return [];
+};
+
+const parseCropTypes = (raw?: string): string[] =>
+  String(raw || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+const serializeCropTypes = (items: string[]): string => {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of items) {
+    const clean = item.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out.join(', ');
+};
+
+interface CropTypeMultiSelectProps {
+  season: string;
+  value: string;
+  disabled?: boolean;
+  placeholder: string;
+  disabledPlaceholder: string;
+  onChange: (nextSerialized: string) => void;
+}
+
+function CropTypeMultiSelect({
+  season,
+  value,
+  disabled = false,
+  placeholder,
+  disabledPlaceholder,
+  onChange,
+}: CropTypeMultiSelectProps) {
+  const { getOptions, canManageDropdowns, addDropdownOption } = usePortalConfig();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [newOptText, setNewOptText] = useState('');
+  const [savingOpt, setSavingOpt] = useState(false);
+  const [coords, setCoords] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    openUp: boolean;
+  } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const fieldKey = getCropFieldKeyForSeason(season);
+  const defaultOptions = useMemo(() => getCropOptionsForSeason(season), [season]);
+  const selected = useMemo(() => parseCropTypes(value), [value]);
+
+  const allOptions = useMemo(() => {
+    const base = fieldKey ? getOptions(fieldKey, defaultOptions) : defaultOptions;
+    const extras = selected.filter(
+      (s) => !base.some((b) => b.toLowerCase() === s.toLowerCase())
+    );
+    return [...extras, ...base];
+  }, [getOptions, fieldKey, defaultOptions, selected]);
+
+  const filteredOptions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return allOptions;
+    return allOptions.filter((opt) => opt.toLowerCase().includes(q));
+  }, [allOptions, query]);
+
+  const updatePosition = () => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const menuWidth = Math.max(250, rect.width);
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < 280 && rect.top > spaceBelow;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
+    setCoords({
+      top: openUp ? rect.top - 4 : rect.bottom + 4,
+      left,
+      width: menuWidth,
+      openUp,
+    });
+  };
+
+  useEffect(() => {
+    if (disabled && open) {
+      setOpen(false);
+    }
+  }, [disabled, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    updatePosition();
+    const onMouseDown = (ev: MouseEvent) => {
+      const target = ev.target as Node;
+      if (
+        triggerRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setOpen(false);
+    };
+    const onScrollOrResize = () => updatePosition();
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onScrollOrResize);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onScrollOrResize);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+    };
+  }, [open]);
+
+  const toggleItem = (opt: string) => {
+    const exists = selected.some((item) => item.toLowerCase() === opt.toLowerCase());
+    const next = exists
+      ? selected.filter((item) => item.toLowerCase() !== opt.toLowerCase())
+      : [...selected, opt];
+    onChange(serializeCropTypes(next));
+  };
+
+  const handleAddOption = async () => {
+    const clean = newOptText.replace(/,/g, ' ').trim();
+    if (!clean || savingOpt) return;
+    setSavingOpt(true);
+    try {
+      if (canManageDropdowns && fieldKey) {
+        await addDropdownOption(fieldKey, clean);
+      }
+      if (!selected.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+        onChange(serializeCropTypes([...selected, clean]));
+      }
+      setNewOptText('');
+    } finally {
+      setSavingOpt(false);
+    }
+  };
+
+  return (
+    <div className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        disabled={disabled}
+        onClick={() => {
+          if (!disabled) {
+            setOpen((prev) => !prev);
+          }
+        }}
+        className={`w-full min-h-[30px] px-2 py-1 rounded border text-left text-xs flex items-center justify-between gap-1.5 transition ${
+          disabled
+            ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+            : open
+              ? 'border-emerald-500 bg-white ring-1 ring-emerald-500'
+              : 'border-slate-300 bg-white hover:border-slate-400'
+        }`}
+      >
+        <div className="flex flex-wrap gap-1 min-w-0 flex-1">
+          {disabled ? (
+            <span className="truncate">{disabledPlaceholder}</span>
+          ) : selected.length === 0 ? (
+            <span className="text-slate-400 truncate">{placeholder}</span>
+          ) : (
+            selected.map((crop) => (
+              <span
+                key={crop}
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold max-w-full"
+              >
+                <span className="truncate max-w-[140px]">{crop}</span>
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleItem(crop);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      toggleItem(crop);
+                    }
+                  }}
+                  className="hover:text-rose-600 cursor-pointer shrink-0"
+                  aria-label={`Remove ${crop}`}
+                >
+                  <X className="w-2.5 h-2.5" />
+                </span>
+              </span>
+            ))
+          )}
+        </div>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      {open &&
+        coords &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={{
+              position: 'fixed',
+              left: coords.left,
+              width: coords.width,
+              ...(coords.openUp
+                ? { bottom: window.innerHeight - coords.top }
+                : { top: coords.top }),
+              zIndex: 9999,
+            }}
+            className="bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden text-xs"
+          >
+            {allOptions.length > 5 && (
+              <div className="p-1.5 border-b border-slate-100 bg-slate-50">
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search crop..."
+                  className="w-full px-2 py-1 rounded border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+              </div>
+            )}
+
+            <div className="max-h-52 overflow-y-auto py-1">
+              {filteredOptions.length === 0 ? (
+                <div className="px-3 py-2 text-[11px] text-slate-400">
+                  No matching crops
+                </div>
+              ) : (
+                filteredOptions.map((opt) => {
+                  const isChecked = selected.some(
+                    (item) => item.toLowerCase() === opt.toLowerCase()
+                  );
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => toggleItem(opt)}
+                      className={`w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-emerald-50 transition ${
+                        isChecked ? 'bg-emerald-50/70 text-emerald-900 font-semibold' : 'text-slate-700'
+                      }`}
+                    >
+                      <span
+                        className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${
+                          isChecked
+                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {isChecked && <Check className="w-2.5 h-2.5" />}
+                      </span>
+                      <span className="truncate">{opt}</span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="p-1.5 border-t border-slate-100 bg-slate-50 flex items-center gap-1">
+              <input
+                type="text"
+                value={newOptText}
+                onChange={(e) => setNewOptText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleAddOption();
+                  }
+                }}
+                placeholder="Add custom crop..."
+                className="flex-1 min-w-0 px-2 py-1 rounded border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              />
+              <button
+                type="button"
+                disabled={savingOpt || !newOptText.trim()}
+                onClick={() => void handleAddOption()}
+                className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-semibold inline-flex items-center gap-0.5 shrink-0"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add</span>
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+}
 
 const WASTELAND_ACTIVITY_ITEMS: Array<{
   key: keyof NetPlanData['wastelandActivities'];
@@ -556,6 +957,19 @@ export default function NetPlanForm({
     Math.abs(wastelandTargetHa - wastelandBreakdownTotalHa) > 1e-3 &&
     (wastelandTargetHa > 0 || wastelandBreakdownTotalHa > 0);
 
+  const totalCultivatedCropAreaHa = useMemo(
+    () =>
+      Number(
+        netPlanData.cultivationRows
+          .reduce((acc, row) => acc + Math.max(0, toNum(row.areaHa)), 0)
+          .toFixed(3)
+      ),
+    [netPlanData.cultivationRows]
+  );
+  const isCultivatedAreaExceeded =
+    totalCultivatedCropAreaHa > 0 &&
+    totalCultivatedCropAreaHa - effectiveTotalAreaHa > 0.01;
+
   const totalProposedPlants = useMemo(
     () =>
       netPlanData.wastelandWorks.reduce((acc, row) => acc + Math.max(0, Math.round(toNum(row.plantCount))), 0),
@@ -652,9 +1066,22 @@ export default function NetPlanForm({
   ) => {
     setNetPlanData((prev) => ({
       ...prev,
-      cultivationRows: prev.cultivationRows.map((row) =>
-        row.id === id ? { ...row, [field]: value } : row
-      ),
+      cultivationRows: prev.cultivationRows.map((row) => {
+        if (row.id !== id) return row;
+        if (field === 'season') {
+          const nextFieldKey = getCropFieldKeyForSeason(value);
+          const nextDefaults = getCropOptionsForSeason(value);
+          const allowedCrops = nextFieldKey
+            ? getOptions(nextFieldKey, nextDefaults)
+            : nextDefaults;
+          const allowedLower = new Set(allowedCrops.map((c) => c.toLowerCase()));
+          const kept = parseCropTypes(row.cropType).filter((c) =>
+            allowedLower.has(c.toLowerCase())
+          );
+          return { ...row, season: value, cropType: serializeCropTypes(kept) };
+        }
+        return { ...row, [field]: value };
+      }),
     }));
   };
 
@@ -827,6 +1254,18 @@ export default function NetPlanForm({
     if (!planDate.trim()) missingPeriodFields.push(t.planDateLabel);
     if (missingPeriodFields.length > 0) {
       setFormError(t.errors.missingPeriod(missingPeriodFields.join(', ')));
+      setActivePage(1);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    if (isCultivatedAreaExceeded) {
+      setFormError(
+        t.errors.cultivatedAreaExceeded(
+          totalCultivatedCropAreaHa.toFixed(2),
+          effectiveTotalAreaHa.toFixed(2)
+        )
+      );
       setActivePage(1);
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -1535,15 +1974,39 @@ export default function NetPlanForm({
                       {t.cultivation.subtitle}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={addCultivationRow}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>{t.cultivation.addRow}</span>
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <span
+                      className={`text-[11px] font-semibold px-2.5 py-1 rounded-md border ${
+                        isCultivatedAreaExceeded
+                          ? 'text-rose-800 bg-rose-50 border-rose-300'
+                          : 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                      }`}
+                    >
+                      {t.cultivation.cropAreaBadgePrefix}: {totalCultivatedCropAreaHa.toFixed(2)} /{' '}
+                      {effectiveTotalAreaHa.toFixed(2)} {t.unitHa}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={addCultivationRow}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{t.cultivation.addRow}</span>
+                    </button>
+                  </div>
                 </div>
+
+                {isCultivatedAreaExceeded && (
+                  <p className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {t.errors.cultivatedAreaExceeded(
+                        totalCultivatedCropAreaHa.toFixed(2),
+                        effectiveTotalAreaHa.toFixed(2)
+                      )}
+                    </span>
+                  </p>
+                )}
 
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
                   <table className="w-full text-xs border-collapse">
@@ -1556,7 +2019,10 @@ export default function NetPlanForm({
                           {t.cultivation.colIrrigation}
                         </th>
                         <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          {t.cultivation.colCropType}
+                          <div>{t.cultivation.colCropType}</div>
+                          <div className="text-[10px] font-medium text-slate-500 leading-tight mt-0.5">
+                            {t.cultivation.colCropTypeRemark}
+                          </div>
                         </th>
                         <th rowSpan={2} className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
                           {t.cultivation.colArea}
@@ -1580,12 +2046,13 @@ export default function NetPlanForm({
                     <tbody className="divide-y divide-slate-200 bg-white">
                       {netPlanData.cultivationRows.map((row) => (
                         <tr key={row.id} className="hover:bg-slate-50/70">
-                          <td className="p-2 border-r border-slate-200 min-w-[110px]">
+                          <td className="p-2 border-r border-slate-200 min-w-[130px]">
                             <select
                               value={row.season}
                               onChange={(e) => updateCultivationRow(row.id, 'season', e.target.value)}
                               className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             >
+                              <option value="">{t.cultivation.selectSeason}</option>
                               {seasonOptions.map((opt) => (
                                 <option key={opt} value={opt}>
                                   {translateNetPlanOption(opt, lang)}
@@ -1606,13 +2073,16 @@ export default function NetPlanForm({
                               ))}
                             </select>
                           </td>
-                          <td className="p-2 border-r border-slate-200 min-w-[160px]">
-                            <input
-                              type="text"
+                          <td className="p-2 border-r border-slate-200 min-w-[230px]">
+                            <CropTypeMultiSelect
+                              season={row.season}
                               value={row.cropType}
-                              onChange={(e) => updateCultivationRow(row.id, 'cropType', e.target.value)}
-                              placeholder={t.cultivation.cropTypePh}
-                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
+                              disabled={!row.season}
+                              placeholder={t.cultivation.selectCrop}
+                              disabledPlaceholder={t.cultivation.selectSeasonFirst}
+                              onChange={(nextVal) =>
+                                updateCultivationRow(row.id, 'cropType', nextVal)
+                              }
                             />
                           </td>
                           <td className="p-2 border-r border-slate-200 min-w-[100px]">
@@ -1623,7 +2093,11 @@ export default function NetPlanForm({
                               value={row.areaHa}
                               onChange={(e) => updateCultivationRow(row.id, 'areaHa', e.target.value)}
                               placeholder="0.00"
-                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
+                              className={`w-full px-2 py-1.5 rounded border text-xs outline-none ${
+                                isCultivatedAreaExceeded && toNum(row.areaHa) > 0
+                                  ? 'border-rose-400 bg-rose-50/40 focus:ring-1 focus:ring-rose-500'
+                                  : 'border-slate-300 bg-white focus:ring-1 focus:ring-emerald-500'
+                              }`}
                             />
                           </td>
                           <td className="p-2 border-r border-slate-200 min-w-[120px]">

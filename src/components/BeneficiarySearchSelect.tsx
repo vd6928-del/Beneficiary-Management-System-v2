@@ -44,6 +44,7 @@ export default function BeneficiarySearchSelect({
 }: BeneficiarySearchSelectProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [isOpen, setIsOpen] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
 
   const selectedBeneficiary = useMemo(() => {
     if (!selectedUniqueId && !selectedName) return null;
@@ -208,7 +209,9 @@ export default function BeneficiarySearchSelect({
         </div>
       ) : (
         <div className="relative">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-emerald-500" />
+          {!isFocused && !searchTerm && (
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-emerald-500" />
+          )}
           <input
             type="text"
             placeholder="Search by Member ID, Family ID, Beneficiary Name, Village, Mobile, or Aadhaar..."
@@ -217,8 +220,14 @@ export default function BeneficiarySearchSelect({
               setSearchTerm(e.target.value);
               setIsOpen(true);
             }}
-            onFocus={() => setIsOpen(true)}
-            className="w-full pl-9 pr-8 py-2 border border-emerald-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent placeholder:text-slate-400"
+            onFocus={() => {
+              setIsFocused(true);
+              setIsOpen(true);
+            }}
+            onBlur={() => setIsFocused(false)}
+            className={`w-full pr-8 py-2 border border-emerald-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent placeholder:text-slate-400 ${
+              !isFocused && !searchTerm ? 'pl-9' : 'pl-3'
+            }`}
           />
           {isOpen && (
             <button

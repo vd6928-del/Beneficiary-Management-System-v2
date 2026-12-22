@@ -1591,6 +1591,28 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
         totalAreaRaw !== null
           ? totalAreaRaw
           : Number((irrigatedLandHa + unirrigatedLandHa + wastelandHa).toFixed(3));
+      const rawCultivationRows = Array.isArray(netPlanData.cultivationRows)
+        ? (netPlanData.cultivationRows as Array<Record<string, unknown>>)
+        : [];
+      let totalCultivatedCropAreaHa = 0;
+      for (const crow of rawCultivationRows) {
+        if (!crow || typeof crow !== 'object') continue;
+        const areaVal = asNumber(crow.areaHa);
+        if (areaVal < 0) {
+          throw new HttpStatusError(
+            400,
+            'Validation failed: Crop Area (ha) cannot be negative.'
+          );
+        }
+        totalCultivatedCropAreaHa += areaVal;
+      }
+      totalCultivatedCropAreaHa = Number(totalCultivatedCropAreaHa.toFixed(3));
+      if (totalCultivatedCropAreaHa > 0 && totalCultivatedCropAreaHa - totalAreaHa > 0.01) {
+        throw new HttpStatusError(
+          400,
+          `Validation failed: Total Area (ha) for all selected crops (${totalCultivatedCropAreaHa.toFixed(2)} ha) cannot exceed Total Area / Kul Rakba (${totalAreaHa.toFixed(2)} ha).`
+        );
+      }
       const planDate = asString(body.planDate ?? body.entryDate, '', 40);
       if (!planDate) {
         throw new HttpStatusError(

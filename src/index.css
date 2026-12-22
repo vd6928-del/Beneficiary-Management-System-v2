@@ -102,6 +102,14 @@
   padding: var(--ui-pad-input) !important;
 }
 
+[data-ui-custom-pad-input="true"] [data-ui-shell] input.pl-8:not([type="checkbox"]):not([type="radio"]),
+[data-ui-custom-pad-input="true"] [data-ui-shell] input.pl-9:not([type="checkbox"]):not([type="radio"]),
+[data-ui-custom-pad-input="true"] [data-ui-shell] input.pl-10:not([type="checkbox"]):not([type="radio"]),
+[data-ui-custom-pad-input="true"] [data-ui-shell] input.pl-11:not([type="checkbox"]):not([type="radio"]),
+[data-ui-custom-pad-input="true"] [data-ui-shell] input.pl-12:not([type="checkbox"]):not([type="radio"]) {
+  padding-left: 2.25rem !important;
+}
+
 [data-ui-custom-pad-cell="true"] [data-ui-shell] th,
 [data-ui-custom-pad-cell="true"] [data-ui-shell] td {
   padding: var(--ui-pad-cell) !important;
