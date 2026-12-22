@@ -183,6 +183,25 @@ const getCropOptionsForSeason = (season: string): string[] => {
   return [];
 };
 
+const SEASON_BUCKET_ORDER: Record<string, number> = {
+  kharif: 1,
+  rabi: 2,
+  zaid: 3,
+  annual: 4,
+  __unspecified__: 99,
+};
+
+const normalizeSeasonBucket = (season: string): { key: string; rawLabel: string } => {
+  const trimmed = String(season || '').trim();
+  const s = trimmed.toLowerCase();
+  if (!s) return { key: '__unspecified__', rawLabel: '' };
+  if (s.includes('खरीफ') || s.includes('kharif')) return { key: 'kharif', rawLabel: 'खरीफ' };
+  if (s.includes('रबी') || s.includes('rabi')) return { key: 'rabi', rawLabel: 'रबी' };
+  if (s.includes('जायद') || s.includes('zaid') || s.includes('zayad')) return { key: 'zaid', rawLabel: 'जायद' };
+  if (s.includes('वार्षिक') || s.includes('annual')) return { key: 'annual', rawLabel: 'वार्षिक' };
+  return { key: s, rawLabel: trimmed };
+};
+
 const parseCropTypes = (raw?: string): string[] =>
   String(raw || '')
     .split(',')
@@ -1285,18 +1304,48 @@ export default function NetPlanForm({
     Math.abs(wastelandTargetHa - wastelandBreakdownTotalHa) > 1e-3 &&
     (wastelandTargetHa > 0 || wastelandBreakdownTotalHa > 0);
 
-  const totalCultivatedCropAreaHa = useMemo(
-    () =>
-      Number(
-        netPlanData.cultivationRows
-          .reduce((acc, row) => acc + Math.max(0, toNum(row.areaHa)), 0)
-          .toFixed(3)
-      ),
-    [netPlanData.cultivationRows]
+  const seasonCropAreaSummaries = useMemo(() => {
+    const map = new Map<string, { key: string; rawLabel: string; totalHa: number }>();
+    for (const row of netPlanData.cultivationRows) {
+      const areaVal = Math.max(0, toNum(row.areaHa));
+      if (areaVal <= 0) continue;
+      const bucket = normalizeSeasonBucket(row.season);
+      const existing = map.get(bucket.key);
+      if (existing) {
+        existing.totalHa += areaVal;
+      } else {
+        map.set(bucket.key, {
+          key: bucket.key,
+          rawLabel: bucket.rawLabel,
+          totalHa: areaVal,
+        });
+      }
+    }
+    return Array.from(map.values())
+      .map((entry) => {
+        const totalHa = Number(entry.totalHa.toFixed(3));
+        const isExceeded = totalHa > 0 && totalHa - effectiveTotalAreaHa > 0.01;
+        return { ...entry, totalHa, isExceeded };
+      })
+      .sort((a, b) => {
+        const orderA = SEASON_BUCKET_ORDER[a.key] ?? 50;
+        const orderB = SEASON_BUCKET_ORDER[b.key] ?? 50;
+        if (orderA !== orderB) return orderA - orderB;
+        return a.rawLabel.localeCompare(b.rawLabel);
+      });
+  }, [netPlanData.cultivationRows, effectiveTotalAreaHa]);
+
+  const exceededSeasonSummaries = useMemo(
+    () => seasonCropAreaSummaries.filter((s) => s.isExceeded),
+    [seasonCropAreaSummaries]
   );
-  const isCultivatedAreaExceeded =
-    totalCultivatedCropAreaHa > 0 &&
-    totalCultivatedCropAreaHa - effectiveTotalAreaHa > 0.01;
+
+  const exceededSeasonKeys = useMemo(
+    () => new Set(exceededSeasonSummaries.map((s) => s.key)),
+    [exceededSeasonSummaries]
+  );
+
+  const isCultivatedAreaExceeded = exceededSeasonSummaries.length > 0;
 
   const totalProposedPlants = useMemo(
     () =>
@@ -1588,9 +1637,14 @@ export default function NetPlanForm({
     }
 
     if (isCultivatedAreaExceeded) {
+      const firstExceeded = exceededSeasonSummaries[0];
+      const seasonLabel = firstExceeded.rawLabel
+        ? translateNetPlanOption(firstExceeded.rawLabel, lang)
+        : t.cultivation.unspecifiedSeason;
       setFormError(
         t.errors.cultivatedAreaExceeded(
-          totalCultivatedCropAreaHa.toFixed(2),
+          seasonLabel,
+          firstExceeded.totalHa.toFixed(2),
           effectiveTotalAreaHa.toFixed(2)
         )
       );
@@ -2302,17 +2356,32 @@ export default function NetPlanForm({
                       {t.cultivation.subtitle}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                    <span
-                      className={`text-[11px] font-semibold px-2.5 py-1 rounded-md border ${
-                        isCultivatedAreaExceeded
-                          ? 'text-rose-800 bg-rose-50 border-rose-300'
-                          : 'text-emerald-800 bg-emerald-50 border-emerald-200'
-                      }`}
-                    >
-                      {t.cultivation.cropAreaBadgePrefix}: {totalCultivatedCropAreaHa.toFixed(2)} /{' '}
-                      {effectiveTotalAreaHa.toFixed(2)} {t.unitHa}
-                    </span>
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                    {seasonCropAreaSummaries.length === 0 ? (
+                      <span className="text-[11px] font-semibold px-2.5 py-1 rounded-md border text-emerald-800 bg-emerald-50 border-emerald-200">
+                        {t.cultivation.cropAreaBadgePrefix}: 0.00 /{' '}
+                        {effectiveTotalAreaHa.toFixed(2)} {t.unitHa}
+                      </span>
+                    ) : (
+                      seasonCropAreaSummaries.map((s) => {
+                        const seasonLabel = s.rawLabel
+                          ? translateNetPlanOption(s.rawLabel, lang)
+                          : t.cultivation.unspecifiedSeason;
+                        return (
+                          <span
+                            key={s.key}
+                            className={`text-[11px] font-semibold px-2.5 py-1 rounded-md border ${
+                              s.isExceeded
+                                ? 'text-rose-800 bg-rose-50 border-rose-300'
+                                : 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                            }`}
+                          >
+                            {seasonLabel}: {s.totalHa.toFixed(2)} /{' '}
+                            {effectiveTotalAreaHa.toFixed(2)} {t.unitHa}
+                          </span>
+                        );
+                      })
+                    )}
                     <button
                       type="button"
                       onClick={addCultivationRow}
@@ -2325,15 +2394,25 @@ export default function NetPlanForm({
                 </div>
 
                 {isCultivatedAreaExceeded && (
-                  <p className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 flex items-center gap-1.5">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {t.errors.cultivatedAreaExceeded(
-                        totalCultivatedCropAreaHa.toFixed(2),
-                        effectiveTotalAreaHa.toFixed(2)
-                      )}
-                    </span>
-                  </p>
+                  <div className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 space-y-1">
+                    {exceededSeasonSummaries.map((s) => {
+                      const seasonLabel = s.rawLabel
+                        ? translateNetPlanOption(s.rawLabel, lang)
+                        : t.cultivation.unspecifiedSeason;
+                      return (
+                        <p key={s.key} className="flex items-center gap-1.5">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {t.errors.cultivatedAreaExceeded(
+                              seasonLabel,
+                              s.totalHa.toFixed(2),
+                              effectiveTotalAreaHa.toFixed(2)
+                            )}
+                          </span>
+                        </p>
+                      );
+                    })}
+                  </div>
                 )}
 
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
@@ -2422,7 +2501,8 @@ export default function NetPlanForm({
                               onChange={(e) => updateCultivationRow(row.id, 'areaHa', e.target.value)}
                               placeholder="0.00"
                               className={`w-full px-2 py-1.5 rounded border text-xs outline-none ${
-                                isCultivatedAreaExceeded && toNum(row.areaHa) > 0
+                                exceededSeasonKeys.has(normalizeSeasonBucket(row.season).key) &&
+                                toNum(row.areaHa) > 0
                                   ? 'border-rose-400 bg-rose-50/40 focus:ring-1 focus:ring-rose-500'
                                   : 'border-slate-300 bg-white focus:ring-1 focus:ring-emerald-500'
                               }`}

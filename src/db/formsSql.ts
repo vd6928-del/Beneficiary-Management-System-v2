@@ -1594,7 +1594,7 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
       const rawCultivationRows = Array.isArray(netPlanData.cultivationRows)
         ? (netPlanData.cultivationRows as Array<Record<string, unknown>>)
         : [];
-      let totalCultivatedCropAreaHa = 0;
+      const seasonAreaTotals = new Map<string, { label: string; total: number }>();
       for (const crow of rawCultivationRows) {
         if (!crow || typeof crow !== 'object') continue;
         const areaVal = asNumber(crow.areaHa);
@@ -1604,14 +1604,42 @@ function buildFormMutableColumns(module: FormModuleKey, body: Record<string, unk
             'Validation failed: Crop Area (ha) cannot be negative.'
           );
         }
-        totalCultivatedCropAreaHa += areaVal;
+        if (areaVal === 0) continue;
+        const rawSeason = asString(crow.season, '', 60).trim();
+        const sLower = rawSeason.toLowerCase();
+        let seasonKey = '__unspecified__';
+        let seasonLabel = 'Unspecified Season';
+        if (sLower.includes('खरीफ') || sLower.includes('kharif')) {
+          seasonKey = 'kharif';
+          seasonLabel = 'Kharif';
+        } else if (sLower.includes('रबी') || sLower.includes('rabi')) {
+          seasonKey = 'rabi';
+          seasonLabel = 'Rabi';
+        } else if (sLower.includes('जायद') || sLower.includes('zaid') || sLower.includes('zayad')) {
+          seasonKey = 'zaid';
+          seasonLabel = 'Zaid';
+        } else if (sLower.includes('वार्षिक') || sLower.includes('annual')) {
+          seasonKey = 'annual';
+          seasonLabel = 'Annual';
+        } else if (rawSeason) {
+          seasonKey = sLower;
+          seasonLabel = rawSeason;
+        }
+        const existing = seasonAreaTotals.get(seasonKey);
+        if (existing) {
+          existing.total += areaVal;
+        } else {
+          seasonAreaTotals.set(seasonKey, { label: seasonLabel, total: areaVal });
+        }
       }
-      totalCultivatedCropAreaHa = Number(totalCultivatedCropAreaHa.toFixed(3));
-      if (totalCultivatedCropAreaHa > 0 && totalCultivatedCropAreaHa - totalAreaHa > 0.01) {
-        throw new HttpStatusError(
-          400,
-          `Validation failed: Total Area (ha) for all selected crops (${totalCultivatedCropAreaHa.toFixed(2)} ha) cannot exceed Total Area / Kul Rakba (${totalAreaHa.toFixed(2)} ha).`
-        );
+      for (const { label, total } of seasonAreaTotals.values()) {
+        const roundedTotal = Number(total.toFixed(3));
+        if (roundedTotal > 0 && roundedTotal - totalAreaHa > 0.01) {
+          throw new HttpStatusError(
+            400,
+            `Validation failed: Total Crop Area for ${label} (${roundedTotal.toFixed(2)} ha) cannot exceed Total Area / Kul Rakba (${totalAreaHa.toFixed(2)} ha).`
+          );
+        }
       }
       const planDate = asString(body.planDate ?? body.entryDate, '', 40);
       if (!planDate) {

@@ -145,8 +145,8 @@ export const NP_TEXT = {
         `कृपया ये अनिवार्य फ़ील्ड भरें: ${fields}।`,
       wastelandMismatch: (total: string, sum: string, bushes: string, stony: string, fodder: string) =>
         `बंजर / गैर-कृषि भूमि (${total} हे.) का मान झाड़ियाँ / स्क्रब (${bushes}) + पथरीली (${stony}) + चारा / चराई (${fodder}) = ${sum} हे. के बराबर होना चाहिए।`,
-      cultivatedAreaExceeded: (sum: string, total: string) =>
-        `सभी चयनित फसलों का कुल क्षेत्रफल (${sum} हे.) कुल रकबा / Total Area (${total} हे.) से अधिक नहीं हो सकता।`,
+      cultivatedAreaExceeded: (seasonLabel: string, sum: string, total: string) =>
+        `${seasonLabel} मौसम में चयनित फसलों का कुल क्षेत्रफल (${sum} हे.) कुल रकबा / Total Area (${total} हे.) से अधिक नहीं हो सकता।`,
     },
     beneficiarySelectLabel: 'पंजीकृत कृषक चयन (Required: Strictly from Beneficiary Master)',
     planDateLabel: 'नियोजन दिनांक (Plan Date)',
@@ -199,6 +199,7 @@ export const NP_TEXT = {
       selectSeasonFirst: '-- पहले मौसम चुनें --',
       selectCrop: '-- फसल चुनें --',
       cropAreaBadgePrefix: 'कुल फसल क्षेत्र',
+      unspecifiedSeason: 'अनिर्दिष्ट मौसम',
       grainPh: 'क्विंटल / किग्रा',
       fodderPh: 'क्विंटल / बंडल',
       deleteRowTitle: 'पंक्ति हटाएं',
@@ -449,8 +450,8 @@ export const NP_TEXT = {
         `Please fill in all required period fields: ${fields}.`,
       wastelandMismatch: (total: string, sum: string, bushes: string, stony: string, fodder: string) =>
         `Barren Land / Wasteland / Non-Agricultural Area (${total} ha) must equal Bushes / Scrub Land (${bushes}) + Stony Land (${stony}) + Fodder / Pasture Area (${fodder}) = ${sum} ha.`,
-      cultivatedAreaExceeded: (sum: string, total: string) =>
-        `Total Area (ha) for all selected crops (${sum} ha) cannot exceed Total Area / Kul Rakba (${total} ha).`,
+      cultivatedAreaExceeded: (seasonLabel: string, sum: string, total: string) =>
+        `Total Crop Area for ${seasonLabel} (${sum} ha) cannot exceed Total Area / Kul Rakba (${total} ha).`,
     },
     beneficiarySelectLabel: 'Select Registered Farmer (Required: Strictly from Beneficiary Master)',
     planDateLabel: 'Plan Date',
@@ -503,6 +504,7 @@ export const NP_TEXT = {
       selectSeasonFirst: '-- Select Season first --',
       selectCrop: '-- Select Crop --',
       cropAreaBadgePrefix: 'Total Crop Area',
+      unspecifiedSeason: 'Unspecified Season',
       grainPh: 'Quintal / kg',
       fodderPh: 'Quintal / bundle',
       deleteRowTitle: 'Remove row',
