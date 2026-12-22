@@ -1988,7 +1988,7 @@ export default function BeneficiaryMaster({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">
                     Family Unique ID <span className="text-red-500">*</span>
                   </label>
                   <input
@@ -1996,19 +1996,19 @@ export default function BeneficiaryMaster({
                     value={isEditing ? familyUniqueId : nextFamilyUniqueId}
                     readOnly
                     placeholder="Auto: STATE-DIST-BLOCK-VIL-F0001"
-                    className="w-full px-3 py-1.5 border border-blue-200 bg-blue-50/80 text-blue-950 rounded-lg text-xs font-mono font-bold cursor-not-allowed"
+                    className="w-full px-3 py-2.5 border border-blue-200 bg-blue-50/80 text-blue-950 rounded-lg text-sm font-mono font-bold cursor-not-allowed"
                     title="Auto-generated Household / Family Unique ID stored strictly as TEXT"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">
                     Social Category
                   </label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   >
                     <option value="">-- Select Category --</option>
                     {BENEFICIARY_CATEGORIES.map((cat) => (
@@ -2020,7 +2020,7 @@ export default function BeneficiaryMaster({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">
                     Samagra / Family Card ID
                   </label>
                   <input
@@ -2028,12 +2028,12 @@ export default function BeneficiaryMaster({
                     value={samagraId}
                     onChange={(e) => setSamagraId(e.target.value.slice(0, 40))}
                     placeholder="Optional TEXT"
-                    className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-mono bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">
                     Hamlet / Tola
                   </label>
                   <input
@@ -2041,12 +2041,12 @@ export default function BeneficiaryMaster({
                     value={hamletTola}
                     onChange={(e) => setHamletTola(e.target.value)}
                     placeholder="e.g., Patel Tola"
-                    className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">
                     PIN Code (TEXT)
                   </label>
                   <input
@@ -2056,7 +2056,7 @@ export default function BeneficiaryMaster({
                     onChange={(e) => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     maxLength={6}
                     placeholder="6-digit PIN"
-                    className={`w-full px-3 py-1.5 border rounded-lg text-xs font-mono bg-white focus:outline-none focus:ring-2 ${
+                    className={`w-full px-3 py-2.5 border rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 ${
                       pinCode.length > 0 && pinCode.length !== 6
                         ? 'border-rose-300 focus:ring-rose-500'
                         : 'border-gray-200 focus:ring-emerald-500'
@@ -2114,28 +2114,28 @@ export default function BeneficiaryMaster({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-700 whitespace-nowrap">
-                      <th className="py-2 px-2.5 text-center w-10">#</th>
-                      <th className="py-2 px-2.5 min-w-[195px]">Member Unique ID *</th>
-                      <th className="py-2 px-2.5 min-w-[185px]">Beneficiary Name *</th>
-                      <th className="py-2 px-2.5 min-w-[145px]">Relation with Head *</th>
-                      <th className="py-2 px-2.5 text-center min-w-[65px]">Head</th>
-                      <th className="py-2 px-2.5 text-center min-w-[70px]">Primary</th>
-                      <th className="py-2 px-2.5 min-w-[165px]">Father / Husband Name</th>
-                      <th className="py-2 px-2.5 min-w-[105px]">Gender *</th>
-                      <th className="py-2 px-2.5 min-w-[135px]">Date of Birth</th>
-                      <th className="py-2 px-2.5 min-w-[72px]">Age</th>
-                      <th className="py-2 px-2.5 min-w-[125px]">Mobile (10-digit)</th>
-                      <th className="py-2 px-2.5 min-w-[145px]">Aadhaar (12-digit)</th>
-                      <th className="py-2 px-2.5 min-w-[135px]">Education</th>
-                      <th className="py-2 px-2.5 min-w-[135px]">Occupation</th>
-                      <th className="py-2 px-2.5 text-center min-w-[85px]">Row</th>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                      <th className="py-2.5 px-2.5 text-center w-10">#</th>
+                      <th className="py-2.5 px-2.5 min-w-[215px]">Member Unique ID *</th>
+                      <th className="py-2.5 px-2.5 min-w-[205px]">Beneficiary Name *</th>
+                      <th className="py-2.5 px-2.5 min-w-[165px]">Relation with Head *</th>
+                      <th className="py-2.5 px-2.5 text-center min-w-[65px]">Head</th>
+                      <th className="py-2.5 px-2.5 text-center min-w-[72px]">Primary</th>
+                      <th className="py-2.5 px-2.5 min-w-[180px]">Father / Husband Name</th>
+                      <th className="py-2.5 px-2.5 min-w-[115px]">Gender *</th>
+                      <th className="py-2.5 px-2.5 min-w-[148px]">Date of Birth</th>
+                      <th className="py-2.5 px-2.5 min-w-[82px]">Age</th>
+                      <th className="py-2.5 px-2.5 min-w-[140px]">Mobile (10-digit)</th>
+                      <th className="py-2.5 px-2.5 min-w-[160px]">Aadhaar (12-digit)</th>
+                      <th className="py-2.5 px-2.5 min-w-[150px]">Education</th>
+                      <th className="py-2.5 px-2.5 min-w-[150px]">Occupation</th>
+                      <th className="py-2.5 px-2.5 text-center min-w-[90px]">Row</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 text-xs">
+                  <tbody className="divide-y divide-slate-200 text-sm">
                     {/* Row #1: Head / Primary Member */}
                     <tr className="bg-white align-top">
-                      <td className="py-2 px-2.5 text-center font-mono font-bold text-slate-500 pt-3">
+                      <td className="py-2 px-2.5 text-center font-mono font-bold text-slate-500 pt-4">
                         1
                       </td>
                       <td className="py-2 px-2.5">
@@ -2144,7 +2144,7 @@ export default function BeneficiaryMaster({
                           value={isEditing ? uniqueId : nextCombinationUniqueId}
                           readOnly
                           placeholder="Auto Member ID"
-                          className={`w-full px-2 py-1.5 border rounded-md text-[11px] font-mono font-bold cursor-not-allowed ${
+                          className={`w-full px-2.5 py-2.5 border rounded-md text-xs font-mono font-bold cursor-not-allowed ${
                             duplicateUniqueIdMatch ||
                             (!isEditing && missingGeoForUniqueId.length > 0) ||
                             uniqueIdValidationError
@@ -2160,7 +2160,7 @@ export default function BeneficiaryMaster({
                           onChange={(e) => setName(e.target.value)}
                           placeholder="Full Name with Surname"
                           required
-                          className="w-full px-2.5 py-1.5 border border-gray-200 rounded-md text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          className="w-full px-3 py-2.5 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                         />
                       </td>
                       <td className="py-2 px-2.5">
@@ -2191,7 +2191,7 @@ export default function BeneficiaryMaster({
                                   setHeadOfHH('No');
                                 }
                               }}
-                              className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                              className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                             >
                               {RELATION_WITH_HEAD_OPTIONS.map((rel) => (
                                 <option
@@ -2206,7 +2206,7 @@ export default function BeneficiaryMaster({
                           );
                         })()}
                       </td>
-                      <td className="py-2 px-2.5 text-center pt-2.5">
+                      <td className="py-2 px-2.5 text-center pt-4">
                         <input
                           type="checkbox"
                           checked={isHeadOfFamily}
@@ -2233,7 +2233,7 @@ export default function BeneficiaryMaster({
                           className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
                         />
                       </td>
-                      <td className="py-2 px-2.5 text-center pt-2.5">
+                      <td className="py-2 px-2.5 text-center pt-4">
                         <input
                           type="checkbox"
                           checked={isPrimaryBeneficiary}
@@ -2248,7 +2248,7 @@ export default function BeneficiaryMaster({
                           value={fatherHusbandName}
                           onChange={(e) => setFatherHusbandName(e.target.value)}
                           placeholder="Father / Husband"
-                          className="w-full px-2.5 py-1.5 border border-gray-200 rounded-md text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          className="w-full px-3 py-2.5 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                         />
                       </td>
                       <td className="py-2 px-2.5">
@@ -2258,7 +2258,7 @@ export default function BeneficiaryMaster({
                             setGender(e.target.value as 'Male' | 'Female' | 'Other' | '')
                           }
                           required
-                          className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                         >
                           <option value="">-- Select --</option>
                           <option value="Male">Male</option>
@@ -2280,7 +2280,7 @@ export default function BeneficiaryMaster({
                             const computed = computeAgeFromDobText(v);
                             if (computed) setAge(computed);
                           }}
-                          className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                         />
                       </td>
                       <td className="py-2 px-2.5">
@@ -2299,7 +2299,7 @@ export default function BeneficiaryMaster({
                             if (computedDob) setDob(computedDob);
                           }}
                           placeholder="Age"
-                          className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
                         />
                       </td>
                       <td className="py-2 px-2.5">
@@ -2312,7 +2312,7 @@ export default function BeneficiaryMaster({
                           }
                           maxLength={10}
                           placeholder="10-digit Mobile"
-                          className={`w-full px-2 py-1.5 border rounded-md text-xs font-mono focus:outline-none focus:ring-2 ${
+                          className={`w-full px-2.5 py-2.5 border rounded-md text-sm font-mono focus:outline-none focus:ring-2 ${
                             mobileNo.length > 0 && mobileNo.length !== 10
                               ? 'border-rose-300 focus:ring-rose-500'
                               : 'border-gray-200 focus:ring-emerald-500'
@@ -2332,7 +2332,7 @@ export default function BeneficiaryMaster({
                           }
                           maxLength={12}
                           placeholder="12-digit Aadhaar"
-                          className={`w-full px-2 py-1.5 border rounded-md text-xs font-mono focus:outline-none focus:ring-2 ${
+                          className={`w-full px-2.5 py-2.5 border rounded-md text-sm font-mono focus:outline-none focus:ring-2 ${
                             duplicateAadhaarMatch || (aadhaarNo.length > 0 && aadhaarNo.length !== 12)
                               ? 'border-rose-400 focus:ring-rose-500'
                               : 'border-gray-200 focus:ring-emerald-500'
@@ -2355,7 +2355,7 @@ export default function BeneficiaryMaster({
                         <select
                           value={education}
                           onChange={(e) => setEducation(e.target.value)}
-                          className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                         >
                           <option value="">-- Select --</option>
                           {EDUCATION_OPTIONS.map((ed) => (
@@ -2369,7 +2369,7 @@ export default function BeneficiaryMaster({
                         <select
                           value={occupation}
                           onChange={(e) => setOccupation(e.target.value)}
-                          className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                         >
                           <option value="">-- Select --</option>
                           {OCCUPATION_OPTIONS.map((occ) => (
@@ -2379,8 +2379,8 @@ export default function BeneficiaryMaster({
                           ))}
                         </select>
                       </td>
-                      <td className="py-2 px-2.5 text-center pt-3">
-                        <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
+                      <td className="py-2 px-2.5 text-center pt-4">
+                        <span className="text-xs font-medium text-slate-400 whitespace-nowrap">
                           Primary Row
                         </span>
                       </td>
@@ -2398,7 +2398,7 @@ export default function BeneficiaryMaster({
                           );
                         return (
                           <tr key={member.localKey} className="bg-blue-50/25 align-top">
-                            <td className="py-2 px-2.5 text-center font-mono font-bold text-slate-500 pt-3">
+                            <td className="py-2 px-2.5 text-center font-mono font-bold text-slate-500 pt-4">
                               {idx + 2}
                             </td>
                             <td className="py-2 px-2.5">
@@ -2407,7 +2407,7 @@ export default function BeneficiaryMaster({
                                 value={assignedMemberId}
                                 readOnly
                                 placeholder="Auto Member ID"
-                                className="w-full px-2 py-1.5 border border-emerald-200 bg-emerald-50/70 text-emerald-900 rounded-md text-[11px] font-mono font-bold cursor-not-allowed"
+                                className="w-full px-2.5 py-2.5 border border-emerald-200 bg-emerald-50/70 text-emerald-900 rounded-md text-xs font-mono font-bold cursor-not-allowed"
                               />
                             </td>
                             <td className="py-2 px-2.5">
@@ -2420,7 +2420,7 @@ export default function BeneficiaryMaster({
                                   })
                                 }
                                 placeholder="Full Name with Surname"
-                                className="w-full px-2.5 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                className="w-full px-3 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                               />
                             </td>
                             <td className="py-2 px-2.5">
@@ -2472,7 +2472,7 @@ export default function BeneficiaryMaster({
                                         });
                                       }
                                     }}
-                                    className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                    className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                                   >
                                     {RELATION_WITH_HEAD_OPTIONS.map((rel) => (
                                       <option
@@ -2489,7 +2489,7 @@ export default function BeneficiaryMaster({
                                 );
                               })()}
                             </td>
-                            <td className="py-2 px-2.5 text-center pt-2.5">
+                            <td className="py-2 px-2.5 text-center pt-4">
                               <input
                                 type="checkbox"
                                 checked={member.isHeadOfFamily}
@@ -2534,7 +2534,7 @@ export default function BeneficiaryMaster({
                                 className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
                               />
                             </td>
-                            <td className="py-2 px-2.5 text-center pt-2.5">
+                            <td className="py-2 px-2.5 text-center pt-4">
                               <input
                                 type="checkbox"
                                 checked={member.isPrimaryBeneficiary}
@@ -2557,7 +2557,7 @@ export default function BeneficiaryMaster({
                                   })
                                 }
                                 placeholder="Father / Husband"
-                                className="w-full px-2.5 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                className="w-full px-3 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                               />
                             </td>
                             <td className="py-2 px-2.5">
@@ -2568,7 +2568,7 @@ export default function BeneficiaryMaster({
                                     gender: e.target.value as 'Male' | 'Female' | 'Other' | '',
                                   })
                                 }
-                                className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                               >
                                 <option value="">-- Select --</option>
                                 <option value="Male">Male</option>
@@ -2592,7 +2592,7 @@ export default function BeneficiaryMaster({
                                         : {}),
                                   });
                                 }}
-                                className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                               />
                             </td>
                             <td className="py-2 px-2.5">
@@ -2613,7 +2613,7 @@ export default function BeneficiaryMaster({
                                   });
                                 }}
                                 placeholder="Age"
-                                className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs font-mono bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                               />
                             </td>
                             <td className="py-2 px-2.5">
@@ -2628,7 +2628,7 @@ export default function BeneficiaryMaster({
                                 }
                                 maxLength={10}
                                 placeholder="10-digit Mobile"
-                                className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs font-mono bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                               />
                             </td>
                             <td className="py-2 px-2.5">
@@ -2643,7 +2643,7 @@ export default function BeneficiaryMaster({
                                 }
                                 maxLength={12}
                                 placeholder="12-digit Aadhaar"
-                                className={`w-full px-2 py-1.5 border rounded-md text-xs font-mono bg-white focus:outline-none focus:ring-2 ${
+                                className={`w-full px-2.5 py-2.5 border rounded-md text-sm font-mono bg-white focus:outline-none focus:ring-2 ${
                                   memberDupDb
                                     ? 'border-rose-400 focus:ring-rose-500'
                                     : 'border-gray-200 focus:ring-blue-500'
@@ -2663,7 +2663,7 @@ export default function BeneficiaryMaster({
                                     education: e.target.value,
                                   })
                                 }
-                                className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                               >
                                 <option value="">-- Select --</option>
                                 {EDUCATION_OPTIONS.map((ed) => (
@@ -2681,7 +2681,7 @@ export default function BeneficiaryMaster({
                                     occupation: e.target.value,
                                   })
                                 }
-                                className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                               >
                                 <option value="">-- Select --</option>
                                 {OCCUPATION_OPTIONS.map((occ) => (
@@ -2691,11 +2691,11 @@ export default function BeneficiaryMaster({
                                 ))}
                               </select>
                             </td>
-                            <td className="py-2 px-2.5 text-center pt-2">
+                            <td className="py-2 px-2.5 text-center pt-3.5">
                               <button
                                 type="button"
                                 onClick={() => handleRemoveAdditionalMemberRow(member.localKey)}
-                                className="px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 rounded inline-flex items-center gap-1 whitespace-nowrap transition"
+                                className="px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded inline-flex items-center gap-1 whitespace-nowrap transition"
                                 title="Remove Member Row"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -2889,13 +2889,13 @@ export default function BeneficiaryMaster({
           {/* Shared Search & Page-Size Bar (Applies to both Combined Records and Family View) */}
           <div className="px-6 py-3.5 border-b border-[#B8CDFA] bg-white flex flex-wrap items-center justify-between gap-3">
                 <div className="relative flex-1 min-w-[240px] max-w-md">
-                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+                  <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
                   <input
                     type="text"
                     placeholder="Search by Name, Family ID, Member ID, Aadhaar, Mobile, Village..."
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                    className="w-full pl-9 pr-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
                   />
                 </div>
 
@@ -4132,7 +4132,7 @@ export default function BeneficiaryMaster({
                                 );
                               return (
                                 <tr key={row.localKey} className="bg-blue-50/40 align-top">
-                                  <td className="py-2 px-3 text-center font-mono font-bold text-blue-700 pt-3">
+                                  <td className="py-2 px-3 text-center font-mono font-bold text-blue-700 pt-4">
                                     {householdMembers.length + rIdx + 1}
                                   </td>
                                   <td className="py-2 px-3">
@@ -4140,7 +4140,7 @@ export default function BeneficiaryMaster({
                                       type="text"
                                       value={nextUid}
                                       readOnly
-                                      className="w-full px-2 py-1.5 border border-emerald-200 bg-emerald-50/80 text-emerald-900 rounded-md text-[11px] font-mono font-bold cursor-not-allowed"
+                                      className="w-full px-2.5 py-2.5 border border-emerald-200 bg-emerald-50/80 text-emerald-900 rounded-md text-xs font-mono font-bold cursor-not-allowed"
                                     />
                                   </td>
                                   <td className="py-2 px-3">
@@ -4154,7 +4154,7 @@ export default function BeneficiaryMaster({
                                       }
                                       placeholder="Member Full Name *"
                                       autoFocus={rIdx === 0}
-                                      className="w-full px-2.5 py-1.5 border border-blue-300 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                      className="w-full px-3 py-2.5 border border-blue-300 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                                     />
                                   </td>
                                   <td className="py-2 px-3">
@@ -4211,7 +4211,7 @@ export default function BeneficiaryMaster({
                                               });
                                             }
                                           }}
-                                          className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                          className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                                         >
                                           {RELATION_WITH_HEAD_OPTIONS.map((rel) => (
                                             <option
@@ -4229,7 +4229,7 @@ export default function BeneficiaryMaster({
                                       );
                                     })()}
                                   </td>
-                                  <td className="py-2 px-3 text-center pt-2.5">
+                                  <td className="py-2 px-3 text-center pt-4">
                                     <input
                                       type="checkbox"
                                       checked={row.isHeadOfFamily}
@@ -4276,7 +4276,7 @@ export default function BeneficiaryMaster({
                                       className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 disabled:opacity-40 disabled:cursor-not-allowed"
                                     />
                                   </td>
-                                  <td className="py-2 px-3 text-center pt-2.5">
+                                  <td className="py-2 px-3 text-center pt-4">
                                     <input
                                       type="checkbox"
                                       checked={row.isPrimaryBeneficiary}
@@ -4298,7 +4298,7 @@ export default function BeneficiaryMaster({
                                         })
                                       }
                                       placeholder="Father / Husband"
-                                      className="w-full px-2.5 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                      className="w-full px-3 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                                     />
                                   </td>
                                   <td className="py-2 px-3">
@@ -4313,7 +4313,7 @@ export default function BeneficiaryMaster({
                                             | '',
                                         })
                                       }
-                                      className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                      className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                                     >
                                       <option value="">-- Select * --</option>
                                       <option value="Male">Male</option>
@@ -4337,7 +4337,7 @@ export default function BeneficiaryMaster({
                                               : {}),
                                         });
                                       }}
-                                      className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                      className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                                     />
                                   </td>
                                   <td className="py-2 px-3">
@@ -4360,7 +4360,7 @@ export default function BeneficiaryMaster({
                                         });
                                       }}
                                       placeholder="Age"
-                                      className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs font-mono bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                      className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                                     />
                                   </td>
                                   <td className="py-2 px-3">
@@ -4375,7 +4375,7 @@ export default function BeneficiaryMaster({
                                       }
                                       maxLength={10}
                                       placeholder="10-digit Mobile"
-                                      className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs font-mono bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                      className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                                     />
                                   </td>
                                   <td className="py-2 px-3">
@@ -4390,7 +4390,7 @@ export default function BeneficiaryMaster({
                                       }
                                       maxLength={12}
                                       placeholder="12-digit Aadhaar"
-                                      className={`w-full px-2 py-1.5 border rounded-md text-xs font-mono bg-white focus:outline-none focus:ring-2 ${
+                                      className={`w-full px-2.5 py-2.5 border rounded-md text-sm font-mono bg-white focus:outline-none focus:ring-2 ${
                                         dupMatch
                                           ? 'border-rose-400 focus:ring-rose-500'
                                           : 'border-gray-200 focus:ring-blue-500'
@@ -4402,7 +4402,7 @@ export default function BeneficiaryMaster({
                                       </p>
                                     )}
                                   </td>
-                                  <td className="py-2 px-3 font-mono text-slate-400 pt-3">
+                                  <td className="py-2 px-3 font-mono text-slate-400 pt-4">
                                     {householdHead.samagraId || '—'}
                                   </td>
                                   <td className="py-2 px-3">
@@ -4413,7 +4413,7 @@ export default function BeneficiaryMaster({
                                           education: e.target.value,
                                         })
                                       }
-                                      className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                      className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                                     >
                                       <option value="">-- Select --</option>
                                       {EDUCATION_OPTIONS.map((ed) => (
@@ -4431,7 +4431,7 @@ export default function BeneficiaryMaster({
                                           occupation: e.target.value,
                                         })
                                       }
-                                      className="w-full px-2 py-1.5 border border-gray-200 rounded-md text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                      className="w-full px-2.5 py-2.5 border border-gray-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                                     >
                                       <option value="">-- Select --</option>
                                       {OCCUPATION_OPTIONS.map((occ) => (
@@ -4441,12 +4441,12 @@ export default function BeneficiaryMaster({
                                       ))}
                                     </select>
                                   </td>
-                                  <td className="py-2 px-3 text-right pt-2">
+                                  <td className="py-2 px-3 text-right pt-3.5">
                                     <button
                                       type="button"
                                       disabled={familyInlineSubmitting}
                                       onClick={() => handleRemoveFamilyInlineRow(row.localKey)}
-                                      className="px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 rounded inline-flex items-center gap-1 whitespace-nowrap transition"
+                                      className="px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded inline-flex items-center gap-1 whitespace-nowrap transition"
                                       title="Discard Row"
                                     >
                                       <X className="w-3.5 h-3.5" />
