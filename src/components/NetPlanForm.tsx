@@ -552,6 +552,22 @@ const CULTIVABLE_TREATMENT_OPTIONS = [
   'Horticulture',
 ];
 
+const IMPLEMENTING_AGENCY_OPTIONS = [
+  'Village Watershed Committees (VWCs)',
+  'Non-Government Organizations (NGOs)',
+  'Krishi Vigyan Kendras (KVKs)',
+  'State Agricultural Universities (SAUs)',
+  'Empanelled technical support agencies (TSAs)',
+  'Agriculture department',
+  'Forest department',
+  'Horticulture department',
+  'Soil & Water Conservation',
+  'District Panchayats',
+  'Gram Panchayats',
+  'Block Panchayats',
+  'Irrigation department',
+];
+
 interface TreatmentSingleSelectProps {
   fieldKey: string;
   defaultOptions: string[];
@@ -882,6 +898,7 @@ const createWastelandWorkRow = (): NetPlanWastelandWorkRow => ({
   heightM: '',
   plantCount: '',
   plantType: '',
+  implementingAgency: '',
 });
 
 const createNalaWorkRow = (): NetPlanNalaWorkRow => ({
@@ -891,6 +908,7 @@ const createNalaWorkRow = (): NetPlanNalaWorkRow => ({
   widthM: '',
   avgHeightM: '',
   totalEarthworkCum: '',
+  implementingAgency: '',
 });
 
 const createCultivableWorkRow = (): NetPlanCultivableWorkRow => ({
@@ -2943,6 +2961,9 @@ export default function NetPlanForm({
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
                           {t.page2.colPlantType}
                         </th>
+                        <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
+                          {t.page2.colImplementingAgency}
+                        </th>
                         <th className="px-2 py-2.5 text-center font-bold w-10">{t.page2.colDelete}</th>
                       </tr>
                     </thead>
@@ -3014,6 +3035,18 @@ export default function NetPlanForm({
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
+                          <td className="p-2 border-r border-slate-200 min-w-[230px]">
+                            <TreatmentSingleSelect
+                              fieldKey="netplan_implementing_agency"
+                              defaultOptions={IMPLEMENTING_AGENCY_OPTIONS}
+                              value={row.implementingAgency || ''}
+                              placeholder={t.page2.implementingAgencyPh}
+                              accent="emerald"
+                              onChange={(val) =>
+                                updateWastelandWorkRow(row.id, 'implementingAgency', val)
+                              }
+                            />
+                          </td>
                           <td className="p-2 text-center">
                             <button
                               type="button"
@@ -3075,6 +3108,9 @@ export default function NetPlanForm({
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200 bg-sky-50/70 text-sky-900">
                           {t.page2.nalaColEarthwork}
+                        </th>
+                        <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
+                          {t.page2.colImplementingAgency}
                         </th>
                         <th className="px-2 py-2.5 text-center font-bold w-10">{t.page2.colDelete}</th>
                       </tr>
@@ -3139,6 +3175,18 @@ export default function NetPlanForm({
                               className="w-full px-2 py-1.5 rounded border border-sky-300 bg-white font-semibold text-sky-900 text-xs focus:ring-1 focus:ring-sky-500 outline-none"
                             />
                           </td>
+                          <td className="p-2 border-r border-slate-200 min-w-[230px]">
+                            <TreatmentSingleSelect
+                              fieldKey="netplan_implementing_agency"
+                              defaultOptions={IMPLEMENTING_AGENCY_OPTIONS}
+                              value={row.implementingAgency || ''}
+                              placeholder={t.page2.implementingAgencyPh}
+                              accent="sky"
+                              onChange={(val) =>
+                                updateNalaWorkRow(row.id, 'implementingAgency', val)
+                              }
+                            />
+                          </td>
                           <td className="p-2 text-center">
                             <button
                               type="button"
@@ -3159,6 +3207,7 @@ export default function NetPlanForm({
                           {t.page2.nalaTotalFooter}
                         </td>
                         <td className="px-3 py-2 text-left">{totalNalaEarthworkCum.toFixed(2)} {t.unitCum}</td>
+                        <td />
                         <td />
                       </tr>
                     </tfoot>
@@ -3813,6 +3862,7 @@ export default function NetPlanForm({
                           <th className="px-3 py-2 text-left">{t.page2.colTreatment}</th>
                           <th className="px-3 py-2 text-left">{t.modal.dimsLabel}</th>
                           <th className="px-3 py-2 text-left">{t.modal.plantsLabel}</th>
+                          <th className="px-3 py-2 text-left">{t.page2.colImplementingAgency}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
@@ -3826,6 +3876,7 @@ export default function NetPlanForm({
                             <td className="px-3 py-1.5">
                               {r.plantCount || '0'} ({r.plantType || '—'})
                             </td>
+                            <td className="px-3 py-1.5">{r.implementingAgency || '—'}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -3841,6 +3892,7 @@ export default function NetPlanForm({
                           <th className="px-3 py-2 text-left">{t.page2.nalaColType}</th>
                           <th className="px-3 py-2 text-left">{t.modal.nalaDimsLabel}</th>
                           <th className="px-3 py-2 text-left">{t.modal.nalaEarthworkLabel}</th>
+                          <th className="px-3 py-2 text-left">{t.page2.colImplementingAgency}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
@@ -3854,6 +3906,7 @@ export default function NetPlanForm({
                             <td className="px-3 py-1.5 font-semibold text-sky-800">
                               {r.totalEarthworkCum || '0'} {t.unitCum}
                             </td>
+                            <td className="px-3 py-1.5">{r.implementingAgency || '—'}</td>
                           </tr>
                         ))}
                       </tbody>

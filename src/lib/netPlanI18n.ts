@@ -247,9 +247,11 @@ export const NP_TEXT = {
       colHeight: 'ऊँचाई (मी.)',
       colPlantCount: 'पौधों की संख्या',
       colPlantType: 'पौधों का प्रकार',
+      colImplementingAgency: 'क्रियान्वयन एजेंसी',
       colDelete: 'हटाएं',
       treatmentPh: 'उदा. CCT, WAT, गड्ढे',
       plantTypePh: 'उदा. आम, आंवला, बांस',
+      implementingAgencyPh: '-- एजेंसी चुनें --',
       nalaTitle: '2. नाला उपचार (Drainage Line / Nala Treatment)',
       nalaSub:
         'लम्बाई, चौड़ाई और औसत ऊँचाई दर्ज करने पर कुल घन खुदाई (L × W × H) स्वतः गणना होगी (आवश्यक होने पर संपादन योग्य)',
@@ -552,9 +554,11 @@ export const NP_TEXT = {
       colHeight: 'Height (m)',
       colPlantCount: 'Plant Count',
       colPlantType: 'Plant Species',
+      colImplementingAgency: 'Implementing Agency',
       colDelete: 'Remove',
       treatmentPh: 'e.g. CCT, WAT, Pits',
       plantTypePh: 'e.g. Mango, Amla, Bamboo',
+      implementingAgencyPh: '-- Select Agency --',
       nalaTitle: '2. Drainage Line / Nala Treatment',
       nalaSub:
         'Total earthwork (L × W × H) calculates automatically from length, width & average height (editable if needed)',

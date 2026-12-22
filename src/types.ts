@@ -985,6 +985,7 @@ export interface NetPlanWastelandWorkRow {
   heightM: string; // ऊँचाई (मी.)
   plantCount: string; // पौधों की संख्या
   plantType: string; // पौधों का प्रकार
+  implementingAgency?: string; // क्रियान्वयन एजेंसी
 }
 
 export interface NetPlanNalaWorkRow {
@@ -994,6 +995,7 @@ export interface NetPlanNalaWorkRow {
   widthM: string; // चौड़ाई (मी.)
   avgHeightM: string; // ऊँचाई (मी.) (सभी ऊँचाईयों का औसत)
   totalEarthworkCum: string; // जमीन पर कुल घन खुदाई
+  implementingAgency?: string; // क्रियान्वयन एजेंसी
 }
 
 export interface NetPlanCultivableWorkRow {
