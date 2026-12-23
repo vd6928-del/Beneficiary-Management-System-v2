@@ -280,7 +280,7 @@ function CropTypeMultiSelect({
     const rect = el.getBoundingClientRect();
     const menuWidth = Math.max(250, rect.width);
     const spaceBelow = window.innerHeight - rect.bottom;
-    const openUp = spaceBelow < 280 && rect.top > spaceBelow;
+    const openUp = spaceBelow < 320 && rect.top > spaceBelow;
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
     setCoords({
       top: openUp ? rect.top - 4 : rect.bottom + 4,
@@ -496,6 +496,20 @@ function CropTypeMultiSelect({
               >
                 <Plus className="w-3 h-3" />
                 <span>Add</span>
+              </button>
+            </div>
+
+            <div className="px-2 py-1.5 border-t border-slate-200 bg-white flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-slate-500">
+                {selected.length > 0 ? `${selected.length} selected` : 'None selected'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="px-3 py-1 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition"
+              >
+                <Check className="w-3 h-3" />
+                <span>Done</span>
               </button>
             </div>
           </div>,
@@ -795,7 +809,7 @@ function SpeciesMultiSelect({
     const rect = el.getBoundingClientRect();
     const menuWidth = Math.max(240, rect.width);
     const spaceBelow = window.innerHeight - rect.bottom;
-    const openUp = spaceBelow < 280 && rect.top > spaceBelow;
+    const openUp = spaceBelow < 320 && rect.top > spaceBelow;
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
     setCoords({
       top: openUp ? rect.top - 4 : rect.bottom + 4,
@@ -998,6 +1012,20 @@ function SpeciesMultiSelect({
               >
                 <Plus className="w-3 h-3" />
                 <span>Add</span>
+              </button>
+            </div>
+
+            <div className="px-2 py-1.5 border-t border-slate-200 bg-white flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-slate-500">
+                {selected.length > 0 ? `${selected.length} selected` : 'None selected'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="px-3 py-1 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition"
+              >
+                <Check className="w-3 h-3" />
+                <span>Done</span>
               </button>
             </div>
           </div>,
