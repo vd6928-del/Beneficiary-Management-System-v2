@@ -572,6 +572,501 @@ const IMPLEMENTING_AGENCY_OPTIONS = [
 
 const OUTLET_OPTIONS = ['Pipe outlet', 'Stone outlet'];
 
+const AFFORESTATION_SPECIES_OPTIONS = [
+  'Babool',
+  'Subabool',
+  'Neem',
+  'Karanj',
+  'Shisham',
+  'Khejri',
+  'Gliricidia',
+  'Bamboo',
+  'Mahua',
+  'Arjun',
+  'Dek',
+  'Poplar',
+  'Tamarind',
+  'Bael',
+  'Lasoda',
+  'Amla',
+];
+
+const PLANTATION_SPECIES_OPTIONS = [
+  'Sagwan',
+  'Sal',
+  'Eucalyptus',
+  'Siras',
+  'Kachnar',
+  'Amla',
+  'Ber',
+  'Khair',
+  'Khamar',
+  'Saja',
+  'Palash',
+  'Chironji',
+  'Tendu',
+  'Semal',
+  'Kadam',
+  'Amaltas',
+  'Gulmohar',
+  'Peepal',
+  'Bargad',
+];
+
+const GRASS_STABILIZATION_OPTIONS = [
+  'Khus',
+  'Napier',
+  'Stylo',
+  'Dinanath',
+  'Lemon Grass',
+  'Anjan Grass',
+  'Ketki',
+];
+
+const HORTICULTURE_SPECIES_OPTIONS = [
+  'Mango',
+  'Guava',
+  'Pomegranate',
+  'Papaya',
+  'Banana',
+  'Sitaphal',
+  'Drumstick',
+  'Kathal',
+  'Jamun',
+  'Litchi',
+  'Sapota',
+  'Karonda',
+  'Phalsa',
+  'Shahtoot',
+  'Nashpati',
+  'Amla',
+  'Citrus species',
+];
+
+interface SpeciesOptionSource {
+  fieldKey: string;
+  defaultOptions: string[];
+}
+
+const getWastelandSpeciesSources = (
+  activities: NetPlanData['wastelandActivities']
+): SpeciesOptionSource[] => {
+  const sources: SpeciesOptionSource[] = [];
+  const seenKeys = new Set<string>();
+  const addSource = (fieldKey: string, defaultOptions: string[]) => {
+    if (seenKeys.has(fieldKey)) return;
+    seenKeys.add(fieldKey);
+    sources.push({ fieldKey, defaultOptions });
+  };
+  if (activities.afforestation) {
+    addSource('netplan_species_plantation', PLANTATION_SPECIES_OPTIONS);
+  }
+  if (activities.fodderDevelopment) {
+    addSource('netplan_species_grass', GRASS_STABILIZATION_OPTIONS);
+  }
+  if (activities.agroforestry) {
+    addSource('netplan_species_afforestation', AFFORESTATION_SPECIES_OPTIONS);
+  }
+  if (activities.fruitFodder) {
+    addSource('netplan_species_horticulture', HORTICULTURE_SPECIES_OPTIONS);
+    addSource('netplan_species_grass', GRASS_STABILIZATION_OPTIONS);
+  }
+  return sources;
+};
+
+const getCultivableSpeciesSources = (
+  activities: NetPlanData['cultivableActivities']
+): SpeciesOptionSource[] => {
+  if (activities.agriHorticulture) {
+    return [
+      {
+        fieldKey: 'netplan_species_horticulture',
+        defaultOptions: HORTICULTURE_SPECIES_OPTIONS,
+      },
+    ];
+  }
+  return [];
+};
+
+const sumSpeciesCounts = (
+  speciesList: string[],
+  countsMap: Record<string, string>
+): string => {
+  let hasAny = false;
+  let total = 0;
+  for (const sp of speciesList) {
+    const raw = String(countsMap[sp] ?? '').trim();
+    if (raw === '') continue;
+    hasAny = true;
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > 0) {
+      total += Math.round(n);
+    }
+  }
+  return hasAny ? String(total) : '';
+};
+
+const getEffectiveSpeciesCounts = (
+  speciesList: string[],
+  speciesCounts: Record<string, string> | undefined,
+  legacyTotal: string | undefined
+): Record<string, string> => {
+  const existing = speciesCounts && typeof speciesCounts === 'object' ? speciesCounts : {};
+  const hasAnyStored = Object.keys(existing).length > 0;
+  if (!hasAnyStored && speciesList.length === 1 && String(legacyTotal ?? '').trim() !== '') {
+    return { [speciesList[0]]: String(legacyTotal).trim() };
+  }
+  return existing;
+};
+
+const formatSpeciesCountsList = (
+  serializedSpecies: string | undefined,
+  speciesCounts: Record<string, string> | undefined
+): string => {
+  const list = parseCropTypes(serializedSpecies);
+  if (list.length === 0) return '';
+  const map = speciesCounts && typeof speciesCounts === 'object' ? speciesCounts : {};
+  const hasAnyCount = list.some((sp) => String(map[sp] ?? '').trim() !== '');
+  if (!hasAnyCount) return '';
+  return list
+    .map((sp) => `${sp}: ${String(map[sp] ?? '0').trim() || '0'}`)
+    .join(', ');
+};
+
+interface SpeciesMultiSelectProps {
+  sources: SpeciesOptionSource[];
+  value: string;
+  placeholder: string;
+  onChange: (nextSerialized: string) => void;
+}
+
+function SpeciesMultiSelect({
+  sources,
+  value,
+  placeholder,
+  onChange,
+}: SpeciesMultiSelectProps) {
+  const { getOptions, canManageDropdowns, addDropdownOption } = usePortalConfig();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [newOptText, setNewOptText] = useState('');
+  const [savingOpt, setSavingOpt] = useState(false);
+  const [coords, setCoords] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    openUp: boolean;
+  } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const selected = useMemo(() => parseCropTypes(value), [value]);
+  const primaryFieldKey = sources[0]?.fieldKey || '';
+
+  const allOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const pushUnique = (opt: string) => {
+      const clean = String(opt || '').trim();
+      if (!clean) return;
+      const k = clean.toLowerCase();
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push(clean);
+    };
+    for (const s of selected) pushUnique(s);
+    for (const src of sources) {
+      const opts = getOptions(src.fieldKey, src.defaultOptions);
+      for (const o of opts) pushUnique(o);
+    }
+    return out;
+  }, [getOptions, sources, selected]);
+
+  const filteredOptions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return allOptions;
+    return allOptions.filter((opt) => opt.toLowerCase().includes(q));
+  }, [allOptions, query]);
+
+  const updatePosition = () => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const menuWidth = Math.max(240, rect.width);
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < 280 && rect.top > spaceBelow;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
+    setCoords({
+      top: openUp ? rect.top - 4 : rect.bottom + 4,
+      left,
+      width: menuWidth,
+      openUp,
+    });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    updatePosition();
+    const onMouseDown = (ev: MouseEvent) => {
+      const target = ev.target as Node;
+      if (
+        triggerRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setOpen(false);
+    };
+    const onScrollOrResize = () => updatePosition();
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onScrollOrResize);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onScrollOrResize);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+    };
+  }, [open]);
+
+  const toggleItem = (opt: string) => {
+    const exists = selected.some((item) => item.toLowerCase() === opt.toLowerCase());
+    const next = exists
+      ? selected.filter((item) => item.toLowerCase() !== opt.toLowerCase())
+      : [...selected, opt];
+    onChange(serializeCropTypes(next));
+  };
+
+  const handleAddOption = async () => {
+    const clean = newOptText.replace(/,/g, ' ').trim();
+    if (!clean || savingOpt) return;
+    setSavingOpt(true);
+    try {
+      if (canManageDropdowns && primaryFieldKey) {
+        await addDropdownOption(primaryFieldKey, clean);
+      }
+      if (!selected.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+        onChange(serializeCropTypes([...selected, clean]));
+      }
+      setNewOptText('');
+    } finally {
+      setSavingOpt(false);
+    }
+  };
+
+  return (
+    <div className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className={`w-full min-h-[30px] px-2 py-1 rounded border text-left text-xs flex items-center justify-between gap-1.5 transition ${
+          open
+            ? 'border-emerald-500 bg-white ring-1 ring-emerald-500'
+            : 'border-slate-300 bg-white hover:border-slate-400'
+        }`}
+      >
+        <div className="flex flex-wrap gap-1 min-w-0 flex-1">
+          {selected.length === 0 ? (
+            <span className="text-slate-400 truncate">{placeholder}</span>
+          ) : (
+            selected.map((sp) => (
+              <span
+                key={sp}
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold max-w-full"
+              >
+                <span className="truncate max-w-[130px]">{sp}</span>
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleItem(sp);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      toggleItem(sp);
+                    }
+                  }}
+                  className="hover:text-rose-600 cursor-pointer shrink-0"
+                  aria-label={`Remove ${sp}`}
+                >
+                  <X className="w-2.5 h-2.5" />
+                </span>
+              </span>
+            ))
+          )}
+        </div>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      {open &&
+        coords &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={{
+              position: 'fixed',
+              left: coords.left,
+              width: coords.width,
+              ...(coords.openUp
+                ? { bottom: window.innerHeight - coords.top }
+                : { top: coords.top }),
+              zIndex: 9999,
+            }}
+            className="bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden text-xs"
+          >
+            {allOptions.length > 5 && (
+              <div className="p-1.5 border-b border-slate-100 bg-slate-50">
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search species..."
+                  className="w-full px-2 py-1 rounded border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+              </div>
+            )}
+
+            <div className="max-h-52 overflow-y-auto py-1">
+              {filteredOptions.length === 0 ? (
+                <div className="px-3 py-2 text-[11px] text-slate-400">
+                  No matching species
+                </div>
+              ) : (
+                filteredOptions.map((opt) => {
+                  const isChecked = selected.some(
+                    (item) => item.toLowerCase() === opt.toLowerCase()
+                  );
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => toggleItem(opt)}
+                      className={`w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-emerald-50 transition ${
+                        isChecked
+                          ? 'bg-emerald-50/70 text-emerald-900 font-semibold'
+                          : 'text-slate-700'
+                      }`}
+                    >
+                      <span
+                        className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${
+                          isChecked
+                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {isChecked && <Check className="w-2.5 h-2.5" />}
+                      </span>
+                      <span className="truncate">{opt}</span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="p-1.5 border-t border-slate-100 bg-slate-50 flex items-center gap-1">
+              <input
+                type="text"
+                value={newOptText}
+                onChange={(e) => setNewOptText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleAddOption();
+                  }
+                }}
+                placeholder="Add custom species..."
+                className="flex-1 min-w-0 px-2 py-1 rounded border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              />
+              <button
+                type="button"
+                disabled={savingOpt || !newOptText.trim()}
+                onClick={() => void handleAddOption()}
+                className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-semibold inline-flex items-center gap-0.5 shrink-0"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add</span>
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+}
+
+interface PerSpeciesCountInputsProps {
+  speciesList: string[];
+  speciesCounts: Record<string, string>;
+  totalValue: string;
+  onChangeSpeciesCount: (species: string, count: string) => void;
+  onChangeFallbackTotal: (count: string) => void;
+}
+
+function PerSpeciesCountInputs({
+  speciesList,
+  speciesCounts,
+  totalValue,
+  onChangeSpeciesCount,
+  onChangeFallbackTotal,
+}: PerSpeciesCountInputsProps) {
+  if (speciesList.length === 0) {
+    return (
+      <input
+        type="number"
+        step="1"
+        min="0"
+        value={totalValue}
+        onChange={(e) => onChangeFallbackTotal(e.target.value)}
+        placeholder="0"
+        className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-1">
+      {speciesList.map((sp) => (
+        <div key={sp} className="flex items-center justify-between gap-1.5">
+          <span
+            className="text-[10px] font-semibold text-slate-600 truncate max-w-[100px]"
+            title={sp}
+          >
+            {sp}
+          </span>
+          <input
+            type="number"
+            step="1"
+            min="0"
+            value={speciesCounts[sp] ?? ''}
+            onChange={(e) => onChangeSpeciesCount(sp, e.target.value)}
+            placeholder="0"
+            aria-label={`Number of ${sp} plants`}
+            className="w-16 shrink-0 px-1.5 py-1 rounded border border-slate-300 bg-white text-xs text-right focus:ring-1 focus:ring-emerald-500 outline-none"
+          />
+        </div>
+      ))}
+      {speciesList.length > 1 && (
+        <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-200 text-[10px] font-bold text-emerald-800">
+          <span>Total</span>
+          <span className="tabular-nums pr-1">{totalValue || '0'}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface TreatmentSingleSelectProps {
   fieldKey: string;
   defaultOptions: string[];
@@ -903,6 +1398,7 @@ const createWastelandWorkRow = (): NetPlanWastelandWorkRow => ({
   heightM: '',
   plantCount: '',
   plantType: '',
+  speciesCounts: {},
   implementingAgency: '',
 });
 
@@ -931,6 +1427,7 @@ const createCultivableWorkRow = (): NetPlanCultivableWorkRow => ({
   outlet: '',
   plantSpeciesName: '',
   plantCount: '',
+  speciesCounts: {},
   plantTypeAndCount: '',
 });
 
@@ -1376,6 +1873,16 @@ export default function NetPlanForm({
 
   const isCultivatedAreaExceeded = exceededSeasonSummaries.length > 0;
 
+  const wastelandSpeciesSources = useMemo(
+    () => getWastelandSpeciesSources(netPlanData.wastelandActivities),
+    [netPlanData.wastelandActivities]
+  );
+
+  const cultivableSpeciesSources = useMemo(
+    () => getCultivableSpeciesSources(netPlanData.cultivableActivities),
+    [netPlanData.cultivableActivities]
+  );
+
   const totalProposedPlants = useMemo(
     () =>
       netPlanData.wastelandWorks.reduce((acc, row) => acc + Math.max(0, Math.round(toNum(row.plantCount))), 0),
@@ -1597,6 +2104,47 @@ export default function NetPlanForm({
     }));
   };
 
+  const updateWastelandSpeciesSelection = (id: string, nextSerialized: string) => {
+    const nextSpecies = parseCropTypes(nextSerialized);
+    setNetPlanData((prev) => ({
+      ...prev,
+      wastelandWorks: prev.wastelandWorks.map((row) => {
+        if (row.id !== id) return row;
+        const prevSpecies = parseCropTypes(row.plantType);
+        const prevCounts = getEffectiveSpeciesCounts(prevSpecies, row.speciesCounts, row.plantCount);
+        const nextCounts: Record<string, string> = {};
+        for (const sp of nextSpecies) {
+          if (Object.prototype.hasOwnProperty.call(prevCounts, sp)) {
+            nextCounts[sp] = prevCounts[sp];
+          }
+        }
+        return {
+          ...row,
+          plantType: nextSerialized,
+          speciesCounts: nextCounts,
+          plantCount: nextSpecies.length > 0 ? sumSpeciesCounts(nextSpecies, nextCounts) : '',
+        };
+      }),
+    }));
+  };
+
+  const updateWastelandSpeciesCount = (id: string, species: string, countVal: string) => {
+    setNetPlanData((prev) => ({
+      ...prev,
+      wastelandWorks: prev.wastelandWorks.map((row) => {
+        if (row.id !== id) return row;
+        const speciesList = parseCropTypes(row.plantType);
+        const baseCounts = getEffectiveSpeciesCounts(speciesList, row.speciesCounts, row.plantCount);
+        const nextCounts = { ...baseCounts, [species]: countVal };
+        return {
+          ...row,
+          speciesCounts: nextCounts,
+          plantCount: sumSpeciesCounts(speciesList, nextCounts),
+        };
+      }),
+    }));
+  };
+
   // Updaters for Page 3
   const updateCultivableWorkRow = (
     id: string,
@@ -1608,6 +2156,47 @@ export default function NetPlanForm({
       cultivableWorks: prev.cultivableWorks.map((row) =>
         row.id === id ? { ...row, [field]: value } : row
       ),
+    }));
+  };
+
+  const updateCultivableSpeciesSelection = (id: string, nextSerialized: string) => {
+    const nextSpecies = parseCropTypes(nextSerialized);
+    setNetPlanData((prev) => ({
+      ...prev,
+      cultivableWorks: prev.cultivableWorks.map((row) => {
+        if (row.id !== id) return row;
+        const prevSpecies = parseCropTypes(row.plantSpeciesName);
+        const prevCounts = getEffectiveSpeciesCounts(prevSpecies, row.speciesCounts, row.plantCount);
+        const nextCounts: Record<string, string> = {};
+        for (const sp of nextSpecies) {
+          if (Object.prototype.hasOwnProperty.call(prevCounts, sp)) {
+            nextCounts[sp] = prevCounts[sp];
+          }
+        }
+        return {
+          ...row,
+          plantSpeciesName: nextSerialized,
+          speciesCounts: nextCounts,
+          plantCount: nextSpecies.length > 0 ? sumSpeciesCounts(nextSpecies, nextCounts) : '',
+        };
+      }),
+    }));
+  };
+
+  const updateCultivableSpeciesCount = (id: string, species: string, countVal: string) => {
+    setNetPlanData((prev) => ({
+      ...prev,
+      cultivableWorks: prev.cultivableWorks.map((row) => {
+        if (row.id !== id) return row;
+        const speciesList = parseCropTypes(row.plantSpeciesName);
+        const baseCounts = getEffectiveSpeciesCounts(speciesList, row.speciesCounts, row.plantCount);
+        const nextCounts = { ...baseCounts, [species]: countVal };
+        return {
+          ...row,
+          speciesCounts: nextCounts,
+          plantCount: sumSpeciesCounts(speciesList, nextCounts),
+        };
+      }),
     }));
   };
 
@@ -2970,10 +3559,10 @@ export default function NetPlanForm({
                           {t.page2.colHeight}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          {t.page2.colPlantCount}
+                          {t.page2.colPlantType}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
-                          {t.page2.colPlantType}
+                          {t.page2.colPlantCount}
                         </th>
                         <th className="px-3 py-2.5 text-left font-bold border-r border-slate-200">
                           {t.page2.colImplementingAgency}
@@ -3043,24 +3632,57 @@ export default function NetPlanForm({
                               className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
                             />
                           </td>
-                          <td className="p-2 border-r border-slate-200 min-w-[100px]">
-                            <input
-                              type="number"
-                              min="0"
-                              value={row.plantCount}
-                              onChange={(e) => updateWastelandWorkRow(row.id, 'plantCount', e.target.value)}
-                              placeholder="0"
-                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
-                            />
+                          <td className="p-2 border-r border-slate-200 min-w-[200px]">
+                            {wastelandSpeciesSources.length > 0 ? (
+                              <SpeciesMultiSelect
+                                sources={wastelandSpeciesSources}
+                                value={row.plantType}
+                                placeholder={t.page2.plantTypePh}
+                                onChange={(nextVal) =>
+                                  updateWastelandSpeciesSelection(row.id, nextVal)
+                                }
+                              />
+                            ) : (
+                              <input
+                                type="text"
+                                value={row.plantType}
+                                onChange={(e) =>
+                                  updateWastelandWorkRow(row.id, 'plantType', e.target.value)
+                                }
+                                placeholder={t.page2.plantTypePh}
+                                className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
+                              />
+                            )}
                           </td>
-                          <td className="p-2 border-r border-slate-200 min-w-[150px]">
-                            <input
-                              type="text"
-                              value={row.plantType}
-                              onChange={(e) => updateWastelandWorkRow(row.id, 'plantType', e.target.value)}
-                              placeholder={t.page2.plantTypePh}
-                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
-                            />
+                          <td className="p-2 border-r border-slate-200 min-w-[165px]">
+                            {wastelandSpeciesSources.length > 0 ? (
+                              <PerSpeciesCountInputs
+                                speciesList={parseCropTypes(row.plantType)}
+                                speciesCounts={getEffectiveSpeciesCounts(
+                                  parseCropTypes(row.plantType),
+                                  row.speciesCounts,
+                                  row.plantCount
+                                )}
+                                totalValue={row.plantCount}
+                                onChangeSpeciesCount={(sp, count) =>
+                                  updateWastelandSpeciesCount(row.id, sp, count)
+                                }
+                                onChangeFallbackTotal={(count) =>
+                                  updateWastelandWorkRow(row.id, 'plantCount', count)
+                                }
+                              />
+                            ) : (
+                              <input
+                                type="number"
+                                min="0"
+                                value={row.plantCount}
+                                onChange={(e) =>
+                                  updateWastelandWorkRow(row.id, 'plantCount', e.target.value)
+                                }
+                                placeholder="0"
+                                className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
+                              />
+                            )}
                           </td>
                           <td className="p-2 border-r border-slate-200 min-w-[230px]">
                             <TreatmentSingleSelect
@@ -3497,29 +4119,58 @@ export default function NetPlanForm({
                               ))}
                             </select>
                           </td>
-                          <td className="p-2 border-r border-slate-200 min-w-[160px]">
-                            <input
-                              type="text"
-                              value={row.plantSpeciesName ?? ''}
-                              onChange={(e) =>
-                                updateCultivableWorkRow(row.id, 'plantSpeciesName', e.target.value)
-                              }
-                              placeholder={t.page3.plantSpeciesPh}
-                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
-                            />
+                          <td className="p-2 border-r border-slate-200 min-w-[200px]">
+                            {cultivableSpeciesSources.length > 0 ? (
+                              <SpeciesMultiSelect
+                                sources={cultivableSpeciesSources}
+                                value={row.plantSpeciesName ?? ''}
+                                placeholder={t.page3.plantSpeciesPh}
+                                onChange={(nextVal) =>
+                                  updateCultivableSpeciesSelection(row.id, nextVal)
+                                }
+                              />
+                            ) : (
+                              <input
+                                type="text"
+                                value={row.plantSpeciesName ?? ''}
+                                onChange={(e) =>
+                                  updateCultivableWorkRow(row.id, 'plantSpeciesName', e.target.value)
+                                }
+                                placeholder={t.page3.plantSpeciesPh}
+                                className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
+                              />
+                            )}
                           </td>
-                          <td className="p-2 border-r border-slate-200 min-w-[100px]">
-                            <input
-                              type="number"
-                              step="1"
-                              min="0"
-                              value={row.plantCount ?? ''}
-                              onChange={(e) =>
-                                updateCultivableWorkRow(row.id, 'plantCount', e.target.value)
-                              }
-                              placeholder="0"
-                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
-                            />
+                          <td className="p-2 border-r border-slate-200 min-w-[165px]">
+                            {cultivableSpeciesSources.length > 0 ? (
+                              <PerSpeciesCountInputs
+                                speciesList={parseCropTypes(row.plantSpeciesName)}
+                                speciesCounts={getEffectiveSpeciesCounts(
+                                  parseCropTypes(row.plantSpeciesName),
+                                  row.speciesCounts,
+                                  row.plantCount
+                                )}
+                                totalValue={row.plantCount ?? ''}
+                                onChangeSpeciesCount={(sp, count) =>
+                                  updateCultivableSpeciesCount(row.id, sp, count)
+                                }
+                                onChangeFallbackTotal={(count) =>
+                                  updateCultivableWorkRow(row.id, 'plantCount', count)
+                                }
+                              />
+                            ) : (
+                              <input
+                                type="number"
+                                step="1"
+                                min="0"
+                                value={row.plantCount ?? ''}
+                                onChange={(e) =>
+                                  updateCultivableWorkRow(row.id, 'plantCount', e.target.value)
+                                }
+                                placeholder="0"
+                                className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
+                              />
+                            )}
                           </td>
                           <td className="p-2 text-center">
                             <button
@@ -3993,7 +4644,8 @@ export default function NetPlanForm({
                               {r.lengthM || '0'} × {r.widthM || '0'} × {r.heightM || '0'}
                             </td>
                             <td className="px-3 py-1.5">
-                              {r.plantCount || '0'} ({r.plantType || '—'})
+                              {formatSpeciesCountsList(r.plantType, r.speciesCounts) ||
+                                `${r.plantCount || '0'} (${r.plantType || '—'})`}
                             </td>
                             <td className="px-3 py-1.5">{r.implementingAgency || '—'}</td>
                           </tr>
@@ -4074,7 +4726,11 @@ export default function NetPlanForm({
                             <td className="px-3 py-1.5">
                               {r.plantSpeciesName || (!r.plantCount && r.plantTypeAndCount ? r.plantTypeAndCount : '—')}
                             </td>
-                            <td className="px-3 py-1.5">{r.plantCount || '—'}</td>
+                            <td className="px-3 py-1.5">
+                              {formatSpeciesCountsList(r.plantSpeciesName, r.speciesCounts) ||
+                                r.plantCount ||
+                                '—'}
+                            </td>
                           </tr>
                         ))}
                       </tbody>

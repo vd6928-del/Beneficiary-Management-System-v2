@@ -986,6 +986,7 @@ export interface NetPlanWastelandWorkRow {
   heightM: string; // ऊँचाई (मी.)
   plantCount: string; // पौधों की संख्या
   plantType: string; // पौधों का प्रकार
+  speciesCounts?: Record<string, string>; // प्रत्येक प्रजाति के लिए अलग पौधों की संख्या
   implementingAgency?: string; // क्रियान्वयन एजेंसी
 }
 
@@ -1014,6 +1015,7 @@ export interface NetPlanCultivableWorkRow {
   outlet: string; // निकास
   plantSpeciesName?: string; // पौधे की प्रजाति का नाम
   plantCount?: string; // पौधों की संख्या
+  speciesCounts?: Record<string, string>; // प्रत्येक प्रजाति के लिए अलग पौधों की संख्या
   plantTypeAndCount: string; // पौधों का प्रकार एवं संख्या (legacy)
 }
 
