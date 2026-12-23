@@ -413,49 +413,116 @@ export default function DashboardOverview({
   }, [filtered]);
 
   return (
-    <div className="space-y-6">
-      {/* Executive Overview Header */}
-      <div className="bg-[#C6D9FC] rounded-xl border border-[#a8c2f8] p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="text-xs font-semibold text-slate-700">
-            Rural Development & CRA Monitoring
-            {activeOrganization ? ` · ${activeOrganization.name}` : ''}
-            {roleLabel ? ` · ${roleLabel}` : ''}
-            {` · ${totals.totalFormsConfigured} Forms Configured`}
+    <div className="space-y-3">
+      {/* Consolidated Executive Overview Header & KPI Strip */}
+      <div className="rounded-xl border border-[#a8c2f8] bg-white overflow-hidden">
+        <div className="bg-[#C6D9FC] px-3.5 py-2.5 border-b border-[#a8c2f8] flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 leading-tight">
+                All Forms Summary & Field Monitoring Dashboard
+              </h1>
+              <span className="text-[11px] font-semibold text-slate-700">
+                Rural Development & CRA Monitoring
+                {activeOrganization ? ` · ${activeOrganization.name}` : ''}
+                {roleLabel ? ` · ${roleLabel}` : ''}
+                {` · ${totals.totalFormsConfigured} Forms`}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-700 leading-snug mt-0.5 truncate" title="Live overview of Master Catalog, Baseline, CRA sub-forms, Pre-defined Forms, WHS, Surveys, Finance, Inventory, and Temporary Forms. Filter by Organization, Project, State, District, Block, Working Cluster, Gram Panchayat, or Working Village above.">
+              Live overview of Master Catalog, Baseline, CRA, Pre-defined, WHS, Surveys, Finance, Inventory & Temp Forms — use the filters above to narrow results.
+            </p>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            All Forms Summary & Field Monitoring Dashboard
-          </h1>
-          <p className="text-xs text-slate-700 max-w-2xl">
-            Live overview of Master Catalog, Baseline, CRA sub-forms, Pre-defined Forms, WHS, Surveys, Finance, Inventory, and Temporary Forms. Filter by Organization, Project, State, District, Block, Working Cluster, Gram Panchayat, or Working Village above.
-          </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {canSeedOrReset && totals.totalBeneficiaries === 0 && !hasActiveFilters && (
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {canSeedOrReset && totals.totalBeneficiaries === 0 && !hasActiveFilters && (
+              <button
+                type="button"
+                onClick={onLoadSeedData}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-semibold transition inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                <span>Populate Demo Data</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={onLoadSeedData}
-              className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap"
+              onClick={() => onViewFormTable('all')}
+              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-              <span>Populate Demo Data</span>
+              <Table2 className="w-3.5 h-3.5" />
+              <span>View All Records Table</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onViewFormTable('all')}
-            className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Table2 className="w-3.5 h-3.5" />
-            <span>View All Records Table</span>
-          </button>
+          </div>
+        </div>
+
+        {/* Compact Consolidated 4 KPI Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 xl:divide-x divide-slate-200 bg-white">
+          <div className="px-3.5 py-2.5 sm:border-r sm:border-b xl:border-b-0 xl:border-r-0 border-slate-200">
+            <div className="flex items-center justify-between gap-2 text-slate-500">
+              <span className="text-[11px] font-semibold truncate">Unique Farms / Farmers</span>
+              <Users className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+            </div>
+            <div className="flex items-baseline justify-between gap-2 mt-0.5">
+              <div className="text-lg font-bold text-slate-900 font-mono tabular-nums leading-tight">
+                {totals.uniqueFarmsCount.toLocaleString('en-IN')}
+              </div>
+              <div className="text-[10.5px] text-slate-500 truncate text-right" title={`${totals.totalBeneficiaries} in Master Catalog · ${totals.activeVillagesCount} active villages`}>
+                {totals.totalBeneficiaries} Master · {totals.activeVillagesCount} villages
+              </div>
+            </div>
+          </div>
+
+          <div className="px-3.5 py-2.5 sm:border-b xl:border-b-0 border-slate-200">
+            <div className="flex items-center justify-between gap-2 text-slate-500">
+              <span className="text-[11px] font-semibold truncate">Total Form Entries</span>
+              <Database className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+            </div>
+            <div className="flex items-baseline justify-between gap-2 mt-0.5">
+              <div className="text-lg font-bold text-slate-900 font-mono tabular-nums leading-tight">
+                {totals.totalFormEntries.toLocaleString('en-IN')}
+              </div>
+              <div className="text-[10.5px] text-slate-500 truncate text-right" title={`${totals.formsWithEntriesCount}/${totals.predefinedFormCount} pre-defined active · ${totals.temporaryFormCount} temp forms`}>
+                {totals.formsWithEntriesCount}/{totals.predefinedFormCount} active · {totals.temporaryFormCount} temp
+              </div>
+            </div>
+          </div>
+
+          <div className="px-3.5 py-2.5 sm:border-r xl:border-r-0 border-slate-200">
+            <div className="flex items-center justify-between gap-2 text-slate-500">
+              <span className="text-[11px] font-semibold truncate">Farm & Treated Area</span>
+              <LandPlot className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            </div>
+            <div className="flex items-baseline justify-between gap-2 mt-0.5">
+              <div className="text-lg font-bold text-slate-900 font-mono tabular-nums leading-tight">
+                {fmtNum(totals.combinedFarmAreaHa)} Ha
+              </div>
+              <div className="text-[10.5px] text-slate-500 truncate text-right" title={`${fmtNum(totals.totalTreatedInterventionAreaHa)} Ha treated (Sprinkler, Demo, Conv.)`}>
+                {fmtNum(totals.totalTreatedInterventionAreaHa)} Ha treated
+              </div>
+            </div>
+          </div>
+
+          <div className="px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-2 text-slate-500">
+              <span className="text-[11px] font-semibold truncate">Program Funding & Profit</span>
+              <IndianRupee className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+            </div>
+            <div className="flex items-baseline justify-between gap-2 mt-0.5">
+              <div className="text-lg font-bold text-slate-900 font-mono tabular-nums leading-tight">
+                {fmtRs(totals.totalProgramFunding)}
+              </div>
+              <div className="text-[10.5px] text-slate-500 truncate text-right" title={`Crop Demo Net Profit: ${fmtRs(totals.cropDemoNetProfit)}`}>
+                Profit: {fmtRs(totals.cropDemoNetProfit)}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
       {/* Active Filter Strip */}
       {!hideFilterStrip && hasActiveFilters && (
-        <div className="bg-blue-50/70 border border-blue-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="bg-blue-50/70 border border-blue-200 rounded-lg px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <div className="text-blue-900 font-medium">
             Showing filtered summary for:{' '}
             <span className="font-bold">{activeScopeParts.join(' · ')}</span>
@@ -465,66 +532,11 @@ export default function DashboardOverview({
             onClick={onResetFilters}
             className="text-blue-700 hover:text-blue-900 font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="w-3 h-3" />
             <span>Reset Filters</span>
           </button>
         </div>
       )}
-
-      {/* Top 4 KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-2">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-semibold">Unique Farms / Farmers</span>
-            <Users className="w-4 h-4 text-blue-600" />
-          </div>
-          <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-            {totals.uniqueFarmsCount.toLocaleString('en-IN')}
-          </div>
-          <div className="text-[11px] text-slate-500">
-            {totals.totalBeneficiaries} in Master Catalog · {totals.activeVillagesCount} active villages
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-2">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-semibold">Total Form Entries</span>
-            <Database className="w-4 h-4 text-indigo-600" />
-          </div>
-          <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-            {totals.totalFormEntries.toLocaleString('en-IN')}
-          </div>
-          <div className="text-[11px] text-slate-500">
-            {totals.formsWithEntriesCount}/{totals.predefinedFormCount} pre-defined active · {totals.temporaryFormCount} temp forms
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-2">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-semibold">Farm & Treated Area</span>
-            <LandPlot className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-            {fmtNum(totals.combinedFarmAreaHa)} Ha
-          </div>
-          <div className="text-[11px] text-slate-500">
-            {fmtNum(totals.totalTreatedInterventionAreaHa)} Ha treated (Sprinkler, Demo, Conv.)
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-2">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-semibold">Program Funding & Profit</span>
-            <IndianRupee className="w-4 h-4 text-teal-600" />
-          </div>
-          <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-            {fmtRs(totals.totalProgramFunding)}
-          </div>
-          <div className="text-[11px] text-slate-500">
-            Crop Demo Net Profit: {fmtRs(totals.cropDemoNetProfit)}
-          </div>
-        </div>
-      </div>
 
       {/* Complete All-Forms Summary Matrix */}
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
