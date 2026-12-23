@@ -689,15 +689,17 @@ export default function SprinklerActivities({
             </button>
           </div>
 
-          <div className="relative mb-6">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Search by farmer, receipt no, activity, or village..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-sky-500 bg-white"
-            />
+          <div className="mb-6 flex items-center gap-2">
+            <Search className="h-4 w-4 text-gray-400 shrink-0" />
+            <div className="relative flex-1 min-w-0">
+              <input
+                type="text"
+                placeholder="Search by farmer, receipt no, activity, or village..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pl-3 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-sky-500 bg-white"
+              />
+            </div>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-gray-100 max-h-[600px] overflow-y-auto">

@@ -57,6 +57,7 @@ import {
   Save,
   Search,
   Sprout,
+  Table2,
   Trash2,
   Trees,
   Waves,
@@ -1637,6 +1638,7 @@ export default function NetPlanForm({
   // Registry filters & modals
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [villageFilter, setVillageFilter] = useState<string>('ALL');
+  const [registryViewMode, setRegistryViewMode] = useState<'summary' | 'detailed'>('summary');
   const [viewingRecord, setViewingRecord] = useState<Form10NetPlanRecord | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Form10NetPlanRecord | null>(null);
 
@@ -2481,6 +2483,385 @@ export default function NetPlanForm({
       };
     });
     onExportCSV(rows, 'Bhumi_Niyojan_Patrika_Form10');
+  };
+
+  const detailedNetPlanEntries = useMemo(() => {
+    const entries: Array<{
+      key: string;
+      record: Form10NetPlanRecord;
+      isFirstRowOfPlan: boolean;
+      rowNumber: number;
+      cells: Record<string, string | number>;
+    }> = [];
+
+    const hasCultRow = (r: NetPlanCultivationRow) =>
+      Boolean(
+        r.season?.trim() ||
+          r.cropType?.trim() ||
+          r.areaHa?.trim() ||
+          r.grainProduction?.trim() ||
+          r.fodderProduction?.trim()
+      );
+    const hasWlRow = (r: NetPlanWastelandWorkRow) =>
+      Boolean(
+        r.treatment?.trim() ||
+          r.areaCoveredHa?.trim() ||
+          r.lengthM?.trim() ||
+          r.widthM?.trim() ||
+          r.heightM?.trim() ||
+          r.plantType?.trim() ||
+          r.plantCount?.trim() ||
+          r.implementingAgency?.trim()
+      );
+    const hasNalaRow = (r: NetPlanNalaWorkRow) =>
+      Boolean(
+        r.treatmentType?.trim() ||
+          r.number?.trim() ||
+          r.areaCoveredHa?.trim() ||
+          r.lengthM?.trim() ||
+          r.widthM?.trim() ||
+          r.avgHeightM?.trim() ||
+          r.totalEarthworkCum?.trim() ||
+          r.implementingAgency?.trim()
+      );
+    const hasCultWorkRow = (r: NetPlanCultivableWorkRow) =>
+      Boolean(
+        r.treatmentType?.trim() ||
+          r.bundNo?.trim() ||
+          r.number?.trim() ||
+          r.areaCoveredHa?.trim() ||
+          r.proposedLength?.trim() ||
+          r.currentDimensions?.trim() ||
+          r.proposedDimensions?.trim() ||
+          r.outlet?.trim() ||
+          r.plantSpeciesName?.trim() ||
+          r.plantCount?.trim() ||
+          r.plantTypeAndCount?.trim()
+      );
+
+    let serial = 0;
+    filteredRecords.forEach((rec, planIdx) => {
+      const d = normalizeNetPlanData(rec.netPlanData);
+      const cultRows = d.cultivationRows.filter(hasCultRow);
+      const wlRows = d.wastelandWorks.filter(hasWlRow);
+      const nalaRows = d.nalaWorks.filter(hasNalaRow);
+      const cultWorkRows = d.cultivableWorks.filter(hasCultWorkRow);
+      const maxLen = Math.max(1, cultRows.length, wlRows.length, nalaRows.length, cultWorkRows.length);
+
+      const wastelandActs = WASTELAND_ACTIVITY_ITEMS.filter(
+        (i) => d.wastelandActivities[i.key]
+      )
+        .map((i) => t.page2.activities[i.key])
+        .join(', ');
+      const cultivableActs = CULTIVABLE_ACTIVITY_ITEMS.filter(
+        (i) => d.cultivableActivities[i.key]
+      )
+        .map((i) => t.page3.activities[i.key])
+        .join(', ');
+
+      for (let i = 0; i < maxLen; i += 1) {
+        serial += 1;
+        const isFirst = i === 0;
+        const c = cultRows[i];
+        const w = wlRows[i];
+        const n = nalaRows[i];
+        const cw = cultWorkRows[i];
+
+        const wlSpeciesBreakdown = w
+          ? formatSpeciesCountsList(w.plantType, w.speciesCounts)
+          : '';
+        const cwSpeciesDisplay = cw
+          ? cw.plantSpeciesName || (!cw.plantCount && cw.plantTypeAndCount ? cw.plantTypeAndCount : '')
+          : '';
+        const cwSpeciesBreakdown = cw
+          ? formatSpeciesCountsList(cw.plantSpeciesName, cw.speciesCounts)
+          : '';
+
+        entries.push({
+          key: `${rec.id}-${i}`,
+          record: rec,
+          isFirstRowOfPlan: isFirst,
+          rowNumber: i + 1,
+          cells: {
+            'S.No': serial,
+            'Plan #': `${planIdx + 1}.${i + 1}`,
+            Organization: isFirst ? rec.organizationName || '' : '',
+            Project: isFirst ? rec.projectName || '' : '',
+            State: isFirst ? rec.stateName || '' : '',
+            District: isFirst ? rec.districtName || '' : '',
+            Tehsil: isFirst ? rec.tehsilName || '' : '',
+            Block: isFirst ? rec.blockName || '' : '',
+            Cluster: isFirst ? rec.clusterName || '' : '',
+            'Gram Panchayat': isFirst ? rec.gramPanchayat || '' : '',
+            Village: rec.village || '',
+            Month: isFirst ? rec.month || '' : '',
+            'Plan Date': rec.planDate || '',
+            'Farmer Name': rec.farmerName || '',
+            'Farmer Unique ID': rec.uniqueId || '',
+            'Family Unique ID': d.familyUniqueId || '',
+            'Khasra No.': rec.khasraNo || '',
+
+            'Total Area / Kul Rakba (ha)': isFirst ? Number(rec.totalAreaHa || 0).toFixed(2) : '',
+            'Irrigated Land (ha)': isFirst ? Number(rec.irrigatedLandHa || 0).toFixed(2) : '',
+            'Unirrigated Land (ha)': isFirst ? Number(rec.unirrigatedLandHa || 0).toFixed(2) : '',
+            'Barren / Wasteland (ha)': isFirst ? Number(rec.wastelandHa || 0).toFixed(2) : '',
+            'Bushes / Scrub Land (ha)': isFirst ? d.wastelandBreakdown.bushesLandHa || '' : '',
+            'Stony Land (ha)': isFirst ? d.wastelandBreakdown.stonyLandHa || '' : '',
+            'Fodder / Pasture Area (ha)': isFirst ? d.wastelandBreakdown.grazingLandHa || '' : '',
+
+            'Crop Season': c?.season ? translateNetPlanOption(c.season, lang) : '',
+            'Crop Irr. / Unirr.': c?.irrigationType ? translateNetPlanOption(c.irrigationType, lang) : '',
+            'Crop Type': c?.cropType || '',
+            'Crop Area (ha)': c?.areaHa || '',
+            'Grain Production': c?.grainProduction || '',
+            'Fodder Production': c?.fodderProduction || '',
+
+            'Cap. Irr. Area (ha)': isFirst ? d.landCapability.irrigated.areaHa || '' : '',
+            'Cap. Irr. Slope (%)': isFirst ? d.landCapability.irrigated.slopePct || '' : '',
+            'Cap. Irr. Soil Depth (cm)': isFirst ? d.landCapability.irrigated.soilDepthCm || '' : '',
+            'Cap. Irr. Soil Type': isFirst && d.landCapability.irrigated.soilType
+              ? translateNetPlanOption(d.landCapability.irrigated.soilType, lang)
+              : '',
+            'Cap. Irr. Erosion': isFirst && d.landCapability.irrigated.erosionStatus
+              ? translateNetPlanOption(d.landCapability.irrigated.erosionStatus, lang)
+              : '',
+
+            'Cap. Unirr. Area (ha)': isFirst ? d.landCapability.unirrigated.areaHa || '' : '',
+            'Cap. Unirr. Slope (%)': isFirst ? d.landCapability.unirrigated.slopePct || '' : '',
+            'Cap. Unirr. Soil Depth (cm)': isFirst ? d.landCapability.unirrigated.soilDepthCm || '' : '',
+            'Cap. Unirr. Soil Type': isFirst && d.landCapability.unirrigated.soilType
+              ? translateNetPlanOption(d.landCapability.unirrigated.soilType, lang)
+              : '',
+            'Cap. Unirr. Erosion': isFirst && d.landCapability.unirrigated.erosionStatus
+              ? translateNetPlanOption(d.landCapability.unirrigated.erosionStatus, lang)
+              : '',
+
+            'Cap. WL Area (ha)': isFirst ? d.landCapability.wasteland.areaHa || '' : '',
+            'Cap. WL Slope (%)': isFirst ? d.landCapability.wasteland.slopePct || '' : '',
+            'Cap. WL Soil Depth (cm)': isFirst ? d.landCapability.wasteland.soilDepthCm || '' : '',
+            'Cap. WL Soil Type': isFirst && d.landCapability.wasteland.soilType
+              ? translateNetPlanOption(d.landCapability.wasteland.soilType, lang)
+              : '',
+            'Cap. WL Erosion': isFirst && d.landCapability.wasteland.erosionStatus
+              ? translateNetPlanOption(d.landCapability.wasteland.erosionStatus, lang)
+              : '',
+
+            'Wasteland Activities': isFirst ? wastelandActs : '',
+            'WL Treatment': w?.treatment || '',
+            'WL Area covered (ha)': w?.areaCoveredHa || '',
+            'WL Length (m)': w?.lengthM || '',
+            'WL Width (m)': w?.widthM || '',
+            'WL Height (m)': w?.heightM || '',
+            'WL Plant Species': w?.plantType || '',
+            'WL Species-wise Plant Count': wlSpeciesBreakdown,
+            'WL Total Plant Count': w?.plantCount || '',
+            'WL Implementing Agency': w?.implementingAgency || '',
+
+            'Nala Treatment Type': n?.treatmentType || '',
+            'Nala Number': n?.number || '',
+            'Nala Area covered (ha)': n?.areaCoveredHa || '',
+            'Nala Length (m)': n?.lengthM || '',
+            'Nala Width (m)': n?.widthM || '',
+            'Nala Avg Height (m)': n?.avgHeightM || '',
+            'Nala Total Earthwork (m³)': n?.totalEarthworkCum || '',
+            'Nala Implementing Agency': n?.implementingAgency || '',
+
+            'Cultivable Activities': isFirst ? cultivableActs : '',
+            'Cult. Irr. / Unirr.': cw?.irrigationType
+              ? translateNetPlanOption(cw.irrigationType, lang)
+              : '',
+            'Cult. Treatment Type': cw?.treatmentType || '',
+            'Cult. Bund No.': cw?.bundNo || '',
+            'Cult. Number': cw?.number || '',
+            'Cult. Area covered (ha)': cw?.areaCoveredHa || '',
+            'Cult. Proposed Length': cw?.proposedLength || '',
+            'Cult. Current Dim': cw?.currentDimensions || '',
+            'Cult. Proposed Dim': cw?.proposedDimensions || '',
+            'Cult. Outlet': cw?.outlet || '',
+            'Cult. Name of Plant species': cwSpeciesDisplay,
+            'Cult. Species-wise Count': cwSpeciesBreakdown,
+            'Cult. Total No. of Plants': cw?.plantCount || '',
+
+            'Farmer Couple Signature': isFirst ? d.signatures.farmerCouple || '' : '',
+            'Technical Worker Signature': isFirst ? d.signatures.technicalWorker || '' : '',
+            'Vasundhara Sevak Signature': isFirst ? d.signatures.vasundharaSevak || '' : '',
+            'Community Organizer Signature': isFirst ? d.signatures.communityOrganizer || '' : '',
+          },
+        });
+      }
+    });
+
+    return entries;
+  }, [filteredRecords, lang, t]);
+
+  const DETAILED_COLUMN_GROUPS: Array<{
+    groupLabel: string;
+    headerClass: string;
+    subHeaderClass: string;
+    columns: string[];
+  }> = [
+    {
+      groupLabel: 'Identification & Geography',
+      headerClass: 'bg-slate-200 text-slate-900',
+      subHeaderClass: 'bg-slate-100 text-slate-700',
+      columns: [
+        'S.No',
+        'Plan #',
+        'Village',
+        'Farmer Name',
+        'Farmer Unique ID',
+        'Family Unique ID',
+        'Khasra No.',
+        'Plan Date',
+        'Month',
+        'Gram Panchayat',
+        'Cluster',
+        'Block',
+        'Tehsil',
+        'District',
+        'State',
+        'Project',
+        'Organization',
+      ],
+    },
+    {
+      groupLabel: 'Land Summary (ha)',
+      headerClass: 'bg-emerald-100 text-emerald-950',
+      subHeaderClass: 'bg-emerald-50 text-emerald-900',
+      columns: [
+        'Total Area / Kul Rakba (ha)',
+        'Irrigated Land (ha)',
+        'Unirrigated Land (ha)',
+        'Barren / Wasteland (ha)',
+        'Bushes / Scrub Land (ha)',
+        'Stony Land (ha)',
+        'Fodder / Pasture Area (ha)',
+      ],
+    },
+    {
+      groupLabel: 'Present Land Use — Cultivated Area',
+      headerClass: 'bg-teal-100 text-teal-950',
+      subHeaderClass: 'bg-teal-50 text-teal-900',
+      columns: [
+        'Crop Season',
+        'Crop Irr. / Unirr.',
+        'Crop Type',
+        'Crop Area (ha)',
+        'Grain Production',
+        'Fodder Production',
+      ],
+    },
+    {
+      groupLabel: 'Land Capability — Irrigated',
+      headerClass: 'bg-indigo-100 text-indigo-950',
+      subHeaderClass: 'bg-indigo-50 text-indigo-900',
+      columns: [
+        'Cap. Irr. Area (ha)',
+        'Cap. Irr. Slope (%)',
+        'Cap. Irr. Soil Depth (cm)',
+        'Cap. Irr. Soil Type',
+        'Cap. Irr. Erosion',
+      ],
+    },
+    {
+      groupLabel: 'Land Capability — Unirrigated',
+      headerClass: 'bg-violet-100 text-violet-950',
+      subHeaderClass: 'bg-violet-50 text-violet-900',
+      columns: [
+        'Cap. Unirr. Area (ha)',
+        'Cap. Unirr. Slope (%)',
+        'Cap. Unirr. Soil Depth (cm)',
+        'Cap. Unirr. Soil Type',
+        'Cap. Unirr. Erosion',
+      ],
+    },
+    {
+      groupLabel: 'Land Capability — Wasteland',
+      headerClass: 'bg-purple-100 text-purple-950',
+      subHeaderClass: 'bg-purple-50 text-purple-900',
+      columns: [
+        'Cap. WL Area (ha)',
+        'Cap. WL Slope (%)',
+        'Cap. WL Soil Depth (cm)',
+        'Cap. WL Soil Type',
+        'Cap. WL Erosion',
+      ],
+    },
+    {
+      groupLabel: '1. Proposed Works on Wasteland',
+      headerClass: 'bg-green-100 text-green-950',
+      subHeaderClass: 'bg-green-50 text-green-900',
+      columns: [
+        'Wasteland Activities',
+        'WL Treatment',
+        'WL Area covered (ha)',
+        'WL Length (m)',
+        'WL Width (m)',
+        'WL Height (m)',
+        'WL Plant Species',
+        'WL Species-wise Plant Count',
+        'WL Total Plant Count',
+        'WL Implementing Agency',
+      ],
+    },
+    {
+      groupLabel: '2. Drainage Line / Nala Treatment',
+      headerClass: 'bg-sky-100 text-sky-950',
+      subHeaderClass: 'bg-sky-50 text-sky-900',
+      columns: [
+        'Nala Treatment Type',
+        'Nala Number',
+        'Nala Area covered (ha)',
+        'Nala Length (m)',
+        'Nala Width (m)',
+        'Nala Avg Height (m)',
+        'Nala Total Earthwork (m³)',
+        'Nala Implementing Agency',
+      ],
+    },
+    {
+      groupLabel: '3. Proposed Works on Cultivable Land',
+      headerClass: 'bg-amber-100 text-amber-950',
+      subHeaderClass: 'bg-amber-50 text-amber-900',
+      columns: [
+        'Cultivable Activities',
+        'Cult. Irr. / Unirr.',
+        'Cult. Treatment Type',
+        'Cult. Bund No.',
+        'Cult. Number',
+        'Cult. Area covered (ha)',
+        'Cult. Proposed Length',
+        'Cult. Current Dim',
+        'Cult. Proposed Dim',
+        'Cult. Outlet',
+        'Cult. Name of Plant species',
+        'Cult. Species-wise Count',
+        'Cult. Total No. of Plants',
+      ],
+    },
+    {
+      groupLabel: 'Signatures & Verification',
+      headerClass: 'bg-slate-200 text-slate-900',
+      subHeaderClass: 'bg-slate-100 text-slate-700',
+      columns: [
+        'Farmer Couple Signature',
+        'Technical Worker Signature',
+        'Vasundhara Sevak Signature',
+        'Community Organizer Signature',
+      ],
+    },
+  ];
+
+  const handleExportDetailedNetPlansCSV = () => {
+    const orderedKeys = DETAILED_COLUMN_GROUPS.flatMap((g) => g.columns);
+    const rows = detailedNetPlanEntries.map((entry) => {
+      const out: Record<string, string | number> = {};
+      for (const key of orderedKeys) {
+        out[key] = entry.cells[key] ?? '';
+      }
+      return out;
+    });
+    onExportCSV(rows, 'Form10_Net_Plans_Detailed_View');
   };
 
   const renderLangToggle = (variant: 'dark' | 'light' = 'dark') => (
@@ -4335,21 +4716,60 @@ export default function NetPlanForm({
               {t.registry.title}
             </h4>
             <p className="text-xs text-slate-500 mt-0.5">
-              {t.registry.subtitle(filteredRecords.length)}
+              {registryViewMode === 'detailed'
+                ? t.registry.detailedRowsNote(filteredRecords.length, detailedNetPlanEntries.length)
+                : t.registry.subtitle(filteredRecords.length)}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             {hideEntryForm && renderLangToggle('light')}
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t.registry.searchPh}
-                className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-500 outline-none w-52"
-              />
+
+            {/* Summary / Detailed View Switch */}
+            <div
+              className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-xs font-semibold"
+              role="group"
+              aria-label="Saved Net Plans View Mode"
+            >
+              <button
+                type="button"
+                onClick={() => setRegistryViewMode('summary')}
+                aria-pressed={registryViewMode === 'summary'}
+                className={`px-2.5 py-1 rounded-md transition flex items-center gap-1.5 ${
+                  registryViewMode === 'summary'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>{t.registry.summaryView}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRegistryViewMode('detailed')}
+                aria-pressed={registryViewMode === 'detailed'}
+                className={`px-2.5 py-1 rounded-md transition flex items-center gap-1.5 ${
+                  registryViewMode === 'detailed'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                <span>{t.registry.detailedView}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <div className="relative flex-1 min-w-0">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t.registry.searchPh}
+                  className="pl-3 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-500 outline-none w-52"
+                />
+              </div>
             </div>
 
             <select
@@ -4374,16 +4794,147 @@ export default function NetPlanForm({
 
             <button
               type="button"
-              onClick={handleExportNetPlansCSV}
+              onClick={
+                registryViewMode === 'detailed'
+                  ? handleExportDetailedNetPlansCSV
+                  : handleExportNetPlansCSV
+              }
               disabled={filteredRecords.length === 0}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 disabled:opacity-40 text-white text-xs font-semibold transition flex items-center gap-1.5"
+              className={`px-3 py-1.5 rounded-lg disabled:opacity-40 text-white text-xs font-semibold transition flex items-center gap-1.5 ${
+                registryViewMode === 'detailed'
+                  ? 'bg-emerald-700 hover:bg-emerald-800'
+                  : 'bg-slate-800 hover:bg-slate-900'
+              }`}
             >
               <Download className="w-3.5 h-3.5" />
-              <span>{t.registry.exportCsv}</span>
+              <span>
+                {registryViewMode === 'detailed'
+                  ? t.registry.exportDetailedCsv
+                  : t.registry.exportCsv}
+              </span>
             </button>
           </div>
         </div>
 
+        {registryViewMode === 'detailed' ? (
+          <div className="overflow-x-auto max-h-[68vh]">
+            <table className="w-max min-w-full text-[11px] text-left border-collapse">
+              <thead className="sticky top-0 z-20">
+                <tr>
+                  {DETAILED_COLUMN_GROUPS.map((group) => (
+                    <th
+                      key={group.groupLabel}
+                      colSpan={group.columns.length}
+                      className={`px-3 py-2 text-center font-bold uppercase tracking-wider text-[10px] border-b border-r border-slate-300 whitespace-nowrap ${group.headerClass}`}
+                    >
+                      {group.groupLabel}
+                    </th>
+                  ))}
+                  <th
+                    rowSpan={2}
+                    className="px-3 py-2 text-center font-bold uppercase tracking-wider text-[10px] border-b border-l border-slate-300 bg-slate-200 text-slate-900 sticky right-0 z-30 whitespace-nowrap"
+                  >
+                    {t.registry.colActions}
+                  </th>
+                </tr>
+                <tr>
+                  {DETAILED_COLUMN_GROUPS.flatMap((group) =>
+                    group.columns.map((col) => (
+                      <th
+                        key={col}
+                        className={`px-2.5 py-2 font-semibold border-b border-r border-slate-200 whitespace-nowrap ${group.subHeaderClass}`}
+                      >
+                        {col}
+                      </th>
+                    ))
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {detailedNetPlanEntries.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={
+                        DETAILED_COLUMN_GROUPS.reduce((sum, g) => sum + g.columns.length, 0) + 1
+                      }
+                      className="px-6 py-10 text-center text-slate-500 text-xs"
+                    >
+                      {t.registry.empty}
+                    </td>
+                  </tr>
+                ) : (
+                  detailedNetPlanEntries.map((entry) => {
+                    const rec = entry.record;
+                    return (
+                      <tr
+                        key={entry.key}
+                        className={`hover:bg-emerald-50/40 transition-colors ${
+                          entry.isFirstRowOfPlan
+                            ? 'bg-white border-t-2 border-slate-300'
+                            : 'bg-slate-50/40'
+                        }`}
+                      >
+                        {DETAILED_COLUMN_GROUPS.flatMap((group) =>
+                          group.columns.map((col) => {
+                            const val = entry.cells[col];
+                            const isEmpty = val === '' || val === null || val === undefined;
+                            return (
+                              <td
+                                key={col}
+                                className={`px-2.5 py-2 border-r border-slate-200 whitespace-nowrap ${
+                                  col === 'Farmer Name' || col === 'Village'
+                                    ? 'font-semibold text-slate-900'
+                                    : col === 'Total Area / Kul Rakba (ha)'
+                                      ? 'font-bold text-emerald-700'
+                                      : 'text-slate-700'
+                                }`}
+                              >
+                                {isEmpty ? <span className="text-slate-300">—</span> : String(val)}
+                              </td>
+                            );
+                          })
+                        )}
+                        <td className="px-2 py-1.5 text-center border-l border-slate-200 bg-white sticky right-0 z-10 whitespace-nowrap">
+                          {entry.isFirstRowOfPlan ? (
+                            <div className="inline-flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => setViewingRecord(rec)}
+                                className="p-1 rounded text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 transition"
+                                title={t.registry.viewTitle}
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleLoadForEdit(rec)}
+                                className="p-1 rounded text-slate-500 hover:text-blue-700 hover:bg-blue-50 transition"
+                                title={t.registry.editTitle}
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingDelete(rec)}
+                                className="p-1 rounded text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition inline-flex items-center gap-0.5"
+                                title={`${t.registry.deleteTitle} (Arithmetic CAPTCHA Protected)`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <CaptchaLockIndicator size="xs" />
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[10px] text-slate-300">↳</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[10px]">
@@ -4486,6 +5037,7 @@ export default function NetPlanForm({
             </tbody>
           </table>
         </div>
+        )}
       </div>
       )}
 

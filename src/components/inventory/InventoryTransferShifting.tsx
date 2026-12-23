@@ -971,15 +971,17 @@ export default function InventoryTransferShifting({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search challan, godown, item, tag..."
-                  className="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 w-56"
-                />
+              <div className="flex items-center gap-2">
+                <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <div className="relative flex-1 min-w-0">
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search challan, godown, item, tag..."
+                    className="pl-3 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 w-56"
+                  />
+                </div>
               </div>
 
               <select

@@ -410,15 +410,17 @@ export function TeamPermissionsFields({
         </div>
 
         <div className="px-3.5 py-2 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-white">
-          <div className="relative flex-1 min-w-[180px] max-w-xs">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={themeSearch}
-              onChange={(e) => setThemeSearch(e.target.value)}
-              placeholder="Search themes..."
-              className="w-full pl-8 pr-2.5 py-1 border border-slate-200 rounded-md text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-purple-500"
-            />
+          <div className="flex-1 min-w-[180px] max-w-xs flex items-center gap-2">
+            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <div className="relative flex-1 min-w-0">
+              <input
+                type="text"
+                value={themeSearch}
+                onChange={(e) => setThemeSearch(e.target.value)}
+                placeholder="Search themes..."
+                className="w-full pl-3 pr-2.5 py-1 border border-slate-200 rounded-md text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+              />
+            </div>
           </div>
           <span className="text-[11px] text-slate-500 font-mono tabular-nums">
             {filteredThemes.length} theme(s)
@@ -564,15 +566,17 @@ export function TeamPermissionsFields({
         </div>
 
         <div className="px-3.5 py-2 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-white">
-          <div className="relative flex-1 min-w-[180px] max-w-xs">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={formSearch}
-              onChange={(e) => setFormSearch(e.target.value)}
-              placeholder="Search forms..."
-              className="w-full pl-8 pr-2.5 py-1 border border-slate-200 rounded-md text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
+          <div className="flex-1 min-w-[180px] max-w-xs flex items-center gap-2">
+            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <div className="relative flex-1 min-w-0">
+              <input
+                type="text"
+                value={formSearch}
+                onChange={(e) => setFormSearch(e.target.value)}
+                placeholder="Search forms..."
+                className="w-full pl-3 pr-2.5 py-1 border border-slate-200 rounded-md text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
           </div>
           <span className="text-[11px] text-slate-500 font-mono tabular-nums">
             Showing {scopedForms.length} form(s)

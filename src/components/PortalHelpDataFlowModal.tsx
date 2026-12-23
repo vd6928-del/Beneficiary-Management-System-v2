@@ -578,15 +578,17 @@ export default function PortalHelpDataFlowModal({
           {viewTab === 'matrix' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="relative flex-1 min-w-[260px] max-w-md">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filter by form, PostgreSQL table, column/cell, or target..."
-                    className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
+                <div className="flex-1 min-w-[260px] max-w-md flex items-center gap-2">
+                  <Search className="w-4 h-4 text-slate-400 shrink-0" />
+                  <div className="relative flex-1 min-w-0">
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Filter by form, PostgreSQL table, column/cell, or target..."
+                      className="w-full pl-3 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
                 </div>
                 <span className="text-xs text-slate-500 font-mono tabular-nums">
                   Showing {filteredFormsForMatrix.length} form(s)

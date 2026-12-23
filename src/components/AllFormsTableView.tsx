@@ -3216,15 +3216,17 @@ export default function AllFormsTableView({
             <label className="block text-[11px] font-semibold text-slate-700 mb-1">
               Search Within Table
             </label>
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter rows by farmer name, family ID, village, crop, khasra..."
-                className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-              />
+            <div className="flex items-center gap-2">
+              <Search className="w-4 h-4 text-slate-400 shrink-0" />
+              <div className="relative flex-1 min-w-0">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter rows by farmer name, family ID, village, crop, khasra..."
+                  className="w-full pl-3 pr-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                />
+              </div>
             </div>
           </div>
 

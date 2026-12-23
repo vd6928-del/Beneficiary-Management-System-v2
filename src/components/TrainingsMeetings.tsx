@@ -1265,25 +1265,27 @@ export default function TrainingsMeetings({
               </div>
 
               {/* Quick search filter for linked dropdown */}
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  value={beneficiarySearch}
-                  onChange={(e) => setBeneficiarySearch(e.target.value)}
-                  placeholder="Filter by Family Unique ID, Beneficiary ID, name, father/husband, village, Aadhaar or mobile..."
-                  className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-                {beneficiarySearch && (
-                  <button
-                    type="button"
-                    onClick={() => setBeneficiarySearch('')}
-                    className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700"
-                    title="Clear search"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
+              <div className="flex items-center gap-2">
+                <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <div className="relative flex-1 min-w-0">
+                  <input
+                    type="text"
+                    value={beneficiarySearch}
+                    onChange={(e) => setBeneficiarySearch(e.target.value)}
+                    placeholder="Filter by Family Unique ID, Beneficiary ID, name, father/husband, village, Aadhaar or mobile..."
+                    className="w-full pl-3 pr-8 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                  {beneficiarySearch && (
+                    <button
+                      type="button"
+                      onClick={() => setBeneficiarySearch('')}
+                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700"
+                      title="Clear search"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Linked Family & Beneficiary Unique ID Dropdowns + Auto-linked Read-only Fields */}
@@ -1867,25 +1869,27 @@ export default function TrainingsMeetings({
           <div className="p-6 space-y-5">
           {/* Search & Filtering View Panel */}
           <div className="space-y-3">
-            <div className="relative">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search by Alphanumeric Meeting ID, Beneficiary Unique ID, participant name, village, theme, activity or agenda..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-9 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
-              />
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTerm('')}
-                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-700"
-                  title="Clear search"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+            <div className="flex items-center gap-2">
+              <Search className="h-4 w-4 text-slate-400 shrink-0" />
+              <div className="relative flex-1 min-w-0">
+                <input
+                  type="text"
+                  placeholder="Search by Alphanumeric Meeting ID, Beneficiary Unique ID, participant name, village, theme, activity or agenda..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full pl-3 pr-9 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-700"
+                    title="Clear search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             {showFilterPanel && (

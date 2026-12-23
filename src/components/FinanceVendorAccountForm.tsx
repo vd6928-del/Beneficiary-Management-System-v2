@@ -1593,16 +1593,18 @@ export default function FinanceVendorAccountForm({
                   {bankMenuOpen && (
                     <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden">
                       <div className="p-2 border-b border-slate-100">
-                        <div className="relative">
-                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                          <input
-                            type="text"
-                            value={bankSearch}
-                            onChange={(e) => setBankSearch(e.target.value)}
-                            placeholder="Search bank or IFSC prefix..."
-                            className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            autoFocus
-                          />
+                        <div className="flex items-center gap-2">
+                          <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <div className="relative flex-1 min-w-0">
+                            <input
+                              type="text"
+                              value={bankSearch}
+                              onChange={(e) => setBankSearch(e.target.value)}
+                              placeholder="Search bank or IFSC prefix..."
+                              className="w-full pl-3 pr-2.5 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              autoFocus
+                            />
+                          </div>
                         </div>
                       </div>
                       <div className="max-h-60 overflow-y-auto py-1">
@@ -1969,15 +1971,17 @@ export default function FinanceVendorAccountForm({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search Unique ID, name, GSTIN, PAN, A/C..."
-                    className="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white w-64 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
+                <div className="flex items-center gap-2">
+                  <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <div className="relative flex-1 min-w-0">
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search Unique ID, name, GSTIN, PAN, A/C..."
+                      className="pl-3 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white w-64 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
                 </div>
                 <button
                   type="button"

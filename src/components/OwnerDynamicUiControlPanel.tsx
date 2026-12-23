@@ -1189,15 +1189,17 @@ export default function OwnerDynamicUiControlPanel({
                 All Modules &amp; Forms Access Matrix ({visibleCatalogRows.length})
               </div>
               <div className="flex items-center gap-2">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
-                  <input
-                    type="text"
-                    value={visibilitySearch}
-                    onChange={(e) => setVisibilitySearch(e.target.value)}
-                    placeholder="Filter forms or categories..."
-                    className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 w-56"
-                  />
+                <div className="flex items-center gap-2">
+                  <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <div className="relative flex-1 min-w-0">
+                    <input
+                      type="text"
+                      value={visibilitySearch}
+                      onChange={(e) => setVisibilitySearch(e.target.value)}
+                      placeholder="Filter forms or categories..."
+                      className="pl-3 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 w-56"
+                    />
+                  </div>
                 </div>
                 <button
                   type="button"

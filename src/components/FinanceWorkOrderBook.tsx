@@ -1592,15 +1592,17 @@ export default function FinanceWorkOrderBook({
 
           {/* Search & Filters */}
           <div className="p-4 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search WO No., Work Title, Vendor, Office, Village..."
-                className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
-              />
+            <div className="flex items-center gap-2">
+              <Search className="w-4 h-4 text-slate-400 shrink-0" />
+              <div className="relative flex-1 min-w-0">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search WO No., Work Title, Vendor, Office, Village..."
+                  className="w-full pl-3 pr-3 py-2 border border-slate-200 rounded-lg text-xs bg-white"
+                />
+              </div>
             </div>
 
             <select

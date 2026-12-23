@@ -290,16 +290,18 @@ export default function MultiSelectDropdown({
         <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden">
           <div className="p-2 border-b border-slate-100 space-y-1.5">
             {showSearch && (
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={searchPlaceholder || `Search ${label.toLowerCase()}...`}
-                  className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  autoFocus
-                />
+              <div className="flex items-center gap-2">
+                <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <div className="relative flex-1 min-w-0">
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder={searchPlaceholder || `Search ${label.toLowerCase()}...`}
+                    className="w-full pl-3 pr-2.5 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    autoFocus
+                  />
+                </div>
               </div>
             )}
             <div className="flex items-center justify-between text-[11px] px-1">

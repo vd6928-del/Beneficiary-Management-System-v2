@@ -638,15 +638,17 @@ export default function OwnerPanel({ currentUserEmail, onExportCSV }: OwnerPanel
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                <input
-                  type="text"
-                  value={orgSearch}
-                  onChange={(e) => setOrgSearch(e.target.value)}
-                  placeholder="Search org, code, project..."
-                  className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 w-52 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                />
+              <div className="flex items-center gap-2">
+                <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <div className="relative flex-1 min-w-0">
+                  <input
+                    type="text"
+                    value={orgSearch}
+                    onChange={(e) => setOrgSearch(e.target.value)}
+                    placeholder="Search org, code, project..."
+                    className="pl-3 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 w-52 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                  />
+                </div>
               </div>
 
               <select
@@ -1003,15 +1005,17 @@ export default function OwnerPanel({ currentUserEmail, onExportCSV }: OwnerPanel
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
-              <div className="lg:col-span-4 relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                <input
-                  type="text"
-                  value={userSearch}
-                  onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Search by full name, email, org, state..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                />
+              <div className="lg:col-span-4 flex items-center gap-2">
+                <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <div className="relative flex-1 min-w-0">
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Search by full name, email, org, state..."
+                    className="w-full pl-3 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                  />
+                </div>
               </div>
 
               <div className="lg:col-span-3">
@@ -1242,15 +1246,17 @@ export default function OwnerPanel({ currentUserEmail, onExportCSV }: OwnerPanel
 
             {/* Filter Controls */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
-              <div className="lg:col-span-3 relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                <input
-                  type="text"
-                  value={logSearch}
-                  onChange={(e) => setLogSearch(e.target.value)}
-                  placeholder="Search user, email, device, action..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-                />
+              <div className="lg:col-span-3 flex items-center gap-2">
+                <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <div className="relative flex-1 min-w-0">
+                  <input
+                    type="text"
+                    value={logSearch}
+                    onChange={(e) => setLogSearch(e.target.value)}
+                    placeholder="Search user, email, device, action..."
+                    className="w-full pl-3 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+                  />
+                </div>
               </div>
 
               <div className="lg:col-span-3">

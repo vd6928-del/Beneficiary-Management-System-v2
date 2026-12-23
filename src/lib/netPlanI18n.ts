@@ -315,6 +315,11 @@ export const NP_TEXT = {
       searchPh: 'कृषक, गाँव या खसरा खोजें...',
       allVillages: 'सभी गाँव',
       exportCsv: 'Export CSV',
+      summaryView: 'सारांश दृश्य (Summary)',
+      detailedView: 'विस्तृत दृश्य (Detailed View)',
+      exportDetailedCsv: 'Download Detailed CSV',
+      detailedRowsNote: (plans: number, rows: number) =>
+        `${plans} योजनाएँ · ${rows} विस्तृत पंक्तियाँ (सभी फ़ील्ड अलग-अलग कॉलम में)`,
       colVillageDate: 'गाँव / दिनांक',
       colFarmerKhasra: 'कृषक का नाम / खसरा क्रं.',
       colTotalArea: 'कुल क्षेत्र (हे.)',
@@ -627,6 +632,11 @@ export const NP_TEXT = {
       searchPh: 'Search farmer, village or Khasra...',
       allVillages: 'All Villages',
       exportCsv: 'Export CSV',
+      summaryView: 'Summary View',
+      detailedView: 'Detailed View',
+      exportDetailedCsv: 'Download Detailed CSV',
+      detailedRowsNote: (plans: number, rows: number) =>
+        `${plans} plan${plans === 1 ? '' : 's'} · ${rows} detailed row${rows === 1 ? '' : 's'} (all fields in separate columns)`,
       colVillageDate: 'Village / Date',
       colFarmerKhasra: 'Farmer Name / Khasra No.',
       colTotalArea: 'Total Area (ha)',

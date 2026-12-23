@@ -2888,15 +2888,17 @@ export default function BeneficiaryMaster({
 
           {/* Shared Search & Page-Size Bar (Applies to both Combined Records and Family View) */}
           <div className="px-6 py-3.5 border-b border-[#B8CDFA] bg-white flex flex-wrap items-center justify-between gap-3">
-                <div className="relative flex-1 min-w-[240px] max-w-md">
-                  <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
-                  <input
-                    type="text"
-                    placeholder="Search by Name, Family ID, Member ID, Aadhaar, Mobile, Village..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
-                  />
+                <div className="flex-1 min-w-[240px] max-w-md flex items-center gap-2">
+                  <Search className="h-4 w-4 text-gray-400 shrink-0" />
+                  <div className="relative flex-1 min-w-0">
+                    <input
+                      type="text"
+                      placeholder="Search by Name, Family ID, Member ID, Aadhaar, Mobile, Village..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="w-full pl-3 pr-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                    />
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">

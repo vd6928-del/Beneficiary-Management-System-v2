@@ -3633,15 +3633,17 @@ export default function FinanceManagementModule({
                             <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
                               Quick Search
                             </label>
-                            <div className="relative">
-                              <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
-                              <input
-                                type="text"
-                                value={payeePickerSearch}
-                                onChange={(e) => setPayeePickerSearch(e.target.value)}
-                                placeholder="Name, ID, PAN, A/c, Bank..."
-                                className="w-full pl-6 pr-2 py-1.5 border border-emerald-300 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                              />
+                            <div className="flex items-center gap-2">
+                              <Search className="w-3 h-3 text-slate-400 shrink-0" />
+                              <div className="relative flex-1 min-w-0">
+                                <input
+                                  type="text"
+                                  value={payeePickerSearch}
+                                  onChange={(e) => setPayeePickerSearch(e.target.value)}
+                                  placeholder="Name, ID, PAN, A/c, Bank..."
+                                  className="w-full pl-3 pr-2 py-1.5 border border-emerald-300 rounded-lg text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                />
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -4143,15 +4145,17 @@ export default function FinanceManagementModule({
                           <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                             Search Vendor Register
                           </label>
-                          <div className="relative">
-                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                            <input
-                              type="text"
-                              value={payeePickerSearch}
-                              onChange={(e) => setPayeePickerSearch(e.target.value)}
-                              placeholder="Search Vendor name, ID, GSTIN, PAN, bank..."
-                              className="w-full pl-8 pr-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                            />
+                          <div className="flex items-center gap-2">
+                            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <div className="relative flex-1 min-w-0">
+                              <input
+                                type="text"
+                                value={payeePickerSearch}
+                                onChange={(e) => setPayeePickerSearch(e.target.value)}
+                                placeholder="Search Vendor name, ID, GSTIN, PAN, bank..."
+                                className="w-full pl-3 pr-3 py-2 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              />
+                            </div>
                           </div>
                         </div>
 
@@ -4571,21 +4575,23 @@ export default function FinanceManagementModule({
 
           {/* Search & Filter Toolbar */}
           <div className="px-5 py-3 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={
-                  mode === 'grants'
-                    ? 'Search by Grant Code, Donor, Title, or UTR...'
-                    : mode === 'budgets'
-                      ? 'Search by Budget Code, Head, Sub-Head, or Grant...'
-                      : 'Search by Voucher No, Vendor, Bill No, Head, or Description...'
-                }
-                className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+            <div className="flex-1 min-w-[200px] flex items-center gap-2">
+              <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <div className="relative flex-1 min-w-0">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={
+                    mode === 'grants'
+                      ? 'Search by Grant Code, Donor, Title, or UTR...'
+                      : mode === 'budgets'
+                        ? 'Search by Budget Code, Head, Sub-Head, or Grant...'
+                        : 'Search by Voucher No, Vendor, Bill No, Head, or Description...'
+                  }
+                  className="w-full pl-3 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
             </div>
 
             <div className="flex items-center gap-1.5">

@@ -1943,16 +1943,18 @@ export default function KharifCropSurveyForm({
                     {cropDropdownOpen && (
                       <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden">
                         <div className="p-2 border-b border-slate-100 bg-slate-50/80 space-y-1.5">
-                          <div className="relative">
-                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                            <input
-                              type="text"
-                              value={cropSearchQuery}
-                              onChange={(e) => setCropSearchQuery(e.target.value)}
-                              placeholder="Search Kharif crop..."
-                              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-md border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                              autoFocus
-                            />
+                          <div className="flex items-center gap-2">
+                            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <div className="relative flex-1 min-w-0">
+                              <input
+                                type="text"
+                                value={cropSearchQuery}
+                                onChange={(e) => setCropSearchQuery(e.target.value)}
+                                placeholder="Search Kharif crop..."
+                                className="w-full pl-3 pr-3 py-1.5 text-xs rounded-md border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                autoFocus
+                              />
+                            </div>
                           </div>
                           <div className="flex items-center justify-between text-[11px] text-slate-500 px-0.5 gap-2">
                             <span className="truncate">
@@ -2346,15 +2348,17 @@ export default function KharifCropSurveyForm({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                <input
-                  type="text"
-                  value={tableSearch}
-                  onChange={(e) => setTableSearch(e.target.value)}
-                  placeholder="Search farmer, ID, Khasra, crop..."
-                  className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 w-56"
-                />
+              <div className="flex items-center gap-2">
+                <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <div className="relative flex-1 min-w-0">
+                  <input
+                    type="text"
+                    value={tableSearch}
+                    onChange={(e) => setTableSearch(e.target.value)}
+                    placeholder="Search farmer, ID, Khasra, crop..."
+                    className="pl-3 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 w-56"
+                  />
+                </div>
               </div>
               {savedYears.length > 0 && (
                 <select
