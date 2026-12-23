@@ -1758,15 +1758,23 @@ export default function NetPlanForm({
   }, [computedSumAreaHa, manualTotalArea, t]);
 
   const applyLandRecordFields = (lr: LandRecord) => {
+    const lrWastelandStr = formatLrHa(lr.barrenWastelandNonAgriAreaHa);
     setKhasraNo(lr.khasraNumber || '');
     setManualTotalArea(formatLrHa(lr.totalLandHoldingHa));
-    setWastelandHa(formatLrHa(lr.barrenWastelandNonAgriAreaHa));
+    setWastelandHa(lrWastelandStr);
     setNetPlanData((prev) => ({
       ...prev,
       wastelandBreakdown: {
         bushesLandHa: formatLrHa(lr.bushesScrubLandAreaHa),
         stonyLandHa: formatLrHa(lr.stonyLandAreaHa),
         grazingLandHa: formatLrHa(lr.fodderPastureAreaHa),
+      },
+      landCapability: {
+        ...prev.landCapability,
+        wasteland: {
+          ...prev.landCapability.wasteland,
+          areaHa: lrWastelandStr,
+        },
       },
     }));
   };
@@ -1781,6 +1789,13 @@ export default function NetPlanForm({
         bushesLandHa: '',
         stonyLandHa: '',
         grazingLandHa: '',
+      },
+      landCapability: {
+        ...prev.landCapability,
+        wasteland: {
+          ...prev.landCapability.wasteland,
+          areaHa: '',
+        },
       },
     }));
   };
@@ -2022,6 +2037,9 @@ export default function NetPlanForm({
     field: keyof NetPlanLandCapabilityColumn,
     value: string
   ) => {
+    if (isLandRecordLocked && col === 'wasteland' && field === 'areaHa') {
+      return;
+    }
     setNetPlanData((prev) => ({
       ...prev,
       landCapability: {
@@ -2320,6 +2338,15 @@ export default function NetPlanForm({
           stonyLandHa: effectiveStonyLandHaStr,
           grazingLandHa: effectiveGrazingLandHaStr,
         },
+        landCapability: {
+          ...netPlanData.landCapability,
+          wasteland: {
+            ...netPlanData.landCapability.wasteland,
+            areaHa: isLandRecordLocked
+              ? effectiveWastelandHaStr
+              : netPlanData.landCapability.wasteland.areaHa,
+          },
+        },
         familyUniqueId: familyUniqueId.trim() || undefined,
         landRecordId: selectedLandRecordId || undefined,
       },
@@ -2390,7 +2417,8 @@ export default function NetPlanForm({
     setIrrigatedLandHa(record.irrigatedLandHa ? String(record.irrigatedLandHa) : '');
     setUnirrigatedLandHa(record.unirrigatedLandHa ? String(record.unirrigatedLandHa) : '');
     if (matchedLr) {
-      setWastelandHa(formatLrHa(matchedLr.barrenWastelandNonAgriAreaHa));
+      const matchedWastelandStr = formatLrHa(matchedLr.barrenWastelandNonAgriAreaHa);
+      setWastelandHa(matchedWastelandStr);
       setManualTotalArea(formatLrHa(matchedLr.totalLandHoldingHa));
       setNetPlanData({
         ...normalizedData,
@@ -2398,6 +2426,13 @@ export default function NetPlanForm({
           bushesLandHa: formatLrHa(matchedLr.bushesScrubLandAreaHa),
           stonyLandHa: formatLrHa(matchedLr.stonyLandAreaHa),
           grazingLandHa: formatLrHa(matchedLr.fodderPastureAreaHa),
+        },
+        landCapability: {
+          ...normalizedData.landCapability,
+          wasteland: {
+            ...normalizedData.landCapability.wasteland,
+            areaHa: matchedWastelandStr,
+          },
         },
       });
     } else {
@@ -3727,19 +3762,44 @@ export default function NetPlanForm({
                         <td className="px-4 py-2.5 font-bold text-slate-800 bg-slate-50 border-r border-slate-200">
                           {t.capability.rowArea}
                         </td>
-                        {(['irrigated', 'unirrigated', 'wasteland'] as const).map((colKey) => (
-                          <td key={colKey} className="p-2 border-r last:border-r-0 border-slate-200">
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={netPlanData.landCapability[colKey].areaHa}
-                              onChange={(e) => updateLandCapability(colKey, 'areaHa', e.target.value)}
-                              placeholder={`0.00 ${t.unitHa}`}
-                              className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
-                            />
-                          </td>
-                        ))}
+                        {(['irrigated', 'unirrigated', 'wasteland'] as const).map((colKey) => {
+                          const isLockedWastelandCell =
+                            colKey === 'wasteland' && isLandRecordLocked;
+                          return (
+                            <td
+                              key={colKey}
+                              className="p-2 border-r last:border-r-0 border-slate-200 align-top"
+                            >
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                readOnly={isLockedWastelandCell}
+                                value={
+                                  isLockedWastelandCell
+                                    ? effectiveWastelandHaStr
+                                    : netPlanData.landCapability[colKey].areaHa
+                                }
+                                onChange={(e) => {
+                                  if (isLockedWastelandCell) return;
+                                  updateLandCapability(colKey, 'areaHa', e.target.value);
+                                }}
+                                placeholder={`0.00 ${t.unitHa}`}
+                                className={`w-full px-2.5 py-1.5 rounded border text-xs outline-none ${
+                                  isLockedWastelandCell
+                                    ? 'border-slate-200 bg-slate-100 text-slate-700 font-semibold cursor-not-allowed'
+                                    : 'border-slate-300 bg-white focus:ring-1 focus:ring-emerald-500'
+                                }`}
+                              />
+                              {isLockedWastelandCell && (
+                                <span className="mt-1 inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700">
+                                  <Lock className="w-2.5 h-2.5 shrink-0" />
+                                  <span>{t.basic.lockedFromLandRecord}</span>
+                                </span>
+                              )}
+                            </td>
+                          );
+                        })}
                       </tr>
 
                       {/* Row 2: ढलान (%) */}

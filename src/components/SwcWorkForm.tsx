@@ -47,6 +47,7 @@ import {
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
 import RecordDetailModal from './RecordDetailModal';
 import CaptchaLockIndicator from './CaptchaLockIndicator';
+import ArithmeticCaptchaDeleteModal from './ArithmeticCaptchaDeleteModal';
 import {
   EMPTY_PROJECT_GEO,
   ManagedDropdown,
@@ -62,6 +63,7 @@ import {
   Download,
   Edit2,
   Eye,
+  FileText,
   Filter,
   Image as ImageIcon,
   IndianRupee,
@@ -72,6 +74,7 @@ import {
   Save,
   Search,
   Sprout,
+  Table2,
   Trash2,
   Upload,
   UserCheck,
@@ -95,22 +98,132 @@ interface SwcWorkFormProps {
 
 type PhotoSlotKey = 'before' | 'during' | 'after';
 
-function generateDeleteMathCaptcha(): { expression: string; answer: number } {
-  const ops = ['+', '-', '×'] as const;
-  const op = ops[Math.floor(Math.random() * ops.length)];
-  if (op === '+') {
-    const a = Math.floor(Math.random() * 14) + 4;
-    const b = Math.floor(Math.random() * 14) + 3;
-    return { expression: `${a} + ${b}`, answer: a + b };
-  }
-  if (op === '-') {
-    const a = Math.floor(Math.random() * 15) + 10;
-    const b = Math.floor(Math.random() * (a - 3)) + 2;
-    return { expression: `${a} - ${b}`, answer: a - b };
-  }
-  const a = Math.floor(Math.random() * 8) + 2;
-  const b = Math.floor(Math.random() * 8) + 2;
-  return { expression: `${a} × ${b}`, answer: a * b };
+const SWC_DETAILED_COLUMN_GROUPS: Array<{
+  groupLabel: string;
+  headerClass: string;
+  subHeaderClass: string;
+  columns: string[];
+}> = [
+  {
+    groupLabel: 'Identification & Geography',
+    headerClass: 'bg-slate-200 text-slate-900',
+    subHeaderClass: 'bg-slate-100 text-slate-700',
+    columns: [
+      'S.No',
+      'Record ID',
+      'Organization',
+      'Project',
+      'Office Level',
+      'Office Name',
+      'State',
+      'District',
+      'Tehsil',
+      'Block',
+      'Cluster',
+      'Gram Panchayat',
+      'Village',
+    ],
+  },
+  {
+    groupLabel: 'Ownership & Beneficiary Details',
+    headerClass: 'bg-emerald-100 text-emerald-950',
+    subHeaderClass: 'bg-emerald-50 text-emerald-900',
+    columns: [
+      'Ownership',
+      'Other Ownership Name',
+      'Family Unique ID',
+      'Member Unique ID',
+      'Beneficiary Name',
+      'Father / Husband Name',
+      'Gender',
+      'Aadhaar Number',
+      'Mobile Number',
+    ],
+  },
+  {
+    groupLabel: 'Land / Khasra Details',
+    headerClass: 'bg-teal-100 text-teal-950',
+    subHeaderClass: 'bg-teal-50 text-teal-900',
+    columns: ['Khasra / Survey Number', 'Total Area (ha)'],
+  },
+  {
+    groupLabel: 'Work Classification & Schedule',
+    headerClass: 'bg-indigo-100 text-indigo-950',
+    subHeaderClass: 'bg-indigo-50 text-indigo-900',
+    columns: [
+      'SWC Work Category',
+      'Activity / Work',
+      'Type of Work',
+      'Work Status',
+      'Year of Work',
+      'Month of Work',
+      'Work Starting Date',
+      'Work End Date',
+      'Work Site GPS (Lat/Long)',
+    ],
+  },
+  {
+    groupLabel: 'Dimensions, Earthwork & Output',
+    headerClass: 'bg-sky-100 text-sky-950',
+    subHeaderClass: 'bg-sky-50 text-sky-900',
+    columns: [
+      'Has Dimensions?',
+      'No. of Units',
+      'Avg Width (m)',
+      'Avg Height / Depth (m)',
+      'Avg Length (m)',
+      'Earth Work (m³)',
+      'Saplings / Slips Count',
+      'Area Treated (ha)',
+    ],
+  },
+  {
+    groupLabel: 'Costs & Contributions (₹)',
+    headerClass: 'bg-amber-100 text-amber-950',
+    subHeaderClass: 'bg-amber-50 text-amber-900',
+    columns: [
+      'Estimated Cost (INR)',
+      'Total Actual Expenses (INR)',
+      'Cash Contribution (INR)',
+      'Kind / Shramdan Contribution (INR)',
+      'Total Contribution (INR)',
+    ],
+  },
+  {
+    groupLabel: 'Geo-tagged Photos & Timestamps',
+    headerClass: 'bg-violet-100 text-violet-950',
+    subHeaderClass: 'bg-violet-50 text-violet-900',
+    columns: [
+      'Before Work Photo',
+      'Before Photo GPS',
+      'Before Photo Captured At',
+      'During Work Photo',
+      'During Photo GPS',
+      'During Photo Captured At',
+      'After Work Photo',
+      'After Photo GPS',
+      'After Photo Captured At',
+    ],
+  },
+  {
+    groupLabel: 'Remarks & Audit Metadata',
+    headerClass: 'bg-rose-100 text-rose-950',
+    subHeaderClass: 'bg-rose-50 text-rose-900',
+    columns: [
+      'Remarks',
+      'Entry Date',
+      'Entry Month',
+      'Created By',
+      'Role',
+      'Created At',
+    ],
+  },
+];
+
+function formatPhotoTimestamp(ts?: string): string {
+  if (!ts) return '';
+  const dt = new Date(ts);
+  return Number.isNaN(dt.getTime()) ? ts : dt.toLocaleString('en-IN');
 }
 
 function getCurrentGpsString(): Promise<string> {
@@ -285,6 +398,7 @@ export default function SwcWorkForm({
   const [saving, setSaving] = useState(false);
 
   // Table state
+  const [tableViewMode, setTableViewMode] = useState<'summary' | 'detailed'>('summary');
   const [tableSearch, setTableSearch] = useState('');
   const [villageFilter, setVillageFilter] = useState('ALL');
   const [ownershipFilter, setOwnershipFilter] = useState('ALL');
@@ -301,11 +415,6 @@ export default function SwcWorkForm({
 
   // Arithmetic CAPTCHA delete guard
   const [deleteTarget, setDeleteTarget] = useState<SwcWorkRecord | null>(null);
-  const [deleteCaptcha, setDeleteCaptcha] = useState<{ expression: string; answer: number }>(() =>
-    generateDeleteMathCaptcha()
-  );
-  const [deleteCaptchaInput, setDeleteCaptchaInput] = useState('');
-  const [deleteCaptchaError, setDeleteCaptchaError] = useState('');
 
   const beforeCameraRef = useRef<HTMLInputElement | null>(null);
   const beforeFileRef = useRef<HTMLInputElement | null>(null);
@@ -1065,24 +1174,91 @@ export default function SwcWorkForm({
     };
   }, [filteredRecords]);
 
-  const openDeleteCaptcha = (rec: SwcWorkRecord) => {
-    setDeleteTarget(rec);
-    setDeleteCaptcha(generateDeleteMathCaptcha());
-    setDeleteCaptchaInput('');
-    setDeleteCaptchaError('');
-  };
+  const detailedSwcRows = useMemo(() => {
+    return filteredRecords.map((r, idx) => {
+      const ew = parseSwcNonNegativeNumber(r.earthworkCum);
+      const beforeAtt = parseTempFormAttachment(r.beforeWorkPhoto);
+      const duringAtt = parseTempFormAttachment(r.duringWorkPhoto);
+      const afterAtt = parseTempFormAttachment(r.afterWorkPhoto);
+      const cells: Record<string, string | number> = {
+        'S.No': idx + 1,
+        'Record ID': r.id || '',
+        Organization: r.organizationName || '',
+        Project: r.projectName || '',
+        'Office Level': r.officeLevelType || '',
+        'Office Name': r.officeName || '',
+        State: r.stateName || '',
+        District: r.districtName || '',
+        Tehsil: r.tehsilName || '',
+        Block: r.blockName || '',
+        Cluster: r.cluster || r.clusterName || '',
+        'Gram Panchayat': r.gramPanchayat || '',
+        Village: r.village || r.villageName || '',
+        Ownership: r.ownership || '',
+        'Other Ownership Name': r.ownershipOtherName || '',
+        'Family Unique ID': r.familyUniqueId || '',
+        'Member Unique ID': r.memberUniqueId || '',
+        'Beneficiary Name': r.beneficiaryName || '',
+        'Father / Husband Name': r.fatherHusbandName || '',
+        Gender: r.gender || '',
+        'Aadhaar Number': r.aadhaarNumber || '',
+        'Mobile Number': r.mobileNumber || '',
+        'Khasra / Survey Number': r.khasraNumber || '',
+        'Total Area (ha)': parseSwcNonNegativeNumber(r.totalAreaHa),
+        'SWC Work Category': r.swcWorkCategory || '',
+        'Activity / Work': r.activityWork || '',
+        'Type of Work': r.typeOfWork || '',
+        'Work Status': r.workStatus || '',
+        'Year of Work': r.workYear || '',
+        'Month of Work': r.workMonth || '',
+        'Work Starting Date': r.workStartingDate || '',
+        'Work End Date': r.workEndDate || '',
+        'Work Site GPS (Lat/Long)': r.gpsCoordinates || '',
+        'Has Dimensions?': r.hasDimensions || 'No',
+        'No. of Units': parseSwcNonNegativeNumber(r.numUnits),
+        'Avg Width (m)': parseSwcNonNegativeNumber(r.avgWidthM),
+        'Avg Height / Depth (m)': parseSwcNonNegativeNumber(r.avgHeightDepthM),
+        'Avg Length (m)': parseSwcNonNegativeNumber(r.avgLengthM),
+        'Earth Work (m³)': Number(ew.toFixed(2)),
+        'Saplings / Slips Count': parseSwcNonNegativeInt(r.saplingsSlipsCount),
+        'Area Treated (ha)': parseSwcNonNegativeNumber(r.areaTreatedHa),
+        'Estimated Cost (INR)': parseSwcNonNegativeNumber(r.estimatedCost),
+        'Total Actual Expenses (INR)': parseSwcNonNegativeNumber(r.totalActualExpenses),
+        'Cash Contribution (INR)': parseSwcNonNegativeNumber(r.cashContribution),
+        'Kind / Shramdan Contribution (INR)': parseSwcNonNegativeNumber(r.kindShramdanContribution),
+        'Total Contribution (INR)': parseSwcNonNegativeNumber(r.totalContribution),
+        'Before Work Photo': beforeAtt ? 'Attached' : 'Not Uploaded',
+        'Before Photo GPS': r.beforeWorkPhotoGps || '',
+        'Before Photo Captured At': formatPhotoTimestamp(r.beforeWorkPhotoCapturedAt),
+        'During Work Photo': duringAtt ? 'Attached' : 'Not Uploaded',
+        'During Photo GPS': r.duringWorkPhotoGps || '',
+        'During Photo Captured At': formatPhotoTimestamp(r.duringWorkPhotoCapturedAt),
+        'After Work Photo': afterAtt ? 'Attached' : 'Not Uploaded',
+        'After Photo GPS': r.afterWorkPhotoGps || '',
+        'After Photo Captured At': formatPhotoTimestamp(r.afterWorkPhotoCapturedAt),
+        Remarks: r.remarks || '',
+        'Entry Date': r.entryDate || '',
+        'Entry Month': r.month || '',
+        'Created By': r.createdByEmail || '',
+        Role: r.role || '',
+        'Created At': formatPhotoTimestamp(r.createdAt),
+      };
+      return { record: r, cells, beforeAtt, duringAtt, afterAtt };
+    });
+  }, [filteredRecords]);
 
-  const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-    const parsed = Number(deleteCaptchaInput.trim());
-    if (!deleteCaptchaInput.trim() || !Number.isFinite(parsed) || parsed !== deleteCaptcha.answer) {
-      setDeleteCaptchaError(`Incorrect answer. Please solve ${deleteCaptcha.expression}.`);
-      return;
-    }
-    await onDelete(deleteTarget.id);
-    setDeleteTarget(null);
-    setDeleteCaptchaInput('');
-    setDeleteCaptchaError('');
+  const handleExportDetailedCSV = () => {
+    const orderedColumns = SWC_DETAILED_COLUMN_GROUPS.flatMap((g) => g.columns);
+    onExportCSV(
+      detailedSwcRows.map(({ cells }) => {
+        const row: Record<string, string | number> = {};
+        for (const col of orderedColumns) {
+          row[col] = cells[col] ?? '';
+        }
+        return row;
+      }),
+      'SWC_Works_Detailed_View'
+    );
   };
 
   const handleExport = () => {
@@ -2085,15 +2261,58 @@ export default function SwcWorkForm({
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={handleExport}
-                disabled={filteredRecords.length === 0}
-                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-1.5 self-start lg:self-auto transition"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export CSV</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+                <div
+                  className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold"
+                  role="group"
+                  aria-label="SWC Works table view mode"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setTableViewMode('summary')}
+                    aria-pressed={tableViewMode === 'summary'}
+                    className={`px-2.5 py-1 rounded-md transition inline-flex items-center gap-1.5 ${
+                      tableViewMode === 'summary'
+                        ? 'bg-slate-900 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Summary View</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTableViewMode('detailed')}
+                    aria-pressed={tableViewMode === 'detailed'}
+                    className={`px-2.5 py-1 rounded-md transition inline-flex items-center gap-1.5 ${
+                      tableViewMode === 'detailed'
+                        ? 'bg-blue-700 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Table2 className="w-3.5 h-3.5" />
+                    <span>Detailed View</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={
+                    tableViewMode === 'detailed' ? handleExportDetailedCSV : handleExport
+                  }
+                  disabled={filteredRecords.length === 0}
+                  className={`px-3 py-1.5 rounded-lg disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                    tableViewMode === 'detailed'
+                      ? 'bg-blue-700 hover:bg-blue-800'
+                      : 'bg-slate-900 hover:bg-slate-800'
+                  }`}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>
+                    {tableViewMode === 'detailed' ? 'Download Detailed CSV' : 'Export CSV'}
+                  </span>
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -2161,6 +2380,246 @@ export default function SwcWorkForm({
             </div>
           </div>
 
+          {tableViewMode === 'detailed' ? (
+            <div className="overflow-x-auto max-h-[68vh]">
+              <table className="w-max min-w-full text-[11px] text-left border-collapse">
+                <thead className="sticky top-0 z-20">
+                  <tr>
+                    {SWC_DETAILED_COLUMN_GROUPS.map((group) => (
+                      <th
+                        key={group.groupLabel}
+                        colSpan={group.columns.length}
+                        className={`px-3 py-2 text-center font-bold uppercase tracking-wider text-[10px] border-b border-r border-slate-300 whitespace-nowrap ${group.headerClass}`}
+                      >
+                        {group.groupLabel}
+                      </th>
+                    ))}
+                    <th
+                      rowSpan={2}
+                      className="px-3 py-2 text-center font-bold uppercase tracking-wider text-[10px] border-b border-l border-slate-300 bg-slate-200 text-slate-900 sticky right-0 z-30 whitespace-nowrap"
+                    >
+                      Actions
+                    </th>
+                  </tr>
+                  <tr>
+                    {SWC_DETAILED_COLUMN_GROUPS.flatMap((group) =>
+                      group.columns.map((col) => (
+                        <th
+                          key={col}
+                          className={`px-2.5 py-2 font-semibold border-b border-r border-slate-200 whitespace-nowrap ${group.subHeaderClass}`}
+                        >
+                          {col}
+                        </th>
+                      ))
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {detailedSwcRows.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={
+                          SWC_DETAILED_COLUMN_GROUPS.reduce(
+                            (sum, g) => sum + g.columns.length,
+                            0
+                          ) + 1
+                        }
+                        className="py-10 text-center text-slate-400 text-xs"
+                      >
+                        No Soil &amp; Water Conservation (SWC) Work records found.
+                      </td>
+                    </tr>
+                  ) : (
+                    detailedSwcRows.map(
+                      ({ record: rec, cells, beforeAtt, duringAtt, afterAtt }, rowIdx) => {
+                        const canEditRow = canEditRecordForProfile(profile, rec, 'swcWork');
+                        const rowBg = rowIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60';
+                        const stickyBg = rowIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50';
+                        const statusBadge =
+                          rec.workStatus === 'Completed'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : rec.workStatus === 'In Progress'
+                              ? 'bg-sky-50 text-sky-700 border-sky-200'
+                              : rec.workStatus === 'Under Repair'
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-slate-100 text-slate-700 border-slate-200';
+
+                        const renderDetailedCell = (col: string) => {
+                          if (col === 'Work Status') {
+                            return rec.workStatus ? (
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded-md border text-[10px] font-semibold ${statusBadge}`}
+                              >
+                                {rec.workStatus}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            );
+                          }
+                          if (
+                            col === 'Before Work Photo' ||
+                            col === 'During Work Photo' ||
+                            col === 'After Work Photo'
+                          ) {
+                            const att =
+                              col === 'Before Work Photo'
+                                ? beforeAtt
+                                : col === 'During Work Photo'
+                                  ? duringAtt
+                                  : afterAtt;
+                            const gps =
+                              col === 'Before Work Photo'
+                                ? rec.beforeWorkPhotoGps
+                                : col === 'During Work Photo'
+                                  ? rec.duringWorkPhotoGps
+                                  : rec.afterWorkPhotoGps;
+                            const capturedAt =
+                              col === 'Before Work Photo'
+                                ? rec.beforeWorkPhotoCapturedAt
+                                : col === 'During Work Photo'
+                                  ? rec.duringWorkPhotoCapturedAt
+                                  : rec.afterWorkPhotoCapturedAt;
+                            if (!att) {
+                              return <span className="text-slate-400">Not Uploaded</span>;
+                            }
+                            return (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLightboxPhoto({
+                                    title: col,
+                                    attachment: att,
+                                    gps,
+                                    capturedAt,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1.5 text-indigo-700 hover:text-indigo-900 font-semibold underline decoration-dotted"
+                              >
+                                <img
+                                  src={att.dataUrl}
+                                  alt={col}
+                                  className="w-6 h-6 rounded object-cover border border-slate-300 shrink-0"
+                                />
+                                <span>View</span>
+                              </button>
+                            );
+                          }
+                          const raw = cells[col];
+                          if (raw === '' || raw === null || raw === undefined) {
+                            return <span className="text-slate-300">—</span>;
+                          }
+                          if (
+                            col === 'Estimated Cost (INR)' ||
+                            col === 'Total Actual Expenses (INR)' ||
+                            col === 'Cash Contribution (INR)' ||
+                            col === 'Kind / Shramdan Contribution (INR)' ||
+                            col === 'Total Contribution (INR)'
+                          ) {
+                            return `₹${formatSwcCurrency(Number(raw))}`;
+                          }
+                          if (col === 'Earth Work (m³)') {
+                            return formatSwcEarthwork(Number(raw));
+                          }
+                          if (col === 'Total Area (ha)' || col === 'Area Treated (ha)') {
+                            return formatSwcAreaHa(Number(raw));
+                          }
+                          if (col === 'Saplings / Slips Count') {
+                            return Number(raw).toLocaleString('en-IN');
+                          }
+                          return String(raw);
+                        };
+
+                        const isNumericCol = (col: string) =>
+                          col.includes('(INR)') ||
+                          col.includes('(ha)') ||
+                          col.includes('(m)') ||
+                          col === 'Earth Work (m³)' ||
+                          col === 'No. of Units' ||
+                          col === 'Saplings / Slips Count' ||
+                          col === 'S.No';
+
+                        return (
+                          <tr
+                            key={rec.id}
+                            className={`${rowBg} hover:bg-blue-50/40 transition-colors`}
+                          >
+                            {SWC_DETAILED_COLUMN_GROUPS.flatMap((group) =>
+                              group.columns.map((col) => (
+                                <td
+                                  key={col}
+                                  className={`px-2.5 py-2 border-r border-slate-200 ${
+                                    col === 'Remarks'
+                                      ? 'max-w-[260px] whitespace-normal break-words'
+                                      : 'whitespace-nowrap'
+                                  } ${
+                                    isNumericCol(col) ? 'text-right font-mono' : ''
+                                  } ${
+                                    col === 'Activity / Work' || col === 'Beneficiary Name'
+                                      ? 'font-semibold text-slate-900'
+                                      : col === 'Earth Work (m³)'
+                                        ? 'font-bold text-sky-900'
+                                        : col === 'Total Contribution (INR)'
+                                          ? 'font-semibold text-emerald-700'
+                                          : col === 'Area Treated (ha)'
+                                            ? 'font-semibold text-indigo-700'
+                                            : col === 'Record ID' ||
+                                                col === 'Family Unique ID' ||
+                                                col === 'Member Unique ID' ||
+                                                col === 'Aadhaar Number' ||
+                                                col === 'Mobile Number' ||
+                                                col === 'Khasra / Survey Number'
+                                              ? 'font-mono text-slate-700'
+                                              : 'text-slate-700'
+                                  }`}
+                                >
+                                  {renderDetailedCell(col)}
+                                </td>
+                              ))
+                            )}
+                            <td
+                              className={`px-2.5 py-1.5 text-center border-l border-slate-200 ${stickyBg} sticky right-0 z-10 whitespace-nowrap`}
+                            >
+                              <div className="inline-flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setViewRecord(rec)}
+                                  title="View full record"
+                                  className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 transition"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                {canEditRow && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => populateForEdit(rec)}
+                                      title="Edit record"
+                                      className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 transition"
+                                    >
+                                      <Edit2 className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeleteTarget(rec)}
+                                      title="Delete record (Arithmetic CAPTCHA Protected)"
+                                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 inline-flex items-center gap-0.5 transition"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <CaptchaLockIndicator size="xs" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      }
+                    )
+                  )}
+                </tbody>
+              </table>
+            </div>
+          ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
@@ -2358,11 +2817,12 @@ export default function SwcWorkForm({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => openDeleteCaptcha(rec)}
-                                  title="Delete record (CAPTCHA protected)"
+                                  onClick={() => setDeleteTarget(rec)}
+                                  title="Delete record (Arithmetic CAPTCHA Protected)"
                                   className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 inline-flex items-center gap-0.5 transition"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
+                                  <CaptchaLockIndicator size="xs" />
                                 </button>
                               </>
                             )}
@@ -2375,6 +2835,7 @@ export default function SwcWorkForm({
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
 
@@ -2454,82 +2915,46 @@ export default function SwcWorkForm({
       )}
 
       {/* Arithmetic CAPTCHA Delete Guard Modal */}
-      {deleteTarget && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
-          onClick={() => setDeleteTarget(null)}
-        >
-          <div
-            className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <CaptchaLockIndicator size="sm" />
-                <div>
-                  <h5 className="text-sm font-bold text-slate-900">Confirm Delete (CAPTCHA)</h5>
-                  <p className="text-[11px] text-slate-500">
-                    {deleteTarget.activityWork || deleteTarget.swcWorkCategory} — {deleteTarget.village}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="p-1 rounded hover:bg-slate-100 text-slate-500"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-center">
-              <div className="text-[11px] text-amber-800 font-medium">
-                Solve this arithmetic CAPTCHA to delete permanently:
-              </div>
-              <div className="text-xl font-extrabold text-amber-950 font-mono mt-1">
-                {deleteCaptcha.expression} = ?
-              </div>
-            </div>
-
-            <div>
-              <input
-                type="number"
-                value={deleteCaptchaInput}
-                onChange={(e) => {
-                  setDeleteCaptchaInput(e.target.value);
-                  setDeleteCaptchaError('');
-                }}
-                placeholder="Enter answer"
-                className={inputCls}
-                autoFocus
-              />
-              {deleteCaptchaError && (
-                <p className="text-[11px] text-rose-700 mt-1 font-medium">
-                  {deleteCaptchaError}
-                </p>
-              )}
-            </div>
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleConfirmDelete()}
-                className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Delete Record
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ArithmeticCaptchaDeleteModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete SWC Work Record"
+        itemLabel={
+          deleteTarget
+            ? `${deleteTarget.activityWork || deleteTarget.swcWorkCategory} — ${deleteTarget.village || '—'}`
+            : ''
+        }
+        itemSublabel={
+          deleteTarget
+            ? [
+                deleteTarget.beneficiaryName
+                  ? `Beneficiary: ${deleteTarget.beneficiaryName}`
+                  : null,
+                deleteTarget.khasraNumber
+                  ? `Khasra: ${deleteTarget.khasraNumber}`
+                  : null,
+                deleteTarget.workStatus ? `Status: ${deleteTarget.workStatus}` : null,
+                `Actual: ₹${formatSwcCurrency(deleteTarget.totalActualExpenses)}`,
+                deleteTarget.hasDimensions === 'Yes'
+                  ? `Earthwork: ${formatSwcEarthwork(deleteTarget.earthworkCum)} m³`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : undefined
+        }
+        warningMessage="This Soil & Water Conservation (SWC) work record and its attached geo-tagged photos will be permanently deleted and cannot be recovered."
+        confirmButtonLabel="Delete Record"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          const targetId = deleteTarget.id;
+          await onDelete(targetId);
+          setDeleteTarget(null);
+          if (editId === targetId) {
+            resetForm(true);
+          }
+        }}
+      />
     </div>
   );
 }
