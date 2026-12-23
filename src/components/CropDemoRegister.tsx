@@ -6,7 +6,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Beneficiary,
-  CostAllocationSelection,
   CostCategoryRecord,
   CostCentreRecord,
   Form8CropDemoRecord,
@@ -15,7 +14,6 @@ import {
 import { generateId } from '../utils';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import BeneficiarySearchSelect from './BeneficiarySearchSelect';
-import CostAllocationFields, { EMPTY_COST_ALLOCATION } from './CostAllocationFields';
 import {
   ProjectGeoLinkSelector,
   DatePeriodPicker,
@@ -37,6 +35,8 @@ import {
   AlertCircle,
   X,
   Eye,
+  FileText,
+  Table2,
   Wheat,
   ChevronRight,
   ChevronLeft,
@@ -303,11 +303,220 @@ function numToStr(val?: number): string {
   return val !== undefined && val !== null ? String(val) : '';
 }
 
+const CROP_DEMO_DETAILED_COLUMN_GROUPS: Array<{
+  groupLabel: string;
+  headerClass: string;
+  subHeaderClass: string;
+  columns: string[];
+}> = [
+  {
+    groupLabel: '1. Project Details',
+    headerClass: 'bg-slate-200 text-slate-900',
+    subHeaderClass: 'bg-slate-100 text-slate-700',
+    columns: [
+      'S.N.',
+      'Name of Project',
+      'State',
+      'Dist',
+      'Tehsil',
+      'Block',
+      'Cluster',
+      'Gram Panchayat',
+      'Village',
+      'Theme',
+      'Activity name',
+      'Year',
+      'Season',
+      'Entry Month',
+      'Entry Date',
+    ],
+  },
+  {
+    groupLabel: '2. Farmer Details',
+    headerClass: 'bg-emerald-100 text-emerald-950',
+    subHeaderClass: 'bg-emerald-50 text-emerald-900',
+    columns: [
+      'Farmer ID (Samagra ID)',
+      'Name of Farmer',
+      'Father/Husband Name',
+      'Gender',
+      'Beneficiary Type',
+      'Mobile No.',
+      'Total Area (ha)',
+      'Cultivable Land (ha)',
+      'Fallow Land (ha)',
+      'Area in Kharif (ha)',
+      'Area in Rabi (ha)',
+      'Demo Area (ha)',
+      'Is SRI/SCI Demo Farmer?',
+      'Farm Precise App User?',
+    ],
+  },
+  {
+    groupLabel: '3. Crop Details',
+    headerClass: 'bg-lime-100 text-lime-950',
+    subHeaderClass: 'bg-lime-50 text-lime-900',
+    columns: [
+      'Main Crop',
+      'Demo Crop',
+      'Sowing / Transplanting Date',
+      'Name of Intercrop',
+      'Plant Space Details',
+    ],
+  },
+  {
+    groupLabel: '4. Land Management',
+    headerClass: 'bg-teal-100 text-teal-950',
+    subHeaderClass: 'bg-teal-50 text-teal-900',
+    columns: [
+      'Soil Testing',
+      'Crop Rotation (ha)',
+      'Mixed Cropping (ha)',
+      'Inter Cropping (ha)',
+    ],
+  },
+  {
+    groupLabel: '5. Pest & Disease Management',
+    headerClass: 'bg-amber-100 text-amber-950',
+    subHeaderClass: 'bg-amber-50 text-amber-900',
+    columns: [
+      'Dashparni Ark (L)',
+      'NSKE / Neemark (L)',
+      'Neemastra (L)',
+      'Trap Crop Name',
+      'Bird Perches (No.)',
+      'Pheromone Trap (No.)',
+      'Light Trap (No.)',
+      'Yellow Trap (No.)',
+    ],
+  },
+  {
+    groupLabel: '6. Nutrient Management',
+    headerClass: 'bg-cyan-100 text-cyan-950',
+    subHeaderClass: 'bg-cyan-50 text-cyan-900',
+    columns: [
+      'Green Manure (ha)',
+      'Use of FYM',
+      'Composting Pits (FYM)',
+      'Tetra Vermi Bed',
+      'Low Cost Vermi-Bed',
+      'NADEP',
+      'Amrut Khad Pits',
+      'Seed / Root Treatment',
+      'Use of Waste Decomposer',
+      'Jeevamrut (L)',
+      'Amrut Pani (L)',
+      'Vermi Wash (L)',
+    ],
+  },
+  {
+    groupLabel: '7. Soil Moisture Conservation',
+    headerClass: 'bg-sky-100 text-sky-950',
+    subHeaderClass: 'bg-sky-50 text-sky-900',
+    columns: [
+      'Crop Residue Mulching',
+      'BBF Area (ha)',
+      'Drip Area (ha)',
+      'Sprinkler Area (ha)',
+      'Water Budgeting Exercise',
+    ],
+  },
+  {
+    groupLabel: '8. Livestock',
+    headerClass: 'bg-orange-100 text-orange-950',
+    subHeaderClass: 'bg-orange-50 text-orange-900',
+    columns: [
+      'Livestock Health Camp (GP)',
+      'Goat Rearing',
+      'Backyard Poultry',
+      'Cattle / Sheep Penning',
+      'Promotion of Fodder Crop',
+      'Silage',
+    ],
+  },
+  {
+    groupLabel: '9. Nutrition',
+    headerClass: 'bg-fuchsia-100 text-fuchsia-950',
+    subHeaderClass: 'bg-fuchsia-50 text-fuchsia-900',
+    columns: [
+      'Kitchen Gardening (ha)',
+      'Multi-layer Farming (ha)',
+      'Cultivation of Millets (ha)',
+    ],
+  },
+  {
+    groupLabel: '10. Capacity Building',
+    headerClass: 'bg-indigo-100 text-indigo-950',
+    subHeaderClass: 'bg-indigo-50 text-indigo-900',
+    columns: [
+      'Farmers Exposure',
+      'Farmer Field School (FFS)',
+      'Agro-met Advisory',
+      'BRC',
+    ],
+  },
+  {
+    groupLabel: '11. Expense Details (₹)',
+    headerClass: 'bg-rose-100 text-rose-950',
+    subHeaderClass: 'bg-rose-50 text-rose-900',
+    columns: [
+      'Exp on Seed (₹)',
+      'Exp on Sowing (₹)',
+      'Exp on Fertilizer (₹)',
+      'Exp on Weeding (₹)',
+      'Exp on Irrigation (₹)',
+      'Exp on Tools (₹)',
+      'Exp on IPM (₹)',
+      'Exp on NPM (₹)',
+      'Other Exp (₹)',
+      'Total Exp (₹)',
+    ],
+  },
+  {
+    groupLabel: '12. Harvesting & Profit',
+    headerClass: 'bg-emerald-200 text-emerald-950',
+    subHeaderClass: 'bg-emerald-50 text-emerald-900',
+    columns: ['Total Production (Kg)', 'Sell Value (₹)', 'Net Profit (₹)'],
+  },
+  {
+    groupLabel: '13. Documentation & Audit',
+    headerClass: 'bg-violet-100 text-violet-950',
+    subHeaderClass: 'bg-violet-50 text-violet-900',
+    columns: [
+      'Photo-1',
+      'Photo-2',
+      'Related Documents',
+      'Organization',
+      'Created By',
+      'Created At',
+    ],
+  },
+];
+
+const CROP_DEMO_CURRENCY_COLUMNS = new Set([
+  'Exp on Seed (₹)',
+  'Exp on Sowing (₹)',
+  'Exp on Fertilizer (₹)',
+  'Exp on Weeding (₹)',
+  'Exp on Irrigation (₹)',
+  'Exp on Tools (₹)',
+  'Exp on IPM (₹)',
+  'Exp on NPM (₹)',
+  'Other Exp (₹)',
+  'Total Exp (₹)',
+  'Sell Value (₹)',
+  'Net Profit (₹)',
+]);
+
+function formatAuditDate(ts?: string): string {
+  if (!ts) return '';
+  const dt = new Date(ts);
+  return Number.isNaN(dt.getTime()) ? ts : dt.toLocaleString('en-IN');
+}
+
 export default function CropDemoRegister({
   records,
   beneficiaries,
-  costCategories = [],
-  costCentres = [],
   onAdd,
   onUpdate,
   onDelete,
@@ -322,8 +531,6 @@ export default function CropDemoRegister({
   const { activeOrganization } = usePortalConfig();
   const [form, setForm] = useState<FormState>(INITIAL_FORM_STATE);
   const [projectGeo, setProjectGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
-  const [costAllocation, setCostAllocation] =
-    useState<CostAllocationSelection>(EMPTY_COST_ALLOCATION);
   const [month, setMonth] = useState<string>('');
   const [selectedMasterUniqueId, setSelectedMasterUniqueId] = useState<string>('');
   const [isEditing, setIsEditing] = useState(false);
@@ -331,6 +538,7 @@ export default function CropDemoRegister({
   const [activeSection, setActiveSection] = useState<SectionId>('project');
   const [formError, setFormError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [tableViewMode, setTableViewMode] = useState<'summary' | 'detailed'>('summary');
   const [viewingRecord, setViewingRecord] = useState<Form8CropDemoRecord | null>(null);
 
   const setField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
@@ -415,7 +623,6 @@ export default function CropDemoRegister({
   const resetForm = () => {
     setForm(INITIAL_FORM_STATE);
     setProjectGeo(EMPTY_PROJECT_GEO);
-    setCostAllocation(EMPTY_COST_ALLOCATION);
     setMonth('');
     setSelectedMasterUniqueId('');
     setIsEditing(false);
@@ -442,12 +649,6 @@ export default function CropDemoRegister({
       villageName: r.village || '',
     });
     setProjectGeo(resolvedGeo);
-    setCostAllocation({
-      costCategoryId: r.costCategoryId || '',
-      costCategoryName: r.costCategoryName || '',
-      costCentreId: r.costCentreId || '',
-      costCentreName: r.costCentreName || '',
-    });
     setMonth(r.month || deriveYearMonthFromDate(r.sowingTransplantingDate || r.entryDate || '').month || '');
     const matched = beneficiaries.find(
       (b) =>
@@ -707,10 +908,6 @@ export default function CropDemoRegister({
       photo1: form.photo1.trim() || undefined,
       photo2: form.photo2.trim() || undefined,
       relatedDocuments: form.relatedDocuments.trim() || undefined,
-      costCategoryId: costAllocation.costCategoryId || undefined,
-      costCategoryName: costAllocation.costCategoryName || undefined,
-      costCentreId: costAllocation.costCentreId || undefined,
-      costCentreName: costAllocation.costCentreName || undefined,
 
       createdAt:
         isEditing && editId
@@ -816,8 +1013,6 @@ export default function CropDemoRegister({
       'Photo-1': r.photo1 ?? '',
       'Photo-2': r.photo2 ?? '',
       'Related documents': r.relatedDocuments ?? '',
-      'Cost Category': r.costCategoryName ?? '',
-      'Cost Centre': r.costCentreName ?? '',
     }));
     onExportCSV(flatRows, 'Form8_Crop_Demo_Farmer_Progress');
   };
@@ -833,11 +1028,126 @@ export default function CropDemoRegister({
         r.nameOfProject.toLowerCase().includes(q) ||
         r.mainCrop.toLowerCase().includes(q) ||
         r.demoCrop.toLowerCase().includes(q) ||
-        r.season.toLowerCase().includes(q) ||
-        (r.costCategoryName || '').toLowerCase().includes(q) ||
-        (r.costCentreName || '').toLowerCase().includes(q)
+        r.season.toLowerCase().includes(q)
     );
   }, [records, searchTerm]);
+
+  const detailedRows = useMemo(() => {
+    return filteredRecords.map((r, idx) => {
+      const cells: Record<string, string | number> = {
+        'S.N.': r.sn || idx + 1,
+        'Name of Project': r.nameOfProject || '',
+        State: r.stateName || '',
+        Dist: r.dist || r.districtName || '',
+        Tehsil: r.tehsilName || '',
+        Block: r.block || r.blockName || '',
+        Cluster: r.cluster || r.clusterName || '',
+        'Gram Panchayat': r.gramPanchayat || '',
+        Village: r.village || r.villageName || '',
+        Theme: r.theme || '',
+        'Activity name': r.activityName || '',
+        Year: r.year ? formatYearFY(r.year, r.sowingTransplantingDate || r.entryDate) : '',
+        Season: r.season || '',
+        'Entry Month': r.month || '',
+        'Entry Date': r.entryDate || '',
+        'Farmer ID (Samagra ID)': r.farmerIdSamagra || '',
+        'Name of Farmer': r.nameOfFarmer || '',
+        'Father/Husband Name': r.fatherHusbandName || '',
+        Gender: r.gender || '',
+        'Beneficiary Type': r.beneficiaryType || '',
+        'Mobile No.': r.mobileNo || '',
+        'Total Area (ha)': r.totalAreaHa ?? '',
+        'Cultivable Land (ha)': r.cultivableLandHa ?? '',
+        'Fallow Land (ha)': r.fallowLandHa ?? '',
+        'Area in Kharif (ha)': r.areaInKharifHa ?? '',
+        'Area in Rabi (ha)': r.areaInRabiHa ?? '',
+        'Demo Area (ha)': r.demoAreaHa ?? '',
+        'Is SRI/SCI Demo Farmer?': r.isSriSciDemoFarmer || '',
+        'Farm Precise App User?': r.farmPreciseAppUser || '',
+        'Main Crop': r.mainCrop || '',
+        'Demo Crop': r.demoCrop || '',
+        'Sowing / Transplanting Date': r.sowingTransplantingDate || '',
+        'Name of Intercrop': r.nameOfIntercrop || '',
+        'Plant Space Details': r.plantSpaceDetails || '',
+        'Soil Testing': r.soilTesting || '',
+        'Crop Rotation (ha)': r.cropRotationHa ?? '',
+        'Mixed Cropping (ha)': r.mixedCroppingHa ?? '',
+        'Inter Cropping (ha)': r.interCroppingHa ?? '',
+        'Dashparni Ark (L)': r.dashparniArkLiter ?? '',
+        'NSKE / Neemark (L)': r.nskeNeemarkLiter ?? '',
+        'Neemastra (L)': r.neemastraLiter ?? '',
+        'Trap Crop Name': r.trapCropName || '',
+        'Bird Perches (No.)': r.birdPerchesNo ?? '',
+        'Pheromone Trap (No.)': r.pheromoneTrapNo ?? '',
+        'Light Trap (No.)': r.lightTrapNo ?? '',
+        'Yellow Trap (No.)': r.yellowTrapNo ?? '',
+        'Green Manure (ha)': r.greenManureCultivationHa ?? '',
+        'Use of FYM': r.useOfFym || '',
+        'Composting Pits (FYM)': r.compostingPitsFym || '',
+        'Tetra Vermi Bed': r.tetraVermiBed || '',
+        'Low Cost Vermi-Bed': r.lowCostVermiBed || '',
+        NADEP: r.nadep || '',
+        'Amrut Khad Pits': r.amrutKhadPits || '',
+        'Seed / Root Treatment': r.seedRootTreatment || '',
+        'Use of Waste Decomposer': r.useOfWasteDecomposer || '',
+        'Jeevamrut (L)': r.jeevamrutLitre ?? '',
+        'Amrut Pani (L)': r.amrutPaniLitre ?? '',
+        'Vermi Wash (L)': r.vermiWashLitre ?? '',
+        'Crop Residue Mulching': r.cropResidueMulching || '',
+        'BBF Area (ha)': r.bbfAreaHa ?? '',
+        'Drip Area (ha)': r.dripAreaHa ?? '',
+        'Sprinkler Area (ha)': r.sprinklerAreaHa ?? '',
+        'Water Budgeting Exercise': r.waterBudgetingExercise || '',
+        'Livestock Health Camp (GP)': r.livestockHealthCampGp || '',
+        'Goat Rearing': r.goatRearing || '',
+        'Backyard Poultry': r.backyardPoultry || '',
+        'Cattle / Sheep Penning': r.cattleSheepPenning || '',
+        'Promotion of Fodder Crop': r.promotionOfFodderCrop || '',
+        Silage: r.silage || '',
+        'Kitchen Gardening (ha)': r.kitchenGardeningAreaHa ?? '',
+        'Multi-layer Farming (ha)': r.multiLayerFarmingAreaHa ?? '',
+        'Cultivation of Millets (ha)': r.cultivationOfMilletsAreaHa ?? '',
+        'Farmers Exposure': r.beneficiaryFarmersExposure || '',
+        'Farmer Field School (FFS)': r.beneficiaryFfs || '',
+        'Agro-met Advisory': r.beneficiaryAgroMetAdvisory || '',
+        BRC: r.beneficiaryBrc || '',
+        'Exp on Seed (₹)': r.expOnSeed ?? '',
+        'Exp on Sowing (₹)': r.expOnSowing ?? '',
+        'Exp on Fertilizer (₹)': r.expOnFertilizer ?? '',
+        'Exp on Weeding (₹)': r.expOnWeeding ?? '',
+        'Exp on Irrigation (₹)': r.expOnIrrigation ?? '',
+        'Exp on Tools (₹)': r.expOnTools ?? '',
+        'Exp on IPM (₹)': r.expOnIpm ?? '',
+        'Exp on NPM (₹)': r.expOnNpm ?? '',
+        'Other Exp (₹)': r.otherExp ?? '',
+        'Total Exp (₹)': r.totalExp ?? '',
+        'Total Production (Kg)': r.totalProductionKg ?? '',
+        'Sell Value (₹)': r.sellValue ?? '',
+        'Net Profit (₹)': r.netProfit ?? '',
+        'Photo-1': r.photo1 || '',
+        'Photo-2': r.photo2 || '',
+        'Related Documents': r.relatedDocuments || '',
+        Organization: r.organizationName || '',
+        'Created By': r.createdByEmail || '',
+        'Created At': formatAuditDate(r.createdAt),
+      };
+      return { record: r, cells };
+    });
+  }, [filteredRecords]);
+
+  const handleExportDetailedCSV = () => {
+    const orderedCols = CROP_DEMO_DETAILED_COLUMN_GROUPS.flatMap((g) => g.columns);
+    onExportCSV(
+      detailedRows.map(({ cells }) => {
+        const row: Record<string, string | number> = {};
+        for (const col of orderedCols) {
+          row[col] = cells[col] ?? '';
+        }
+        return row;
+      }),
+      'Form8_Crop_Demo_Detailed_View'
+    );
+  };
 
   const showSection = (id: SectionId) => activeSection === 'all' || activeSection === id;
 
@@ -1457,16 +1767,6 @@ export default function CropDemoRegister({
             </section>
           )}
 
-          <CostAllocationFields
-            compact
-            moduleScope={['Projects & Activities', 'Beneficiary & Inputs']}
-            organizationId={projectGeo.organizationId || activeOrganization?.id}
-            value={costAllocation}
-            onChange={setCostAllocation}
-            costCategories={costCategories}
-            costCentres={costCentres}
-          />
-
           {/* Footer Navigation & Submit Bar */}
           <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -1523,17 +1823,50 @@ export default function CropDemoRegister({
       {/* Saved Records Table */}
       {!hideSummaryTable && (
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900">
               Saved Crop Demo & Farmer Progress Records ({filteredRecords.length})
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Click the view icon on any row to inspect all 12 sections or export the complete 88-column CSV sheet.
+              Switch to Detailed View to inspect every field in separate columns, click the eye icon for a summary card, or export CSV.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold"
+              role="group"
+              aria-label="Crop Demo table view mode"
+            >
+              <button
+                type="button"
+                onClick={() => setTableViewMode('summary')}
+                aria-pressed={tableViewMode === 'summary'}
+                className={`px-2.5 py-1 rounded-md transition inline-flex items-center gap-1.5 ${
+                  tableViewMode === 'summary'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Summary View</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTableViewMode('detailed')}
+                aria-pressed={tableViewMode === 'detailed'}
+                className={`px-2.5 py-1 rounded-md transition inline-flex items-center gap-1.5 ${
+                  tableViewMode === 'detailed'
+                    ? 'bg-emerald-700 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                <span>Detailed View</span>
+              </button>
+            </div>
+
             <div className="flex items-center gap-2">
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <div className="relative flex-1 min-w-0">
@@ -1542,21 +1875,178 @@ export default function CropDemoRegister({
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="Search farmer, crop, village..."
-                  className="pl-3 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs w-56 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="pl-3 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs w-52 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
             </div>
             <button
               type="button"
-              onClick={handleExport}
-              className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+              onClick={
+                tableViewMode === 'detailed' ? handleExportDetailedCSV : handleExport
+              }
+              disabled={
+                tableViewMode === 'detailed'
+                  ? filteredRecords.length === 0
+                  : records.length === 0
+              }
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 transition ${
+                tableViewMode === 'detailed'
+                  ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+              }`}
             >
               <Download className="w-3.5 h-3.5" />
-              Export CSV
+              <span>
+                {tableViewMode === 'detailed' ? 'Download Detailed CSV' : 'Export CSV'}
+              </span>
             </button>
           </div>
         </div>
 
+        {tableViewMode === 'detailed' ? (
+          <div className="overflow-x-auto max-h-[68vh]">
+            <table className="w-max min-w-full text-[11px] text-left border-collapse">
+              <thead className="sticky top-0 z-20">
+                <tr>
+                  {CROP_DEMO_DETAILED_COLUMN_GROUPS.map((group) => (
+                    <th
+                      key={group.groupLabel}
+                      colSpan={group.columns.length}
+                      className={`px-3 py-2 text-center font-bold uppercase tracking-wider text-[10px] border-b border-r border-slate-300 whitespace-nowrap ${group.headerClass}`}
+                    >
+                      {group.groupLabel}
+                    </th>
+                  ))}
+                  <th
+                    rowSpan={2}
+                    className="px-3 py-2 text-center font-bold uppercase tracking-wider text-[10px] border-b border-l border-slate-300 bg-slate-200 text-slate-900 sticky right-0 z-30 whitespace-nowrap"
+                  >
+                    Actions
+                  </th>
+                </tr>
+                <tr>
+                  {CROP_DEMO_DETAILED_COLUMN_GROUPS.flatMap((group) =>
+                    group.columns.map((col) => (
+                      <th
+                        key={col}
+                        className={`px-2.5 py-2 font-semibold border-b border-r border-slate-200 whitespace-nowrap ${group.subHeaderClass}`}
+                      >
+                        {col}
+                      </th>
+                    ))
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {detailedRows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={
+                        CROP_DEMO_DETAILED_COLUMN_GROUPS.reduce(
+                          (sum, g) => sum + g.columns.length,
+                          0
+                        ) + 1
+                      }
+                      className="py-10 text-center text-slate-400 text-xs"
+                    >
+                      No crop demo records saved yet. Fill the form above to add your first entry.
+                    </td>
+                  </tr>
+                ) : (
+                  detailedRows.map(({ record: r, cells }, rowIdx) => {
+                    const rowBg = rowIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60';
+                    const stickyBg = rowIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50';
+                    return (
+                      <tr
+                        key={r.id}
+                        className={`${rowBg} hover:bg-emerald-50/40 transition-colors`}
+                      >
+                        {CROP_DEMO_DETAILED_COLUMN_GROUPS.flatMap((group) =>
+                          group.columns.map((col) => {
+                            const raw = cells[col];
+                            const isEmpty = raw === '' || raw === null || raw === undefined;
+                            const isCurrency = CROP_DEMO_CURRENCY_COLUMNS.has(col);
+                            const isNumeric =
+                              isCurrency ||
+                              col.includes('(ha)') ||
+                              col.includes('(L)') ||
+                              col.includes('(No.)') ||
+                              col === 'Total Production (Kg)' ||
+                              col === 'S.N.';
+                            const display = isEmpty
+                              ? null
+                              : isCurrency && Number.isFinite(Number(raw))
+                                ? `₹${Number(raw).toLocaleString('en-IN')}`
+                                : String(raw);
+                            return (
+                              <td
+                                key={col}
+                                className={`px-2.5 py-2 border-r border-slate-200 whitespace-nowrap ${
+                                  isNumeric ? 'text-right font-mono' : ''
+                                } ${
+                                  col === 'Name of Farmer' || col === 'Village'
+                                    ? 'font-semibold text-slate-900'
+                                    : col === 'Demo Crop'
+                                      ? 'font-semibold text-emerald-700'
+                                      : col === 'Net Profit (₹)' && !isEmpty
+                                        ? Number(raw) >= 0
+                                          ? 'font-bold text-emerald-700'
+                                          : 'font-bold text-rose-600'
+                                        : col === 'Total Exp (₹)'
+                                          ? 'font-semibold text-slate-900'
+                                          : col === 'Farmer ID (Samagra ID)' ||
+                                              col === 'Mobile No.'
+                                            ? 'font-mono text-slate-700'
+                                            : 'text-slate-700'
+                                }`}
+                              >
+                                {display === null ? (
+                                  <span className="text-slate-300">—</span>
+                                ) : (
+                                  display
+                                )}
+                              </td>
+                            );
+                          })
+                        )}
+                        <td
+                          className={`px-2.5 py-1.5 text-center border-l border-slate-200 ${stickyBg} sticky right-0 z-10 whitespace-nowrap`}
+                        >
+                          <div className="inline-flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setViewingRecord(r)}
+                              className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded"
+                              title="View all 12 sections"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleEdit(r)}
+                              className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded"
+                              title="Edit record"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDelete(r.id)}
+                              className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
+                              title="Delete record"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -1589,14 +2079,6 @@ export default function CropDemoRegister({
                           ? ` · ${formatYearFY(r.year, r.sowingTransplantingDate || r.entryDate)} (${r.season})`
                           : ''}
                       </div>
-                      {(r.costCategoryName || r.costCentreName) && (
-                        <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200/80 text-[10px] font-semibold">
-                          <span>Cost:</span>
-                          <span>
-                            {[r.costCategoryName, r.costCentreName].filter(Boolean).join(' → ')}
-                          </span>
-                        </div>
-                      )}
                     </td>
                     <td className="py-3 px-4">
                       <div className="font-semibold text-slate-900">{r.nameOfFarmer}</div>
@@ -1660,6 +2142,7 @@ export default function CropDemoRegister({
             </tbody>
           </table>
         </div>
+        )}
       </div>
       )}
 
@@ -1736,12 +2219,6 @@ export default function CropDemoRegister({
                 <div>
                   Docs: Photo-1 ({viewingRecord.photo1 || '—'}) · Photo-2 ({viewingRecord.photo2 || '—'}) · Related ({viewingRecord.relatedDocuments || '—'})
                 </div>
-                {(viewingRecord.costCategoryName || viewingRecord.costCentreName) && (
-                  <div className="pt-1 text-indigo-800 font-semibold">
-                    Cost Allocation: {viewingRecord.costCategoryName || '—'}
-                    {viewingRecord.costCentreName ? ` → ${viewingRecord.costCentreName}` : ''}
-                  </div>
-                )}
               </div>
             </div>
 

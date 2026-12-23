@@ -2595,6 +2595,92 @@ export async function ensurePlatformUiConfigSchemaOnDemand(): Promise<boolean> {
   return platformUiConfigSchemaEnsureInFlight;
 }
 
+const RAINFALL_STATION_SETUPS_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "rainfall_station_setups" (
+  "id" text PRIMARY KEY NOT NULL,
+  "owner_uid" text,
+  "created_by_uid" text,
+  "created_by_email" text,
+  "role" text DEFAULT 'field_worker',
+  "organization_id" text,
+  "organization_name" text,
+  "project_id" text,
+  "project_name" text,
+  "state_name" text,
+  "district_name" text,
+  "tehsil_name" text,
+  "block_name" text,
+  "cluster_name" text,
+  "village_name" text,
+  "month" text,
+  "entry_date" text,
+  "created_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp without time zone DEFAULT now() NOT NULL,
+  "village" text NOT NULL,
+  "village_code" text DEFAULT '' NOT NULL,
+  "gram_panchayat" text DEFAULT '' NOT NULL,
+  "cluster" text DEFAULT '' NOT NULL,
+  "station_id" text NOT NULL,
+  "gauge_type" text DEFAULT 'Manual / Ordinary' NOT NULL,
+  "gps_coordinates" text DEFAULT '' NOT NULL,
+  "observer_name" text NOT NULL,
+  "observer_mobile" text DEFAULT '' NOT NULL,
+  "standard_observation_time" text DEFAULT '08:30 AM IST' NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "idx_rainfall_station_setups_owner_uid" ON "rainfall_station_setups" ("owner_uid");
+CREATE INDEX IF NOT EXISTS "idx_rainfall_station_setups_org_id" ON "rainfall_station_setups" ("organization_id");
+CREATE INDEX IF NOT EXISTS "idx_rainfall_station_setups_project_id" ON "rainfall_station_setups" ("project_id");
+`;
+
+let rainfallStationSetupsSchemaEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureRainfallStationSetupsSchemaOnDemand(): Promise<boolean> {
+  if (rainfallStationSetupsSchemaEnsureInFlight) {
+    return rainfallStationSetupsSchemaEnsureInFlight;
+  }
+
+  rainfallStationSetupsSchemaEnsureInFlight = (async () => {
+    try {
+      await pool.query(RAINFALL_STATION_SETUPS_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(RAINFALL_STATION_SETUPS_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "rainfall_station_setups" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand rainfall_station_setups admin schema ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand rainfall_station_setups schema ensure failed:', err);
+      return false;
+    } finally {
+      rainfallStationSetupsSchemaEnsureInFlight = null;
+    }
+  })();
+
+  return rainfallStationSetupsSchemaEnsureInFlight;
+}
+
 export async function closeDatabasePool(): Promise<void> {
   if (global._postgresPool) {
     const p = global._postgresPool;

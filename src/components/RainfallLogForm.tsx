@@ -3,16 +3,26 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   type Form11RainfallRecord,
   type RainfallDayEntry,
+  type RainfallStationSetupRecord,
   type VillageType,
 } from '../types';
 import { generateId } from '../utils';
 import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { useToast } from '../contexts/ToastContext';
 import RecordDetailModal from './RecordDetailModal';
+import ArithmeticCaptchaDeleteModal from './ArithmeticCaptchaDeleteModal';
+import {
+  deleteRainfallStationSetup,
+  fetchRainfallStationSetups,
+  saveRainfallStationSetup,
+  updateRainfallStationSetup,
+  type SaveRainfallStationSetupPayload,
+} from '../services/rainfallStationsApi';
+import { subscribePortalTopic } from '../services/apiClient';
 import {
   DropdownManagerButton,
   EMPTY_PROJECT_GEO,
@@ -28,21 +38,28 @@ import {
   useGeoSelectionResolver,
 } from './FormFieldControls';
 import {
+  ArrowLeft,
   Calculator,
   Calendar,
   CalendarDays,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   CloudRain,
+  Compass,
   Download,
   Edit2,
   Eye,
   Info,
   Layers,
+  Loader2,
   MapPin,
+  Plus,
   RotateCcw,
   Save,
   Search,
+  Settings2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -243,7 +260,14 @@ export default function RainfallLogForm({
   externalEditRecord,
   onClearExternalEdit,
 }: RainfallLogFormProps) {
-  const { allVillages, projectLocations } = usePortalConfig();
+  const {
+    allVillages,
+    projectLocations,
+    activeOrganizationId,
+    activeOrganization,
+    activeProjectId,
+    activeProject,
+  } = usePortalConfig();
   const resolveGeoSelection = useGeoSelectionResolver();
 
   const villageList = useMemo(() => {
@@ -293,13 +317,409 @@ export default function RainfallLogForm({
 
   // UI states
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
-  const [showStationDetails, setShowStationDetails] = useState<boolean>(true);
+  const [showStationSetupPage, setShowStationSetupPage] = useState<boolean>(false);
   const [showRulesHint, setShowRulesHint] = useState<boolean>(false);
   const [showAnnualCalculator, setShowAnnualCalculator] = useState<boolean>(false);
   const [annualNormalOverride, setAnnualNormalOverride] = useState<string>('');
   const [yearlyShowOnlyWithData, setYearlyShowOnlyWithData] = useState<boolean>(false);
   const [collapsedYearMonths, setCollapsedYearMonths] = useState<Record<number, boolean>>({});
   const { showToast } = useToast();
+
+  // One-time Station & Observer Setup (persisted in Cloud SQL PostgreSQL backend)
+  const [stationSetupRecords, setStationSetupRecords] = useState<RainfallStationSetupRecord[]>([]);
+  const [loadingStations, setLoadingStations] = useState<boolean>(false);
+  const [savingSetup, setSavingSetup] = useState<boolean>(false);
+  const [editingSetupId, setEditingSetupId] = useState<string | null>(null);
+  const [setupSearch, setSetupSearch] = useState<string>('');
+  const [pendingDeleteSetup, setPendingDeleteSetup] = useState<RainfallStationSetupRecord | null>(
+    null
+  );
+  const [standardObservationTime, setStandardObservationTime] = useState<string>('08:30 AM IST');
+
+  const [setupGeo, setSetupGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
+  const [setupVillageCode, setSetupVillageCode] = useState<string>('');
+  const [setupStationId, setSetupStationId] = useState<string>('');
+  const [setupGaugeType, setSetupGaugeType] = useState<'Manual / Ordinary' | 'Automatic (AWS)'>(
+    'Manual / Ordinary'
+  );
+  const [setupGps, setSetupGps] = useState<string>('');
+  const [setupObserverName, setSetupObserverName] = useState<string>('');
+  const [setupObserverMobile, setSetupObserverMobile] = useState<string>('');
+  const [setupObsTime, setSetupObsTime] = useState<string>('08:30 AM IST');
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [capturingSetupGps, setCapturingSetupGps] = useState<boolean>(false);
+
+  const loadStationSetupsFromBackend = useCallback(async () => {
+    setLoadingStations(true);
+    try {
+      const records = await fetchRainfallStationSetups();
+      setStationSetupRecords(records);
+    } catch (err: any) {
+      setSetupError(err?.message || 'Unable to load saved rain gauge station setups.');
+    } finally {
+      setLoadingStations(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadStationSetupsFromBackend();
+    const unsub = subscribePortalTopic('records', () => {
+      void loadStationSetupsFromBackend();
+    });
+    return () => {
+      unsub();
+    };
+  }, [loadStationSetupsFromBackend]);
+
+  // Scope backend station setups to active Organization / Project filter
+  const scopedStationRecords = useMemo(() => {
+    return stationSetupRecords.filter((rec) => {
+      if (
+        activeOrganizationId &&
+        activeOrganizationId !== 'ALL' &&
+        (rec.organizationId || '').trim() !== activeOrganizationId
+      ) {
+        return false;
+      }
+      if (
+        activeProjectId &&
+        activeProjectId !== 'ALL' &&
+        (rec.projectId || '').trim() !== activeProjectId
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [stationSetupRecords, activeOrganizationId, activeProjectId]);
+
+  const stationSetups = useMemo<Record<string, RainfallStationSetupRecord>>(() => {
+    const map: Record<string, RainfallStationSetupRecord> = {};
+    scopedStationRecords.forEach((rec) => {
+      const key = (rec.village || '').trim().toLowerCase();
+      if (!key) return;
+      if (!map[key]) {
+        map[key] = rec;
+      }
+    });
+    return map;
+  }, [scopedStationRecords]);
+
+  const activeStationSetup = useMemo(() => {
+    const key = village.trim().toLowerCase();
+    if (!key) return null;
+    if (projectGeo.projectId) {
+      const exactProjMatch = scopedStationRecords.find(
+        (r) =>
+          (r.village || '').trim().toLowerCase() === key &&
+          (r.projectId || '').trim() === projectGeo.projectId.trim()
+      );
+      if (exactProjMatch) return exactProjMatch;
+    }
+    return stationSetups[key] || null;
+  }, [village, projectGeo.projectId, scopedStationRecords, stationSetups]);
+
+  const savedStationsList = useMemo<RainfallStationSetupRecord[]>(() => {
+    const q = setupSearch.trim().toLowerCase();
+    return [...scopedStationRecords]
+      .filter((s) => {
+        if (!q) return true;
+        return [
+          s.village,
+          s.villageCode,
+          s.stationId,
+          s.observerName,
+          s.observerMobile,
+          s.gaugeType,
+          s.gramPanchayat,
+          s.cluster,
+          s.projectName,
+          s.organizationName,
+        ]
+          .filter(Boolean)
+          .some((val) => String(val).toLowerCase().includes(q));
+      })
+      .sort((a, b) => (a.village || '').localeCompare(b.village || ''));
+  }, [scopedStationRecords, setupSearch]);
+
+  const seedSetupFormFromRecord = (seed: RainfallStationSetupRecord) => {
+    setEditingSetupId(seed.id);
+    setSetupGeo(
+      resolveGeoSelection({
+        organizationId: seed.organizationId || '',
+        organizationName: seed.organizationName || '',
+        projectId: seed.projectId || '',
+        projectName: seed.projectName || '',
+        stateName: seed.stateName || '',
+        districtName: seed.districtName || '',
+        tehsilName: seed.tehsilName || '',
+        blockName: seed.blockName || '',
+        clusterName: seed.clusterName || seed.cluster || '',
+        gramPanchayat: seed.gramPanchayat || '',
+        villageName: seed.villageName || seed.village || '',
+      })
+    );
+    setSetupVillageCode(seed.villageCode || '');
+    setSetupStationId(seed.stationId || '');
+    setSetupGaugeType(seed.gaugeType || 'Manual / Ordinary');
+    setSetupGps(seed.gpsCoordinates || '');
+    setSetupObserverName(seed.observerName || '');
+    setSetupObserverMobile(seed.observerMobile || '');
+    setSetupObsTime(seed.standardObservationTime || '08:30 AM IST');
+    setSetupError(null);
+  };
+
+  const resetSetupFormToNew = () => {
+    setEditingSetupId(null);
+    setSetupGeo(
+      resolveGeoSelection({
+        organizationId:
+          activeOrganizationId && activeOrganizationId !== 'ALL' ? activeOrganization?.id || '' : '',
+        organizationName:
+          activeOrganizationId && activeOrganizationId !== 'ALL' ? activeOrganization?.name || '' : '',
+        projectId: activeProjectId && activeProjectId !== 'ALL' ? activeProject?.id || '' : '',
+        projectName: activeProjectId && activeProjectId !== 'ALL' ? activeProject?.name || '' : '',
+        stateName: '',
+        districtName: '',
+        tehsilName: '',
+        blockName: '',
+        clusterName: '',
+        gramPanchayat: '',
+        villageName: '',
+      })
+    );
+    setSetupVillageCode('');
+    setSetupStationId('');
+    setSetupGaugeType('Manual / Ordinary');
+    setSetupGps('');
+    setSetupObserverName('');
+    setSetupObserverMobile('');
+    setSetupObsTime('08:30 AM IST');
+    setSetupError(null);
+  };
+
+  const openStationSetupPage = (seed?: RainfallStationSetupRecord) => {
+    setSetupError(null);
+    if (seed) {
+      seedSetupFormFromRecord(seed);
+    } else if (activeStationSetup) {
+      seedSetupFormFromRecord(activeStationSetup);
+    } else {
+      setEditingSetupId(null);
+      setSetupGeo(
+        resolveGeoSelection({
+          ...projectGeo,
+          organizationId:
+            projectGeo.organizationId ||
+            (activeOrganizationId && activeOrganizationId !== 'ALL'
+              ? activeOrganization?.id || ''
+              : ''),
+          organizationName:
+            projectGeo.organizationName ||
+            (activeOrganizationId && activeOrganizationId !== 'ALL'
+              ? activeOrganization?.name || ''
+              : ''),
+          projectId:
+            projectGeo.projectId ||
+            (activeProjectId && activeProjectId !== 'ALL' ? activeProject?.id || '' : ''),
+          projectName:
+            projectGeo.projectName ||
+            (activeProjectId && activeProjectId !== 'ALL' ? activeProject?.name || '' : ''),
+          villageName: projectGeo.villageName || village || '',
+          gramPanchayat: projectGeo.gramPanchayat || gramPanchayat || '',
+          clusterName: projectGeo.clusterName || cluster || '',
+        })
+      );
+      setSetupVillageCode(villageCode || '');
+      setSetupStationId(stationId || '');
+      setSetupGaugeType(gaugeType || 'Manual / Ordinary');
+      setSetupGps(gpsCoordinates || '');
+      setSetupObserverName(observerName || '');
+      setSetupObserverMobile(observerMobile || '');
+      setSetupObsTime(standardObservationTime || '08:30 AM IST');
+    }
+    setShowStationSetupPage(true);
+    onShowEntryForm?.();
+  };
+
+  const handleCaptureSetupGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setSetupError('Geolocation is not supported in this browser.');
+      return;
+    }
+    setCapturingSetupGps(true);
+    setSetupError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude.toFixed(6);
+        const lng = pos.coords.longitude.toFixed(6);
+        setSetupGps(`${lat}, ${lng}`);
+        setCapturingSetupGps(false);
+      },
+      () => {
+        setSetupError(
+          'Unable to fetch GPS location. Please allow location permission or enter manually.'
+        );
+        setCapturingSetupGps(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const applySavedStationRecordToForm = (saved: RainfallStationSetupRecord) => {
+    const resolved = resolveGeoSelection({
+      organizationId: saved.organizationId || '',
+      organizationName: saved.organizationName || '',
+      projectId: saved.projectId || '',
+      projectName: saved.projectName || '',
+      stateName: saved.stateName || '',
+      districtName: saved.districtName || '',
+      tehsilName: saved.tehsilName || '',
+      blockName: saved.blockName || '',
+      clusterName: saved.clusterName || saved.cluster || '',
+      gramPanchayat: saved.gramPanchayat || '',
+      villageName: saved.villageName || saved.village || '',
+    });
+    setProjectGeo(resolved);
+    setVillage(saved.village);
+    if (resolved.gramPanchayat || saved.gramPanchayat) {
+      setGramPanchayat(resolved.gramPanchayat || saved.gramPanchayat || '');
+    }
+    if (resolved.clusterName || saved.cluster) {
+      setCluster(resolved.clusterName || saved.cluster || '');
+    }
+    setVillageCode(saved.villageCode || '');
+    setStationId(saved.stationId || '');
+    setGaugeType(saved.gaugeType || 'Manual / Ordinary');
+    setGpsCoordinates(saved.gpsCoordinates || '');
+    setObserverName(saved.observerName || '');
+    setObserverMobile(saved.observerMobile || '');
+    setStandardObservationTime(saved.standardObservationTime || '08:30 AM IST');
+  };
+
+  const handleSaveStationSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const effectiveOrgId = (
+      setupGeo.organizationId ||
+      (activeOrganizationId && activeOrganizationId !== 'ALL' ? activeOrganization?.id || '' : '')
+    ).trim();
+    const effectiveOrgName = (
+      setupGeo.organizationName ||
+      (activeOrganizationId && activeOrganizationId !== 'ALL' ? activeOrganization?.name || '' : '')
+    ).trim();
+    const effectiveProjId = (
+      setupGeo.projectId ||
+      (activeProjectId && activeProjectId !== 'ALL' ? activeProject?.id || '' : '')
+    ).trim();
+    const effectiveProjName = (
+      setupGeo.projectName ||
+      (activeProjectId && activeProjectId !== 'ALL' ? activeProject?.name || '' : '')
+    ).trim();
+
+    const missing: string[] = [];
+    if (!effectiveOrgId) missing.push('Organization');
+    if (!effectiveProjId) missing.push('Project Name');
+    if (!setupGeo.stateName.trim()) missing.push('State');
+    if (!setupGeo.districtName.trim()) missing.push('District');
+    if (!setupGeo.tehsilName.trim()) missing.push('Tehsil');
+    if (!setupGeo.blockName.trim()) missing.push('Block');
+    if (!setupGeo.clusterName.trim()) missing.push('Cluster');
+    if (!setupGeo.gramPanchayat.trim()) missing.push('Gram Panchayat');
+    if (!setupGeo.villageName.trim()) missing.push('Village');
+    if (missing.length > 0) {
+      setSetupError(`Please select all required Project & Geography fields: ${missing.join(', ')}.`);
+      return;
+    }
+    if (!setupStationId.trim()) {
+      setSetupError('Please enter Rain Gauge Station ID.');
+      return;
+    }
+    if (!setupObserverName.trim()) {
+      setSetupError('Please enter Observer / Facilitator Name.');
+      return;
+    }
+
+    const payload: SaveRainfallStationSetupPayload = {
+      organizationId: effectiveOrgId,
+      organizationName: effectiveOrgName,
+      projectId: effectiveProjId,
+      projectName: effectiveProjName,
+      stateName: setupGeo.stateName.trim(),
+      districtName: setupGeo.districtName.trim(),
+      tehsilName: setupGeo.tehsilName.trim(),
+      blockName: setupGeo.blockName.trim(),
+      clusterName: setupGeo.clusterName.trim(),
+      gramPanchayat: setupGeo.gramPanchayat.trim(),
+      village: setupGeo.villageName.trim(),
+      villageCode: setupVillageCode.trim(),
+      stationId: setupStationId.trim(),
+      gaugeType: setupGaugeType,
+      gpsCoordinates: setupGps.trim(),
+      observerName: setupObserverName.trim(),
+      observerMobile: setupObserverMobile.trim(),
+      standardObservationTime: setupObsTime.trim() || '08:30 AM IST',
+    };
+
+    setSavingSetup(true);
+    setSetupError(null);
+    try {
+      let savedRecord: RainfallStationSetupRecord;
+      let wasUpdated = false;
+      if (editingSetupId) {
+        savedRecord = await updateRainfallStationSetup(editingSetupId, payload);
+        wasUpdated = true;
+      } else {
+        const res = await saveRainfallStationSetup(payload);
+        savedRecord = res.record;
+        wasUpdated = res.updated;
+      }
+
+      setStationSetupRecords((prev) => {
+        const filtered = prev.filter((r) => r.id !== savedRecord.id);
+        return [savedRecord, ...filtered];
+      });
+      setEditingSetupId(savedRecord.id);
+
+      // Apply immediately to active form if it matches (or no village selected yet)
+      const targetKey = savedRecord.village.trim().toLowerCase();
+      if (!village.trim() || village.trim().toLowerCase() === targetKey) {
+        applySavedStationRecordToForm(savedRecord);
+      }
+
+      showToast(
+        'success',
+        wasUpdated
+          ? `Station & observer setup updated for ${savedRecord.village}.`
+          : `One-time station & observer setup saved for ${savedRecord.village}.`
+      );
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to save station & observer setup.';
+      setSetupError(msg);
+      showToast('error', msg);
+    } finally {
+      setSavingSetup(false);
+    }
+  };
+
+  const handleApplySavedStation = (saved: RainfallStationSetupRecord) => {
+    applySavedStationRecordToForm(saved);
+    setShowStationSetupPage(false);
+    showToast('success', `Applied station setup for ${saved.village}.`);
+  };
+
+  const handleConfirmDeleteStationSetup = async () => {
+    if (!pendingDeleteSetup) return;
+    const target = pendingDeleteSetup;
+    const deleted = await deleteRainfallStationSetup(target.id);
+    if (!deleted) {
+      throw new Error('Station setup record could not be found or deleted.');
+    }
+    setStationSetupRecords((prev) => prev.filter((r) => r.id !== target.id));
+    if (editingSetupId === target.id) {
+      resetSetupFormToNew();
+    }
+    setPendingDeleteSetup(null);
+    showToast('success', `Removed saved station setup for ${target.village}.`);
+  };
 
   // Summary table controls
   const [tableSearch, setTableSearch] = useState<string>('');
@@ -378,6 +798,7 @@ export default function RainfallLogForm({
       );
       setObserverSignatureDate(record.observerSignatureDate || '');
       setVerifiedByDate(record.verifiedByDate || '');
+      setStandardObservationTime(record.standardObservationTime || '08:30 AM IST');
       setEntries(normalizeEntriesForMonth(record.rainfallData?.entries, dCount));
       const resolvedGeo = resolveGeoSelection({
         organizationId: record.organizationId || '',
@@ -407,13 +828,22 @@ export default function RainfallLogForm({
       setGpsCoordinates('');
       setObserverName('');
       setObserverMobile('');
+      setStandardObservationTime('08:30 AM IST');
       setNormalRainfallMm('');
       setObserverSignatureDate('');
       setVerifiedByDate('');
       setEntries(createEmptyMonthEntries(dCount));
     } else {
-      // Fresh sheet for this village + month; try to pre-fill station metadata from another month of the same village or projectLocations
+      // Fresh sheet for this village + month; prioritize backend one-time station setup, then another month record or projectLocations
       setEditingRecordId(null);
+      const savedSetup =
+        (projectGeo.projectId
+          ? scopedStationRecords.find(
+              (r) =>
+                (r.village || '').trim().toLowerCase() === vNorm &&
+                (r.projectId || '').trim() === projectGeo.projectId.trim()
+            )
+          : undefined) || stationSetups[vNorm];
       const anyVillageRecord = rainfallLogs.find(
         (r) => r.village.trim().toLowerCase() === vNorm
       );
@@ -421,12 +851,17 @@ export default function RainfallLogForm({
         (l) => l.village.trim().toLowerCase() === vNorm
       );
 
-      setVillageCode(anyVillageRecord?.villageCode || '');
-      setStationId(anyVillageRecord?.stationId || '');
-      setGaugeType(anyVillageRecord?.gaugeType || 'Manual / Ordinary');
-      setGpsCoordinates(anyVillageRecord?.gpsCoordinates || '');
-      setObserverName(anyVillageRecord?.observerName || '');
-      setObserverMobile(anyVillageRecord?.observerMobile || '');
+      setVillageCode(savedSetup?.villageCode || anyVillageRecord?.villageCode || '');
+      setStationId(savedSetup?.stationId || anyVillageRecord?.stationId || '');
+      setGaugeType(savedSetup?.gaugeType || anyVillageRecord?.gaugeType || 'Manual / Ordinary');
+      setGpsCoordinates(savedSetup?.gpsCoordinates || anyVillageRecord?.gpsCoordinates || '');
+      setObserverName(savedSetup?.observerName || anyVillageRecord?.observerName || '');
+      setObserverMobile(savedSetup?.observerMobile || anyVillageRecord?.observerMobile || '');
+      setStandardObservationTime(
+        savedSetup?.standardObservationTime ||
+          anyVillageRecord?.standardObservationTime ||
+          '08:30 AM IST'
+      );
       setNormalRainfallMm('');
       setObserverSignatureDate('');
       setVerifiedByDate('');
@@ -436,26 +871,72 @@ export default function RainfallLogForm({
           prev.villageName.trim().toLowerCase() === vNorm
             ? prev
             : resolveGeoSelection({
-                organizationId: prev.organizationId || anyVillageRecord?.organizationId || '',
-                organizationName: prev.organizationName || anyVillageRecord?.organizationName || '',
-                projectId: prev.projectId || mappedLoc?.projectId || anyVillageRecord?.projectId || '',
-                projectName: prev.projectName || anyVillageRecord?.projectName || '',
-                stateName: prev.stateName || anyVillageRecord?.stateName || '',
-                districtName: prev.districtName || mappedLoc?.districtName || anyVillageRecord?.districtName || '',
-                tehsilName: mappedLoc?.tehsil || anyVillageRecord?.tehsilName || prev.tehsilName,
-                blockName: mappedLoc?.block || anyVillageRecord?.blockName || prev.blockName,
-                clusterName: mappedLoc?.cluster || anyVillageRecord?.cluster || prev.clusterName,
-                gramPanchayat: anyVillageRecord?.gramPanchayat || mappedLoc?.gramPanchayat || '',
+                organizationId:
+                  prev.organizationId ||
+                  savedSetup?.organizationId ||
+                  anyVillageRecord?.organizationId ||
+                  '',
+                organizationName:
+                  prev.organizationName ||
+                  savedSetup?.organizationName ||
+                  anyVillageRecord?.organizationName ||
+                  '',
+                projectId:
+                  prev.projectId ||
+                  savedSetup?.projectId ||
+                  mappedLoc?.projectId ||
+                  anyVillageRecord?.projectId ||
+                  '',
+                projectName:
+                  prev.projectName ||
+                  savedSetup?.projectName ||
+                  anyVillageRecord?.projectName ||
+                  '',
+                stateName:
+                  prev.stateName ||
+                  savedSetup?.stateName ||
+                  anyVillageRecord?.stateName ||
+                  '',
+                districtName:
+                  prev.districtName ||
+                  savedSetup?.districtName ||
+                  mappedLoc?.districtName ||
+                  anyVillageRecord?.districtName ||
+                  '',
+                tehsilName:
+                  savedSetup?.tehsilName ||
+                  mappedLoc?.tehsil ||
+                  anyVillageRecord?.tehsilName ||
+                  prev.tehsilName,
+                blockName:
+                  savedSetup?.blockName ||
+                  mappedLoc?.block ||
+                  anyVillageRecord?.blockName ||
+                  prev.blockName,
+                clusterName:
+                  savedSetup?.clusterName ||
+                  savedSetup?.cluster ||
+                  mappedLoc?.cluster ||
+                  anyVillageRecord?.cluster ||
+                  prev.clusterName,
+                gramPanchayat:
+                  savedSetup?.gramPanchayat ||
+                  anyVillageRecord?.gramPanchayat ||
+                  mappedLoc?.gramPanchayat ||
+                  '',
                 villageName: targetVillage,
               });
         setGramPanchayat(
-          anyVillageRecord?.gramPanchayat ||
+          savedSetup?.gramPanchayat ||
+            anyVillageRecord?.gramPanchayat ||
             mappedLoc?.gramPanchayat ||
             nextGeo.gramPanchayat ||
             ''
         );
         setCluster(
-          anyVillageRecord?.cluster ||
+          savedSetup?.clusterName ||
+            savedSetup?.cluster ||
+            anyVillageRecord?.cluster ||
             mappedLoc?.cluster ||
             nextGeo.clusterName ||
             ''
@@ -465,7 +946,7 @@ export default function RainfallLogForm({
     }
   };
 
-  // Automatically open the selected village's sheet whenever Village, Year, Month, or matched Firestore record changes
+  // Automatically open the selected village's sheet whenever Village, Year, Month, or matched backend record changes
   useEffect(() => {
     hydrateSheetForSelection(village, year, monthNumber, matchedMonthlyRecord);
     // Clamp selectedDay to valid daysInMonth
@@ -474,6 +955,21 @@ export default function RainfallLogForm({
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [village, year, monthNumber, matchedMonthlyRecord?.id, matchedMonthlyRecord?.updatedAt]);
+
+  // Auto-populate Section 1 when backend station setup loads for the currently selected village
+  useEffect(() => {
+    if (!matchedMonthlyRecord && activeStationSetup) {
+      setVillageCode((prev) => prev || activeStationSetup.villageCode || '');
+      setStationId((prev) => prev || activeStationSetup.stationId || '');
+      setGaugeType(activeStationSetup.gaugeType || 'Manual / Ordinary');
+      setGpsCoordinates((prev) => prev || activeStationSetup.gpsCoordinates || '');
+      setObserverName((prev) => prev || activeStationSetup.observerName || '');
+      setObserverMobile((prev) => prev || activeStationSetup.observerMobile || '');
+      setStandardObservationTime(
+        activeStationSetup.standardObservationTime || '08:30 AM IST'
+      );
+    }
+  }, [matchedMonthlyRecord, activeStationSetup]);
 
   // Handle external edit trigger from All Forms Table Explorer
   useEffect(() => {
@@ -724,7 +1220,7 @@ export default function RainfallLogForm({
       monthYear: `${monthName} ${year}`,
       observerName: observerName.trim(),
       observerMobile: observerMobile.trim(),
-      standardObservationTime: '08:30 AM IST',
+      standardObservationTime: standardObservationTime.trim() || '08:30 AM IST',
       totalMonthlyRainfallMm: stats.totalRainfallMm,
       normalRainfallMm: parsedNormal,
       totalRainyDays: stats.totalRainyDays,
@@ -750,13 +1246,42 @@ export default function RainfallLogForm({
     };
   };
 
+  const validateProjectGeoSelection = (): boolean => {
+    const effectiveOrgId = (
+      projectGeo.organizationId ||
+      (activeOrganizationId !== 'ALL' ? activeOrganization?.id || '' : '')
+    ).trim();
+    const effectiveProjId = (
+      projectGeo.projectId ||
+      (activeProjectId !== 'ALL' ? activeProject?.id || '' : '')
+    ).trim();
+
+    const missing: string[] = [];
+    if (!effectiveOrgId) missing.push('Organization');
+    if (!effectiveProjId) missing.push('Project Name');
+    if (!projectGeo.stateName.trim()) missing.push('State');
+    if (!projectGeo.districtName.trim()) missing.push('District');
+    if (!projectGeo.tehsilName.trim()) missing.push('Tehsil');
+    if (!projectGeo.blockName.trim()) missing.push('Block');
+    if (!(projectGeo.clusterName.trim() || cluster.trim())) missing.push('Cluster');
+    if (!(projectGeo.gramPanchayat.trim() || gramPanchayat.trim()))
+      missing.push('Gram Panchayat');
+    if (!(projectGeo.villageName.trim() || village.trim())) missing.push('Village');
+
+    if (missing.length > 0) {
+      showToast(
+        'error',
+        `Please select all required Project & Geography fields: ${missing.join(', ')}.`
+      );
+      return false;
+    }
+    return true;
+  };
+
   // Save ONLY the selected date's entry (merges cleanly into existing monthly document if present)
   const handleSaveSingleDay = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!village.trim()) {
-      showToast('error', 'Please select a Village before saving rainfall data.');
-      return;
-    }
+    if (!validateProjectGeoSelection()) return;
 
     const baseEntries = matchedMonthlyRecord
       ? normalizeEntriesForMonth(matchedMonthlyRecord.rainfallData?.entries, daysInMonth)
@@ -784,10 +1309,7 @@ export default function RainfallLogForm({
   // Save the entire month's register
   const handleSaveFullMonth = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!village.trim()) {
-      showToast('error', 'Please select a Village before saving rainfall data.');
-      return;
-    }
+    if (!validateProjectGeoSelection()) return;
 
     const payload = buildPayloadFromEntries(
       entries,
@@ -980,48 +1502,146 @@ export default function RainfallLogForm({
       ) : (
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
           {/* IMD Sheet Title Header */}
-          <div className="px-6 py-4 bg-slate-900 text-white border-b border-slate-800 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-start gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-lg bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-300 shrink-0 mt-0.5">
-                <CloudRain className="w-5 h-5" />
+          <div className="px-6 py-3.5 bg-slate-900 text-white border-b border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-lg bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-300 shrink-0 mt-0.5">
+                  <CloudRain className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold tracking-tight text-white">
+                    DAILY RAINFALL MEASUREMENT &amp; RAIN GAUGE LOG SHEET
+                  </h2>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Standard IMD / Watershed &amp; Agriculture Monitoring Format · Observation Time:{' '}
+                    {standardObservationTime || '08:30 AM IST'} Daily
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <h2 className="text-base font-bold tracking-tight text-white">
-                  DAILY RAINFALL MEASUREMENT &amp; RAIN GAUGE LOG SHEET
-                </h2>
-                <p className="text-xs text-slate-300 mt-0.5">
-                  Standard IMD / Watershed &amp; Agriculture Monitoring Format · Observation Time:
-                  08:30 AM IST Daily
-                </p>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <DropdownManagerButton
+                  formTitle="Form 11: Daily Rainfall Log Sheet"
+                  fields={[
+                    { fieldKey: 'rainfall_weather_remarks', label: 'Weather Intensity & Field Remarks' },
+                  ]}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (showStationSetupPage) {
+                      setShowStationSetupPage(false);
+                    } else {
+                      openStationSetupPage();
+                    }
+                  }}
+                  aria-pressed={showStationSetupPage}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition border ${
+                    showStationSetupPage
+                      ? 'bg-sky-500 text-white border-sky-300 ring-2 ring-sky-400/50 shadow-xs'
+                      : activeStationSetup
+                        ? 'bg-emerald-600/90 hover:bg-emerald-600 text-white border-emerald-400/60'
+                        : 'bg-sky-600 hover:bg-sky-500 text-white border-sky-400/70'
+                  }`}
+                >
+                  <Settings2 className="w-3.5 h-3.5" />
+                  <span>Station &amp; Observer Setup</span>
+                  {activeStationSetup && !showStationSetupPage && (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-100 shrink-0" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowRulesHint((prev) => !prev)}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition"
+                >
+                  <Info className="w-3.5 h-3.5 text-sky-300" />
+                  <span>IMD Rules</span>
+                </button>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <DropdownManagerButton
-                formTitle="Form 11: Daily Rainfall Log Sheet"
-                fields={[
-                  { fieldKey: 'rainfall_weather_remarks', label: 'Weather Intensity & Field Remarks' },
-                ]}
-              />
+            {/* 3-Way Mode Switcher in Header */}
+            <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div
+                className="inline-flex flex-wrap items-center p-1 bg-slate-800 border border-slate-700 rounded-lg gap-1"
+                role="tablist"
+                aria-label="Rainfall entry and view mode"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!showStationSetupPage && entryMode === 'daily'}
+                  onClick={() => {
+                    setShowStationSetupPage(false);
+                    setEntryMode('daily');
+                  }}
+                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                    !showStationSetupPage && entryMode === 'daily'
+                      ? 'bg-sky-500 text-white shadow-xs'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-700/70'
+                  }`}
+                >
+                  <Calendar
+                    className={`w-3.5 h-3.5 ${!showStationSetupPage && entryMode === 'daily' ? 'text-white' : 'text-sky-300'}`}
+                  />
+                  <span>Daily Entry (Selected Date)</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!showStationSetupPage && entryMode === 'monthly'}
+                  onClick={() => {
+                    setShowStationSetupPage(false);
+                    setEntryMode('monthly');
+                  }}
+                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                    !showStationSetupPage && entryMode === 'monthly'
+                      ? 'bg-sky-500 text-white shadow-xs'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-700/70'
+                  }`}
+                >
+                  <CalendarDays
+                    className={`w-3.5 h-3.5 ${!showStationSetupPage && entryMode === 'monthly' ? 'text-white' : 'text-sky-300'}`}
+                  />
+                  <span>Full Month Sheet (Day 01–{daysInMonth})</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!showStationSetupPage && entryMode === 'yearly'}
+                  onClick={() => {
+                    setShowStationSetupPage(false);
+                    setEntryMode('yearly');
+                  }}
+                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                    !showStationSetupPage && entryMode === 'yearly'
+                      ? 'bg-sky-500 text-white shadow-xs'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-700/70'
+                  }`}
+                >
+                  <Layers
+                    className={`w-3.5 h-3.5 ${!showStationSetupPage && entryMode === 'yearly' ? 'text-white' : 'text-sky-300'}`}
+                  />
+                  <span>Full Year View (All 12 Months)</span>
+                </button>
+              </div>
+
               <button
                 type="button"
-                onClick={() => setShowAnnualCalculator((prev) => !prev)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition border ${
-                  showAnnualCalculator
-                    ? 'bg-sky-500 text-white border-sky-400'
+                onClick={() => {
+                  setShowStationSetupPage(false);
+                  setShowAnnualCalculator((prev) => !prev);
+                }}
+                aria-pressed={!showStationSetupPage && showAnnualCalculator}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition border shrink-0 ${
+                  !showStationSetupPage && showAnnualCalculator
+                    ? 'bg-sky-500 text-white border-sky-400 shadow-xs'
                     : 'bg-slate-800 hover:bg-slate-700 text-sky-200 border-slate-700'
                 }`}
               >
                 <Calculator className="w-3.5 h-3.5" />
-                <span>Annual Rain Total ({year})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowRulesHint((prev) => !prev)}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition"
-              >
-                <Info className="w-3.5 h-3.5 text-sky-300" />
-                <span>IMD Rules</span>
+                <span>Annual Total Rainfall Calculator ({year})</span>
               </button>
             </div>
           </div>
@@ -1051,6 +1671,376 @@ export default function RainfallLogForm({
             </div>
           )}
 
+          {/* In-Page One-Time Station & Observer Setup View */}
+          {showStationSetupPage ? (
+            <div className="p-5 sm:p-6 space-y-6 bg-white">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+                <div className="flex items-start gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowStationSetupPage(false)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition shrink-0"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to Rainfall Log</span>
+                  </button>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      One-Time Setup: Rain Gauge Station &amp; Observer Details
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Save once per village — securely stored in the database and auto-populated in
+                      Section 1 for all future daily &amp; monthly rainfall logs.
+                    </p>
+                  </div>
+                </div>
+                {editingSetupId && (
+                  <button
+                    type="button"
+                    onClick={resetSetupFormToNew}
+                    className="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-semibold inline-flex items-center gap-1.5 transition shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add New Village Station</span>
+                  </button>
+                )}
+              </div>
+
+              <form onSubmit={handleSaveStationSetup} className="space-y-4">
+                <ProjectGeoLinkSelector
+                  value={setupGeo}
+                  onChange={(next) => {
+                    setSetupGeo(next);
+                    setSetupError(null);
+                    const nextVillageKey = (next.villageName || '').trim().toLowerCase();
+                    const nextProjId = (next.projectId || '').trim();
+                    if (nextVillageKey) {
+                      const existing =
+                        scopedStationRecords.find(
+                          (r) =>
+                            (r.village || '').trim().toLowerCase() === nextVillageKey &&
+                            (!nextProjId || (r.projectId || '').trim() === nextProjId)
+                        ) || null;
+                      if (existing) {
+                        setEditingSetupId(existing.id);
+                        setSetupVillageCode(existing.villageCode || '');
+                        setSetupStationId(existing.stationId || '');
+                        setSetupGaugeType(existing.gaugeType || 'Manual / Ordinary');
+                        setSetupGps(existing.gpsCoordinates || '');
+                        setSetupObserverName(existing.observerName || '');
+                        setSetupObserverMobile(existing.observerMobile || '');
+                        setSetupObsTime(existing.standardObservationTime || '08:30 AM IST');
+                      } else if (editingSetupId) {
+                        setEditingSetupId(null);
+                      }
+                    }
+                  }}
+                  compact
+                  requiredFields={{
+                    organizationId: true,
+                    projectId: true,
+                    stateName: true,
+                    districtName: true,
+                    tehsilName: true,
+                    blockName: true,
+                    clusterName: true,
+                    gramPanchayat: true,
+                    villageName: true,
+                  }}
+                />
+
+                {setupError && (
+                  <div className="px-3.5 py-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+                    {setupError}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 p-4 rounded-xl border border-slate-200 bg-slate-50/70">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Village Code
+                    </label>
+                    <input
+                      type="text"
+                      value={setupVillageCode}
+                      onChange={(e) => setSetupVillageCode(e.target.value)}
+                      placeholder="e.g. VLG-01"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Rain Gauge Station ID <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={setupStationId}
+                      onChange={(e) => {
+                        setSetupStationId(e.target.value);
+                        if (setupError) setSetupError(null);
+                      }}
+                      placeholder="e.g. RG-MND-04"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Gauge Type
+                    </label>
+                    <select
+                      value={setupGaugeType}
+                      onChange={(e) =>
+                        setSetupGaugeType(
+                          e.target.value === 'Automatic (AWS)'
+                            ? 'Automatic (AWS)'
+                            : 'Manual / Ordinary'
+                        )
+                      }
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    >
+                      <option value="Manual / Ordinary">Manual / Ordinary</option>
+                      <option value="Automatic (AWS)">Automatic (AWS)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Standard Observation Time
+                    </label>
+                    <div className="relative flex items-center gap-1.5">
+                      <Clock className="w-4 h-4 text-slate-400 shrink-0" />
+                      <input
+                        type="text"
+                        value={setupObsTime}
+                        onChange={(e) => setSetupObsTime(e.target.value)}
+                        placeholder="08:30 AM IST"
+                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-2 lg:col-span-2 xl:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      GPS Coordinates (Lat / Long)
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={setupGps}
+                        onChange={(e) => setSetupGps(e.target.value)}
+                        placeholder="e.g. 22.5986, 80.3714"
+                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleCaptureSetupGps}
+                        disabled={capturingSetupGps}
+                        title="Capture current GPS coordinates"
+                        className="px-3 py-2 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 text-xs font-semibold inline-flex items-center gap-1 shrink-0 disabled:opacity-50"
+                      >
+                        <Compass className="w-3.5 h-3.5" />
+                        <span>{capturingSetupGps ? 'Locating...' : 'Capture GPS'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Observer / Facilitator Name <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={setupObserverName}
+                      onChange={(e) => {
+                        setSetupObserverName(e.target.value);
+                        if (setupError) setSetupError(null);
+                      }}
+                      placeholder="Full name"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Observer Mobile No.
+                    </label>
+                    <input
+                      type="tel"
+                      value={setupObserverMobile}
+                      onChange={(e) => setSetupObserverMobile(e.target.value)}
+                      placeholder="10-digit mobile"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowStationSetupPage(false)}
+                    className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+                  >
+                    Back to Rainfall Log
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingSetup}
+                    className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+                  >
+                    {savingSetup ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {savingSetup
+                        ? 'Saving...'
+                        : editingSetupId
+                          ? 'Update Station Setup'
+                          : 'Save One-Time Setup'}
+                    </span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Saved Village Station Setups (Backend PostgreSQL) */}
+              <div className="border-t border-slate-200 pt-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    Configured Village Stations ({savedStationsList.length})
+                  </h4>
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <input
+                        type="text"
+                        value={setupSearch}
+                        onChange={(e) => setSetupSearch(e.target.value)}
+                        placeholder="Search village, station ID, observer..."
+                        className="w-56 px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadStationSetupsFromBackend()}
+                      disabled={loadingStations}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1"
+                      title="Refresh saved stations from server"
+                    >
+                      <RotateCcw className={`w-3.5 h-3.5 ${loadingStations ? 'animate-spin' : ''}`} />
+                      <span>Refresh</span>
+                    </button>
+                  </div>
+                </div>
+
+                {loadingStations && savedStationsList.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-slate-500 rounded-xl border border-slate-200 bg-slate-50/50 inline-flex w-full items-center justify-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-sky-600" />
+                    <span>Loading saved rain gauge stations...</span>
+                  </div>
+                ) : savedStationsList.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-slate-400 rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
+                    {setupSearch.trim()
+                      ? 'No saved rain gauge stations match your search.'
+                      : 'No rain gauge stations saved yet. Select a village above and save its station details once.'}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-100 border-b border-slate-200 text-slate-600">
+                          <th className="py-2.5 px-3 font-bold">Village &amp; Location</th>
+                          <th className="py-2.5 px-3 font-bold">Project</th>
+                          <th className="py-2.5 px-3 font-bold">Code / Station ID</th>
+                          <th className="py-2.5 px-3 font-bold">Gauge Type</th>
+                          <th className="py-2.5 px-3 font-bold">GPS / Time</th>
+                          <th className="py-2.5 px-3 font-bold">Observer &amp; Mobile</th>
+                          <th className="py-2.5 px-3 font-bold text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {savedStationsList.map((s) => (
+                          <tr
+                            key={s.id}
+                            className={`hover:bg-slate-50 ${
+                              editingSetupId === s.id ? 'bg-sky-50/50' : ''
+                            }`}
+                          >
+                            <td className="py-2.5 px-3">
+                              <div className="font-semibold text-slate-900">{s.village}</div>
+                              <div className="text-[11px] text-slate-500">
+                                {[s.gramPanchayat, s.clusterName || s.cluster, s.blockName]
+                                  .filter(Boolean)
+                                  .join(' · ') || '—'}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-700">
+                              <div className="font-medium truncate max-w-[160px]" title={s.projectName}>
+                                {s.projectName || '—'}
+                              </div>
+                              <div className="text-[10px] text-slate-500 truncate max-w-[160px]">
+                                {s.organizationName || ''}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-slate-700 whitespace-nowrap">
+                              {[s.villageCode, s.stationId].filter(Boolean).join(' · ') || '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                              {s.gaugeType}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">
+                              <div>{s.gpsCoordinates || '—'}</div>
+                              <div className="text-[10px] text-slate-400">
+                                {s.standardObservationTime || '08:30 AM IST'}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-700">
+                              <span className="font-medium">{s.observerName || '—'}</span>
+                              {s.observerMobile ? (
+                                <div className="text-[11px] text-slate-500 font-mono">
+                                  {s.observerMobile}
+                                </div>
+                              ) : null}
+                            </td>
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleApplySavedStation(s)}
+                                  className="px-2.5 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-semibold"
+                                >
+                                  Use
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => seedSetupFormFromRecord(s)}
+                                  className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded"
+                                  title="Edit station setup"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingDeleteSetup(s)}
+                                  className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
+                                  title="Delete station setup"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+          <>
           {/* Primary Controls Bar: 9-Level Location Selector (opens selected village directly), Year, Month, Active Sheet */}
           <div className="p-5 bg-slate-50 border-b border-slate-200 space-y-4">
             <ProjectGeoLinkSelector
@@ -1062,7 +2052,17 @@ export default function RainfallLogForm({
                 setVillage(next.villageName || '');
               }}
               compact
-              requiredFields={{ villageName: true }}
+              requiredFields={{
+                organizationId: true,
+                projectId: true,
+                stateName: true,
+                districtName: true,
+                tehsilName: true,
+                blockName: true,
+                clusterName: true,
+                gramPanchayat: true,
+                villageName: true,
+              }}
             />
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
@@ -1134,72 +2134,21 @@ export default function RainfallLogForm({
               </div>
             </div>
 
-            {/* 3-Way Mode Switcher + Quick Annual Total Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/80">
-              <div
-                className="inline-flex flex-wrap items-center p-1 bg-slate-200/80 rounded-lg gap-1"
-                role="tablist"
-                aria-label="Rainfall entry and view mode"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={entryMode === 'daily'}
-                  onClick={() => setEntryMode('daily')}
-                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                    entryMode === 'daily'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Calendar className="w-3.5 h-3.5 text-sky-600" />
-                  <span>Daily Entry (Selected Date)</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={entryMode === 'monthly'}
-                  onClick={() => setEntryMode('monthly')}
-                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                    entryMode === 'monthly'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <CalendarDays className="w-3.5 h-3.5 text-sky-600" />
-                  <span>Full Month Sheet (Day 01–{daysInMonth})</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={entryMode === 'yearly'}
-                  onClick={() => setEntryMode('yearly')}
-                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                    entryMode === 'yearly'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Layers className="w-3.5 h-3.5 text-sky-600" />
-                  <span>Full Year View (All 12 Months)</span>
-                </button>
+            {/* Quick Monthly & Annual Total Bar */}
+            <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-200/80 text-xs">
+              <div className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 flex items-center gap-2">
+                <span className="text-slate-500">
+                  {monthName.slice(0, 3)} {year} Total:
+                </span>
+                <span className="font-mono tabular-nums font-bold text-slate-900">
+                  {monthStats.totalRainfallMm.toFixed(1)} mm
+                </span>
               </div>
-
-              <div className="flex flex-wrap items-center gap-3 text-xs">
-                <div className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 flex items-center gap-2">
-                  <span className="text-slate-500">
-                    {monthName.slice(0, 3)} {year} Total:
-                  </span>
-                  <span className="font-mono tabular-nums font-bold text-slate-900">
-                    {monthStats.totalRainfallMm.toFixed(1)} mm
-                  </span>
-                </div>
-                <div className="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200 flex items-center gap-2">
-                  <span className="text-sky-800 font-medium">Year {year} Total:</span>
-                  <span className="font-mono tabular-nums font-bold text-sky-900">
-                    {annualSummary.totalRainfallMm.toFixed(1)} mm
-                  </span>
-                </div>
+              <div className="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200 flex items-center gap-2">
+                <span className="text-sky-800 font-medium">Year {year} Total:</span>
+                <span className="font-mono tabular-nums font-bold text-sky-900">
+                  {annualSummary.totalRainfallMm.toFixed(1)} mm
+                </span>
               </div>
             </div>
           </div>
@@ -1439,120 +2388,78 @@ export default function RainfallLogForm({
           {/* MODE 1 & MODE 2: Section 1 (Station & Observer Details) + Entry Area */}
           {entryMode !== 'yearly' && (
             <div className="p-6 space-y-6">
-              {/* Collapsible Section 1: Rain Gauge Station & Observer Details */}
-              <div className="rounded-xl border border-slate-200 overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setShowStationDetails((prev) => !prev)}
-                  className="w-full px-4 py-3 bg-slate-50 hover:bg-slate-100/80 flex items-center justify-between text-left transition"
-                >
-                  <div>
+              {/* Compact One-Time Section 1 Summary Strip */}
+              <div
+                className={`rounded-xl border px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+                  stationId || observerName
+                    ? 'border-emerald-200 bg-emerald-50/50'
+                    : 'border-amber-200 bg-amber-50/60'
+                }`}
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-800">
                       Section 1: Rain Gauge Station &amp; Observer Details
                     </span>
-                    <span className="ml-3 text-xs text-slate-500">
-                      {village}
-                      {stationId ? ` · Station ${stationId}` : ''}
-                      {observerName ? ` · Observer: ${observerName}` : ''}
-                    </span>
+                    {activeStationSetup ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                        <CheckCircle2 className="w-3 h-3" />
+                        One-Time Setup Saved
+                      </span>
+                    ) : stationId || observerName ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">
+                        From Existing Log
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                        Setup Pending
+                      </span>
+                    )}
                   </div>
-                  {showStationDetails ? (
-                    <ChevronUp className="w-4 h-4 text-slate-500" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-slate-500" />
-                  )}
-                </button>
 
-                {showStationDetails && (
-                  <div className="p-4 bg-white space-y-4 border-t border-slate-200">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Village Code
-                        </label>
-                        <input
-                          type="text"
-                          value={villageCode}
-                          onChange={(e) => setVillageCode(e.target.value)}
-                          placeholder="e.g. VLG-01"
-                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Rain Gauge Station ID
-                        </label>
-                        <input
-                          type="text"
-                          value={stationId}
-                          onChange={(e) => setStationId(e.target.value)}
-                          placeholder="e.g. RG-MND-04"
-                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Gauge Type
-                        </label>
-                        <select
-                          value={gaugeType}
-                          onChange={(e) =>
-                            setGaugeType(
-                              e.target.value === 'Automatic (AWS)'
-                                ? 'Automatic (AWS)'
-                                : 'Manual / Ordinary'
-                            )
-                          }
-                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-                        >
-                          <option value="Manual / Ordinary">Manual / Ordinary</option>
-                          <option value="Automatic (AWS)">Automatic (AWS)</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          GPS Coordinates (Lat / Long)
-                        </label>
-                        <input
-                          type="text"
-                          value={gpsCoordinates}
-                          onChange={(e) => setGpsCoordinates(e.target.value)}
-                          placeholder="e.g. 22.5986, 80.3714"
-                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Observer / Facilitator Name
-                        </label>
-                        <input
-                          type="text"
-                          value={observerName}
-                          onChange={(e) => setObserverName(e.target.value)}
-                          placeholder="Full name"
-                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Observer Mobile No.
-                        </label>
-                        <input
-                          type="tel"
-                          value={observerMobile}
-                          onChange={(e) => setObserverMobile(e.target.value)}
-                          placeholder="10-digit mobile"
-                          className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
-                        />
-                      </div>
+                  {stationId || observerName || villageCode || gpsCoordinates || observerMobile ? (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700">
+                      <span>
+                        <span className="text-slate-500">Code:</span>{' '}
+                        <span className="font-mono font-semibold">{villageCode || '—'}</span>
+                      </span>
+                      <span>
+                        <span className="text-slate-500">Station ID:</span>{' '}
+                        <span className="font-mono font-semibold">{stationId || '—'}</span>
+                      </span>
+                      <span>
+                        <span className="text-slate-500">Type:</span>{' '}
+                        <span className="font-semibold">{gaugeType}</span>
+                      </span>
+                      <span>
+                        <span className="text-slate-500">GPS:</span>{' '}
+                        <span className="font-mono">{gpsCoordinates || '—'}</span>
+                      </span>
+                      <span>
+                        <span className="text-slate-500">Observer:</span>{' '}
+                        <span className="font-semibold">{observerName || '—'}</span>
+                        {observerMobile ? (
+                          <span className="font-mono text-slate-600"> ({observerMobile})</span>
+                        ) : null}
+                      </span>
                     </div>
-                  </div>
-                )}
+                  ) : (
+                    <p className="text-xs text-amber-900">
+                      Complete the one-time Rain Gauge Station &amp; Observer setup once for{' '}
+                      <span className="font-semibold">{village || 'each village'}</span> — it will
+                      auto-fill for all future daily &amp; monthly rainfall logs.
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openStationSetupPage()}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 self-start lg:self-auto transition"
+                >
+                  <Settings2 className="w-3.5 h-3.5" />
+                  <span>{activeStationSetup ? 'Edit Setup' : 'Open Station Setup'}</span>
+                </button>
               </div>
 
               {/* MODE 1: DAILY SINGLE-DATE ENTRY */}
@@ -2160,14 +3067,6 @@ export default function RainfallLogForm({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowAnnualCalculator(true)}
-                    className="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs rounded-lg inline-flex items-center gap-1.5 transition"
-                  >
-                    <Calculator className="w-3.5 h-3.5" />
-                    <span>Annual Total Breakdown</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setYearlyShowOnlyWithData((prev) => !prev)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
                       yearlyShowOnlyWithData
@@ -2390,6 +3289,8 @@ export default function RainfallLogForm({
               </div>
             </div>
           )}
+          </>
+          )}
         </div>
       )}
 
@@ -2600,6 +3501,28 @@ export default function RainfallLogForm({
               }
             : undefined
         }
+      />
+
+      {/* Arithmetic CAPTCHA Delete Protection for Station & Observer Setup */}
+      <ArithmeticCaptchaDeleteModal
+        isOpen={Boolean(pendingDeleteSetup)}
+        title="Delete Rain Gauge Station Setup"
+        itemLabel={
+          pendingDeleteSetup
+            ? `${pendingDeleteSetup.village} — Station ${pendingDeleteSetup.stationId}`
+            : ''
+        }
+        itemSublabel={
+          pendingDeleteSetup
+            ? `Observer: ${pendingDeleteSetup.observerName}${
+                pendingDeleteSetup.projectName ? ` · Project: ${pendingDeleteSetup.projectName}` : ''
+              }`
+            : undefined
+        }
+        warningMessage="Deleting this one-time station setup will stop auto-filling Section 1 for future sheets in this village. Existing saved monthly rainfall logs will remain unaffected."
+        confirmButtonLabel="Delete Station Setup"
+        onConfirm={handleConfirmDeleteStationSetup}
+        onCancel={() => setPendingDeleteSetup(null)}
       />
     </div>
   );

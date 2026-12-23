@@ -960,6 +960,30 @@ export const rainfallLogs = pgTable(
   ]
 );
 
+// Form 11: One-Time Rain Gauge Station & Observer Setup
+export const rainfallStationSetups = pgTable(
+  'rainfall_station_setups',
+  {
+    id: text('id').primaryKey(),
+    ...formAuditGeoColumns(),
+    village: text('village').notNull(),
+    villageCode: text('village_code').notNull().default(''),
+    gramPanchayat: text('gram_panchayat').notNull().default(''),
+    cluster: text('cluster').notNull().default(''),
+    stationId: text('station_id').notNull(),
+    gaugeType: text('gauge_type').notNull().default('Manual / Ordinary'),
+    gpsCoordinates: text('gps_coordinates').notNull().default(''),
+    observerName: text('observer_name').notNull(),
+    observerMobile: text('observer_mobile').notNull().default(''),
+    standardObservationTime: text('standard_observation_time').notNull().default('08:30 AM IST'),
+  },
+  (table) => [
+    index('idx_rainfall_station_setups_owner_uid').on(table.ownerUid),
+    index('idx_rainfall_station_setups_org_id').on(table.organizationId),
+    index('idx_rainfall_station_setups_project_id').on(table.projectId),
+  ]
+);
+
 // Form 12: Dugwell Groundwater Monitoring Logs
 export const dugwellLogs = pgTable(
   'dugwell_logs',
@@ -1982,3 +2006,4 @@ export type SqlBeneficiaryRow = typeof beneficiaries.$inferSelect;
 export type SqlBeneficiaryDocumentRow = typeof beneficiaryDocuments.$inferSelect;
 export type SqlDashboardConfigRow = typeof dashboardConfigs.$inferSelect;
 export type SqlPlatformUiConfigRow = typeof platformUiConfig.$inferSelect;
+export type SqlRainfallStationSetupRow = typeof rainfallStationSetups.$inferSelect;

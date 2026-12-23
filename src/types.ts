@@ -1118,6 +1118,21 @@ export interface Form11RainfallRecord extends RecordAuditGeoMetadata {
   rainfallData: RainfallLogData;
 }
 
+export interface RainfallStationSetupRecord extends RecordAuditGeoMetadata {
+  id: string;
+  village: VillageType;
+  villageCode: string;
+  gramPanchayat: string;
+  cluster: string;
+  stationId: string;
+  gaugeType: 'Manual / Ordinary' | 'Automatic (AWS)';
+  gpsCoordinates: string;
+  observerName: string;
+  observerMobile: string;
+  standardObservationTime: string;
+  updatedAt?: string;
+}
+
 // Form 12: Dugwell Groundwater Level Monitoring & Measurement Form
 export interface DugwellBaselineRow {
   wellCode: string; // W-01..W-06+

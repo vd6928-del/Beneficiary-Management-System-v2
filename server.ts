@@ -114,6 +114,12 @@ import {
   updateDashboardConfigSql,
 } from './src/db/dashboardSql.ts';
 import {
+  deleteRainfallStationSetupSql,
+  listRainfallStationSetupsSql,
+  updateRainfallStationSetupSql,
+  upsertRainfallStationSetupSql,
+} from './src/db/rainfallStationsSql.ts';
+import {
   generateOwnerPasswordResetSql,
   getOwnerOverviewSql,
   listOwnerLoginHistoryAndAuditSql,
@@ -1314,6 +1320,48 @@ app.post(
     }
   }
 );
+
+// ======================= FORM 11: RAINFALL STATION & OBSERVER SETUP =======================
+
+app.get('/api/rainfall-station-setups', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const records = await listRainfallStationSetupsSql(req.actor!);
+    res.json({ records });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to load rainfall station setups.');
+  }
+});
+
+app.post('/api/rainfall-station-setups', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const result = await upsertRainfallStationSetupSql(req.actor!, getBodyObject(req));
+    res.status(result.updated ? 200 : 201).json(result);
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to save rainfall station setup.');
+  }
+});
+
+app.put('/api/rainfall-station-setups/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const record = await updateRainfallStationSetupSql(
+      req.actor!,
+      req.params.id,
+      getBodyObject(req)
+    );
+    res.json({ record });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to update rainfall station setup.');
+  }
+});
+
+app.delete('/api/rainfall-station-setups/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const deleted = await deleteRainfallStationSetupSql(req.actor!, req.params.id);
+    res.json({ deleted });
+  } catch (error) {
+    handleRouteError(res, error, 'Failed to delete rainfall station setup.');
+  }
+});
 
 app.post('/api/seed', requireAuth, async (req: AuthRequest, res: Response) => {
   try {

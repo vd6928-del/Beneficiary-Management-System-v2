@@ -59,6 +59,7 @@ export default defineConfig({
     'water_budgets',
     'net_plans',
     'rainfall_logs',
+    'rainfall_station_setups',
     'dugwell_logs',
     'water_storage_structures',
     'swc_works',

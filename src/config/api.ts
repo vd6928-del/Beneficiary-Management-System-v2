@@ -138,6 +138,9 @@ export const API_ENDPOINTS = {
     `/api/records/${encodeURIComponent(mod)}/${encodeURIComponent(id)}`,
   financePoReceiveGrn: (id: string) =>
     `/api/finance/purchase-orders/${encodeURIComponent(id)}/receive-grn`,
+  rainfallStationSetups: '/api/rainfall-station-setups',
+  rainfallStationSetupById: (id: string) =>
+    `/api/rainfall-station-setups/${encodeURIComponent(id)}`,
   seed: '/api/seed',
 
   beneficiaries: '/api/beneficiaries',
