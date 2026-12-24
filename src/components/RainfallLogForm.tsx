@@ -446,6 +446,15 @@ export default function RainfallLogForm({
   const [pendingDeleteRegister, setPendingDeleteRegister] = useState<Form11RainfallRecord | null>(
     null
   );
+  const [pendingSheetAction, setPendingSheetAction] = useState<{
+    tone: 'danger' | 'warning';
+    title: string;
+    itemLabel: string;
+    itemSublabel?: string;
+    warningMessage: string;
+    confirmButtonLabel: string;
+    execute: () => void | Promise<void>;
+  } | null>(null);
   const [standardObservationTime, setStandardObservationTime] = useState<string>('08:30 AM IST');
 
   const [setupGeo, setSetupGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
@@ -1125,6 +1134,14 @@ export default function RainfallLogForm({
     [currentDayEntry.rainfallMm]
   );
 
+  const savedDayEntry = matchedMonthlyRecord?.rainfallData?.entries?.[selectedDayKey];
+  const isSelectedDaySaved = Boolean(
+    savedDayEntry &&
+      (String(savedDayEntry.rainfallMm || '').trim() !== '' ||
+        String(savedDayEntry.duration || '').trim() !== '' ||
+        String(savedDayEntry.remarks || '').trim() !== '')
+  );
+
   // All 12 months for the selected Village & Year (used by Full Year View & Annual Calculator)
   const yearlyMonthsData = useMemo(() => {
     const vNorm = village.trim().toLowerCase();
@@ -1413,11 +1430,100 @@ export default function RainfallLogForm({
     };
 
     const payload = buildPayloadFromEntries(mergedEntries, selectedDateInputValue);
-    if (matchedMonthlyRecord || editingRecordId) {
-      onUpdate({ ...payload, id: matchedMonthlyRecord?.id || editingRecordId || payload.id });
-    } else {
-      onAdd(payload);
+    const executeSave = () => {
+      if (matchedMonthlyRecord || editingRecordId) {
+        onUpdate({ ...payload, id: matchedMonthlyRecord?.id || editingRecordId || payload.id });
+      } else {
+        onAdd(payload);
+      }
+    };
+
+    if (matchedMonthlyRecord && isSelectedDaySaved) {
+      setPendingSheetAction({
+        tone: 'warning',
+        title: 'Update Saved Daily Entry',
+        itemLabel: `${village} — ${selectedDayKey} ${monthName} ${year}`,
+        itemSublabel: `Previous saved value: ${
+          savedDayEntry?.rainfallMm ? `${savedDayEntry.rainfallMm} mm` : '—'
+        } → New value: ${currentDayEntry.rainfallMm.trim() || '—'} mm`,
+        warningMessage:
+          'You are modifying an already saved daily rainfall record. Solve the CAPTCHA to prevent accidental changes.',
+        confirmButtonLabel: 'Confirm Update',
+        execute: executeSave,
+      });
+      return;
     }
+
+    executeSave();
+  };
+
+  // Delete ONLY the selected day's saved entry from the monthly register (protected by CAPTCHA)
+  const requestDeleteSavedDay = () => {
+    if (!matchedMonthlyRecord || !isSelectedDaySaved) return;
+    setPendingSheetAction({
+      tone: 'danger',
+      title: 'Delete Saved Daily Entry',
+      itemLabel: `${village} — ${selectedDayKey} ${monthName} ${year}`,
+      itemSublabel: `Saved Rainfall: ${
+        savedDayEntry?.rainfallMm ? `${savedDayEntry.rainfallMm} mm` : '—'
+      }${savedDayEntry?.duration ? ` · ${savedDayEntry.duration}` : ''}`,
+      warningMessage:
+        'Deleting this saved day will permanently remove its rainfall observation from the monthly register. If this is the only saved day in the month, the entire monthly register will be removed.',
+      confirmButtonLabel: 'Delete Saved Day',
+      execute: async () => {
+        const baseEntries = normalizeEntriesForMonth(
+          matchedMonthlyRecord.rainfallData?.entries,
+          daysInMonth
+        );
+        const updatedEntries: Record<string, RainfallDayEntry> = {
+          ...baseEntries,
+          [selectedDayKey]: {
+            day: Number(selectedDayKey),
+            observationTime: '08:30 AM',
+            rainfallMm: '',
+            duration: '',
+            remarks: '',
+          },
+        };
+        const hasAnyRemainingData = Object.values(updatedEntries).some(
+          (ent) =>
+            String(ent.rainfallMm || '').trim() !== '' ||
+            String(ent.duration || '').trim() !== '' ||
+            String(ent.remarks || '').trim() !== ''
+        );
+        if (!hasAnyRemainingData) {
+          await Promise.resolve(onDelete(matchedMonthlyRecord.id));
+        } else {
+          const payload = buildPayloadFromEntries(updatedEntries, selectedDateInputValue);
+          await Promise.resolve(onUpdate({ ...payload, id: matchedMonthlyRecord.id }));
+        }
+        setEntries(updatedEntries);
+      },
+    });
+  };
+
+  const requestClearSelectedDay = () => {
+    const clearFields = () => {
+      updateDayField(selectedDayKey, 'rainfallMm', '');
+      updateDayField(selectedDayKey, 'duration', '');
+      updateDayField(selectedDayKey, 'remarks', '');
+    };
+    if (isSelectedDaySaved) {
+      setPendingSheetAction({
+        tone: 'danger',
+        title: 'Clear Saved Date Fields',
+        itemLabel: `${village} — ${selectedDayKey} ${monthName} ${year}`,
+        itemSublabel: `Saved Rainfall: ${
+          savedDayEntry?.rainfallMm ? `${savedDayEntry.rainfallMm} mm` : '—'
+        }`,
+        warningMessage:
+          'This date already has saved rainfall data. Solve the CAPTCHA before clearing these fields.',
+        confirmButtonLabel: 'Clear Fields',
+        execute: clearFields,
+      });
+      return;
+    }
+    clearFields();
   };
 
   // Save the entire month's register
@@ -1429,11 +1535,31 @@ export default function RainfallLogForm({
       entries,
       `${activeCalendarYear}-${pad2(monthNumber)}-01`
     );
-    if (matchedMonthlyRecord || editingRecordId) {
-      onUpdate({ ...payload, id: matchedMonthlyRecord?.id || editingRecordId || payload.id });
-    } else {
-      onAdd(payload);
+    const executeSave = () => {
+      if (matchedMonthlyRecord || editingRecordId) {
+        onUpdate({ ...payload, id: matchedMonthlyRecord?.id || editingRecordId || payload.id });
+      } else {
+        onAdd(payload);
+      }
+    };
+
+    if (matchedMonthlyRecord) {
+      setPendingSheetAction({
+        tone: 'warning',
+        title: 'Update Saved Monthly Register',
+        itemLabel: `${village} — ${monthName} ${year}`,
+        itemSublabel: `Station ${stationId || matchedMonthlyRecord.stationId || '—'} · Previous: ${Number(
+          matchedMonthlyRecord.totalMonthlyRainfallMm || 0
+        ).toFixed(2)} mm → New: ${monthStats.totalRainfallMm.toFixed(2)} mm`,
+        warningMessage:
+          'You are overwriting an already saved monthly rainfall register. Solve the CAPTCHA to prevent accidental edits or cleared days.',
+        confirmButtonLabel: 'Confirm Update',
+        execute: executeSave,
+      });
+      return;
     }
+
+    executeSave();
   };
 
   const handleFillDryDaysZero = () => {
@@ -1456,6 +1582,21 @@ export default function RainfallLogForm({
   };
 
   const handleClearMonthEntries = () => {
+    if (matchedMonthlyRecord) {
+      setPendingSheetAction({
+        tone: 'danger',
+        title: 'Reset Saved Monthly Register',
+        itemLabel: `${village} — ${monthName} ${year}`,
+        itemSublabel: `Saved Total: ${Number(
+          matchedMonthlyRecord.totalMonthlyRainfallMm || 0
+        ).toFixed(2)} mm · ${matchedMonthlyRecord.totalRainyDays} Rainy Days`,
+        warningMessage:
+          'Resetting will clear all daily entries in the editor for this saved monthly register. Solve the CAPTCHA to prevent accidental loss.',
+        confirmButtonLabel: 'Reset Month Fields',
+        execute: () => setEntries(createEmptyMonthEntries(daysInMonth)),
+      });
+      return;
+    }
     setEntries(createEmptyMonthEntries(daysInMonth));
   };
 
@@ -2860,26 +3001,47 @@ export default function RainfallLogForm({
                         >
                           Switch to Full Month Sheet ({monthName} {year}) &rarr;
                         </button>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isSelectedDaySaved && (
+                            <button
+                              type="button"
+                              onClick={requestDeleteSavedDay}
+                              className="px-3.5 py-2 border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                              title="Delete saved daily entry (Arithmetic CAPTCHA protected)"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete Day {selectedDayKey}</span>
+                              <CaptchaLockIndicator size="xs" />
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => {
-                              updateDayField(selectedDayKey, 'rainfallMm', '');
-                              updateDayField(selectedDayKey, 'duration', '');
-                              updateDayField(selectedDayKey, 'remarks', '');
-                            }}
-                            className="px-3.5 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg transition"
+                            onClick={requestClearSelectedDay}
+                            className="px-3.5 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                            title={
+                              isSelectedDaySaved
+                                ? 'Clear saved date fields (Arithmetic CAPTCHA protected)'
+                                : 'Clear date fields'
+                            }
                           >
-                            Clear Date
+                            <span>Clear Date</span>
+                            {isSelectedDaySaved && <CaptchaLockIndicator size="xs" />}
                           </button>
                           <button
                             type="submit"
                             className="px-5 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                            title={
+                              isSelectedDaySaved
+                                ? 'Update saved day (Arithmetic CAPTCHA protected)'
+                                : 'Save daily observation'
+                            }
                           >
                             <Save className="w-3.5 h-3.5" />
                             <span>
-                              Save Day {selectedDayKey} ({monthName.slice(0, 3)} {year})
+                              {isSelectedDaySaved ? 'Update' : 'Save'} Day {selectedDayKey} (
+                              {monthName.slice(0, 3)} {year})
                             </span>
+                            {isSelectedDaySaved && <CaptchaLockIndicator size="sm" />}
                           </button>
                         </div>
                       </div>
@@ -2962,9 +3124,15 @@ export default function RainfallLogForm({
                           type="button"
                           onClick={handleClearMonthEntries}
                           className="px-2.5 py-1.5 bg-white/85 hover:bg-rose-50 text-rose-700 border border-emerald-300 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition"
+                          title={
+                            matchedMonthlyRecord
+                              ? 'Reset saved month fields (Arithmetic CAPTCHA protected)'
+                              : 'Reset month fields'
+                          }
                         >
                           <RotateCcw className="w-3 h-3" />
                           <span>Reset Month</span>
+                          {matchedMonthlyRecord && <CaptchaLockIndicator size="xs" />}
                         </button>
                         <button
                           type="button"
@@ -3294,17 +3462,37 @@ export default function RainfallLogForm({
                       </span>
                       .
                     </div>
-                    <button
-                      type="submit"
-                      className="px-6 py-2.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg inline-flex items-center gap-2 transition"
-                    >
-                      <Save className="w-4 h-4" />
-                      <span>
-                        {matchedMonthlyRecord
-                          ? `Update ${monthName} ${year} Register`
-                          : `Save ${monthName} ${year} Register`}
-                      </span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {matchedMonthlyRecord && (
+                        <button
+                          type="button"
+                          onClick={() => setPendingDeleteRegister(matchedMonthlyRecord)}
+                          className="px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-lg inline-flex items-center gap-1.5 transition"
+                          title="Delete saved monthly register (Arithmetic CAPTCHA protected)"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete {monthName} {year} Register</span>
+                          <CaptchaLockIndicator size="xs" />
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        className="px-6 py-2.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg inline-flex items-center gap-2 transition"
+                        title={
+                          matchedMonthlyRecord
+                            ? 'Update saved monthly register (Arithmetic CAPTCHA protected)'
+                            : 'Save monthly register'
+                        }
+                      >
+                        <Save className="w-4 h-4" />
+                        <span>
+                          {matchedMonthlyRecord
+                            ? `Update ${monthName} ${year} Register`
+                            : `Save ${monthName} ${year} Register`}
+                        </span>
+                        {matchedMonthlyRecord && <CaptchaLockIndicator size="sm" />}
+                      </button>
+                    </div>
                   </div>
                 </form>
               )}
@@ -3862,6 +4050,24 @@ export default function RainfallLogForm({
           seedSetupFormFromRecord(target);
         }}
         onCancel={() => setPendingEditSetup(null)}
+      />
+
+      {/* Arithmetic CAPTCHA Protection for Daily Entry & Full Month Sheet Edit / Clear / Delete */}
+      <ArithmeticCaptchaDeleteModal
+        isOpen={Boolean(pendingSheetAction)}
+        tone={pendingSheetAction?.tone || 'danger'}
+        title={pendingSheetAction?.title || 'Confirm Action'}
+        itemLabel={pendingSheetAction?.itemLabel || ''}
+        itemSublabel={pendingSheetAction?.itemSublabel}
+        warningMessage={pendingSheetAction?.warningMessage}
+        confirmButtonLabel={pendingSheetAction?.confirmButtonLabel || 'Confirm'}
+        onConfirm={async () => {
+          if (!pendingSheetAction) return;
+          const action = pendingSheetAction;
+          setPendingSheetAction(null);
+          await Promise.resolve(action.execute());
+        }}
+        onCancel={() => setPendingSheetAction(null)}
       />
     </div>
   );
