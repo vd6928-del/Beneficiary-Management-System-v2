@@ -1771,32 +1771,338 @@ export default function RainfallLogForm({
   };
 
   // CSV Exports
-  const handleExportCurrentMonthCSV = () => {
+  const sanitizeCsvFilePart = (val: string) =>
+    String(val || '')
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'All';
+
+  const buildDateWiseRowsForMonth = (opts: {
+    targetVillage: string;
+    targetYear: string;
+    targetMonthNum: number;
+    targetMonthName: string;
+    targetDaysCount: number;
+    monthEntries: Record<string, RainfallDayEntry>;
+    cumulativeByDay: Record<string, number>;
+    runningAnnualStart?: number;
+    includeAnnualCumulative?: boolean;
+    meta: {
+      organizationName?: string;
+      projectName?: string;
+      stateName?: string;
+      districtName?: string;
+      tehsilName?: string;
+      blockName?: string;
+      clusterName?: string;
+      gramPanchayat?: string;
+      villageCode?: string;
+      stationId?: string;
+      gaugeType?: string;
+      observerName?: string;
+    };
+  }) => {
+    const calYear = getCalendarYearForMonth(opts.targetYear, opts.targetMonthNum);
+    let annualRunning = opts.runningAnnualStart ?? 0;
     const rows: Record<string, any>[] = [];
-    for (let d = 1; d <= daysInMonth; d++) {
+
+    for (let d = 1; d <= opts.targetDaysCount; d++) {
       const k = pad2(d);
-      const item = entries[k];
+      const item = opts.monthEntries[k];
       const parsed = parseRainfallValue(item?.rainfallMm);
-      rows.push({
-        Village: village,
-        VillageCode: villageCode,
-        GramPanchayat: gramPanchayat,
-        Cluster: cluster || projectGeo.clusterName,
-        StationID: stationId,
-        GaugeType: gaugeType,
-        Year: year,
-        Month: monthName,
-        Date: formatMonthDateShort(year, monthNumber, d),
+      if (!parsed.isEmpty) {
+        annualRunning = Number((annualRunning + parsed.numeric).toFixed(2));
+      }
+      const row: Record<string, any> = {
+        Date: `${calYear}-${pad2(opts.targetMonthNum)}-${k}`,
+        DisplayDate: formatMonthDateShort(opts.targetYear, opts.targetMonthNum, d),
+        Day: k,
+        Month: opts.targetMonthName,
+        Year: formatYearFY(opts.targetYear),
+        Organization: opts.meta.organizationName || '',
+        Project: opts.meta.projectName || '',
+        State: opts.meta.stateName || '',
+        District: opts.meta.districtName || '',
+        Tehsil: opts.meta.tehsilName || '',
+        Block: opts.meta.blockName || '',
+        Cluster: opts.meta.clusterName || '',
+        GramPanchayat: opts.meta.gramPanchayat || '',
+        Village: opts.targetVillage,
+        VillageCode: opts.meta.villageCode || '',
+        StationID: opts.meta.stationId || '',
+        GaugeType: opts.meta.gaugeType || '',
         ObservationTime: item?.observationTime || '08:30 AM',
         RainfallMm: item?.rainfallMm || '',
         RainyDay: parsed.isEmpty ? '' : parsed.isRainyDay ? 'Y' : 'N',
-        CumulativeMonthlyMm: monthStats.cumulativeByDay[k]?.toFixed(2) || '0.00',
-        Duration: item?.duration || '',
-        Remarks: item?.remarks || '',
-        Observer: observerName,
-      });
+        CumulativeMonthlyMm: (opts.cumulativeByDay[k] ?? 0).toFixed(2),
+      };
+      if (opts.includeAnnualCumulative) {
+        row.CumulativeAnnualMm = annualRunning.toFixed(2);
+      }
+      row.Duration = item?.duration || '';
+      row.Remarks = item?.remarks || '';
+      row.Observer = opts.meta.observerName || '';
+      rows.push(row);
     }
-    onExportCSV(rows, `Form11_Rainfall_${village}_${monthName}_${year}`);
+
+    return { rows, annualRunning };
+  };
+
+  const handleExportCurrentMonthCSV = () => {
+    if (!village.trim()) {
+      showToast('error', 'Please select a village first to export the month date-wise CSV.');
+      return;
+    }
+    const { rows } = buildDateWiseRowsForMonth({
+      targetVillage: village,
+      targetYear: year,
+      targetMonthNum: monthNumber,
+      targetMonthName: monthName,
+      targetDaysCount: daysInMonth,
+      monthEntries: entries,
+      cumulativeByDay: monthStats.cumulativeByDay,
+      meta: {
+        organizationName: projectGeo.organizationName,
+        projectName: projectGeo.projectName,
+        stateName: projectGeo.stateName,
+        districtName: projectGeo.districtName,
+        tehsilName: projectGeo.tehsilName,
+        blockName: projectGeo.blockName,
+        clusterName: cluster || projectGeo.clusterName,
+        gramPanchayat,
+        villageCode,
+        stationId,
+        gaugeType,
+        observerName,
+      },
+    });
+    rows.push({
+      Date: 'MONTH TOTAL',
+      DisplayDate: `${monthName} ${formatYearFY(year)}`,
+      Day: `${monthStats.recordedDaysCount}/${daysInMonth}`,
+      Month: monthName,
+      Year: formatYearFY(year),
+      Organization: projectGeo.organizationName || '',
+      Project: projectGeo.projectName || '',
+      State: projectGeo.stateName || '',
+      District: projectGeo.districtName || '',
+      Tehsil: projectGeo.tehsilName || '',
+      Block: projectGeo.blockName || '',
+      Cluster: cluster || projectGeo.clusterName || '',
+      GramPanchayat: gramPanchayat || '',
+      Village: village,
+      VillageCode: villageCode || '',
+      StationID: stationId || '',
+      GaugeType: gaugeType || '',
+      ObservationTime: '',
+      RainfallMm: monthStats.totalRainfallMm.toFixed(2),
+      RainyDay: `${monthStats.totalRainyDays} Y`,
+      CumulativeMonthlyMm: monthStats.totalRainfallMm.toFixed(2),
+      Duration: '',
+      Remarks: `Dry/Tr Days: ${monthStats.totalDryDays} | Highest 24-Hr: ${monthStats.highest24HrRainfallMm.toFixed(2)} mm${monthStats.highest24HrDate ? ` (${monthStats.highest24HrDate})` : ''}`,
+      Observer: observerName || '',
+    });
+    onExportCSV(
+      rows,
+      `Form11_DateWise_Month_Rainfall_${sanitizeCsvFilePart(village)}_${monthName}_${sanitizeCsvFilePart(formatYearFY(year))}`
+    );
+  };
+
+  const handleExportFullYearDateWiseCSV = () => {
+    if (!village.trim()) {
+      showToast('error', 'Please select a village first to export the full year date-wise CSV.');
+      return;
+    }
+    const targetFy = formatYearFY(year);
+    const orderedMonths = [...yearlyMonthsData].sort((a, b) => {
+      const aSort = getCalendarYearForMonth(targetFy, a.monthNumber) * 100 + a.monthNumber;
+      const bSort = getCalendarYearForMonth(targetFy, b.monthNumber) * 100 + b.monthNumber;
+      return aSort - bSort;
+    });
+
+    const allRows: Record<string, any>[] = [];
+    let annualRunning = 0;
+
+    orderedMonths.forEach((m) => {
+      const rec = m.record;
+      const res = buildDateWiseRowsForMonth({
+        targetVillage: village,
+        targetYear: targetFy,
+        targetMonthNum: m.monthNumber,
+        targetMonthName: m.monthName,
+        targetDaysCount: m.daysCount,
+        monthEntries: m.entries,
+        cumulativeByDay: m.stats.cumulativeByDay,
+        runningAnnualStart: annualRunning,
+        includeAnnualCumulative: true,
+        meta: {
+          organizationName: rec?.organizationName || projectGeo.organizationName,
+          projectName: rec?.projectName || projectGeo.projectName,
+          stateName: rec?.stateName || projectGeo.stateName,
+          districtName: rec?.districtName || projectGeo.districtName,
+          tehsilName: rec?.tehsilName || projectGeo.tehsilName,
+          blockName: rec?.blockName || projectGeo.blockName,
+          clusterName: rec?.clusterName || rec?.cluster || cluster || projectGeo.clusterName,
+          gramPanchayat: rec?.gramPanchayat || gramPanchayat,
+          villageCode: rec?.villageCode || villageCode,
+          stationId: rec?.stationId || stationId,
+          gaugeType: rec?.gaugeType || gaugeType,
+          observerName: rec?.observerName || observerName,
+        },
+      });
+      allRows.push(...res.rows);
+      annualRunning = res.annualRunning;
+    });
+
+    allRows.push({
+      Date: 'ANNUAL TOTAL',
+      DisplayDate: `Full Year ${targetFy}`,
+      Day: `${annualSummary.totalRecordedDays} days`,
+      Month: 'ALL 12 MONTHS',
+      Year: targetFy,
+      Organization: projectGeo.organizationName || '',
+      Project: projectGeo.projectName || '',
+      State: projectGeo.stateName || '',
+      District: projectGeo.districtName || '',
+      Tehsil: projectGeo.tehsilName || '',
+      Block: projectGeo.blockName || '',
+      Cluster: cluster || projectGeo.clusterName || '',
+      GramPanchayat: gramPanchayat || '',
+      Village: village,
+      VillageCode: villageCode || '',
+      StationID: stationId || '',
+      GaugeType: gaugeType || '',
+      ObservationTime: '',
+      RainfallMm: annualSummary.totalRainfallMm.toFixed(2),
+      RainyDay: `${annualSummary.totalRainyDays} Y`,
+      CumulativeMonthlyMm: '',
+      CumulativeAnnualMm: annualSummary.totalRainfallMm.toFixed(2),
+      Duration: '',
+      Remarks: `Dry/Tr Days: ${annualSummary.totalDryDays} | Monsoon: ${annualSummary.monsoonMm.toFixed(2)} mm | Highest 24-Hr: ${annualSummary.highest24HrMm.toFixed(2)} mm (${annualSummary.highest24HrDate})`,
+      Observer: observerName || '',
+    });
+
+    onExportCSV(
+      allRows,
+      `Form11_DateWise_FullYear_Rainfall_${sanitizeCsvFilePart(village)}_${sanitizeCsvFilePart(targetFy)}`
+    );
+  };
+
+  const handleExportSavedRecordDateWiseCSV = (rec: Form11RainfallRecord) => {
+    const recFy = formatYearFY(rec.year);
+    const mNum = rec.monthNumber || Math.max(1, MONTH_OPTIONS.indexOf(rec.month) + 1);
+    const mName = MONTH_OPTIONS[mNum - 1] || rec.month || 'January';
+    const dCount = getDaysInMonth(getCalendarYearForMonth(recFy, mNum), mNum);
+    const normalizedEntries = normalizeEntriesForMonth(rec.rainfallData?.entries, dCount);
+    const stats = computeMonthStats(normalizedEntries, dCount, recFy, mName, rec.normalRainfallMm);
+
+    const { rows } = buildDateWiseRowsForMonth({
+      targetVillage: rec.village,
+      targetYear: recFy,
+      targetMonthNum: mNum,
+      targetMonthName: mName,
+      targetDaysCount: dCount,
+      monthEntries: normalizedEntries,
+      cumulativeByDay: stats.cumulativeByDay,
+      meta: {
+        organizationName: rec.organizationName,
+        projectName: rec.projectName,
+        stateName: rec.stateName,
+        districtName: rec.districtName,
+        tehsilName: rec.tehsilName,
+        blockName: rec.blockName,
+        clusterName: rec.clusterName || rec.cluster,
+        gramPanchayat: rec.gramPanchayat,
+        villageCode: rec.villageCode,
+        stationId: rec.stationId,
+        gaugeType: rec.gaugeType,
+        observerName: rec.observerName,
+      },
+    });
+    rows.push({
+      Date: 'MONTH TOTAL',
+      DisplayDate: `${mName} ${recFy}`,
+      Day: `${stats.recordedDaysCount}/${dCount}`,
+      Month: mName,
+      Year: recFy,
+      Organization: rec.organizationName || '',
+      Project: rec.projectName || '',
+      State: rec.stateName || '',
+      District: rec.districtName || '',
+      Tehsil: rec.tehsilName || '',
+      Block: rec.blockName || '',
+      Cluster: rec.clusterName || rec.cluster || '',
+      GramPanchayat: rec.gramPanchayat || '',
+      Village: rec.village,
+      VillageCode: rec.villageCode || '',
+      StationID: rec.stationId || '',
+      GaugeType: rec.gaugeType || '',
+      ObservationTime: '',
+      RainfallMm: stats.totalRainfallMm.toFixed(2),
+      RainyDay: `${stats.totalRainyDays} Y`,
+      CumulativeMonthlyMm: stats.totalRainfallMm.toFixed(2),
+      Duration: '',
+      Remarks: `Dry/Tr Days: ${stats.totalDryDays} | Highest 24-Hr: ${stats.highest24HrRainfallMm.toFixed(2)} mm${stats.highest24HrDate ? ` (${stats.highest24HrDate})` : ''}`,
+      Observer: rec.observerName || '',
+    });
+
+    onExportCSV(
+      rows,
+      `Form11_DateWise_Month_Rainfall_${sanitizeCsvFilePart(rec.village)}_${mName}_${sanitizeCsvFilePart(recFy)}`
+    );
+  };
+
+  const handleExportFilteredRegistersDateWiseCSV = () => {
+    if (filteredSavedRecords.length === 0) return;
+    const sorted = [...filteredSavedRecords].sort((a, b) => {
+      const vCmp = a.village.localeCompare(b.village);
+      if (vCmp !== 0) return vCmp;
+      const aM = a.monthNumber || 1;
+      const bM = b.monthNumber || 1;
+      const aCal = getCalendarYearForMonth(formatYearFY(a.year), aM) * 100 + aM;
+      const bCal = getCalendarYearForMonth(formatYearFY(b.year), bM) * 100 + bM;
+      return aCal - bCal;
+    });
+
+    const allRows: Record<string, any>[] = [];
+    sorted.forEach((rec) => {
+      const recFy = formatYearFY(rec.year);
+      const mNum = rec.monthNumber || Math.max(1, MONTH_OPTIONS.indexOf(rec.month) + 1);
+      const mName = MONTH_OPTIONS[mNum - 1] || rec.month || 'January';
+      const dCount = getDaysInMonth(getCalendarYearForMonth(recFy, mNum), mNum);
+      const normalizedEntries = normalizeEntriesForMonth(rec.rainfallData?.entries, dCount);
+      const stats = computeMonthStats(normalizedEntries, dCount, recFy, mName, rec.normalRainfallMm);
+
+      const { rows } = buildDateWiseRowsForMonth({
+        targetVillage: rec.village,
+        targetYear: recFy,
+        targetMonthNum: mNum,
+        targetMonthName: mName,
+        targetDaysCount: dCount,
+        monthEntries: normalizedEntries,
+        cumulativeByDay: stats.cumulativeByDay,
+        meta: {
+          organizationName: rec.organizationName,
+          projectName: rec.projectName,
+          stateName: rec.stateName,
+          districtName: rec.districtName,
+          tehsilName: rec.tehsilName,
+          blockName: rec.blockName,
+          clusterName: rec.clusterName || rec.cluster,
+          gramPanchayat: rec.gramPanchayat,
+          villageCode: rec.villageCode,
+          stationId: rec.stationId,
+          gaugeType: rec.gaugeType,
+          observerName: rec.observerName,
+        },
+      });
+      allRows.push(...rows);
+    });
+
+    const villagePart =
+      tableVillageFilter !== 'ALL' ? sanitizeCsvFilePart(tableVillageFilter) : 'AllVillages';
+    const yearPart = tableYearFilter !== 'ALL' ? sanitizeCsvFilePart(tableYearFilter) : 'AllYears';
+    onExportCSV(allRows, `Form11_DateWise_Rainfall_${villagePart}_${yearPart}`);
   };
 
   const handleExportAnnualCSV = () => {
@@ -1835,7 +2141,7 @@ export default function RainfallLogForm({
       StationID: stationId || '',
       Observer: observerName || '',
     });
-    onExportCSV(rows, `Form11_Annual_Rainfall_${village}_${year}`);
+    onExportCSV(rows, `Form11_Annual_Summary_Rainfall_${sanitizeCsvFilePart(village)}_${sanitizeCsvFilePart(year)}`);
   };
 
   // Saved records summary table filtering
@@ -2598,21 +2904,43 @@ export default function RainfallLogForm({
               </div>
             </div>
 
-            {/* Quick Monthly & Annual Total Bar */}
-            <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-200/80 text-xs">
-              <div className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 flex items-center gap-2">
-                <span className="text-slate-500">
-                  {monthName.slice(0, 3)} {year} Total:
-                </span>
-                <span className="font-mono tabular-nums font-bold text-slate-900">
-                  {monthStats.totalRainfallMm.toFixed(1)} mm
-                </span>
+            {/* Quick Monthly & Annual Total Bar + Date-Wise CSV Exports */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/80 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportCurrentMonthCSV}
+                  className="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 font-semibold inline-flex items-center gap-1.5 transition"
+                  title={`Export date-wise daily rainfall CSV for ${monthName} ${year}`}
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>Full Month Date-Wise CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportFullYearDateWiseCSV}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white border border-emerald-700 font-semibold inline-flex items-center gap-1.5 transition"
+                  title={`Export date-wise daily rainfall CSV for all 12 months of ${year}`}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Full Year Date-Wise CSV</span>
+                </button>
               </div>
-              <div className="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200 flex items-center gap-2">
-                <span className="text-sky-800 font-medium">Year {year} Total:</span>
-                <span className="font-mono tabular-nums font-bold text-sky-900">
-                  {annualSummary.totalRainfallMm.toFixed(1)} mm
-                </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 flex items-center gap-2">
+                  <span className="text-slate-500">
+                    {monthName.slice(0, 3)} {year} Total:
+                  </span>
+                  <span className="font-mono tabular-nums font-bold text-slate-900">
+                    {monthStats.totalRainfallMm.toFixed(1)} mm
+                  </span>
+                </div>
+                <div className="px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200 flex items-center gap-2">
+                  <span className="text-sky-800 font-medium">Year {year} Total:</span>
+                  <span className="font-mono tabular-nums font-bold text-sky-900">
+                    {annualSummary.totalRainfallMm.toFixed(1)} mm
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -2634,14 +2962,24 @@ export default function RainfallLogForm({
                     for {village}.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportFullYearDateWiseCSV}
+                    className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                    title="Export every date of the year with daily rainfall (CSV)"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Full Year Date-Wise CSV</span>
+                  </button>
                   <button
                     type="button"
                     onClick={handleExportAnnualCSV}
-                    className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                    className="px-3 py-1.5 bg-white/85 hover:bg-white text-slate-800 border border-emerald-300 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                    title="Export monthly summary rows for the year (CSV)"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Export Full Year CSV</span>
+                    <span>Year Summary CSV</span>
                   </button>
                   <button
                     type="button"
@@ -3446,9 +3784,19 @@ export default function RainfallLogForm({
                           type="button"
                           onClick={handleExportCurrentMonthCSV}
                           className="px-2.5 py-1.5 bg-white/85 hover:bg-white text-slate-800 border border-emerald-300 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition"
+                          title={`Export date-wise daily rainfall CSV for ${monthName} ${year}`}
                         >
                           <Download className="w-3 h-3" />
-                          <span>Month CSV</span>
+                          <span>Month Date-Wise CSV</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleExportFullYearDateWiseCSV}
+                          className="px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white border border-emerald-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition"
+                          title={`Export date-wise daily rainfall CSV for full year ${year}`}
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Full Year Date-Wise CSV</span>
                         </button>
                       </div>
                     </div>
@@ -4008,11 +4356,21 @@ export default function RainfallLogForm({
                   </button>
                   <button
                     type="button"
-                    onClick={handleExportAnnualCSV}
+                    onClick={handleExportFullYearDateWiseCSV}
                     className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white border border-emerald-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                    title="Export date-wise daily rainfall CSV for all 12 months"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Year CSV</span>
+                    <span>Full Year Date-Wise CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportAnnualCSV}
+                    className="px-2.5 py-1.5 bg-white/85 hover:bg-white text-slate-800 border border-emerald-300 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                    title="Export monthly summary CSV for the year"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Year Summary CSV</span>
                   </button>
                 </div>
               </div>
@@ -4329,6 +4687,16 @@ export default function RainfallLogForm({
 
               <button
                 type="button"
+                onClick={handleExportFilteredRegistersDateWiseCSV}
+                disabled={filteredSavedRecords.length === 0}
+                className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                title="Export date-wise daily rainfall CSV for all filtered saved registers"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Date-Wise CSV</span>
+              </button>
+              <button
+                type="button"
                 onClick={() =>
                   onExportCSV(
                     filteredSavedRecords.map((r) => ({
@@ -4350,14 +4718,15 @@ export default function RainfallLogForm({
                       Observer: r.observerName,
                       Mobile: r.observerMobile,
                     })),
-                    'Form11_Daily_Rainfall_Registers'
+                    'Form11_Monthly_Summary_Rainfall_Registers'
                   )
                 }
                 disabled={filteredSavedRecords.length === 0}
                 className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                title="Export monthly summary rows CSV"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Export CSV</span>
+                <span>Summary CSV</span>
               </button>
             </div>
           </div>
@@ -4417,6 +4786,15 @@ export default function RainfallLogForm({
                             title="View full record"
                           >
                             <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleExportSavedRecordDateWiseCSV(rec)}
+                            className="p-1.5 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 rounded"
+                            title={`Export date-wise CSV for ${rec.village} (${formatMonthYearFY(rec.monthYear, rec.month, rec.year)})`}
+                            aria-label={`Export date-wise CSV for ${rec.village} ${formatMonthYearFY(rec.monthYear, rec.month, rec.year)}`}
+                          >
+                            <Download className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
