@@ -7,6 +7,7 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Edit2,
   RotateCcw,
   ShieldAlert,
   Trash2,
@@ -43,6 +44,7 @@ interface ArithmeticCaptchaDeleteModalProps {
   itemSublabel?: string;
   warningMessage?: string;
   confirmButtonLabel?: string;
+  tone?: 'danger' | 'warning';
   onConfirm: () => void | Promise<void>;
   onCancel: () => void;
 }
@@ -54,6 +56,7 @@ export default function ArithmeticCaptchaDeleteModal({
   itemSublabel,
   warningMessage,
   confirmButtonLabel = 'Delete Permanently',
+  tone = 'danger',
   onConfirm,
   onCancel,
 }: ArithmeticCaptchaDeleteModalProps) {
@@ -104,20 +107,40 @@ export default function ArithmeticCaptchaDeleteModal({
     }
   };
 
+  const isWarning = tone === 'warning';
+
   return (
     <div className="fixed inset-0 z-[60] bg-slate-900/55 backdrop-blur-[1px] flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
-        <div className="px-5 py-3.5 bg-rose-50 border-b border-rose-200 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-rose-900 font-bold text-sm">
-            <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+        <div
+          className={`px-5 py-3.5 border-b flex items-center justify-between gap-2 ${
+            isWarning
+              ? 'bg-amber-50 border-amber-200'
+              : 'bg-rose-50 border-rose-200'
+          }`}
+        >
+          <div
+            className={`flex items-center gap-2 font-bold text-sm ${
+              isWarning ? 'text-amber-900' : 'text-rose-900'
+            }`}
+          >
+            <ShieldAlert
+              className={`w-4 h-4 shrink-0 ${
+                isWarning ? 'text-amber-600' : 'text-rose-600'
+              }`}
+            />
             <span>{title}</span>
           </div>
           <button
             type="button"
             disabled={deleting}
             onClick={onCancel}
-            className="p-1 text-rose-700 hover:bg-rose-100 rounded-lg transition"
-            aria-label="Close delete confirmation"
+            className={`p-1 rounded-lg transition ${
+              isWarning
+                ? 'text-amber-700 hover:bg-amber-100'
+                : 'text-rose-700 hover:bg-rose-100'
+            }`}
+            aria-label="Close confirmation"
           >
             <X className="w-4 h-4" />
           </button>
@@ -212,9 +235,17 @@ export default function ArithmeticCaptchaDeleteModal({
             <button
               type="submit"
               disabled={deleting || !isSolved}
-              className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition"
+              className={`px-4 py-2 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                isWarning
+                  ? 'bg-amber-600 hover:bg-amber-700'
+                  : 'bg-rose-600 hover:bg-rose-700'
+              }`}
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              {isWarning ? (
+                <Edit2 className="w-3.5 h-3.5" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5" />
+              )}
               <span>{deleting ? 'Processing...' : confirmButtonLabel}</span>
             </button>
           </div>

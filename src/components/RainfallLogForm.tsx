@@ -15,6 +15,7 @@ import { usePortalConfig } from '../contexts/PortalConfigContext';
 import { useToast } from '../contexts/ToastContext';
 import RecordDetailModal from './RecordDetailModal';
 import ArithmeticCaptchaDeleteModal from './ArithmeticCaptchaDeleteModal';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import {
   deleteRainfallStationSetup,
   fetchRainfallStationSetups,
@@ -95,6 +96,113 @@ const CALENDAR_YEARS = YEAR_OPTIONS;
 
 function pad2(num: number): string {
   return String(num).padStart(2, '0');
+}
+
+function to24HourValue(raw: string): string {
+  const clean = raw.trim();
+  const match12 = clean.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (match12) {
+    let h = Number(match12[1]);
+    const m = Number(match12[2]);
+    const period = match12[3].toUpperCase();
+    if (!Number.isFinite(h) || !Number.isFinite(m) || h < 1 || h > 12 || m < 0 || m > 59) {
+      return '';
+    }
+    if (period === 'AM' && h === 12) h = 0;
+    if (period === 'PM' && h !== 12) h += 12;
+    return `${pad2(h)}:${pad2(m)}`;
+  }
+  const match24 = clean.match(/^(\d{1,2}):(\d{2})$/);
+  if (match24) {
+    const h = Number(match24[1]);
+    const m = Number(match24[2]);
+    if (!Number.isFinite(h) || !Number.isFinite(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+      return '';
+    }
+    return `${pad2(h)}:${pad2(m)}`;
+  }
+  return '';
+}
+
+function to12HourLabel(time24: string): string {
+  const match = time24.trim().match(/^(\d{2}):(\d{2})$/);
+  if (!match) return time24;
+  const h24 = Number(match[1]);
+  const m = match[2];
+  const period = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${pad2(h12)}:${m} ${period}`;
+}
+
+function computeDurationLabel(start24: string, end24: string): string {
+  const sm = start24.match(/^(\d{2}):(\d{2})$/);
+  const em = end24.match(/^(\d{2}):(\d{2})$/);
+  if (!sm || !em) return '';
+  const startMin = Number(sm[1]) * 60 + Number(sm[2]);
+  const endMin = Number(em[1]) * 60 + Number(em[2]);
+  const diff = endMin >= startMin ? endMin - startMin : endMin + 24 * 60 - startMin;
+  const hrs = Math.floor(diff / 60);
+  const mins = diff % 60;
+  if (hrs > 0 && mins > 0) return `${hrs}h ${mins}m`;
+  if (hrs > 0) return `${hrs}h`;
+  return `${mins}m`;
+}
+
+function parseRainDurationRange(raw: string | undefined | null): {
+  start: string;
+  end: string;
+  durationLabel: string;
+  isCustomLegacy: boolean;
+} {
+  const text = String(raw ?? '').trim();
+  if (!text) return { start: '', end: '', durationLabel: '', isCustomLegacy: false };
+
+  // Strip trailing parenthetical duration like "(1h 45m)"
+  const withoutParen = text.replace(/\([^)]*\)\s*$/, '').trim();
+
+  // Partial start only: "02:15 PM –"
+  const startOnlyMatch = withoutParen.match(/^(\d{1,2}:\d{2}(?:\s*(?:AM|PM))?)\s*[–\-—]$/i);
+  if (startOnlyMatch) {
+    const start = to24HourValue(startOnlyMatch[1]);
+    if (start) return { start, end: '', durationLabel: '', isCustomLegacy: false };
+  }
+
+  // Partial end only: "– 04:00 PM"
+  const endOnlyMatch = withoutParen.match(/^[–\-—]\s*(\d{1,2}:\d{2}(?:\s*(?:AM|PM))?)$/i);
+  if (endOnlyMatch) {
+    const end = to24HourValue(endOnlyMatch[1]);
+    if (end) return { start: '', end, durationLabel: '', isCustomLegacy: false };
+  }
+
+  // Full range: "02:15 PM – 04:00 PM" or "14:15 - 16:00" or "06:00 AM to 07:30 AM"
+  const rangeMatch = withoutParen.match(
+    /^(\d{1,2}:\d{2}(?:\s*(?:AM|PM))?)\s*(?:[–\-—]|to)\s*(\d{1,2}:\d{2}(?:\s*(?:AM|PM))?)$/i
+  );
+  if (rangeMatch) {
+    const start = to24HourValue(rangeMatch[1]);
+    const end = to24HourValue(rangeMatch[2]);
+    if (start && end) {
+      return {
+        start,
+        end,
+        durationLabel: computeDurationLabel(start, end),
+        isCustomLegacy: false,
+      };
+    }
+  }
+
+  return { start: '', end: '', durationLabel: text, isCustomLegacy: true };
+}
+
+function formatRainDurationRange(start24: string, end24: string): string {
+  const s = start24.trim();
+  const e = end24.trim();
+  if (s && e) {
+    return `${to12HourLabel(s)} – ${to12HourLabel(e)} (${computeDurationLabel(s, e)})`;
+  }
+  if (s) return `${to12HourLabel(s)} –`;
+  if (e) return `– ${to12HourLabel(e)}`;
+  return '';
 }
 
 function getCalendarYearForMonth(yearStr: string, monthNum: number): number {
@@ -334,6 +442,10 @@ export default function RainfallLogForm({
   const [pendingDeleteSetup, setPendingDeleteSetup] = useState<RainfallStationSetupRecord | null>(
     null
   );
+  const [pendingEditSetup, setPendingEditSetup] = useState<RainfallStationSetupRecord | null>(null);
+  const [pendingDeleteRegister, setPendingDeleteRegister] = useState<Form11RainfallRecord | null>(
+    null
+  );
   const [standardObservationTime, setStandardObservationTime] = useState<string>('08:30 AM IST');
 
   const [setupGeo, setSetupGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
@@ -537,6 +649,8 @@ export default function RainfallLogForm({
       setSetupObserverMobile(observerMobile || '');
       setSetupObsTime(standardObservationTime || '08:30 AM IST');
     }
+    setShowAnnualCalculator(false);
+    setShowRulesHint(false);
     setShowStationSetupPage(true);
     onShowEntryForm?.();
   };
@@ -1471,6 +1585,27 @@ export default function RainfallLogForm({
     setCollapsedYearMonths(next);
   };
 
+  const activeHeaderButton:
+    | 'daily'
+    | 'monthly'
+    | 'yearly'
+    | 'stationSetup'
+    | 'calculator'
+    | 'rules' = showStationSetupPage
+    ? 'stationSetup'
+    : showAnnualCalculator
+      ? 'calculator'
+      : showRulesHint
+        ? 'rules'
+        : entryMode;
+
+  const selectHeaderMode = (mode: EntryMode) => {
+    setShowStationSetupPage(false);
+    setShowAnnualCalculator(false);
+    setShowRulesHint(false);
+    setEntryMode(mode);
+  };
+
   return (
     <div className="space-y-6">
       {/* Main Form Workspace */}
@@ -1502,17 +1637,17 @@ export default function RainfallLogForm({
       ) : (
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
           {/* IMD Sheet Title Header */}
-          <div className="px-6 py-3.5 bg-slate-900 text-white border-b border-slate-800 space-y-3">
+          <div className="px-6 py-3.5 bg-[#E1F3D8] text-slate-900 border-b border-emerald-200 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-start gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-lg bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-300 shrink-0 mt-0.5">
+                <div className="w-10 h-10 rounded-lg bg-emerald-700/10 border border-emerald-700/20 flex items-center justify-center text-emerald-800 shrink-0 mt-0.5">
                   <CloudRain className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-base font-bold tracking-tight text-white">
+                  <h2 className="text-base font-bold tracking-tight text-slate-900">
                     DAILY RAINFALL MEASUREMENT &amp; RAIN GAUGE LOG SHEET
                   </h2>
-                  <p className="text-xs text-slate-300 mt-0.5">
+                  <p className="text-xs text-slate-700 mt-0.5">
                     Standard IMD / Watershed &amp; Agriculture Monitoring Format · Observation Time:{' '}
                     {standardObservationTime || '08:30 AM IST'} Daily
                   </p>
@@ -1535,93 +1670,101 @@ export default function RainfallLogForm({
                       openStationSetupPage();
                     }
                   }}
-                  aria-pressed={showStationSetupPage}
+                  aria-pressed={activeHeaderButton === 'stationSetup'}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition border ${
-                    showStationSetupPage
-                      ? 'bg-sky-500 text-white border-sky-300 ring-2 ring-sky-400/50 shadow-xs'
-                      : activeStationSetup
-                        ? 'bg-emerald-600/90 hover:bg-emerald-600 text-white border-emerald-400/60'
-                        : 'bg-sky-600 hover:bg-sky-500 text-white border-sky-400/70'
+                    activeHeaderButton === 'stationSetup'
+                      ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                      : 'bg-white/80 hover:bg-white text-slate-800 border-emerald-300'
                   }`}
                 >
-                  <Settings2 className="w-3.5 h-3.5" />
+                  <Settings2
+                    className={`w-3.5 h-3.5 ${activeHeaderButton === 'stationSetup' ? 'text-white' : 'text-emerald-700'}`}
+                  />
                   <span>Station &amp; Observer Setup</span>
-                  {activeStationSetup && !showStationSetupPage && (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-100 shrink-0" />
+                  {activeStationSetup && (
+                    <CheckCircle2
+                      className={`w-3.5 h-3.5 shrink-0 ${activeHeaderButton === 'stationSetup' ? 'text-emerald-100' : 'text-emerald-600'}`}
+                    />
                   )}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowRulesHint((prev) => !prev)}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition"
+                  onClick={() => {
+                    if (showRulesHint) {
+                      setShowRulesHint(false);
+                    } else {
+                      setShowStationSetupPage(false);
+                      setShowAnnualCalculator(false);
+                      setShowRulesHint(true);
+                    }
+                  }}
+                  aria-pressed={activeHeaderButton === 'rules'}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition border ${
+                    activeHeaderButton === 'rules'
+                      ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                      : 'bg-white/80 hover:bg-white text-slate-800 border-emerald-300'
+                  }`}
                 >
-                  <Info className="w-3.5 h-3.5 text-sky-300" />
+                  <Info
+                    className={`w-3.5 h-3.5 ${activeHeaderButton === 'rules' ? 'text-white' : 'text-emerald-700'}`}
+                  />
                   <span>IMD Rules</span>
                 </button>
               </div>
             </div>
 
             {/* 3-Way Mode Switcher in Header */}
-            <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <div className="pt-2 border-t border-emerald-700/15 flex flex-wrap items-center justify-between gap-2">
               <div
-                className="inline-flex flex-wrap items-center p-1 bg-slate-800 border border-slate-700 rounded-lg gap-1"
+                className="inline-flex flex-wrap items-center p-1 bg-white/65 border border-emerald-300/80 rounded-lg gap-1"
                 role="tablist"
                 aria-label="Rainfall entry and view mode"
               >
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={!showStationSetupPage && entryMode === 'daily'}
-                  onClick={() => {
-                    setShowStationSetupPage(false);
-                    setEntryMode('daily');
-                  }}
+                  aria-selected={activeHeaderButton === 'daily'}
+                  onClick={() => selectHeaderMode('daily')}
                   className={`px-3.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                    !showStationSetupPage && entryMode === 'daily'
-                      ? 'bg-sky-500 text-white shadow-xs'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-700/70'
+                    activeHeaderButton === 'daily'
+                      ? 'bg-emerald-700 text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-950 hover:bg-white/80'
                   }`}
                 >
                   <Calendar
-                    className={`w-3.5 h-3.5 ${!showStationSetupPage && entryMode === 'daily' ? 'text-white' : 'text-sky-300'}`}
+                    className={`w-3.5 h-3.5 ${activeHeaderButton === 'daily' ? 'text-white' : 'text-emerald-700'}`}
                   />
                   <span>Daily Entry (Selected Date)</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={!showStationSetupPage && entryMode === 'monthly'}
-                  onClick={() => {
-                    setShowStationSetupPage(false);
-                    setEntryMode('monthly');
-                  }}
+                  aria-selected={activeHeaderButton === 'monthly'}
+                  onClick={() => selectHeaderMode('monthly')}
                   className={`px-3.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                    !showStationSetupPage && entryMode === 'monthly'
-                      ? 'bg-sky-500 text-white shadow-xs'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-700/70'
+                    activeHeaderButton === 'monthly'
+                      ? 'bg-emerald-700 text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-950 hover:bg-white/80'
                   }`}
                 >
                   <CalendarDays
-                    className={`w-3.5 h-3.5 ${!showStationSetupPage && entryMode === 'monthly' ? 'text-white' : 'text-sky-300'}`}
+                    className={`w-3.5 h-3.5 ${activeHeaderButton === 'monthly' ? 'text-white' : 'text-emerald-700'}`}
                   />
                   <span>Full Month Sheet (Day 01–{daysInMonth})</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={!showStationSetupPage && entryMode === 'yearly'}
-                  onClick={() => {
-                    setShowStationSetupPage(false);
-                    setEntryMode('yearly');
-                  }}
+                  aria-selected={activeHeaderButton === 'yearly'}
+                  onClick={() => selectHeaderMode('yearly')}
                   className={`px-3.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                    !showStationSetupPage && entryMode === 'yearly'
-                      ? 'bg-sky-500 text-white shadow-xs'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-700/70'
+                    activeHeaderButton === 'yearly'
+                      ? 'bg-emerald-700 text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-950 hover:bg-white/80'
                   }`}
                 >
                   <Layers
-                    className={`w-3.5 h-3.5 ${!showStationSetupPage && entryMode === 'yearly' ? 'text-white' : 'text-sky-300'}`}
+                    className={`w-3.5 h-3.5 ${activeHeaderButton === 'yearly' ? 'text-white' : 'text-emerald-700'}`}
                   />
                   <span>Full Year View (All 12 Months)</span>
                 </button>
@@ -1630,17 +1773,24 @@ export default function RainfallLogForm({
               <button
                 type="button"
                 onClick={() => {
-                  setShowStationSetupPage(false);
-                  setShowAnnualCalculator((prev) => !prev);
+                  if (showAnnualCalculator) {
+                    setShowAnnualCalculator(false);
+                  } else {
+                    setShowStationSetupPage(false);
+                    setShowRulesHint(false);
+                    setShowAnnualCalculator(true);
+                  }
                 }}
-                aria-pressed={!showStationSetupPage && showAnnualCalculator}
+                aria-pressed={activeHeaderButton === 'calculator'}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition border shrink-0 ${
-                  !showStationSetupPage && showAnnualCalculator
-                    ? 'bg-sky-500 text-white border-sky-400 shadow-xs'
-                    : 'bg-slate-800 hover:bg-slate-700 text-sky-200 border-slate-700'
+                  activeHeaderButton === 'calculator'
+                    ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                    : 'bg-white/80 hover:bg-white text-slate-800 border-emerald-300'
                 }`}
               >
-                <Calculator className="w-3.5 h-3.5" />
+                <Calculator
+                  className={`w-3.5 h-3.5 ${activeHeaderButton === 'calculator' ? 'text-white' : 'text-emerald-700'}`}
+                />
                 <span>Annual Total Rainfall Calculator ({year})</span>
               </button>
             </div>
@@ -1673,27 +1823,16 @@ export default function RainfallLogForm({
 
           {/* In-Page One-Time Station & Observer Setup View */}
           {showStationSetupPage ? (
-            <div className="p-5 sm:p-6 space-y-6 bg-white">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
-                <div className="flex items-start gap-3 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => setShowStationSetupPage(false)}
-                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition shrink-0"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Back to Rainfall Log</span>
-                  </button>
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-slate-900">
-                      One-Time Setup: Rain Gauge Station &amp; Observer Details
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Save once per village — securely stored in the database and auto-populated in
-                      Section 1 for all future daily &amp; monthly rainfall logs.
-                    </p>
-                  </div>
-                </div>
+            <div className="p-5 sm:p-6 space-y-5 bg-white">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setShowStationSetupPage(false)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition shrink-0"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back to Rainfall Log</span>
+                </button>
                 {editingSetupId && (
                   <button
                     type="button"
@@ -1748,6 +1887,16 @@ export default function RainfallLogForm({
                     villageName: true,
                   }}
                 />
+
+                <div className="pt-2 border-t border-slate-200">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    One-Time Setup: Rain Gauge Station &amp; Observer Details
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Save once per village — securely stored in the database and auto-populated in
+                    Section 1 for all future daily &amp; monthly rainfall logs.
+                  </p>
+                </div>
 
                 {setupError && (
                   <div className="px-3.5 py-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
@@ -2015,19 +2164,23 @@ export default function RainfallLogForm({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => seedSetupFormFromRecord(s)}
-                                  className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded"
-                                  title="Edit station setup"
+                                  onClick={() => setPendingEditSetup(s)}
+                                  className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded inline-flex items-center gap-0.5"
+                                  title="Edit station setup (Arithmetic CAPTCHA protected)"
+                                  aria-label={`Edit station setup for ${s.village}`}
                                 >
                                   <Edit2 className="w-3.5 h-3.5" />
+                                  <CaptchaLockIndicator size="xs" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setPendingDeleteSetup(s)}
-                                  className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
-                                  title="Delete station setup"
+                                  className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded inline-flex items-center gap-0.5"
+                                  title="Delete station setup (Arithmetic CAPTCHA protected)"
+                                  aria-label={`Delete station setup for ${s.village}`}
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
+                                  <CaptchaLockIndicator size="xs" />
                                 </button>
                               </div>
                             </td>
@@ -2157,15 +2310,15 @@ export default function RainfallLogForm({
           {/* Annual Rainfall Calculator & Summary Panel (Toggleable from top bar or always shown when clicked) */}
           {showAnnualCalculator && (
             <div className="p-6 bg-slate-50/70 border-b border-slate-200 space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="px-5 py-3.5 rounded-xl bg-[#E1F3D8] border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    <Calculator className="w-4 h-4 text-sky-600" />
+                    <Calculator className="w-4 h-4 text-emerald-700" />
                     <span>
                       Annual Total Rainfall Calculator — {village} ({year})
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-700 mt-0.5">
                     Auto-calculated sum of all 12 monthly rainfall sheets (January–December {year})
                     for {village}.
                   </p>
@@ -2174,7 +2327,7 @@ export default function RainfallLogForm({
                   <button
                     type="button"
                     onClick={handleExportAnnualCSV}
-                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                    className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Export Full Year CSV</span>
@@ -2182,7 +2335,7 @@ export default function RainfallLogForm({
                   <button
                     type="button"
                     onClick={() => setShowAnnualCalculator(false)}
-                    className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-200/70"
+                    className="p-1.5 text-slate-700 hover:text-slate-950 rounded-lg hover:bg-white/70 border border-emerald-300/70"
                     title="Close Annual Calculator"
                   >
                     <X className="w-4 h-4" />
@@ -2466,24 +2619,24 @@ export default function RainfallLogForm({
               {entryMode === 'daily' && (
                 <form onSubmit={handleSaveSingleDay} className="space-y-5">
                   <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                    <div className="px-5 py-3.5 bg-[#E1F3D8] border-b border-emerald-200 flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h3 className="text-sm font-bold text-slate-900">
                           Daily Observation Entry — Selected Date Only
                         </h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
+                        <p className="text-xs text-slate-700 mt-0.5">
                           Select a date to fill or update rainfall data only for that date in{' '}
-                          <span className="font-semibold text-slate-700">{village}</span> without
+                          <span className="font-semibold text-slate-900">{village}</span> without
                           changing other days of {monthName} {year}.
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
-                        <label className="text-xs font-semibold text-slate-700">Select Date:</label>
+                        <label className="text-xs font-semibold text-slate-800">Select Date:</label>
                         <input
                           type="date"
                           value={selectedDateInputValue}
                           onChange={(e) => handleDatePickerChange(e.target.value)}
-                          className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-mono font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                          className="px-3 py-1.5 border border-emerald-300 rounded-lg text-sm font-mono font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         />
                       </div>
                     </div>
@@ -2584,18 +2737,85 @@ export default function RainfallLogForm({
                         </div>
 
                         <div className="md:col-span-5">
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Rain Start – End Time / Duration
-                          </label>
-                          <input
-                            type="text"
-                            value={currentDayEntry.duration}
-                            onChange={(e) =>
-                              updateDayField(selectedDayKey, 'duration', e.target.value)
-                            }
-                            placeholder="e.g. 02:15 PM – 04:00 PM (1h 45m)"
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
-                          />
+                          {(() => {
+                            const parsedDur = parseRainDurationRange(currentDayEntry.duration);
+                            const isOvernight =
+                              Boolean(parsedDur.start && parsedDur.end) &&
+                              parsedDur.end < parsedDur.start;
+                            return (
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <label className="block text-xs font-semibold text-slate-700">
+                                    Rain Start – End Time / Duration
+                                  </label>
+                                  <div className="flex items-center gap-1.5">
+                                    {parsedDur.durationLabel && !parsedDur.isCustomLegacy && (
+                                      <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-sky-50 text-sky-700 border border-sky-200">
+                                        {parsedDur.durationLabel}
+                                        {isOvernight ? ' (overnight)' : ''}
+                                      </span>
+                                    )}
+                                    {(currentDayEntry.duration || '').trim() !== '' && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateDayField(selectedDayKey, 'duration', '')
+                                        }
+                                        className="text-[10px] font-semibold text-slate-500 hover:text-rose-600"
+                                        title="Clear rain start/end time"
+                                      >
+                                        Clear
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
+                                  <div className="relative">
+                                    <span className="sr-only">Rain Start Time</span>
+                                    <input
+                                      type="time"
+                                      aria-label="Rain Start Time"
+                                      value={parsedDur.start}
+                                      onChange={(e) =>
+                                        updateDayField(
+                                          selectedDayKey,
+                                          'duration',
+                                          formatRainDurationRange(e.target.value, parsedDur.end)
+                                        )
+                                      }
+                                      className="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                                    />
+                                  </div>
+                                  <span className="text-slate-400 font-bold text-xs">–</span>
+                                  <div className="relative">
+                                    <span className="sr-only">Rain End Time</span>
+                                    <input
+                                      type="time"
+                                      aria-label="Rain End Time"
+                                      value={parsedDur.end}
+                                      onChange={(e) =>
+                                        updateDayField(
+                                          selectedDayKey,
+                                          'duration',
+                                          formatRainDurationRange(parsedDur.start, e.target.value)
+                                        )
+                                      }
+                                      className="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                                    />
+                                  </div>
+                                </div>
+                                {parsedDur.isCustomLegacy && (
+                                  <p className="text-[11px] text-slate-500">
+                                    Saved value:{' '}
+                                    <span className="font-mono font-medium text-slate-700">
+                                      {parsedDur.durationLabel}
+                                    </span>{' '}
+                                    (select Start &amp; End times to replace)
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         <div className="md:col-span-5">
@@ -2719,13 +2939,13 @@ export default function RainfallLogForm({
                 <form onSubmit={handleSaveFullMonth} className="space-y-6">
                   {/* Section 2: Daily Rainfall Observation Register */}
                   <div className="rounded-xl border border-slate-200 overflow-hidden">
-                    <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div className="px-4 py-3 bg-[#E1F3D8] border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
                           Section 2: Daily Rainfall Observation Register — {village} ({monthName}{' '}
                           {year})
                         </h3>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
+                        <p className="text-[11px] text-slate-700 mt-0.5">
                           Enter numeric mm (e.g. 0.0, 12.4) or Tr for Trace (&lt;0.1 mm). Rainy Day
                           (Y/N) and Cumulative Monthly (mm) calculate automatically.
                         </p>
@@ -2734,14 +2954,14 @@ export default function RainfallLogForm({
                         <button
                           type="button"
                           onClick={handleFillDryDaysZero}
-                          className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition"
+                          className="px-2.5 py-1.5 bg-white/85 hover:bg-white text-slate-800 border border-emerald-300 rounded-lg text-xs font-semibold transition"
                         >
                           Fill Empty Days as 0.0
                         </button>
                         <button
                           type="button"
                           onClick={handleClearMonthEntries}
-                          className="px-2.5 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition"
+                          className="px-2.5 py-1.5 bg-white/85 hover:bg-rose-50 text-rose-700 border border-emerald-300 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition"
                         >
                           <RotateCcw className="w-3 h-3" />
                           <span>Reset Month</span>
@@ -2749,7 +2969,7 @@ export default function RainfallLogForm({
                         <button
                           type="button"
                           onClick={handleExportCurrentMonthCSV}
-                          className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition"
+                          className="px-2.5 py-1.5 bg-white/85 hover:bg-white text-slate-800 border border-emerald-300 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition"
                         >
                           <Download className="w-3 h-3" />
                           <span>Month CSV</span>
@@ -2774,7 +2994,7 @@ export default function RainfallLogForm({
                             <th className="px-3 py-2.5 text-right font-bold w-32">
                               Cumulative Monthly (mm)
                             </th>
-                            <th className="px-2.5 py-2.5 text-left font-bold w-44">
+                            <th className="px-2.5 py-2.5 text-left font-bold min-w-[235px] w-60">
                               Rain Start – End Time / Duration
                             </th>
                             <th className="px-2.5 py-2.5 text-left font-bold">
@@ -2843,16 +3063,75 @@ export default function RainfallLogForm({
                                 <td className="px-3 py-1.5 text-right font-mono tabular-nums font-semibold text-slate-800">
                                   {cumulative.toFixed(2)}
                                 </td>
-                                <td className="px-2 py-1">
-                                  <input
-                                    type="text"
-                                    value={row.duration}
-                                    onChange={(e) =>
-                                      updateDayField(key, 'duration', e.target.value)
-                                    }
-                                    placeholder="Start - End"
-                                    className="w-full px-2 py-1 border border-slate-200 rounded bg-white text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
-                                  />
+                                <td className="px-2 py-1 min-w-[235px]">
+                                  {(() => {
+                                    const parsedDur = parseRainDurationRange(row.duration);
+                                    return (
+                                      <div className="space-y-0.5">
+                                        <div className="flex items-center gap-1">
+                                          <input
+                                            type="time"
+                                            aria-label={`Day ${key} rain start time`}
+                                            value={parsedDur.start}
+                                            onChange={(e) =>
+                                              updateDayField(
+                                                key,
+                                                'duration',
+                                                formatRainDurationRange(
+                                                  e.target.value,
+                                                  parsedDur.end
+                                                )
+                                              )
+                                            }
+                                            className="w-[102px] px-1.5 py-1 border border-slate-200 rounded bg-white font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                          />
+                                          <span className="text-slate-400 text-[11px] font-bold">
+                                            –
+                                          </span>
+                                          <input
+                                            type="time"
+                                            aria-label={`Day ${key} rain end time`}
+                                            value={parsedDur.end}
+                                            onChange={(e) =>
+                                              updateDayField(
+                                                key,
+                                                'duration',
+                                                formatRainDurationRange(
+                                                  parsedDur.start,
+                                                  e.target.value
+                                                )
+                                              )
+                                            }
+                                            className="w-[102px] px-1.5 py-1 border border-slate-200 rounded bg-white font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                          />
+                                          {(row.duration || '').trim() !== '' && (
+                                            <button
+                                              type="button"
+                                              onClick={() => updateDayField(key, 'duration', '')}
+                                              className="p-0.5 text-slate-400 hover:text-rose-600 rounded shrink-0"
+                                              title="Clear time range"
+                                              aria-label={`Clear Day ${key} rain time`}
+                                            >
+                                              <X className="w-3 h-3" />
+                                            </button>
+                                          )}
+                                        </div>
+                                        {parsedDur.durationLabel && (
+                                          <div className="text-[10px] font-mono text-sky-700 leading-tight pl-0.5">
+                                            {parsedDur.isCustomLegacy
+                                              ? `Saved: ${parsedDur.durationLabel}`
+                                              : `Duration: ${parsedDur.durationLabel}${
+                                                  parsedDur.start &&
+                                                  parsedDur.end &&
+                                                  parsedDur.end < parsedDur.start
+                                                    ? ' (overnight)'
+                                                    : ''
+                                                }`}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })()}
                                 </td>
                                 <td className="px-2 py-1">
                                   <input
@@ -3036,29 +3315,29 @@ export default function RainfallLogForm({
           {entryMode === 'yearly' && (
             <div className="p-6 space-y-5">
               {/* Full-Year View Header & Annual Total Strip */}
-              <div className="rounded-xl bg-slate-900 text-white p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="rounded-xl bg-[#E1F3D8] text-slate-900 border border-emerald-200 p-5 flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
                     Full-Year Stacked Monthly Registers (Jan – Dec {year})
                   </div>
-                  <h3 className="text-lg font-bold mt-0.5">
+                  <h3 className="text-lg font-bold mt-0.5 text-slate-900">
                     {village} — All 12 Months Rainfall Forms ({year})
                   </h3>
-                  <p className="text-xs text-slate-300 mt-1">
+                  <p className="text-xs text-slate-700 mt-1">
                     Annual Total:{' '}
-                    <span className="font-mono tabular-nums font-bold text-white">
+                    <span className="font-mono tabular-nums font-bold text-slate-900">
                       {annualSummary.totalRainfallMm.toFixed(2)} mm
                     </span>{' '}
                     · Rainy Days:{' '}
-                    <span className="font-mono tabular-nums font-bold text-white">
+                    <span className="font-mono tabular-nums font-bold text-slate-900">
                       {annualSummary.totalRainyDays}
                     </span>{' '}
                     · Dry/Tr Days:{' '}
-                    <span className="font-mono tabular-nums font-bold text-white">
+                    <span className="font-mono tabular-nums font-bold text-slate-900">
                       {annualSummary.totalDryDays}
                     </span>{' '}
                     · Peak 24-Hr:{' '}
-                    <span className="font-mono tabular-nums font-bold text-white">
+                    <span className="font-mono tabular-nums font-bold text-slate-900">
                       {annualSummary.highest24HrMm.toFixed(1)} mm ({annualSummary.highest24HrDate})
                     </span>
                   </p>
@@ -3070,8 +3349,8 @@ export default function RainfallLogForm({
                     onClick={() => setYearlyShowOnlyWithData((prev) => !prev)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
                       yearlyShowOnlyWithData
-                        ? 'bg-white text-slate-900 border-white'
-                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                        ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                        : 'bg-white/85 hover:bg-white text-slate-800 border-emerald-300'
                     }`}
                   >
                     {yearlyShowOnlyWithData ? 'Showing Filled Months' : 'All 12 Months'}
@@ -3079,21 +3358,21 @@ export default function RainfallLogForm({
                   <button
                     type="button"
                     onClick={() => setAllYearMonthsCollapsed(false)}
-                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-xs font-semibold transition"
+                    className="px-2.5 py-1.5 bg-white/85 hover:bg-white text-slate-800 border border-emerald-300 rounded-lg text-xs font-semibold transition"
                   >
                     Expand All
                   </button>
                   <button
                     type="button"
                     onClick={() => setAllYearMonthsCollapsed(true)}
-                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-xs font-semibold transition"
+                    className="px-2.5 py-1.5 bg-white/85 hover:bg-white text-slate-800 border border-emerald-300 rounded-lg text-xs font-semibold transition"
                   >
                     Collapse All
                   </button>
                   <button
                     type="button"
                     onClick={handleExportAnnualCSV}
-                    className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                    className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white border border-emerald-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Year CSV</span>
@@ -3454,11 +3733,13 @@ export default function RainfallLogForm({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDelete(rec.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded"
-                            title="Delete register"
+                            onClick={() => setPendingDeleteRegister(rec)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded inline-flex items-center gap-0.5"
+                            title="Delete register (Arithmetic CAPTCHA protected)"
+                            aria-label={`Delete monthly rainfall register for ${rec.village} ${formatMonthYearFY(rec.monthYear, rec.month, rec.year)}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
+                            <CaptchaLockIndicator size="xs" />
                           </button>
                         </div>
                       </td>
@@ -3523,6 +3804,64 @@ export default function RainfallLogForm({
         confirmButtonLabel="Delete Station Setup"
         onConfirm={handleConfirmDeleteStationSetup}
         onCancel={() => setPendingDeleteSetup(null)}
+      />
+
+      {/* Arithmetic CAPTCHA Delete Protection for Saved Monthly Rainfall Register */}
+      <ArithmeticCaptchaDeleteModal
+        isOpen={Boolean(pendingDeleteRegister)}
+        title="Delete Monthly Rainfall Register"
+        itemLabel={
+          pendingDeleteRegister
+            ? `${pendingDeleteRegister.village} — ${formatMonthYearFY(
+                pendingDeleteRegister.monthYear,
+                pendingDeleteRegister.month,
+                pendingDeleteRegister.year
+              )}`
+            : ''
+        }
+        itemSublabel={
+          pendingDeleteRegister
+            ? `Station ${pendingDeleteRegister.stationId || '—'} · ${Number(
+                pendingDeleteRegister.totalMonthlyRainfallMm || 0
+              ).toFixed(2)} mm · ${pendingDeleteRegister.totalRainyDays} Rainy Days`
+            : undefined
+        }
+        warningMessage="Deleting this monthly rainfall register will permanently remove all daily observations saved for this village and month."
+        confirmButtonLabel="Delete Register"
+        onConfirm={async () => {
+          if (!pendingDeleteRegister) return;
+          const targetId = pendingDeleteRegister.id;
+          setPendingDeleteRegister(null);
+          await Promise.resolve(onDelete(targetId));
+        }}
+        onCancel={() => setPendingDeleteRegister(null)}
+      />
+      {/* Arithmetic CAPTCHA Edit Protection for Station & Observer Setup */}
+      <ArithmeticCaptchaDeleteModal
+        isOpen={Boolean(pendingEditSetup)}
+        tone="warning"
+        title="Edit Rain Gauge Station Setup"
+        itemLabel={
+          pendingEditSetup
+            ? `${pendingEditSetup.village} — Station ${pendingEditSetup.stationId}`
+            : ''
+        }
+        itemSublabel={
+          pendingEditSetup
+            ? `Observer: ${pendingEditSetup.observerName}${
+                pendingEditSetup.projectName ? ` · Project: ${pendingEditSetup.projectName}` : ''
+              }`
+            : undefined
+        }
+        warningMessage="Modifying this one-time station setup will update the auto-filled Section 1 details for future rainfall sheets in this village."
+        confirmButtonLabel="Proceed to Edit"
+        onConfirm={() => {
+          if (!pendingEditSetup) return;
+          const target = pendingEditSetup;
+          setPendingEditSetup(null);
+          seedSetupFormFromRecord(target);
+        }}
+        onCancel={() => setPendingEditSetup(null)}
       />
     </div>
   );
