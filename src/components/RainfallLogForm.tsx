@@ -1660,6 +1660,33 @@ export default function RainfallLogForm({
     clearFields();
   };
 
+  const modifiedSavedDayKeys = useMemo(() => {
+    if (!matchedMonthlyRecord) return [] as string[];
+    const savedMap = matchedMonthlyRecord.rainfallData?.entries || {};
+    const modified: string[] = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const k = pad2(d);
+      const saved = savedMap[k];
+      if (!isDayEntryFilled(saved)) continue;
+      const current = entries[k];
+      const sameTime =
+        (current?.observationTime || '08:30 AM').trim() ===
+        (saved?.observationTime || '08:30 AM').trim();
+      const sameMm = (current?.rainfallMm || '').trim() === (saved?.rainfallMm || '').trim();
+      const sameDur = (current?.duration || '').trim() === (saved?.duration || '').trim();
+      const sameRem = (current?.remarks || '').trim() === (saved?.remarks || '').trim();
+      if (!sameTime || !sameMm || !sameDur || !sameRem) {
+        modified.push(k);
+      }
+    }
+    return modified;
+  }, [matchedMonthlyRecord, entries, daysInMonth]);
+
+  const hasUnapprovedSavedDayEdits = useMemo(
+    () => modifiedSavedDayKeys.some((k) => !unlockedSavedDays[k]),
+    [modifiedSavedDayKeys, unlockedSavedDays]
+  );
+
   // Save the entire month's register
   const handleSaveFullMonth = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1678,7 +1705,7 @@ export default function RainfallLogForm({
       setUnlockedSavedDays({});
     };
 
-    if (matchedMonthlyRecord) {
+    if (matchedMonthlyRecord && hasUnapprovedSavedDayEdits) {
       setPendingSheetAction({
         tone: 'warning',
         title: 'Update Saved Monthly Register',
@@ -1687,7 +1714,7 @@ export default function RainfallLogForm({
           matchedMonthlyRecord.totalMonthlyRainfallMm || 0
         ).toFixed(2)} mm → New: ${monthStats.totalRainfallMm.toFixed(2)} mm`,
         warningMessage:
-          'You are overwriting an already saved monthly rainfall register. Solve the CAPTCHA to prevent accidental edits or cleared days.',
+          'You are overwriting already saved daily records in this monthly register. Solve the CAPTCHA to prevent accidental edits or cleared days.',
         confirmButtonLabel: 'Confirm Update',
         execute: executeSave,
       });
@@ -3899,9 +3926,11 @@ export default function RainfallLogForm({
                         type="submit"
                         className="px-6 py-2.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg inline-flex items-center gap-2 transition"
                         title={
-                          matchedMonthlyRecord
-                            ? 'Update saved monthly register (Arithmetic CAPTCHA protected)'
-                            : 'Save monthly register'
+                          hasUnapprovedSavedDayEdits
+                            ? 'Overwrite saved daily records (Arithmetic CAPTCHA protected)'
+                            : matchedMonthlyRecord
+                              ? 'Save new entries / updates to monthly register'
+                              : 'Save monthly register'
                         }
                       >
                         <Save className="w-4 h-4" />
@@ -3910,7 +3939,7 @@ export default function RainfallLogForm({
                             ? `Update ${monthName} ${year} Register`
                             : `Save ${monthName} ${year} Register`}
                         </span>
-                        {matchedMonthlyRecord && <CaptchaLockIndicator size="sm" />}
+                        {hasUnapprovedSavedDayEdits && <CaptchaLockIndicator size="sm" />}
                       </button>
                     </div>
                   </div>
