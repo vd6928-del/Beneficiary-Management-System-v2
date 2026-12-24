@@ -55,6 +55,7 @@ import {
   Info,
   Layers,
   Loader2,
+  Lock,
   MapPin,
   Plus,
   RotateCcw,
@@ -249,6 +250,27 @@ function parseRainfallValue(raw: string | undefined | null): {
     isRainyDay: parsed >= 2.5,
     isDryOrTrace: parsed < 0.1,
   };
+}
+
+function isDayEntryFilled(entry?: RainfallDayEntry | null): boolean {
+  if (!entry) return false;
+  return (
+    String(entry.rainfallMm ?? '').trim() !== '' ||
+    String(entry.duration ?? '').trim() !== '' ||
+    String(entry.remarks ?? '').trim() !== ''
+  );
+}
+
+function formatSavedDaySummary(entry?: RainfallDayEntry | null): string {
+  if (!entry) return '—';
+  const parts: string[] = [];
+  const mm = String(entry.rainfallMm ?? '').trim();
+  const dur = String(entry.duration ?? '').trim();
+  const rem = String(entry.remarks ?? '').trim();
+  if (mm !== '') parts.push(`Rainfall: ${mm} mm`);
+  if (dur !== '') parts.push(dur);
+  if (rem !== '') parts.push(rem);
+  return parts.length > 0 ? parts.join(' · ') : 'Saved entry';
 }
 
 function createEmptyMonthEntries(daysCount: number): Record<string, RainfallDayEntry> {
@@ -455,6 +477,8 @@ export default function RainfallLogForm({
     confirmButtonLabel: string;
     execute: () => void | Promise<void>;
   } | null>(null);
+  const [unlockedSavedDays, setUnlockedSavedDays] = useState<Record<string, boolean>>({});
+  const [pendingAutoUnlockDay, setPendingAutoUnlockDay] = useState<string | null>(null);
   const [standardObservationTime, setStandardObservationTime] = useState<string>('08:30 AM IST');
 
   const [setupGeo, setSetupGeo] = useState<ProjectGeoSelection>(EMPTY_PROJECT_GEO);
@@ -1079,6 +1103,17 @@ export default function RainfallLogForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [village, year, monthNumber, matchedMonthlyRecord?.id, matchedMonthlyRecord?.updatedAt]);
 
+  // Re-lock saved rows whenever the active village, year, month, or record changes
+  useEffect(() => {
+    if (pendingAutoUnlockDay) {
+      setUnlockedSavedDays({ [pendingAutoUnlockDay]: true });
+      setPendingAutoUnlockDay(null);
+      return;
+    }
+    setUnlockedSavedDays({});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [village, year, monthNumber, matchedMonthlyRecord?.id]);
+
   // Auto-populate Section 1 when backend station setup loads for the currently selected village
   useEffect(() => {
     if (!matchedMonthlyRecord && activeStationSetup) {
@@ -1135,12 +1170,9 @@ export default function RainfallLogForm({
   );
 
   const savedDayEntry = matchedMonthlyRecord?.rainfallData?.entries?.[selectedDayKey];
-  const isSelectedDaySaved = Boolean(
-    savedDayEntry &&
-      (String(savedDayEntry.rainfallMm || '').trim() !== '' ||
-        String(savedDayEntry.duration || '').trim() !== '' ||
-        String(savedDayEntry.remarks || '').trim() !== '')
-  );
+  const isSelectedDaySaved = isDayEntryFilled(savedDayEntry);
+  const isSelectedDayUnlocked = Boolean(unlockedSavedDays[selectedDayKey]);
+  const isSelectedDayLocked = isSelectedDaySaved && !isSelectedDayUnlocked;
 
   // All 12 months for the selected Village & Year (used by Full Year View & Annual Calculator)
   const yearlyMonthsData = useMemo(() => {
@@ -1409,97 +1441,198 @@ export default function RainfallLogForm({
     return true;
   };
 
-  // Save ONLY the selected date's entry (merges cleanly into existing monthly document if present)
-  const handleSaveSingleDay = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!validateProjectGeoSelection()) return;
+  const lockDayKey = (dayKey: string) => {
+    setUnlockedSavedDays((prev) => {
+      if (!prev[dayKey]) return prev;
+      const next = { ...prev };
+      delete next[dayKey];
+      return next;
+    });
+  };
 
+  const requestUnlockSavedDay = (
+    dayKey: string,
+    targetMonthName: string,
+    savedEntry: RainfallDayEntry | undefined,
+    onUnlocked?: () => void
+  ) => {
+    setPendingSheetAction({
+      tone: 'warning',
+      title: 'Unlock Saved Daily Record',
+      itemLabel: `${village} — ${dayKey} ${targetMonthName} ${year}`,
+      itemSublabel: formatSavedDaySummary(savedEntry),
+      warningMessage:
+        'This daily rainfall record is already saved. Solve the arithmetic CAPTCHA to unlock it for editing and prevent accidental changes.',
+      confirmButtonLabel: 'Unlock to Edit',
+      execute: () => {
+        if (onUnlocked) {
+          onUnlocked();
+        } else {
+          setUnlockedSavedDays((prev) => ({ ...prev, [dayKey]: true }));
+        }
+      },
+    });
+  };
+
+  const cancelUnlockSavedDay = (dayKey: string) => {
+    const saved = matchedMonthlyRecord?.rainfallData?.entries?.[dayKey];
+    if (saved) {
+      setEntries((prev) => ({
+        ...prev,
+        [dayKey]: {
+          day: Number(dayKey),
+          observationTime: saved.observationTime || '08:30 AM',
+          rainfallMm: saved.rainfallMm ?? '',
+          duration: saved.duration ?? '',
+          remarks: saved.remarks ?? '',
+        },
+      }));
+    }
+    lockDayKey(dayKey);
+  };
+
+  const saveSingleDayByKey = (dayKey: string, reLockAfterSave = true) => {
+    if (!validateProjectGeoSelection()) return;
+    const rowEntry = entries[dayKey] || {
+      day: Number(dayKey),
+      observationTime: '08:30 AM',
+      rainfallMm: '',
+      duration: '',
+      remarks: '',
+    };
     const baseEntries = matchedMonthlyRecord
       ? normalizeEntriesForMonth(matchedMonthlyRecord.rainfallData?.entries, daysInMonth)
       : createEmptyMonthEntries(daysInMonth);
 
     const mergedEntries: Record<string, RainfallDayEntry> = {
       ...baseEntries,
-      [selectedDayKey]: {
-        day: Number(selectedDayKey),
-        observationTime: currentDayEntry.observationTime.trim() || '08:30 AM',
-        rainfallMm: currentDayEntry.rainfallMm.trim(),
-        duration: currentDayEntry.duration.trim(),
-        remarks: currentDayEntry.remarks.trim(),
+      [dayKey]: {
+        day: Number(dayKey),
+        observationTime: rowEntry.observationTime.trim() || '08:30 AM',
+        rainfallMm: rowEntry.rainfallMm.trim(),
+        duration: rowEntry.duration.trim(),
+        remarks: rowEntry.remarks.trim(),
       },
     };
+    const entryDateVal = `${activeCalendarYear}-${pad2(monthNumber)}-${dayKey}`;
+    const payload = buildPayloadFromEntries(mergedEntries, entryDateVal);
+    if (matchedMonthlyRecord || editingRecordId) {
+      onUpdate({ ...payload, id: matchedMonthlyRecord?.id || editingRecordId || payload.id });
+    } else {
+      onAdd(payload);
+    }
+    if (reLockAfterSave) {
+      lockDayKey(dayKey);
+    }
+  };
 
-    const payload = buildPayloadFromEntries(mergedEntries, selectedDateInputValue);
-    const executeSave = () => {
-      if (matchedMonthlyRecord || editingRecordId) {
-        onUpdate({ ...payload, id: matchedMonthlyRecord?.id || editingRecordId || payload.id });
-      } else {
-        onAdd(payload);
-      }
-    };
+  // Save ONLY the selected date's entry (merges cleanly into existing monthly document if present)
+  const handleSaveSingleDay = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validateProjectGeoSelection()) return;
 
-    if (matchedMonthlyRecord && isSelectedDaySaved) {
-      setPendingSheetAction({
-        tone: 'warning',
-        title: 'Update Saved Daily Entry',
-        itemLabel: `${village} — ${selectedDayKey} ${monthName} ${year}`,
-        itemSublabel: `Previous saved value: ${
-          savedDayEntry?.rainfallMm ? `${savedDayEntry.rainfallMm} mm` : '—'
-        } → New value: ${currentDayEntry.rainfallMm.trim() || '—'} mm`,
-        warningMessage:
-          'You are modifying an already saved daily rainfall record. Solve the CAPTCHA to prevent accidental changes.',
-        confirmButtonLabel: 'Confirm Update',
-        execute: executeSave,
-      });
+    if (matchedMonthlyRecord && isSelectedDaySaved && isSelectedDayLocked) {
+      requestUnlockSavedDay(selectedDayKey, monthName, savedDayEntry);
       return;
     }
 
-    executeSave();
+    saveSingleDayByKey(selectedDayKey, true);
   };
 
-  // Delete ONLY the selected day's saved entry from the monthly register (protected by CAPTCHA)
-  const requestDeleteSavedDay = () => {
-    if (!matchedMonthlyRecord || !isSelectedDaySaved) return;
+  // Delete a specific saved day from any monthly register record (protected by arithmetic CAPTCHA)
+  const requestDeleteSavedDayForMonth = (
+    record: Form11RainfallRecord,
+    targetMonthName: string,
+    targetDaysCount: number,
+    targetMonthNum: number,
+    dayKey: string,
+    savedEntry: RainfallDayEntry | undefined
+  ) => {
+    if (!isDayEntryFilled(savedEntry)) return;
     setPendingSheetAction({
       tone: 'danger',
-      title: 'Delete Saved Daily Entry',
-      itemLabel: `${village} — ${selectedDayKey} ${monthName} ${year}`,
-      itemSublabel: `Saved Rainfall: ${
-        savedDayEntry?.rainfallMm ? `${savedDayEntry.rainfallMm} mm` : '—'
-      }${savedDayEntry?.duration ? ` · ${savedDayEntry.duration}` : ''}`,
+      title: 'Delete Saved Daily Record',
+      itemLabel: `${record.village} — ${dayKey} ${targetMonthName} ${formatYearFY(record.year)}`,
+      itemSublabel: formatSavedDaySummary(savedEntry),
       warningMessage:
-        'Deleting this saved day will permanently remove its rainfall observation from the monthly register. If this is the only saved day in the month, the entire monthly register will be removed.',
-      confirmButtonLabel: 'Delete Saved Day',
+        'Deleting this saved daily record will permanently remove its rainfall observation from the monthly register. If this is the only saved day in the month, the entire monthly register will be removed.',
+      confirmButtonLabel: 'Delete Record',
       execute: async () => {
         const baseEntries = normalizeEntriesForMonth(
-          matchedMonthlyRecord.rainfallData?.entries,
-          daysInMonth
+          record.rainfallData?.entries,
+          targetDaysCount
         );
         const updatedEntries: Record<string, RainfallDayEntry> = {
           ...baseEntries,
-          [selectedDayKey]: {
-            day: Number(selectedDayKey),
+          [dayKey]: {
+            day: Number(dayKey),
             observationTime: '08:30 AM',
             rainfallMm: '',
             duration: '',
             remarks: '',
           },
         };
-        const hasAnyRemainingData = Object.values(updatedEntries).some(
-          (ent) =>
-            String(ent.rainfallMm || '').trim() !== '' ||
-            String(ent.duration || '').trim() !== '' ||
-            String(ent.remarks || '').trim() !== ''
+        const hasAnyRemainingData = Object.values(updatedEntries).some((ent) =>
+          isDayEntryFilled(ent)
         );
         if (!hasAnyRemainingData) {
-          await Promise.resolve(onDelete(matchedMonthlyRecord.id));
+          await Promise.resolve(onDelete(record.id));
         } else {
-          const payload = buildPayloadFromEntries(updatedEntries, selectedDateInputValue);
-          await Promise.resolve(onUpdate({ ...payload, id: matchedMonthlyRecord.id }));
+          const stats = computeMonthStats(
+            updatedEntries,
+            targetDaysCount,
+            formatYearFY(record.year),
+            targetMonthName,
+            record.normalRainfallMm
+          );
+          const compactEntries: Record<string, RainfallDayEntry> = {};
+          for (let d = 1; d <= targetDaysCount; d++) {
+            const k = pad2(d);
+            const item = updatedEntries[k];
+            if (isDayEntryFilled(item)) {
+              compactEntries[k] = {
+                day: d,
+                observationTime: item.observationTime.trim() || '08:30 AM',
+                rainfallMm: item.rainfallMm.trim(),
+                duration: item.duration.trim(),
+                remarks: item.remarks.trim(),
+              };
+            }
+          }
+          const updatedRecord: Form11RainfallRecord = {
+            ...record,
+            totalMonthlyRainfallMm: stats.totalRainfallMm,
+            totalRainyDays: stats.totalRainyDays,
+            totalDryDays: stats.totalDryDays,
+            highest24HrRainfallMm: stats.highest24HrRainfallMm,
+            highest24HrDate: stats.highest24HrDate,
+            departureFromNormalPct: stats.departureFromNormalPct,
+            rainfallData: { entries: compactEntries },
+            entryDate:
+              record.entryDate ||
+              `${getCalendarYearForMonth(record.year, targetMonthNum)}-${pad2(targetMonthNum)}-01`,
+          };
+          await Promise.resolve(onUpdate(updatedRecord));
         }
-        setEntries(updatedEntries);
+        if (matchedMonthlyRecord?.id === record.id) {
+          setEntries(updatedEntries);
+          lockDayKey(dayKey);
+        }
       },
     });
+  };
+
+  // Delete ONLY the selected day's saved entry from the monthly register (protected by CAPTCHA)
+  const requestDeleteSavedDay = () => {
+    if (!matchedMonthlyRecord || !isSelectedDaySaved) return;
+    requestDeleteSavedDayForMonth(
+      matchedMonthlyRecord,
+      monthName,
+      daysInMonth,
+      monthNumber,
+      selectedDayKey,
+      savedDayEntry
+    );
   };
 
   const requestClearSelectedDay = () => {
@@ -1513,13 +1646,14 @@ export default function RainfallLogForm({
         tone: 'danger',
         title: 'Clear Saved Date Fields',
         itemLabel: `${village} — ${selectedDayKey} ${monthName} ${year}`,
-        itemSublabel: `Saved Rainfall: ${
-          savedDayEntry?.rainfallMm ? `${savedDayEntry.rainfallMm} mm` : '—'
-        }`,
+        itemSublabel: formatSavedDaySummary(savedDayEntry),
         warningMessage:
           'This date already has saved rainfall data. Solve the CAPTCHA before clearing these fields.',
         confirmButtonLabel: 'Clear Fields',
-        execute: clearFields,
+        execute: () => {
+          setUnlockedSavedDays((prev) => ({ ...prev, [selectedDayKey]: true }));
+          clearFields();
+        },
       });
       return;
     }
@@ -1541,6 +1675,7 @@ export default function RainfallLogForm({
       } else {
         onAdd(payload);
       }
+      setUnlockedSavedDays({});
     };
 
     if (matchedMonthlyRecord) {
@@ -1567,6 +1702,10 @@ export default function RainfallLogForm({
       const next = { ...prev };
       for (let d = 1; d <= daysInMonth; d++) {
         const k = pad2(d);
+        const savedEntry = matchedMonthlyRecord?.rainfallData?.entries?.[k];
+        if (isDayEntryFilled(savedEntry) && !unlockedSavedDays[k]) {
+          continue;
+        }
         if (!next[k] || next[k].rainfallMm.trim() === '') {
           next[k] = {
             day: d,
@@ -1593,11 +1732,15 @@ export default function RainfallLogForm({
         warningMessage:
           'Resetting will clear all daily entries in the editor for this saved monthly register. Solve the CAPTCHA to prevent accidental loss.',
         confirmButtonLabel: 'Reset Month Fields',
-        execute: () => setEntries(createEmptyMonthEntries(daysInMonth)),
+        execute: () => {
+          setEntries(createEmptyMonthEntries(daysInMonth));
+          setUnlockedSavedDays({});
+        },
       });
       return;
     }
     setEntries(createEmptyMonthEntries(daysInMonth));
+    setUnlockedSavedDays({});
   };
 
   // CSV Exports
@@ -2827,6 +2970,66 @@ export default function RainfallLogForm({
                         </div>
                       </div>
 
+                      {isSelectedDaySaved && (
+                        <div
+                          className={`rounded-lg border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                            isSelectedDayLocked
+                              ? 'bg-amber-50/80 border-amber-200 text-amber-900'
+                              : 'bg-sky-50/80 border-sky-200 text-sky-900'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {isSelectedDayLocked ? (
+                              <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            ) : (
+                              <Edit2 className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                            )}
+                            <span className="font-semibold">
+                              {isSelectedDayLocked
+                                ? `Saved record locked (${formatSavedDaySummary(savedDayEntry)}) — click Edit to unlock via CAPTCHA.`
+                                : `Editing unlocked for Day ${selectedDayKey}. Click Update Day to save or Cancel to re-lock.`}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isSelectedDayLocked ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    requestUnlockSavedDay(selectedDayKey, monthName, savedDayEntry)
+                                  }
+                                  className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                                  title="Unlock saved record for editing (Arithmetic CAPTCHA protected)"
+                                >
+                                  <Edit2 className="w-3 h-3" />
+                                  <span>Edit</span>
+                                  <CaptchaLockIndicator size="xs" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={requestDeleteSavedDay}
+                                  className="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                                  title="Delete saved daily record (Arithmetic CAPTCHA protected)"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Delete</span>
+                                  <CaptchaLockIndicator size="xs" />
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => cancelUnlockSavedDay(selectedDayKey)}
+                                className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>Cancel &amp; Lock</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
                       <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
                         <div className="md:col-span-3">
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2838,8 +3041,11 @@ export default function RainfallLogForm({
                             onChange={(e) =>
                               updateDayField(selectedDayKey, 'observationTime', e.target.value)
                             }
+                            disabled={isSelectedDayLocked}
                             placeholder="08:30 AM"
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+                            className={`w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500 ${
+                              isSelectedDayLocked ? 'bg-slate-100 text-slate-600 cursor-not-allowed' : 'bg-white'
+                            }`}
                           />
                         </div>
 
@@ -2851,15 +3057,17 @@ export default function RainfallLogForm({
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
+                                disabled={isSelectedDayLocked}
                                 onClick={() => updateDayField(selectedDayKey, 'rainfallMm', '0.0')}
-                                className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded border border-slate-200"
+                                className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-slate-100 hover:bg-slate-200 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 rounded border border-slate-200"
                               >
                                 0.0 (No Rain)
                               </button>
                               <button
                                 type="button"
+                                disabled={isSelectedDayLocked}
                                 onClick={() => updateDayField(selectedDayKey, 'rainfallMm', 'Tr')}
-                                className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-sky-50 hover:bg-sky-100 text-sky-700 rounded border border-sky-200"
+                                className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-sky-50 hover:bg-sky-100 disabled:opacity-50 disabled:cursor-not-allowed text-sky-700 rounded border border-sky-200"
                               >
                                 Tr (&lt;0.1mm)
                               </button>
@@ -2871,9 +3079,14 @@ export default function RainfallLogForm({
                             onChange={(e) =>
                               updateDayField(selectedDayKey, 'rainfallMm', e.target.value)
                             }
+                            disabled={isSelectedDayLocked}
                             placeholder="e.g. 0.0, 14.5 or Tr"
-                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
-                            required
+                            className={`w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-sky-500 ${
+                              isSelectedDayLocked
+                                ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
+                                : 'bg-white text-slate-900'
+                            }`}
+                            required={!isSelectedDayLocked}
                           />
                         </div>
 
@@ -2896,18 +3109,19 @@ export default function RainfallLogForm({
                                         {isOvernight ? ' (overnight)' : ''}
                                       </span>
                                     )}
-                                    {(currentDayEntry.duration || '').trim() !== '' && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          updateDayField(selectedDayKey, 'duration', '')
-                                        }
-                                        className="text-[10px] font-semibold text-slate-500 hover:text-rose-600"
-                                        title="Clear rain start/end time"
-                                      >
-                                        Clear
-                                      </button>
-                                    )}
+                                    {(currentDayEntry.duration || '').trim() !== '' &&
+                                      !isSelectedDayLocked && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            updateDayField(selectedDayKey, 'duration', '')
+                                          }
+                                          className="text-[10px] font-semibold text-slate-500 hover:text-rose-600"
+                                          title="Clear rain start/end time"
+                                        >
+                                          Clear
+                                        </button>
+                                      )}
                                   </div>
                                 </div>
                                 <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
@@ -2916,6 +3130,7 @@ export default function RainfallLogForm({
                                     <input
                                       type="time"
                                       aria-label="Rain Start Time"
+                                      disabled={isSelectedDayLocked}
                                       value={parsedDur.start}
                                       onChange={(e) =>
                                         updateDayField(
@@ -2924,7 +3139,11 @@ export default function RainfallLogForm({
                                           formatRainDurationRange(e.target.value, parsedDur.end)
                                         )
                                       }
-                                      className="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                                      className={`w-full px-2.5 py-2 border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500 ${
+                                        isSelectedDayLocked
+                                          ? 'bg-slate-100 text-slate-600 cursor-not-allowed'
+                                          : 'bg-white'
+                                      }`}
                                     />
                                   </div>
                                   <span className="text-slate-400 font-bold text-xs">–</span>
@@ -2933,6 +3152,7 @@ export default function RainfallLogForm({
                                     <input
                                       type="time"
                                       aria-label="Rain End Time"
+                                      disabled={isSelectedDayLocked}
                                       value={parsedDur.end}
                                       onChange={(e) =>
                                         updateDayField(
@@ -2941,7 +3161,11 @@ export default function RainfallLogForm({
                                           formatRainDurationRange(parsedDur.start, e.target.value)
                                         )
                                       }
-                                      className="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                                      className={`w-full px-2.5 py-2 border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500 ${
+                                        isSelectedDayLocked
+                                          ? 'bg-slate-100 text-slate-600 cursor-not-allowed'
+                                          : 'bg-white'
+                                      }`}
                                     />
                                   </div>
                                 </div>
@@ -2959,7 +3183,7 @@ export default function RainfallLogForm({
                           })()}
                         </div>
 
-                        <div className="md:col-span-5">
+                        <div className={`md:col-span-5 ${isSelectedDayLocked ? 'opacity-60 pointer-events-none' : ''}`}>
                           <ManagedDropdown
                             fieldKey="rainfall_weather_remarks"
                             label="Quick Weather Intensity Preset"
@@ -2969,7 +3193,9 @@ export default function RainfallLogForm({
                                 : ''
                             }
                             onChange={(val) => {
-                              if (val) updateDayField(selectedDayKey, 'remarks', val);
+                              if (val && !isSelectedDayLocked) {
+                                updateDayField(selectedDayKey, 'remarks', val);
+                              }
                             }}
                             defaultOptions={DEFAULT_WEATHER_REMARKS}
                             placeholder="-- Select Weather Intensity --"
@@ -2983,12 +3209,17 @@ export default function RainfallLogForm({
                           </label>
                           <input
                             type="text"
+                            disabled={isSelectedDayLocked}
                             value={currentDayEntry.remarks}
                             onChange={(e) =>
                               updateDayField(selectedDayKey, 'remarks', e.target.value)
                             }
                             placeholder="Enter field weather observations or remarks..."
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+                            className={`w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 ${
+                              isSelectedDayLocked
+                                ? 'bg-slate-100 text-slate-600 cursor-not-allowed'
+                                : 'bg-white'
+                            }`}
                           />
                         </div>
                       </div>
@@ -3014,35 +3245,63 @@ export default function RainfallLogForm({
                               <CaptchaLockIndicator size="xs" />
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={requestClearSelectedDay}
-                            className="px-3.5 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
-                            title={
-                              isSelectedDaySaved
-                                ? 'Clear saved date fields (Arithmetic CAPTCHA protected)'
-                                : 'Clear date fields'
-                            }
-                          >
-                            <span>Clear Date</span>
-                            {isSelectedDaySaved && <CaptchaLockIndicator size="xs" />}
-                          </button>
-                          <button
-                            type="submit"
-                            className="px-5 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
-                            title={
-                              isSelectedDaySaved
-                                ? 'Update saved day (Arithmetic CAPTCHA protected)'
-                                : 'Save daily observation'
-                            }
-                          >
-                            <Save className="w-3.5 h-3.5" />
-                            <span>
-                              {isSelectedDaySaved ? 'Update' : 'Save'} Day {selectedDayKey} (
-                              {monthName.slice(0, 3)} {year})
-                            </span>
-                            {isSelectedDaySaved && <CaptchaLockIndicator size="sm" />}
-                          </button>
+                          {isSelectedDayLocked ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                requestUnlockSavedDay(selectedDayKey, monthName, savedDayEntry)
+                              }
+                              className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                              title="Unlock saved day for editing (Arithmetic CAPTCHA protected)"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                              <span>
+                                Edit Day {selectedDayKey} ({monthName.slice(0, 3)} {year})
+                              </span>
+                              <CaptchaLockIndicator size="sm" />
+                            </button>
+                          ) : (
+                            <>
+                              {isSelectedDaySaved && (
+                                <button
+                                  type="button"
+                                  onClick={() => cancelUnlockSavedDay(selectedDayKey)}
+                                  className="px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <span>Cancel</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={requestClearSelectedDay}
+                                className="px-3.5 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                                title={
+                                  isSelectedDaySaved
+                                    ? 'Clear saved date fields (Arithmetic CAPTCHA protected)'
+                                    : 'Clear date fields'
+                                }
+                              >
+                                <span>Clear Date</span>
+                                {isSelectedDaySaved && <CaptchaLockIndicator size="xs" />}
+                              </button>
+                              <button
+                                type="submit"
+                                className="px-5 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition"
+                                title={
+                                  isSelectedDaySaved
+                                    ? 'Save updated day observation'
+                                    : 'Save daily observation'
+                                }
+                              >
+                                <Save className="w-3.5 h-3.5" />
+                                <span>
+                                  {isSelectedDaySaved ? 'Update' : 'Save'} Day {selectedDayKey} (
+                                  {monthName.slice(0, 3)} {year})
+                                </span>
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -3064,29 +3323,51 @@ export default function RainfallLogForm({
                         const k = pad2(d);
                         const ent = entries[k];
                         const p = parseRainfallValue(ent?.rainfallMm);
+                        const savedEnt = matchedMonthlyRecord?.rainfallData?.entries?.[k];
+                        const isSavedDay = isDayEntryFilled(savedEnt);
                         const isSelected = d === Number(selectedDayKey);
                         return (
                           <button
                             key={k}
                             type="button"
                             onClick={() => setSelectedDay(d)}
+                            title={
+                              isSavedDay
+                                ? `Saved: ${formatSavedDaySummary(savedEnt)} (click to view/unlock)`
+                                : 'No saved entry yet'
+                            }
                             className={`p-1.5 rounded-lg border text-center transition ${
                               isSelected
                                 ? 'bg-slate-900 text-white border-slate-900'
                                 : p.isRainyDay
                                   ? 'bg-sky-50 text-sky-900 border-sky-200 hover:bg-sky-100'
-                                  : !p.isEmpty
+                                  : !p.isEmpty || isSavedDay
                                     ? 'bg-emerald-50/70 text-emerald-900 border-emerald-200 hover:bg-emerald-100/70'
                                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                             }`}
                           >
-                            <div className="text-[10px] font-bold font-mono">{k}</div>
+                            <div className="text-[10px] font-bold font-mono inline-flex items-center justify-center gap-0.5">
+                              <span>{k}</span>
+                              {isSavedDay && (
+                                <Lock
+                                  className={`w-2.5 h-2.5 ${
+                                    isSelected ? 'text-amber-300' : 'text-amber-600'
+                                  }`}
+                                />
+                              )}
+                            </div>
                             <div
                               className={`text-[10px] font-mono tabular-nums truncate ${
                                 isSelected ? 'text-sky-300' : 'text-slate-500'
                               }`}
                             >
-                              {p.isEmpty ? '—' : p.isTrace ? 'Tr' : `${p.numeric}`}
+                              {p.isEmpty
+                                ? isSavedDay
+                                  ? 'Log'
+                                  : '—'
+                                : p.isTrace
+                                  ? 'Tr'
+                                  : `${p.numeric}`}
                             </div>
                           </button>
                         );
@@ -3168,6 +3449,9 @@ export default function RainfallLogForm({
                             <th className="px-2.5 py-2.5 text-left font-bold">
                               Weather Intensity &amp; Field Remarks
                             </th>
+                            <th className="px-2.5 py-2.5 text-center font-bold w-28 whitespace-nowrap">
+                              Actions
+                            </th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -3180,6 +3464,11 @@ export default function RainfallLogForm({
                               duration: '',
                               remarks: '',
                             };
+                            const savedEntry = matchedMonthlyRecord?.rainfallData?.entries?.[key];
+                            const isSavedFilled = isDayEntryFilled(savedEntry);
+                            const isRowUnlocked = Boolean(unlockedSavedDays[key]);
+                            const isRowLocked = isSavedFilled && !isRowUnlocked;
+                            const hasDraftData = !isSavedFilled && isDayEntryFilled(row);
                             const parsed = parseRainfallValue(row.rainfallMm);
                             const cumulative = monthStats.cumulativeByDay[key] ?? 0;
 
@@ -3187,36 +3476,57 @@ export default function RainfallLogForm({
                               <tr
                                 key={key}
                                 className={
-                                  parsed.isRainyDay
-                                    ? 'bg-sky-50/40 hover:bg-sky-50/80'
-                                    : 'hover:bg-slate-50/70'
+                                  isSavedFilled && isRowUnlocked
+                                    ? 'bg-amber-50/40 hover:bg-amber-50/70'
+                                    : parsed.isRainyDay
+                                      ? 'bg-sky-50/40 hover:bg-sky-50/80'
+                                      : isSavedFilled
+                                        ? 'bg-emerald-50/25 hover:bg-emerald-50/50'
+                                        : 'hover:bg-slate-50/70'
                                 }
                               >
                                 <td className="px-3 py-1.5 font-mono font-bold text-slate-800 whitespace-nowrap">
-                                  {key}{' '}
-                                  <span className="font-sans font-normal text-slate-400">
-                                    {monthName.slice(0, 3)}
-                                  </span>
+                                  <div className="inline-flex items-center gap-1">
+                                    <span>{key}</span>
+                                    <span className="font-sans font-normal text-slate-400">
+                                      {monthName.slice(0, 3)}
+                                    </span>
+                                    {isRowLocked && (
+                                      <span title="Saved record locked — click Edit to unlock via CAPTCHA">
+                                        <Lock className="w-3 h-3 text-amber-600" />
+                                      </span>
+                                    )}
+                                  </div>
                                 </td>
                                 <td className="px-2 py-1">
                                   <input
                                     type="text"
+                                    disabled={isRowLocked}
                                     value={row.observationTime}
                                     onChange={(e) =>
                                       updateDayField(key, 'observationTime', e.target.value)
                                     }
-                                    className="w-full px-2 py-1 border border-slate-200 rounded bg-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                    className={`w-full px-2 py-1 border border-slate-200 rounded font-mono text-xs focus:outline-none focus:ring-1 focus:ring-sky-500 ${
+                                      isRowLocked
+                                        ? 'bg-slate-100/90 text-slate-600 cursor-not-allowed'
+                                        : 'bg-white'
+                                    }`}
                                   />
                                 </td>
                                 <td className="px-2 py-1">
                                   <input
                                     type="text"
+                                    disabled={isRowLocked}
                                     value={row.rainfallMm}
                                     onChange={(e) =>
                                       updateDayField(key, 'rainfallMm', e.target.value)
                                     }
                                     placeholder="0.0 / Tr"
-                                    className="w-full px-2 py-1 border border-slate-300 rounded bg-white font-mono font-semibold text-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                    className={`w-full px-2 py-1 border border-slate-300 rounded font-mono font-semibold text-xs focus:outline-none focus:ring-1 focus:ring-sky-500 ${
+                                      isRowLocked
+                                        ? 'bg-slate-100/90 text-slate-700 cursor-not-allowed'
+                                        : 'bg-white text-slate-900'
+                                    }`}
                                   />
                                 </td>
                                 <td className="px-2 py-1 text-center font-mono font-bold">
@@ -3239,6 +3549,7 @@ export default function RainfallLogForm({
                                         <div className="flex items-center gap-1">
                                           <input
                                             type="time"
+                                            disabled={isRowLocked}
                                             aria-label={`Day ${key} rain start time`}
                                             value={parsedDur.start}
                                             onChange={(e) =>
@@ -3251,13 +3562,18 @@ export default function RainfallLogForm({
                                                 )
                                               )
                                             }
-                                            className="w-[102px] px-1.5 py-1 border border-slate-200 rounded bg-white font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                            className={`w-[102px] px-1.5 py-1 border border-slate-200 rounded font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-500 ${
+                                              isRowLocked
+                                                ? 'bg-slate-100/90 text-slate-600 cursor-not-allowed'
+                                                : 'bg-white'
+                                            }`}
                                           />
                                           <span className="text-slate-400 text-[11px] font-bold">
                                             –
                                           </span>
                                           <input
                                             type="time"
+                                            disabled={isRowLocked}
                                             aria-label={`Day ${key} rain end time`}
                                             value={parsedDur.end}
                                             onChange={(e) =>
@@ -3270,9 +3586,13 @@ export default function RainfallLogForm({
                                                 )
                                               )
                                             }
-                                            className="w-[102px] px-1.5 py-1 border border-slate-200 rounded bg-white font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                            className={`w-[102px] px-1.5 py-1 border border-slate-200 rounded font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-500 ${
+                                              isRowLocked
+                                                ? 'bg-slate-100/90 text-slate-600 cursor-not-allowed'
+                                                : 'bg-white'
+                                            }`}
                                           />
-                                          {(row.duration || '').trim() !== '' && (
+                                          {(row.duration || '').trim() !== '' && !isRowLocked && (
                                             <button
                                               type="button"
                                               onClick={() => updateDayField(key, 'duration', '')}
@@ -3304,13 +3624,113 @@ export default function RainfallLogForm({
                                 <td className="px-2 py-1">
                                   <input
                                     type="text"
+                                    disabled={isRowLocked}
                                     value={row.remarks}
                                     onChange={(e) =>
                                       updateDayField(key, 'remarks', e.target.value)
                                     }
                                     placeholder="Drizzle / Heavy / Hail / Overflow"
-                                    className="w-full px-2 py-1 border border-slate-200 rounded bg-white text-xs focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                    className={`w-full px-2 py-1 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-sky-500 ${
+                                      isRowLocked
+                                        ? 'bg-slate-100/90 text-slate-600 cursor-not-allowed'
+                                        : 'bg-white'
+                                    }`}
                                   />
+                                </td>
+                                <td className="px-2 py-1 text-center whitespace-nowrap">
+                                  {isSavedFilled && isRowLocked ? (
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          requestUnlockSavedDay(key, monthName, savedEntry)
+                                        }
+                                        className="px-1.5 py-1 rounded border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 inline-flex items-center gap-0.5 transition"
+                                        title={`Edit Day ${key} record (Arithmetic CAPTCHA protected)`}
+                                        aria-label={`Edit saved record for ${key} ${monthName}`}
+                                      >
+                                        <Edit2 className="w-3.5 h-3.5" />
+                                        <CaptchaLockIndicator size="xs" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (!matchedMonthlyRecord) return;
+                                          requestDeleteSavedDayForMonth(
+                                            matchedMonthlyRecord,
+                                            monthName,
+                                            daysInMonth,
+                                            monthNumber,
+                                            key,
+                                            savedEntry
+                                          );
+                                        }}
+                                        className="px-1.5 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center gap-0.5 transition"
+                                        title={`Delete Day ${key} record (Arithmetic CAPTCHA protected)`}
+                                        aria-label={`Delete saved record for ${key} ${monthName}`}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <CaptchaLockIndicator size="xs" />
+                                      </button>
+                                    </div>
+                                  ) : isSavedFilled && isRowUnlocked ? (
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => saveSingleDayByKey(key, true)}
+                                        className="p-1 rounded border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition"
+                                        title={`Save Day ${key} changes and re-lock`}
+                                        aria-label={`Save changes for ${key} ${monthName}`}
+                                      >
+                                        <Save className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => cancelUnlockSavedDay(key)}
+                                        className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 transition"
+                                        title={`Cancel changes and re-lock Day ${key}`}
+                                        aria-label={`Cancel edit for ${key} ${monthName}`}
+                                      >
+                                        <RotateCcw className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (!matchedMonthlyRecord) return;
+                                          requestDeleteSavedDayForMonth(
+                                            matchedMonthlyRecord,
+                                            monthName,
+                                            daysInMonth,
+                                            monthNumber,
+                                            key,
+                                            savedEntry
+                                          );
+                                        }}
+                                        className="px-1 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center gap-0.5 transition"
+                                        title={`Delete Day ${key} record (Arithmetic CAPTCHA protected)`}
+                                        aria-label={`Delete saved record for ${key} ${monthName}`}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <CaptchaLockIndicator size="xs" />
+                                      </button>
+                                    </div>
+                                  ) : hasDraftData ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        updateDayField(key, 'rainfallMm', '');
+                                        updateDayField(key, 'duration', '');
+                                        updateDayField(key, 'remarks', '');
+                                      }}
+                                      className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                                      title={`Clear unsaved draft for Day ${key}`}
+                                      aria-label={`Clear unsaved draft for ${key} ${monthName}`}
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  ) : (
+                                    <span className="text-slate-300">—</span>
+                                  )}
                                 </td>
                               </tr>
                             );
@@ -3330,7 +3750,7 @@ export default function RainfallLogForm({
                             <td className="px-3 py-2.5 text-right font-mono tabular-nums text-sky-300">
                               {monthStats.totalRainfallMm.toFixed(2)} mm
                             </td>
-                            <td colSpan={2} className="px-3 py-2.5 text-slate-300 font-medium">
+                            <td colSpan={3} className="px-3 py-2.5 text-slate-300 font-medium">
                               Monthly Summary Verified ({monthStats.recordedDaysCount}/{daysInMonth}{' '}
                               days recorded)
                             </td>
@@ -3663,18 +4083,31 @@ export default function RainfallLogForm({
                                   <th className="px-2.5 py-2 text-left font-semibold">
                                     Weather Intensity &amp; Field Remarks
                                   </th>
+                                  <th className="px-2.5 py-2 text-center font-semibold w-24">
+                                    Actions
+                                  </th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
                                 {Array.from({ length: m.daysCount }, (_, i) => i + 1).map((d) => {
                                   const k = pad2(d);
                                   const ent = m.entries[k];
+                                  const savedYearEnt = m.record?.rainfallData?.entries?.[k];
+                                  const isSavedFilledRow = Boolean(
+                                    m.record && isDayEntryFilled(savedYearEnt)
+                                  );
                                   const p = parseRainfallValue(ent?.rainfallMm);
                                   const cum = m.stats.cumulativeByDay[k] ?? 0;
                                   return (
                                     <tr
                                       key={k}
-                                      className={p.isRainyDay ? 'bg-sky-50/40' : undefined}
+                                      className={
+                                        p.isRainyDay
+                                          ? 'bg-sky-50/40'
+                                          : isSavedFilledRow
+                                            ? 'bg-emerald-50/25'
+                                            : undefined
+                                      }
                                     >
                                       <td className="px-3 py-1 font-mono text-slate-700 whitespace-nowrap">
                                         {k} {m.monthName.slice(0, 3)}
@@ -3703,6 +4136,57 @@ export default function RainfallLogForm({
                                       <td className="px-2.5 py-1 text-slate-600">
                                         {ent?.remarks || '—'}
                                       </td>
+                                      <td className="px-2 py-1 text-center whitespace-nowrap">
+                                        {isSavedFilledRow ? (
+                                          <div className="inline-flex items-center gap-1">
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                requestUnlockSavedDay(
+                                                  k,
+                                                  m.monthName,
+                                                  savedYearEnt,
+                                                  () => {
+                                                    setPendingAutoUnlockDay(k);
+                                                    setMonthNumber(m.monthNumber);
+                                                    setSelectedDay(d);
+                                                    setEntryMode('daily');
+                                                    onShowEntryForm?.();
+                                                  }
+                                                )
+                                              }
+                                              className="px-1.5 py-0.5 rounded border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 inline-flex items-center gap-0.5 transition"
+                                              title={`Edit ${k} ${m.monthName} (Arithmetic CAPTCHA protected)`}
+                                              aria-label={`Edit saved record for ${k} ${m.monthName}`}
+                                            >
+                                              <Edit2 className="w-3 h-3" />
+                                              <CaptchaLockIndicator size="xs" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                if (!m.record) return;
+                                                requestDeleteSavedDayForMonth(
+                                                  m.record,
+                                                  m.monthName,
+                                                  m.daysCount,
+                                                  m.monthNumber,
+                                                  k,
+                                                  savedYearEnt
+                                                );
+                                              }}
+                                              className="px-1.5 py-0.5 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center gap-0.5 transition"
+                                              title={`Delete ${k} ${m.monthName} (Arithmetic CAPTCHA protected)`}
+                                              aria-label={`Delete saved record for ${k} ${m.monthName}`}
+                                            >
+                                              <Trash2 className="w-3 h-3" />
+                                              <CaptchaLockIndicator size="xs" />
+                                            </button>
+                                          </div>
+                                        ) : (
+                                          <span className="text-slate-300">—</span>
+                                        )}
+                                      </td>
                                     </tr>
                                   );
                                 })}
@@ -3721,7 +4205,7 @@ export default function RainfallLogForm({
                                   <td className="px-3 py-2 text-right font-mono tabular-nums">
                                     {m.stats.totalRainfallMm.toFixed(2)} mm
                                   </td>
-                                  <td colSpan={2} className="px-2.5 py-2 font-normal text-slate-600">
+                                  <td colSpan={3} className="px-2.5 py-2 font-normal text-slate-600">
                                     Highest 24-Hr:{' '}
                                     <span className="font-mono font-semibold text-slate-900">
                                       {m.stats.highest24HrRainfallMm.toFixed(2)} mm
