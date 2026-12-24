@@ -3574,7 +3574,7 @@ export default function RainfallLogForm({
       )}
 
       {/* Saved Monthly Rainfall Registers Summary Table */}
-      {!hideSummaryTable && (
+      {!hideSummaryTable && !showStationSetupPage && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div>
