@@ -1499,19 +1499,26 @@ export default function DugwellMonitoringForm({
     e.preventDefault();
     if (!profile || submitting) return;
 
+    const missingFields: string[] = [];
+    if (!effectiveOrgId.trim()) missingFields.push('Organization');
+    if (!effectiveProjectId.trim()) missingFields.push('Project');
+    if (!selectedState.trim()) missingFields.push('State');
+    if (!selectedDistrict.trim()) missingFields.push('District');
+    if (!selectedTehsil.trim()) missingFields.push('Tehsil');
+    if (!selectedBlock.trim()) missingFields.push('Block');
+    if (!selectedCluster.trim()) missingFields.push('Cluster');
+    if (!selectedGramPanchayat.trim()) missingFields.push('Gram Panchayat');
     const cleanVillage = selectedVillage.trim();
-    if (!cleanVillage) {
-      setFormNotice({
-        type: 'error',
-        message: 'Please select a Village in the Project & Geography Selection window before saving.',
-      });
-      return;
-    }
+    if (!cleanVillage) missingFields.push('Village');
+    if (!hydrologicalYear.trim()) missingFields.push('Hydrological Year');
+    if (!observerName.trim()) missingFields.push('Facilitator / Observer Name');
+    if (selectedEntryMonth === '') missingFields.push('Monitoring Month');
+    if (!selectedEntrySeason) missingFields.push('Monsoon Season');
 
-    if (!hydrologicalYear.trim()) {
+    if (missingFields.length > 0) {
       setFormNotice({
         type: 'error',
-        message: 'Please select a Hydrological Year.',
+        message: `Please fill all required (*) fields before saving: ${missingFields.join(', ')}.`,
       });
       return;
     }
@@ -1840,6 +1847,10 @@ export default function DugwellMonitoringForm({
                         projectId: true,
                         stateName: true,
                         districtName: true,
+                        tehsilName: true,
+                        blockName: true,
+                        clusterName: true,
+                        gramPanchayat: true,
                         villageName: true,
                       }}
                     />
@@ -2226,9 +2237,14 @@ export default function DugwellMonitoringForm({
                     </table>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <p className="text-[11px] text-slate-500">
-                      *Lining (L): P = Pucca/Lined, K = Kuchha/Unlined, R = Ring Well | Pumping Mode (P): E = Electric, D = Diesel, S = Solar, M = Manual/None
-                    </p>
+                    <div className="space-y-0.5 text-[11px] text-slate-500">
+                      <p>
+                        *Lining (L): P = Pucca/Lined, K = Kuchha/Unlined, R = Ring Well | Pumping Mode (P): E = Electric, D = Diesel, S = Solar, M = Manual/None
+                      </p>
+                      <p>
+                        <span className="font-semibold text-slate-600">Remark:</span> Agl = Above Ground Level, MP = Measuring Point, BGL = Below Ground Level
+                      </p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setShowBaselineView(false)}
@@ -2258,11 +2274,14 @@ export default function DugwellMonitoringForm({
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
                           <Building2 className="w-3.5 h-3.5 text-slate-500" />
-                          <span>Organization</span>
+                          <span>
+                            Organization <span className="text-rose-500">*</span>
+                          </span>
                         </label>
                         <select
                           value={effectiveOrgId}
                           disabled={orgLockActive}
+                          required={!orgLockActive}
                           onChange={(e) => handleGeoFieldChange('organizationId', e.target.value)}
                           className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         >
@@ -2281,11 +2300,14 @@ export default function DugwellMonitoringForm({
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
                           <FolderKanban className="w-3.5 h-3.5 text-slate-500" />
-                          <span>Project</span>
+                          <span>
+                            Project <span className="text-rose-500">*</span>
+                          </span>
                         </label>
                         <select
                           value={effectiveProjectId}
                           disabled={projLockActive}
+                          required={!projLockActive}
                           onChange={(e) => handleGeoFieldChange('projectId', e.target.value)}
                           className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         >
@@ -2341,11 +2363,12 @@ export default function DugwellMonitoringForm({
 
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Tehsil
+                          Tehsil <span className="text-rose-500">*</span>
                         </label>
                         <select
                           value={selectedTehsil}
                           onChange={(e) => handleGeoFieldChange('tehsilName', e.target.value)}
+                          required
                           className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         >
                           <option value="">-- Select Tehsil --</option>
@@ -2359,11 +2382,12 @@ export default function DugwellMonitoringForm({
 
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Block
+                          Block <span className="text-rose-500">*</span>
                         </label>
                         <select
                           value={selectedBlock}
                           onChange={(e) => handleGeoFieldChange('blockName', e.target.value)}
+                          required
                           className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         >
                           <option value="">-- Select Block --</option>
@@ -2377,11 +2401,12 @@ export default function DugwellMonitoringForm({
 
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Cluster
+                          Cluster <span className="text-rose-500">*</span>
                         </label>
                         <select
                           value={selectedCluster}
                           onChange={(e) => handleGeoFieldChange('clusterName', e.target.value)}
+                          required
                           className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         >
                           <option value="">-- Select Cluster --</option>
@@ -2395,11 +2420,12 @@ export default function DugwellMonitoringForm({
 
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Gram Panchayat (GP)
+                          Gram Panchayat (GP) <span className="text-rose-500">*</span>
                         </label>
                         <select
                           value={selectedGramPanchayat}
                           onChange={(e) => handleGeoFieldChange('gramPanchayat', e.target.value)}
+                          required
                           className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         >
                           <option value="">-- Select Gram Panchayat --</option>
@@ -2445,12 +2471,13 @@ export default function DugwellMonitoringForm({
 
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Facilitator / Observer Name
+                          Facilitator / Observer Name <span className="text-rose-500">*</span>
                         </label>
                         <input
                           type="text"
                           value={observerName}
                           onChange={(e) => setObserverName(e.target.value)}
+                          required
                           placeholder="Enter observer full name"
                           className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         />
@@ -2462,12 +2489,14 @@ export default function DugwellMonitoringForm({
                             htmlFor="dugwell-entry-month"
                             className="block text-xs font-semibold text-slate-700 mb-1"
                           >
-                            Monitoring Month (Linked to Season)
+                            Monitoring Month (Linked to Season){' '}
+                            <span className="text-rose-500">*</span>
                           </label>
                           <select
                             id="dugwell-entry-month"
                             value={selectedEntryMonth === '' ? '' : String(selectedEntryMonth)}
                             onChange={(e) => handleEntryMonthChange(e.target.value)}
+                            required
                             className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-medium text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                           >
                             <option value="">-- Select Month (All 12) --</option>
@@ -2484,12 +2513,14 @@ export default function DugwellMonitoringForm({
                             htmlFor="dugwell-entry-season"
                             className="block text-xs font-semibold text-slate-700 mb-1"
                           >
-                            Monsoon Season (Linked to Month)
+                            Monsoon Season (Linked to Month){' '}
+                            <span className="text-rose-500">*</span>
                           </label>
                           <select
                             id="dugwell-entry-season"
                             value={selectedEntrySeason}
                             onChange={(e) => handleEntrySeasonChange(e.target.value)}
+                            required
                             className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-medium text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                           >
                             <option value="">-- All Seasons --</option>
@@ -2973,6 +3004,9 @@ export default function DugwellMonitoringForm({
                         </tbody>
                       </table>
                     </div>
+                    <p className="text-[11px] text-slate-500 pt-0.5">
+                      <span className="font-semibold text-slate-600">Remark:</span> Agl = Above Ground Level, MP = Measuring Point, BGL = Below Ground Level
+                    </p>
                   </section>
 
                   {/* SECTION 3: SEASONAL GROUNDWATER FLUCTUATION SUMMARY & VERIFICATION */}
