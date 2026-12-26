@@ -7,6 +7,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  BarChart3,
   Building2,
   Check,
   Database,
@@ -59,6 +60,7 @@ import {
 import ArithmeticCaptchaDeleteModal from './ArithmeticCaptchaDeleteModal';
 import CaptchaLockIndicator from './CaptchaLockIndicator';
 import DugwellRecordDetailModal from './DugwellRecordDetailModal';
+import DugwellWaterColumnReport from './DugwellWaterColumnReport';
 
 type DugwellCaptchaAction =
   | { kind: 'edit_record'; record: Form12DugwellRecord }
@@ -571,6 +573,7 @@ export default function DugwellMonitoringForm({
     () => new Set()
   );
   const [showBaselineView, setShowBaselineView] = useState(false);
+  const [showReportView, setShowReportView] = useState(false);
   const [activeBaselineSourceId, setActiveBaselineSourceId] = useState<string | null>(null);
   const lastAutoLoadedGeoKeyRef = useRef('');
   const lastAutoLoadedFromRecordIdRef = useRef<string | null>(null);
@@ -944,6 +947,7 @@ export default function DugwellMonitoringForm({
     setObserverSignature(rec.observerSignature || '');
     setVerifiedBy(rec.verifiedBy || '');
     setShowBaselineView(isBaselineInventoryRecord(rec));
+    setShowReportView(false);
     setFormNotice(null);
 
     if (hideEntryForm && onShowEntryForm) {
@@ -2663,10 +2667,13 @@ export default function DugwellMonitoringForm({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setShowBaselineView(true)}
-                  aria-pressed={showBaselineView}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 border transition ${
-                    showBaselineView
+                  onClick={() => {
+                    setShowReportView(false);
+                    setShowBaselineView(true);
+                  }}
+                  aria-pressed={!showReportView && showBaselineView}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 border transition cursor-pointer ${
+                    !showReportView && showBaselineView
                       ? 'bg-white text-emerald-950 border-white shadow-xs'
                       : 'bg-emerald-800 hover:bg-emerald-700 text-white border-emerald-700'
                   }`}
@@ -2678,10 +2685,13 @@ export default function DugwellMonitoringForm({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowBaselineView(false)}
-                  aria-pressed={!showBaselineView}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 border transition ${
-                    !showBaselineView
+                  onClick={() => {
+                    setShowReportView(false);
+                    setShowBaselineView(false);
+                  }}
+                  aria-pressed={!showReportView && !showBaselineView}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 border transition cursor-pointer ${
+                    !showReportView && !showBaselineView
                       ? 'bg-white text-emerald-950 border-white shadow-xs'
                       : 'bg-emerald-800 hover:bg-emerald-700 text-white border-emerald-700'
                   }`}
@@ -2690,6 +2700,19 @@ export default function DugwellMonitoringForm({
                   <span>
                     Water Level Measurement Log ({wellCodeOptions.length})
                   </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowReportView(true)}
+                  aria-pressed={showReportView}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 border transition cursor-pointer ${
+                    showReportView
+                      ? 'bg-white text-emerald-950 border-white shadow-xs'
+                      : 'bg-emerald-800 hover:bg-emerald-700 text-white border-emerald-700'
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>Water Column Report</span>
                 </button>
                 <DropdownManagerButton
                   formTitle="Form 12: Dugwell Groundwater Monitoring"
@@ -2701,7 +2724,25 @@ export default function DugwellMonitoringForm({
             </div>
 
             <div className="p-6 space-y-8">
-              {showBaselineView ? (
+              {showReportView ? (
+                <DugwellWaterColumnReport
+                  dugwellLogs={dugwellLogs}
+                  currentGeo={{
+                    orgName: selectedOrgName,
+                    projectName: selectedProjectName,
+                    stateName: selectedState,
+                    districtName: selectedDistrict,
+                    tehsilName: selectedTehsil,
+                    blockName: selectedBlock,
+                    clusterName: selectedCluster,
+                    gramPanchayat: selectedGramPanchayat,
+                    villageName: selectedVillage,
+                    hydrologicalYear,
+                  }}
+                  canExportData={Boolean(permissions?.canExportData)}
+                  onExportCSV={onExportCSV}
+                />
+              ) : showBaselineView ? (
                 /* IN-PAGE VIEW: OBSERVATION DUGWELL BASELINE INVENTORY (STATIC PARAMETERS) */
                 <section className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
@@ -3169,14 +3210,6 @@ export default function DugwellMonitoringForm({
                         <span className="font-semibold text-slate-600">Remark:</span> Agl = Above Ground Level, MP = Measuring Point, BGL = Below Ground Level
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowBaselineView(false)}
-                      className="px-4 py-2 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
-                    >
-                      <Link2 className="w-3.5 h-3.5" />
-                      <span>Use in Water Level Measurement Log &rarr;</span>
-                    </button>
                   </div>
                 </section>
               ) : (
@@ -4286,8 +4319,41 @@ export default function DugwellMonitoringForm({
         </form>
       )}
 
+      {/* Standalone Report View when Entry Form is hidden (View-Only mode) */}
+      {hideEntryForm && showReportView && (
+        <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+            <button
+              type="button"
+              onClick={() => setShowReportView(false)}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Saved Records</span>
+            </button>
+          </div>
+          <DugwellWaterColumnReport
+            dugwellLogs={dugwellLogs}
+            currentGeo={{
+              orgName: selectedOrgName,
+              projectName: selectedProjectName,
+              stateName: selectedState,
+              districtName: selectedDistrict,
+              tehsilName: selectedTehsil,
+              blockName: selectedBlock,
+              clusterName: selectedCluster,
+              gramPanchayat: selectedGramPanchayat,
+              villageName: selectedVillage,
+              hydrologicalYear,
+            }}
+            canExportData={Boolean(permissions?.canExportData)}
+            onExportCSV={onExportCSV}
+          />
+        </div>
+      )}
+
       {/* SAVED FORM 12 SUMMARY / DETAILED TABLE (Separated by Active View + Project & Geography Filters) */}
-      {!hideSummaryTable && (
+      {!hideSummaryTable && !showReportView && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2 min-w-0">
@@ -4352,14 +4418,29 @@ export default function DugwellMonitoringForm({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setShowBaselineView(false)}
+                    onClick={() => {
+                      setShowReportView(false);
+                      setShowBaselineView(false);
+                    }}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
-                      !showBaselineView
+                      !showReportView && !showBaselineView
                         ? 'bg-emerald-800 text-white'
                         : 'text-slate-600 hover:bg-slate-100'
                     }`}
                   >
                     Measurement Log ({measurementLogSavedRecords.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowReportView(true)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1 ${
+                      showReportView
+                        ? 'bg-emerald-800 text-white'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <BarChart3 className="w-3 h-3" />
+                    <span>Report</span>
                   </button>
                 </div>
               )}
