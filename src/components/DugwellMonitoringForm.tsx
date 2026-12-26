@@ -1510,10 +1510,12 @@ export default function DugwellMonitoringForm({
     if (!selectedGramPanchayat.trim()) missingFields.push('Gram Panchayat');
     const cleanVillage = selectedVillage.trim();
     if (!cleanVillage) missingFields.push('Village');
-    if (!hydrologicalYear.trim()) missingFields.push('Hydrological Year');
-    if (!observerName.trim()) missingFields.push('Facilitator / Observer Name');
-    if (selectedEntryMonth === '') missingFields.push('Monitoring Month');
-    if (!selectedEntrySeason) missingFields.push('Monsoon Season');
+    if (!showBaselineView) {
+      if (!hydrologicalYear.trim()) missingFields.push('Hydrological Year');
+      if (!observerName.trim()) missingFields.push('Facilitator / Observer Name');
+      if (selectedEntryMonth === '') missingFields.push('Monitoring Month');
+      if (!selectedEntrySeason) missingFields.push('Monsoon Season');
+    }
 
     if (missingFields.length > 0) {
       setFormNotice({
@@ -1552,9 +1554,9 @@ export default function DugwellMonitoringForm({
       gramPanchayat: selectedGramPanchayat.trim(),
       cluster: selectedCluster.trim(),
       watershedName: watershedName.trim(),
-      hydrologicalYear: hydrologicalYear.trim(),
+      hydrologicalYear: showBaselineView && !editingId ? '' : hydrologicalYear.trim(),
       monitoringFrequency,
-      observerName: observerName.trim(),
+      observerName: showBaselineView && !editingId ? '' : observerName.trim(),
       totalObservationWells: liveStats.populatedWellsCount,
       totalMeasurementsLogged: liveStats.loggedMeasurements,
       preMonsoonAvgBglM: liveStats.effectivePreAvg,
@@ -1577,7 +1579,9 @@ export default function DugwellMonitoringForm({
         await onUpdate(recordPayload);
         showToast(
           'success',
-          `Updated Form 12 Dugwell Groundwater Sheet for ${cleanVillage} (${hydrologicalYear}).`
+          showBaselineView
+            ? `Updated Observation Dugwell Baseline Inventory for ${cleanVillage}.`
+            : `Updated Form 12 Dugwell Groundwater Sheet for ${cleanVillage}${hydrologicalYear ? ` (${hydrologicalYear})` : ''}.`
         );
         setEditingId(null);
         setSavedBaselineRowCodes(
@@ -1595,7 +1599,9 @@ export default function DugwellMonitoringForm({
         await onAdd(recordPayload);
         showToast(
           'success',
-          `Saved Form 12 Dugwell Groundwater Sheet for ${cleanVillage} (${hydrologicalYear}).`
+          showBaselineView
+            ? `Saved Observation Dugwell Baseline Inventory for ${cleanVillage}.`
+            : `Saved Form 12 Dugwell Groundwater Sheet for ${cleanVillage}${hydrologicalYear ? ` (${hydrologicalYear})` : ''}.`
         );
         resetForm();
       }
@@ -3199,9 +3205,13 @@ export default function DugwellMonitoringForm({
                       <span>
                         {submitting
                           ? 'Saving...'
-                          : editingId
-                            ? 'Update Form 12 Record'
-                            : 'Save Form 12 Record'}
+                          : showBaselineView
+                            ? editingId
+                              ? 'Update Baseline Inventory'
+                              : 'Save Baseline Inventory'
+                            : editingId
+                              ? 'Update Form 12 Record'
+                              : 'Save Form 12 Record'}
                       </span>
                     </button>
                   </div>
@@ -3339,10 +3349,16 @@ export default function DugwellMonitoringForm({
                   {filteredLogs.map((rec) => (
                     <tr key={rec.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-2.5 px-4 font-mono tabular-nums font-semibold text-slate-800 whitespace-nowrap">
-                        {formatYearFY(rec.hydrologicalYear)}
-                        <div className="text-[10px] font-sans font-normal text-slate-500">
-                          {rec.monitoringFrequency}
-                        </div>
+                        {formatYearFY(rec.hydrologicalYear) || (
+                          <span className="font-sans text-[11px] font-semibold text-emerald-700">
+                            Baseline Only
+                          </span>
+                        )}
+                        {rec.hydrologicalYear && (
+                          <div className="text-[10px] font-sans font-normal text-slate-500">
+                            {rec.monitoringFrequency}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-4">
                         <div className="font-semibold text-slate-900">
@@ -3485,7 +3501,7 @@ export default function DugwellMonitoringForm({
         }
         itemLabel={
           captchaAction?.kind === 'edit_record' || captchaAction?.kind === 'delete_record'
-            ? `${captchaAction.record.village} — ${formatYearFY(captchaAction.record.hydrologicalYear)}`
+            ? `${captchaAction.record.village} — ${formatYearFY(captchaAction.record.hydrologicalYear) || 'Baseline Inventory'}`
             : captchaAction?.label || ''
         }
         itemSublabel={
