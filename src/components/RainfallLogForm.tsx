@@ -780,6 +780,10 @@ export default function RainfallLogForm({
       setSetupError('Please enter Rain Gauge Station ID.');
       return;
     }
+    if (!setupGaugeType.trim()) {
+      setSetupError('Please select Gauge Type.');
+      return;
+    }
     if (!setupObserverName.trim()) {
       setSetupError('Please enter Observer / Facilitator Name.');
       return;
@@ -1441,6 +1445,20 @@ export default function RainfallLogForm({
     return true;
   };
 
+  const validateStationAndObserver = (): boolean => {
+    const missing: string[] = [];
+    if (!stationId.trim() || !gaugeType?.trim()) missing.push('Station / Gauge');
+    if (!observerName.trim()) missing.push('Observer');
+    if (missing.length > 0) {
+      showToast(
+        'error',
+        `Please complete required fields in Station & Observer Setup before saving: ${missing.join(', ')}.`
+      );
+      return false;
+    }
+    return true;
+  };
+
   const lockDayKey = (dayKey: string) => {
     setUnlockedSavedDays((prev) => {
       if (!prev[dayKey]) return prev;
@@ -1493,6 +1511,7 @@ export default function RainfallLogForm({
 
   const saveSingleDayByKey = (dayKey: string, reLockAfterSave = true) => {
     if (!validateProjectGeoSelection()) return;
+    if (!validateStationAndObserver()) return;
     const rowEntry = entries[dayKey] || {
       day: Number(dayKey),
       observationTime: '08:30 AM',
@@ -1530,6 +1549,7 @@ export default function RainfallLogForm({
   const handleSaveSingleDay = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateProjectGeoSelection()) return;
+    if (!validateStationAndObserver()) return;
 
     if (matchedMonthlyRecord && isSelectedDaySaved && isSelectedDayLocked) {
       requestUnlockSavedDay(selectedDayKey, monthName, savedDayEntry);
@@ -1691,6 +1711,7 @@ export default function RainfallLogForm({
   const handleSaveFullMonth = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateProjectGeoSelection()) return;
+    if (!validateStationAndObserver()) return;
 
     const payload = buildPayloadFromEntries(
       entries,
@@ -2541,6 +2562,7 @@ export default function RainfallLogForm({
                     </label>
                     <input
                       type="text"
+                      required
                       value={setupStationId}
                       onChange={(e) => {
                         setSetupStationId(e.target.value);
@@ -2553,9 +2575,10 @@ export default function RainfallLogForm({
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Gauge Type
+                      Gauge Type <span className="text-red-500">*</span>
                     </label>
                     <select
+                      required
                       value={setupGaugeType}
                       onChange={(e) =>
                         setSetupGaugeType(
@@ -2618,6 +2641,7 @@ export default function RainfallLogForm({
                     </label>
                     <input
                       type="text"
+                      required
                       value={setupObserverName}
                       onChange={(e) => {
                         setSetupObserverName(e.target.value);
@@ -3193,9 +3217,9 @@ export default function RainfallLogForm({
               {/* Compact One-Time Section 1 Summary Strip */}
               <div
                 className={`rounded-xl border px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
-                  stationId || observerName
+                  stationId.trim() && gaugeType?.trim() && observerName.trim()
                     ? 'border-emerald-200 bg-emerald-50/50'
-                    : 'border-amber-200 bg-amber-50/60'
+                    : 'border-rose-200 bg-rose-50/60'
                 }`}
               >
                 <div className="min-w-0 space-y-1">
@@ -3203,18 +3227,18 @@ export default function RainfallLogForm({
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-800">
                       Section 1: Rain Gauge Station &amp; Observer Details
                     </span>
-                    {activeStationSetup ? (
+                    {activeStationSetup && stationId.trim() && observerName.trim() ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                         <CheckCircle2 className="w-3 h-3" />
                         One-Time Setup Saved
                       </span>
-                    ) : stationId || observerName ? (
+                    ) : stationId.trim() && observerName.trim() ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">
                         From Existing Log
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
-                        Setup Pending
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">
+                        Required Setup Pending
                       </span>
                     )}
                   </div>
@@ -3226,28 +3250,48 @@ export default function RainfallLogForm({
                         <span className="font-mono font-semibold">{villageCode || '—'}</span>
                       </span>
                       <span>
-                        <span className="text-slate-500">Station ID:</span>{' '}
-                        <span className="font-mono font-semibold">{stationId || '—'}</span>
-                      </span>
-                      <span>
-                        <span className="text-slate-500">Type:</span>{' '}
-                        <span className="font-semibold">{gaugeType}</span>
+                        <span className="text-slate-500">
+                          Station / Gauge <span className="text-red-500 font-bold">*</span>:
+                        </span>{' '}
+                        <span
+                          className={`font-mono font-semibold ${
+                            !stationId.trim() ? 'text-rose-600' : ''
+                          }`}
+                        >
+                          {stationId.trim() || 'Required'}
+                        </span>
+                        <span className="text-slate-500 ml-1">({gaugeType})</span>
                       </span>
                       <span>
                         <span className="text-slate-500">GPS:</span>{' '}
                         <span className="font-mono">{gpsCoordinates || '—'}</span>
                       </span>
                       <span>
-                        <span className="text-slate-500">Observer:</span>{' '}
-                        <span className="font-semibold">{observerName || '—'}</span>
+                        <span className="text-slate-500">
+                          Observer <span className="text-red-500 font-bold">*</span>:
+                        </span>{' '}
+                        <span
+                          className={`font-semibold ${
+                            !observerName.trim() ? 'text-rose-600' : ''
+                          }`}
+                        >
+                          {observerName.trim() || 'Required'}
+                        </span>
                         {observerMobile ? (
                           <span className="font-mono text-slate-600"> ({observerMobile})</span>
                         ) : null}
                       </span>
                     </div>
                   ) : (
-                    <p className="text-xs text-amber-900">
-                      Complete the one-time Rain Gauge Station &amp; Observer setup once for{' '}
+                    <p className="text-xs text-rose-800">
+                      <span className="font-semibold">
+                        Station / Gauge <span className="text-red-600">*</span>
+                      </span>{' '}
+                      and{' '}
+                      <span className="font-semibold">
+                        Observer <span className="text-red-600">*</span>
+                      </span>{' '}
+                      are required. Complete the one-time setup for{' '}
                       <span className="font-semibold">{village || 'each village'}</span> — it will
                       auto-fill for all future daily &amp; monthly rainfall logs.
                     </p>

@@ -2652,15 +2652,15 @@ export default function DugwellMonitoringForm({
           {/* FORM 12 SHEET (Exact PDF Structure: Banner + Sections 1, 2, 3, 4) */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
             {/* Official Form Header Banner */}
-            <div className="bg-emerald-950 text-white px-6 py-5 border-b border-emerald-900 flex flex-wrap items-center justify-between gap-3">
+            <div className="bg-[#E1F3D8] text-slate-900 px-6 py-5 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[11px] font-mono uppercase tracking-widest text-emerald-300">
+                <p className="text-[11px] font-mono font-semibold uppercase tracking-widest text-emerald-900">
                   Form 12 {editingId ? '· Editing Saved Sheet' : ''}
                 </p>
-                <h2 className="text-lg sm:text-xl font-bold tracking-tight mt-0.5">
+                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 mt-0.5">
                   DUGWELL GROUNDWATER LEVEL MONITORING &amp; MEASUREMENT FORM
                 </h2>
-                <p className="text-xs text-emerald-200/90 mt-1">
+                <p className="text-xs text-slate-700 mt-1">
                   Standard Hydrogeological / Watershed Observation Sheet (Pre-Monsoon, Monsoon &amp; Post-Monsoon Water Level Log)
                 </p>
               </div>
@@ -2674,8 +2674,8 @@ export default function DugwellMonitoringForm({
                   aria-pressed={!showReportView && showBaselineView}
                   className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 border transition cursor-pointer ${
                     !showReportView && showBaselineView
-                      ? 'bg-white text-emerald-950 border-white shadow-xs'
-                      : 'bg-emerald-800 hover:bg-emerald-700 text-white border-emerald-700'
+                      ? 'bg-emerald-900 text-white border-emerald-900 shadow-xs'
+                      : 'bg-white hover:bg-emerald-50 text-emerald-950 border-emerald-300'
                   }`}
                 >
                   <Database className="w-3.5 h-3.5" />
@@ -2692,8 +2692,8 @@ export default function DugwellMonitoringForm({
                   aria-pressed={!showReportView && !showBaselineView}
                   className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 border transition cursor-pointer ${
                     !showReportView && !showBaselineView
-                      ? 'bg-white text-emerald-950 border-white shadow-xs'
-                      : 'bg-emerald-800 hover:bg-emerald-700 text-white border-emerald-700'
+                      ? 'bg-emerald-900 text-white border-emerald-900 shadow-xs'
+                      : 'bg-white hover:bg-emerald-50 text-emerald-950 border-emerald-300'
                   }`}
                 >
                   <Droplet className="w-3.5 h-3.5" />
@@ -2707,8 +2707,8 @@ export default function DugwellMonitoringForm({
                   aria-pressed={showReportView}
                   className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 border transition cursor-pointer ${
                     showReportView
-                      ? 'bg-white text-emerald-950 border-white shadow-xs'
-                      : 'bg-emerald-800 hover:bg-emerald-700 text-white border-emerald-700'
+                      ? 'bg-emerald-900 text-white border-emerald-900 shadow-xs'
+                      : 'bg-white hover:bg-emerald-50 text-emerald-950 border-emerald-300'
                   }`}
                 >
                   <BarChart3 className="w-3.5 h-3.5" />
@@ -2769,6 +2769,7 @@ export default function DugwellMonitoringForm({
                       value={geoSelection}
                       onChange={handleBaselineProjectGeoChange}
                       compact
+                      headerClassName="-mx-3 -mt-3 px-3 py-2.5 rounded-t-[11px] bg-[#E1F3D8] border-b border-emerald-200"
                       requiredFields={{
                         organizationId: true,
                         projectId: true,
@@ -4355,7 +4356,7 @@ export default function DugwellMonitoringForm({
       {/* SAVED FORM 12 SUMMARY / DETAILED TABLE (Separated by Active View + Project & Geography Filters) */}
       {!hideSummaryTable && !showReportView && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="px-5 py-3 border-b border-emerald-200 bg-[#E1F3D8] flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2 min-w-0">
               {showBaselineView ? (
                 <Database className="w-4 h-4 text-emerald-700 shrink-0" />

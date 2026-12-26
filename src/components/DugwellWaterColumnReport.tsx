@@ -6,12 +6,16 @@
 import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
+  Check,
   Download,
   Filter,
   Link2,
+  Plus,
   RotateCcw,
   Search,
+  X,
 } from 'lucide-react';
+import { usePortalConfig } from '../contexts/PortalConfigContext';
 import type {
   DugwellBaselineRow,
   DugwellMeasurementRow,
@@ -22,6 +26,21 @@ import {
   normalizeYearDropdownOptions,
   YEAR_OPTIONS,
 } from './FormFieldControls';
+
+const REPORT_CUSTOM_YEARS_STORAGE_KEY = 'form12_report_custom_years_v1';
+
+function loadSavedReportCustomYears(): string[] {
+  try {
+    const raw = localStorage.getItem(REPORT_CUSTOM_YEARS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.map((x) => formatYearFY(String(x || ''))).filter(Boolean)
+      : [];
+  } catch {
+    return [];
+  }
+}
 
 interface DugwellWaterColumnReportProps {
   dugwellLogs: Form12DugwellRecord[];
@@ -166,8 +185,16 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
   canExportData,
   onExportCSV,
 }) => {
+  const { getOptions, addDropdownOption, canManageDropdowns } = usePortalConfig();
   const [search, setSearch] = useState('');
   const [yearFilter, setYearFilter] = useState('');
+  const [customReportYears, setCustomReportYears] = useState<string[]>(() =>
+    loadSavedReportCustomYears()
+  );
+  const [addingYear, setAddingYear] = useState(false);
+  const [newYearInput, setNewYearInput] = useState('');
+  const [yearAddError, setYearAddError] = useState<string | null>(null);
+  const [savingYear, setSavingYear] = useState(false);
   const [ownershipFilter, setOwnershipFilter] = useState<'' | 'Community' | 'Individual'>('');
   const [orgFilter, setOrgFilter] = useState('');
   const [projectFilter, setProjectFilter] = useState('');
@@ -180,14 +207,71 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
   const [villageFilter, setVillageFilter] = useState('');
   const [showGeoFilters, setShowGeoFilters] = useState(true);
 
+  const configuredYears = getOptions('dugwell_hydrological_year', YEAR_OPTIONS);
+
   const yearOptions = useMemo(
     () =>
       normalizeYearDropdownOptions(
-        dugwellLogs.map((r) => r.hydrologicalYear),
+        [
+          ...configuredYears,
+          ...customReportYears,
+          ...dugwellLogs.map((r) => r.hydrologicalYear),
+        ],
         YEAR_OPTIONS
       ),
-    [dugwellLogs]
+    [configuredYears, customReportYears, dugwellLogs]
   );
+
+  const handleAddReportYear = async () => {
+    const formatted = formatYearFY(newYearInput);
+    const match = formatted.match(/^(\d{4})-(\d{2})$/);
+    if (!match) {
+      setYearAddError('Enter a valid year like 2019-20 or 2026');
+      return;
+    }
+    const startYear = Number(match[1]);
+    const endTwo = Number(match[2]);
+    if (
+      startYear < 1950 ||
+      startYear > 2100 ||
+      (startYear + 1) % 100 !== endTwo
+    ) {
+      setYearAddError(
+        `Use consecutive hydrological year format (e.g. ${startYear}-${String(startYear + 1).slice(-2)})`
+      );
+      return;
+    }
+
+    setYearAddError(null);
+    if (yearOptions.includes(formatted)) {
+      setYearFilter(formatted);
+      setNewYearInput('');
+      setAddingYear(false);
+      return;
+    }
+
+    setSavingYear(true);
+    try {
+      const nextCustom = Array.from(new Set([...customReportYears, formatted]));
+      setCustomReportYears(nextCustom);
+      try {
+        localStorage.setItem(
+          REPORT_CUSTOM_YEARS_STORAGE_KEY,
+          JSON.stringify(nextCustom)
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+      if (canManageDropdowns) {
+        await addDropdownOption('dugwell_hydrological_year', formatted);
+      }
+      setYearFilter(formatted);
+      setNewYearInput('');
+      setAddingYear(false);
+    } finally {
+      setSavingYear(false);
+    }
+  };
 
   // Cascading Project & Geography Filter Options derived from all saved Form 12 records
   const geoOptions = useMemo(() => {
@@ -556,36 +640,24 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
 
   return (
     <div className="space-y-4">
-      {/* Report Title & Color Legend Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
+      {/* Report Title Header */}
+      <div className="px-4 py-3 rounded-xl bg-[#E1F3D8] border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
-            <BarChart3 className="w-4 h-4 text-emerald-800" />
+          <div className="w-8 h-8 rounded-lg bg-white border border-emerald-200 flex items-center justify-center shrink-0">
+            <BarChart3 className="w-4 h-4 text-emerald-900" />
           </div>
           <div className="min-w-0">
             <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
               Water Column [m] — 12-Month Report
             </h3>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-slate-700">
               Village-wise &amp; well-wise monthly Water Column matrix (June to May hydrological year)
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          {/* Mandatory Color Legend */}
-          <div className="inline-flex items-center gap-3 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-medium text-slate-700">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-3.5 h-3.5 rounded-sm border border-emerald-300 bg-[#F4FAF1] inline-block" />
-              <span>Data Present (#F4FAF1)</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-3.5 h-3.5 rounded-sm border border-sky-200 bg-[#F0F8FF] inline-block" />
-              <span>Data Not Present (#F0F8FF)</span>
-            </span>
-          </div>
-
-          {canExportData && (
+        {canExportData && (
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={handleExportReportCSV}
@@ -595,8 +667,8 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
               <Download className="w-3.5 h-3.5" />
               <span>Export CSV</span>
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* KPI Strip */}
@@ -639,19 +711,82 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
               />
             </div>
 
-            <select
-              data-ignore-dirty="true"
-              value={yearFilter}
-              onChange={(e) => setYearFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            >
-              <option value="">All Hydro. Years ({yearOptions.length})</option>
-              {yearOptions.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+            <div className="inline-flex flex-wrap items-center gap-1.5">
+              <select
+                data-ignore-dirty="true"
+                value={yearFilter}
+                onChange={(e) => setYearFilter(e.target.value)}
+                className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                <option value="">All Hydro. Years ({yearOptions.length})</option>
+                {yearOptions.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+
+              {!addingYear ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddingYear(true);
+                    setYearAddError(null);
+                  }}
+                  title="Add another hydrological year option to the report"
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Year</span>
+                </button>
+              ) : (
+                <div className="inline-flex flex-wrap items-center gap-1 bg-white border border-emerald-300 rounded-lg p-1 shadow-2xs">
+                  <input
+                    type="text"
+                    data-ignore-dirty="true"
+                    value={newYearInput}
+                    onChange={(e) => {
+                      setNewYearInput(e.target.value);
+                      if (yearAddError) setYearAddError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleAddReportYear();
+                      } else if (e.key === 'Escape') {
+                        setAddingYear(false);
+                        setYearAddError(null);
+                      }
+                    }}
+                    placeholder="e.g. 2019-20"
+                    className="w-28 px-2 py-1 text-xs font-mono bg-slate-50 border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    disabled={savingYear || !newYearInput.trim()}
+                    onClick={() => void handleAddReportYear()}
+                    className="px-2 py-1 rounded bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                    title="Add year to dropdown"
+                  >
+                    <Check className="w-3 h-3" />
+                    <span>{savingYear ? 'Adding...' : 'Add'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingYear(false);
+                      setNewYearInput('');
+                      setYearAddError(null);
+                    }}
+                    className="p-1 rounded text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
+                    title="Cancel"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
 
             <select
               data-ignore-dirty="true"
@@ -706,6 +841,12 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
             )}
           </div>
         </div>
+
+        {yearAddError && (
+          <p className="text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-2.5 py-1">
+            {yearAddError}
+          </p>
+        )}
 
         {showGeoFilters && (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9 gap-2 pt-2 border-t border-slate-200/80">
@@ -856,46 +997,46 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
           ) : (
             <table className="w-full text-left border-collapse min-w-[1440px]">
               <thead>
-                <tr className="bg-emerald-900 text-white text-[10px] font-bold uppercase tracking-wider border-b border-emerald-950">
+                <tr className="bg-[#E1F3D8] text-emerald-950 text-[10px] font-bold uppercase tracking-wider border-b border-emerald-200">
                   <th
                     rowSpan={2}
-                    className="py-2.5 px-2.5 text-center w-11 border-r border-emerald-800"
+                    className="py-2.5 px-2.5 text-center w-11 border-r border-emerald-200"
                   >
                     Sr.
                   </th>
                   <th
                     rowSpan={2}
-                    className="py-2.5 px-3 min-w-[140px] border-r border-emerald-800"
+                    className="py-2.5 px-3 min-w-[140px] border-r border-emerald-200"
                   >
                     Village Name
                   </th>
                   <th
                     rowSpan={2}
-                    className="py-2.5 px-3 min-w-[190px] border-r border-emerald-800"
+                    className="py-2.5 px-3 min-w-[190px] border-r border-emerald-200"
                   >
                     Well Code
                   </th>
                   <th
                     rowSpan={2}
-                    className="py-2.5 px-2.5 min-w-[100px] border-r border-emerald-800"
+                    className="py-2.5 px-2.5 min-w-[100px] border-r border-emerald-200"
                   >
                     Ownership
                   </th>
                   <th
                     colSpan={12}
-                    className="py-1.5 px-3 text-center bg-emerald-800 border-b border-emerald-700"
+                    className="py-1.5 px-3 text-center bg-[#E1F3D8] border-b border-emerald-200"
                   >
                     Water Column [m] — Monthly Matrix ({yearFilter || 'All Hydrological Years'})
                   </th>
                   <th
                     rowSpan={2}
-                    className="py-2.5 px-2.5 text-center min-w-[72px] border-l border-emerald-800"
+                    className="py-2.5 px-2.5 text-center min-w-[72px] border-l border-emerald-200"
                   >
                     Months
                   </th>
                   <th
                     rowSpan={2}
-                    className="py-2.5 px-2.5 text-right min-w-[82px] border-l border-emerald-800"
+                    className="py-2.5 px-2.5 text-right min-w-[82px] border-l border-emerald-200"
                   >
                     Avg [m]
                   </th>
