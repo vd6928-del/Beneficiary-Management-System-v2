@@ -6,11 +6,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
-  Check,
   Download,
   Filter,
   Link2,
-  Plus,
   RotateCcw,
   Search,
   X,
@@ -26,21 +24,6 @@ import {
   normalizeYearDropdownOptions,
   YEAR_OPTIONS,
 } from './FormFieldControls';
-
-const REPORT_CUSTOM_YEARS_STORAGE_KEY = 'form12_report_custom_years_v1';
-
-function loadSavedReportCustomYears(): string[] {
-  try {
-    const raw = localStorage.getItem(REPORT_CUSTOM_YEARS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.map((x) => formatYearFY(String(x || ''))).filter(Boolean)
-      : [];
-  } catch {
-    return [];
-  }
-}
 
 interface DugwellWaterColumnReportProps {
   dugwellLogs: Form12DugwellRecord[];
@@ -109,6 +92,7 @@ interface ReportWellRow {
   ownerName: string;
   totalDepthFromMpM: number | null;
   months: Record<number, MonthCellReading | null>;
+  monthsByYear: Record<string, Record<number, MonthCellReading | null>>;
 }
 
 function normToken(v: string | undefined | null): string {
@@ -185,16 +169,10 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
   canExportData,
   onExportCSV,
 }) => {
-  const { getOptions, addDropdownOption, canManageDropdowns } = usePortalConfig();
+  const { getOptions } = usePortalConfig();
   const [search, setSearch] = useState('');
   const [yearFilter, setYearFilter] = useState('');
-  const [customReportYears, setCustomReportYears] = useState<string[]>(() =>
-    loadSavedReportCustomYears()
-  );
-  const [addingYear, setAddingYear] = useState(false);
-  const [newYearInput, setNewYearInput] = useState('');
-  const [yearAddError, setYearAddError] = useState<string | null>(null);
-  const [savingYear, setSavingYear] = useState(false);
+  const [extendedYears, setExtendedYears] = useState<string[]>([]);
   const [ownershipFilter, setOwnershipFilter] = useState<'' | 'Community' | 'Individual'>('');
   const [orgFilter, setOrgFilter] = useState('');
   const [projectFilter, setProjectFilter] = useState('');
@@ -212,65 +190,44 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
   const yearOptions = useMemo(
     () =>
       normalizeYearDropdownOptions(
-        [
-          ...configuredYears,
-          ...customReportYears,
-          ...dugwellLogs.map((r) => r.hydrologicalYear),
-        ],
+        [...configuredYears, ...dugwellLogs.map((r) => r.hydrologicalYear)],
         YEAR_OPTIONS
       ),
-    [configuredYears, customReportYears, dugwellLogs]
+    [configuredYears, dugwellLogs]
   );
 
-  const handleAddReportYear = async () => {
-    const formatted = formatYearFY(newYearInput);
-    const match = formatted.match(/^(\d{4})-(\d{2})$/);
-    if (!match) {
-      setYearAddError('Enter a valid year like 2019-20 or 2026');
-      return;
+  // Ordered list of years to display when 1 or more years are selected/extended
+  const activeReportYears = useMemo(() => {
+    const set = new Set<string>();
+    if (yearFilter) set.add(yearFilter);
+    for (const yr of extendedYears) {
+      if (yr) set.add(yr);
     }
-    const startYear = Number(match[1]);
-    const endTwo = Number(match[2]);
-    if (
-      startYear < 1950 ||
-      startYear > 2100 ||
-      (startYear + 1) % 100 !== endTwo
-    ) {
-      setYearAddError(
-        `Use consecutive hydrological year format (e.g. ${startYear}-${String(startYear + 1).slice(-2)})`
-      );
-      return;
-    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [yearFilter, extendedYears]);
 
-    setYearAddError(null);
-    if (yearOptions.includes(formatted)) {
-      setYearFilter(formatted);
-      setNewYearInput('');
-      setAddingYear(false);
+  const availableExtendYears = useMemo(
+    () => yearOptions.filter((y) => !activeReportYears.includes(y)),
+    [yearOptions, activeReportYears]
+  );
+
+  const isMultiYearExtended = activeReportYears.length > 1;
+
+  const handleAddExtendYear = (selectedYear: string) => {
+    const clean = formatYearFY(selectedYear);
+    if (!clean) return;
+    setExtendedYears((prev) =>
+      prev.includes(clean) ? prev : [...prev, clean].sort((a, b) => a.localeCompare(b))
+    );
+  };
+
+  const handleRemoveExtendedYear = (yrToRemove: string) => {
+    if (yearFilter === yrToRemove && extendedYears.length > 0) {
+      // Promote first extended year or simply clear primary year filter
+      setYearFilter('');
       return;
     }
-
-    setSavingYear(true);
-    try {
-      const nextCustom = Array.from(new Set([...customReportYears, formatted]));
-      setCustomReportYears(nextCustom);
-      try {
-        localStorage.setItem(
-          REPORT_CUSTOM_YEARS_STORAGE_KEY,
-          JSON.stringify(nextCustom)
-        );
-      } catch {
-        // Ignore storage quota errors
-      }
-      if (canManageDropdowns) {
-        await addDropdownOption('dugwell_hydrological_year', formatted);
-      }
-      setYearFilter(formatted);
-      setNewYearInput('');
-      setAddingYear(false);
-    } finally {
-      setSavingYear(false);
-    }
+    setExtendedYears((prev) => prev.filter((y) => y !== yrToRemove));
   };
 
   // Cascading Project & Geography Filter Options derived from all saved Form 12 records
@@ -339,6 +296,7 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
         gpFilter,
         villageFilter,
         yearFilter,
+        ...extendedYears,
         ownershipFilter,
         search.trim(),
       ].filter(Boolean).length,
@@ -353,6 +311,7 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
       gpFilter,
       villageFilter,
       yearFilter,
+      extendedYears,
       ownershipFilter,
       search,
     ]
@@ -369,6 +328,7 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
     setGpFilter('');
     setVillageFilter('');
     setYearFilter('');
+    setExtendedYears([]);
     setOwnershipFilter('');
     setSearch('');
   };
@@ -456,6 +416,7 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
             ownerName: (w.ownerName || '').trim(),
             totalDepthFromMpM: depth,
             months: createEmptyMonths(),
+            monthsByYear: {},
           });
         } else {
           const existing = rowMap.get(key)!;
@@ -470,8 +431,8 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
         }
       }
 
-      // Pass 2: Populate monthly Water Column [m] values (scoped to Hydrological Year filter)
-      if (yearFilter && recYearFY !== yearFilter) continue;
+      // Pass 2: Populate monthly Water Column [m] values (scoped to selected/extended Hydrological Years)
+      if (activeReportYears.length > 0 && !activeReportYears.includes(recYearFY)) continue;
 
       const logs = rec.dugwellData?.measurementLogs || [];
       for (const m of logs) {
@@ -524,11 +485,12 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
             ownerName: (matchedWell?.ownerName || '').trim(),
             totalDepthFromMpM: totalDepth,
             months: createEmptyMonths(),
+            monthsByYear: {},
           };
           rowMap.set(key, targetRow);
         }
 
-        targetRow.months[monthNum] = {
+        const cellReading: MonthCellReading = {
           waterColumnM: wcVal,
           depthToWaterMpM: m.depthToWaterMpM || '',
           waterLevelBglM: m.waterLevelBglM || '',
@@ -537,6 +499,14 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
           waterQualityRemarks: m.waterQualityRemarks || '',
           hydrologicalYear: recYearFY,
         };
+
+        targetRow.months[monthNum] = cellReading;
+        if (recYearFY) {
+          if (!targetRow.monthsByYear[recYearFY]) {
+            targetRow.monthsByYear[recYearFY] = createEmptyMonths();
+          }
+          targetRow.monthsByYear[recYearFY][monthNum] = cellReading;
+        }
       }
     }
 
@@ -570,7 +540,7 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
     clusterFilter,
     gpFilter,
     villageFilter,
-    yearFilter,
+    activeReportYears,
     ownershipFilter,
     search,
   ]);
@@ -583,13 +553,27 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
     const allValues: number[] = [];
 
     for (const r of reportRows) {
-      for (const def of HYDRO_YEAR_MONTHS) {
-        const cell = r.months[def.month];
-        if (cell) {
-          presentCells += 1;
-          allValues.push(cell.waterColumnM);
-        } else {
-          missingCells += 1;
+      if (isMultiYearExtended) {
+        for (const yr of activeReportYears) {
+          for (const def of HYDRO_YEAR_MONTHS) {
+            const cell = r.monthsByYear[yr]?.[def.month] || null;
+            if (cell) {
+              presentCells += 1;
+              allValues.push(cell.waterColumnM);
+            } else {
+              missingCells += 1;
+            }
+          }
+        }
+      } else {
+        for (const def of HYDRO_YEAR_MONTHS) {
+          const cell = r.months[def.month];
+          if (cell) {
+            presentCells += 1;
+            allValues.push(cell.waterColumnM);
+          } else {
+            missingCells += 1;
+          }
         }
       }
     }
@@ -600,13 +584,11 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
         : null;
 
     return { totalWells, uniqueVillages, presentCells, missingCells, avgWaterColumn };
-  }, [reportRows]);
+  }, [reportRows, isMultiYearExtended, activeReportYears]);
 
   const handleExportReportCSV = () => {
     const rows = reportRows.map((r, idx) => {
-      const vals = HYDRO_YEAR_MONTHS.map((def) => r.months[def.month]?.waterColumnM).filter(
-        (v): v is number => typeof v === 'number' && Number.isFinite(v)
-      );
+      const vals: number[] = [];
       const out: Record<string, unknown> = {
         'Sr. No': idx + 1,
         Organization: r.organizationName,
@@ -621,11 +603,25 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
         'Well Code': r.wellCode,
         Ownership: r.ownership || 'Unspecified',
         'Owner Name': r.ownerName,
-        'Hydrological Year Filter': yearFilter || 'All Years',
+        'Hydrological Year Filter':
+          activeReportYears.length > 0 ? activeReportYears.join(', ') : 'All Years',
       };
-      for (const def of HYDRO_YEAR_MONTHS) {
-        out[`${def.short} (Water Column m)`] =
-          r.months[def.month] !== null ? r.months[def.month]!.waterColumnM.toFixed(2) : '';
+      if (isMultiYearExtended) {
+        for (const yr of activeReportYears) {
+          for (const def of HYDRO_YEAR_MONTHS) {
+            const cell = r.monthsByYear[yr]?.[def.month] || null;
+            if (cell !== null) vals.push(cell.waterColumnM);
+            out[`${yr} ${def.short} (Water Column m)`] =
+              cell !== null ? cell.waterColumnM.toFixed(2) : '';
+          }
+        }
+      } else {
+        for (const def of HYDRO_YEAR_MONTHS) {
+          const cell = r.months[def.month];
+          if (cell !== null) vals.push(cell.waterColumnM);
+          out[`${def.short} (Water Column m)`] =
+            cell !== null ? cell.waterColumnM.toFixed(2) : '';
+        }
       }
       out['Months Present'] = vals.length;
       out['Avg. Water Column [m]'] =
@@ -634,7 +630,10 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
           : '';
       return out;
     });
-    const suffix = yearFilter ? `_${yearFilter.replace(/[^a-zA-Z0-9-]/g, '')}` : '_AllYears';
+    const suffix =
+      activeReportYears.length > 0
+        ? `_${activeReportYears.map((y) => y.replace(/[^a-zA-Z0-9-]/g, '')).join('_')}`
+        : '_AllYears';
     onExportCSV(rows, `Form12_Water_Column_Monthly_Report${suffix}`);
   };
 
@@ -715,8 +714,15 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
               <select
                 data-ignore-dirty="true"
                 value={yearFilter}
-                onChange={(e) => setYearFilter(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setYearFilter(next);
+                  if (next) {
+                    setExtendedYears((prev) => prev.filter((y) => y !== next));
+                  }
+                }}
                 className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                title="Select primary Hydrological Year"
               >
                 <option value="">All Hydro. Years ({yearOptions.length})</option>
                 {yearOptions.map((y) => (
@@ -726,66 +732,44 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
                 ))}
               </select>
 
-              {!addingYear ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAddingYear(true);
-                    setYearAddError(null);
-                  }}
-                  title="Add another hydrological year option to the report"
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 transition cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Year</span>
-                </button>
-              ) : (
-                <div className="inline-flex flex-wrap items-center gap-1 bg-white border border-emerald-300 rounded-lg p-1 shadow-2xs">
-                  <input
-                    type="text"
-                    data-ignore-dirty="true"
-                    value={newYearInput}
-                    onChange={(e) => {
-                      setNewYearInput(e.target.value);
-                      if (yearAddError) setYearAddError(null);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        void handleAddReportYear();
-                      } else if (e.key === 'Escape') {
-                        setAddingYear(false);
-                        setYearAddError(null);
-                      }
-                    }}
-                    placeholder="e.g. 2019-20"
-                    className="w-28 px-2 py-1 text-xs font-mono bg-slate-50 border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600"
-                    autoFocus
-                  />
-                  <button
-                    type="button"
-                    disabled={savingYear || !newYearInput.trim()}
-                    onClick={() => void handleAddReportYear()}
-                    className="px-2 py-1 rounded bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 text-white text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
-                    title="Add year to dropdown"
+              <select
+                data-ignore-dirty="true"
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) {
+                    handleAddExtendYear(e.target.value);
+                  }
+                }}
+                disabled={availableExtendYears.length === 0}
+                title="Extend report by selecting additional hydrological year(s)"
+                className="px-2.5 py-1.5 text-xs font-semibold bg-white hover:bg-emerald-50 text-emerald-900 border border-emerald-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 cursor-pointer disabled:opacity-50"
+              >
+                <option value="">+ Extend Year (Select)</option>
+                {availableExtendYears.map((y) => (
+                  <option key={y} value={y}>
+                    + {y}
+                  </option>
+                ))}
+              </select>
+
+              {activeReportYears.length > 0 &&
+                extendedYears.length > 0 &&
+                activeReportYears.map((yr) => (
+                  <span
+                    key={yr}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-100 text-emerald-950 border border-emerald-300 text-[11px] font-mono font-semibold"
                   >
-                    <Check className="w-3 h-3" />
-                    <span>{savingYear ? 'Adding...' : 'Add'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddingYear(false);
-                      setNewYearInput('');
-                      setYearAddError(null);
-                    }}
-                    className="p-1 rounded text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
-                    title="Cancel"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
+                    <span>{yr}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveExtendedYear(yr)}
+                      title={`Remove ${yr} from extended report`}
+                      className="text-emerald-800 hover:text-rose-700 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
             </div>
 
             <select
@@ -841,12 +825,6 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
             )}
           </div>
         </div>
-
-        {yearAddError && (
-          <p className="text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-2.5 py-1">
-            {yearAddError}
-          </p>
-        )}
 
         {showGeoFilters && (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9 gap-2 pt-2 border-t border-slate-200/80">
@@ -1022,12 +1000,27 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
                   >
                     Ownership
                   </th>
-                  <th
-                    colSpan={12}
-                    className="py-1.5 px-3 text-center bg-[#E1F3D8] border-b border-emerald-200"
-                  >
-                    Water Column [m] — Monthly Matrix ({yearFilter || 'All Hydrological Years'})
-                  </th>
+                  {isMultiYearExtended ? (
+                    activeReportYears.map((yr, yrIdx) => (
+                      <th
+                        key={yr}
+                        colSpan={12}
+                        className={`py-1.5 px-3 text-center bg-[#E1F3D8] border-b border-emerald-200 ${
+                          yrIdx > 0 ? 'border-l-2 border-l-emerald-400' : ''
+                        }`}
+                      >
+                        Water Column [m] — {yr}
+                      </th>
+                    ))
+                  ) : (
+                    <th
+                      colSpan={12}
+                      className="py-1.5 px-3 text-center bg-[#E1F3D8] border-b border-emerald-200"
+                    >
+                      Water Column [m] — Monthly Matrix (
+                      {activeReportYears[0] || 'All Hydrological Years'})
+                    </th>
+                  )}
                   <th
                     rowSpan={2}
                     className="py-2.5 px-2.5 text-center min-w-[72px] border-l border-emerald-200"
@@ -1042,25 +1035,48 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
                   </th>
                 </tr>
                 <tr className="bg-emerald-50 text-slate-700 text-[10px] font-bold uppercase tracking-wider border-b border-slate-200">
-                  {HYDRO_YEAR_MONTHS.map((def) => (
-                    <th
-                      key={def.month}
-                      title={`${def.full} (${def.season})`}
-                      className="py-2 px-2 text-center min-w-[68px] border-r border-slate-200 last:border-r-0"
-                    >
-                      <div>{def.short}</div>
-                      <div className="text-[9px] font-normal normal-case text-slate-400">
-                        {def.season.replace('Post-Monsoon', 'Post').replace('Pre-Monsoon', 'Pre')}
-                      </div>
-                    </th>
-                  ))}
+                  {(isMultiYearExtended ? activeReportYears : ['single']).map((yrKey, yrIdx) =>
+                    HYDRO_YEAR_MONTHS.map((def, mIdx) => (
+                      <th
+                        key={`${yrKey}_${def.month}`}
+                        title={
+                          isMultiYearExtended
+                            ? `${yrKey} · ${def.full} (${def.season})`
+                            : `${def.full} (${def.season})`
+                        }
+                        className={`py-2 px-2 text-center min-w-[68px] border-r border-slate-200 last:border-r-0 ${
+                          isMultiYearExtended && yrIdx > 0 && mIdx === 0
+                            ? 'border-l-2 border-l-emerald-400'
+                            : ''
+                        }`}
+                      >
+                        <div>{def.short}</div>
+                        <div className="text-[9px] font-normal normal-case text-slate-400">
+                          {isMultiYearExtended
+                            ? yrKey
+                            : def.season
+                                .replace('Post-Monsoon', 'Post')
+                                .replace('Pre-Monsoon', 'Pre')}
+                        </div>
+                      </th>
+                    ))
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-xs">
                 {reportRows.map((row, idx) => {
-                  const vals = HYDRO_YEAR_MONTHS.map(
-                    (def) => row.months[def.month]?.waterColumnM
-                  ).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+                  const vals = isMultiYearExtended
+                    ? activeReportYears.flatMap((yr) =>
+                        HYDRO_YEAR_MONTHS.map(
+                          (def) => row.monthsByYear[yr]?.[def.month]?.waterColumnM
+                        )
+                      ).filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+                    : HYDRO_YEAR_MONTHS.map(
+                        (def) => row.months[def.month]?.waterColumnM
+                      ).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+                  const totalPossibleMonths = isMultiYearExtended
+                    ? activeReportYears.length * 12
+                    : 12;
                   const avgVal =
                     vals.length > 0
                       ? (vals.reduce((s, n) => s + n, 0) / vals.length).toFixed(2)
@@ -1101,42 +1117,56 @@ export const DugwellWaterColumnReport: React.FC<DugwellWaterColumnReportProps> =
                         </span>
                       </td>
 
-                      {HYDRO_YEAR_MONTHS.map((def) => {
-                        const cell = row.months[def.month];
-                        const hasData = cell !== null;
-                        const tooltip = hasData
-                          ? [
-                              `${row.village} · ${row.wellCode}`,
-                              `${def.full} ${cell.hydrologicalYear || ''}`.trim(),
-                              `Water Column: ${cell.waterColumnM.toFixed(2)} m`,
-                              cell.depthToWaterMpM ? `Depth MP (A): ${cell.depthToWaterMpM} m` : '',
-                              cell.waterLevelBglM ? `Water Level bgl: ${cell.waterLevelBglM} m` : '',
-                              cell.wellStatus ? `Status: ${cell.wellStatus}` : '',
-                              cell.observationDateTime
-                                ? `Date: ${cell.observationDateTime.replace('T', ' ')}`
-                                : '',
-                            ]
-                              .filter(Boolean)
-                              .join('\n')
-                          : `${row.village} · ${row.wellCode} — No data for ${def.full}`;
+                      {(isMultiYearExtended ? activeReportYears : ['single']).map((yrKey, yrIdx) =>
+                        HYDRO_YEAR_MONTHS.map((def, mIdx) => {
+                          const cell = isMultiYearExtended
+                            ? row.monthsByYear[yrKey]?.[def.month] || null
+                            : row.months[def.month];
+                          const hasData = cell !== null;
+                          const tooltip = hasData
+                            ? [
+                                `${row.village} · ${row.wellCode}`,
+                                `${def.full} ${cell.hydrologicalYear || (isMultiYearExtended ? yrKey : '')}`.trim(),
+                                `Water Column: ${cell.waterColumnM.toFixed(2)} m`,
+                                cell.depthToWaterMpM
+                                  ? `Depth MP (A): ${cell.depthToWaterMpM} m`
+                                  : '',
+                                cell.waterLevelBglM
+                                  ? `Water Level bgl: ${cell.waterLevelBglM} m`
+                                  : '',
+                                cell.wellStatus ? `Status: ${cell.wellStatus}` : '',
+                                cell.observationDateTime
+                                  ? `Date: ${cell.observationDateTime.replace('T', ' ')}`
+                                  : '',
+                              ]
+                                .filter(Boolean)
+                                .join('\n')
+                            : `${row.village} · ${row.wellCode} — No data for ${def.full}${
+                                isMultiYearExtended ? ` (${yrKey})` : ''
+                              }`;
 
-                        return (
-                          <td
-                            key={def.month}
-                            title={tooltip}
-                            className={`py-2 px-2 text-right font-mono tabular-nums border-r border-slate-200 whitespace-nowrap ${
-                              hasData
-                                ? 'bg-[#F4FAF1] font-semibold text-emerald-950'
-                                : 'bg-[#F0F8FF] text-slate-400 text-center'
-                            }`}
-                          >
-                            {hasData ? cell.waterColumnM.toFixed(2) : '—'}
-                          </td>
-                        );
-                      })}
+                          return (
+                            <td
+                              key={`${yrKey}_${def.month}`}
+                              title={tooltip}
+                              className={`py-2 px-2 text-right font-mono tabular-nums border-r border-slate-200 whitespace-nowrap ${
+                                isMultiYearExtended && yrIdx > 0 && mIdx === 0
+                                  ? 'border-l-2 border-l-emerald-300'
+                                  : ''
+                              } ${
+                                hasData
+                                  ? 'bg-[#F4FAF1] font-semibold text-emerald-950'
+                                  : 'bg-[#F0F8FF] text-slate-400 text-center'
+                              }`}
+                            >
+                              {hasData ? cell.waterColumnM.toFixed(2) : '—'}
+                            </td>
+                          );
+                        })
+                      )}
 
                       <td className="py-2 px-2.5 text-center font-mono tabular-nums text-slate-700 bg-slate-50 border-l border-slate-200">
-                        {vals.length}/12
+                        {vals.length}/{totalPossibleMonths}
                       </td>
                       <td className="py-2 px-2.5 text-right font-mono tabular-nums font-bold text-emerald-800 bg-slate-50 border-l border-slate-200">
                         {avgVal !== null ? avgVal : '—'}
