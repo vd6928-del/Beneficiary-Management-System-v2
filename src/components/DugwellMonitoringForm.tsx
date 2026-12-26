@@ -2648,23 +2648,25 @@ export default function DugwellMonitoringForm({
 
       {/* Main Entry Section */}
       {!hideEntryForm && (
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {/* FORM 12 SHEET (Exact PDF Structure: Banner + Sections 1, 2, 3, 4) */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
             {/* Official Form Header Banner */}
-            <div className="bg-[#E1F3D8] text-slate-900 px-6 py-5 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="bg-[#E1F3D8] text-slate-900 px-4 py-2.5 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2.5">
               <div className="min-w-0">
-                <p className="text-[11px] font-mono font-semibold uppercase tracking-widest text-emerald-900">
-                  Form 12 {editingId ? '· Editing Saved Sheet' : ''}
-                </p>
-                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 mt-0.5">
-                  DUGWELL GROUNDWATER LEVEL MONITORING &amp; MEASUREMENT FORM
-                </h2>
-                <p className="text-xs text-slate-700 mt-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-900/10 text-emerald-950">
+                    Form 12{editingId ? ' · Editing' : ''}
+                  </span>
+                  <h2 className="text-sm sm:text-base font-bold tracking-tight text-slate-900">
+                    DUGWELL GROUNDWATER LEVEL MONITORING &amp; MEASUREMENT FORM
+                  </h2>
+                </div>
+                <p className="text-[11px] text-slate-700 mt-0.5 leading-snug">
                   Standard Hydrogeological / Watershed Observation Sheet (Pre-Monsoon, Monsoon &amp; Post-Monsoon Water Level Log)
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -2672,7 +2674,7 @@ export default function DugwellMonitoringForm({
                     setShowBaselineView(true);
                   }}
                   aria-pressed={!showReportView && showBaselineView}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 border transition cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 border transition cursor-pointer ${
                     !showReportView && showBaselineView
                       ? 'bg-emerald-900 text-white border-emerald-900 shadow-xs'
                       : 'bg-white hover:bg-emerald-50 text-emerald-950 border-emerald-300'
@@ -2690,7 +2692,7 @@ export default function DugwellMonitoringForm({
                     setShowBaselineView(false);
                   }}
                   aria-pressed={!showReportView && !showBaselineView}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 border transition cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 border transition cursor-pointer ${
                     !showReportView && !showBaselineView
                       ? 'bg-emerald-900 text-white border-emerald-900 shadow-xs'
                       : 'bg-white hover:bg-emerald-50 text-emerald-950 border-emerald-300'
@@ -2705,7 +2707,7 @@ export default function DugwellMonitoringForm({
                   type="button"
                   onClick={() => setShowReportView(true)}
                   aria-pressed={showReportView}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 border transition cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 border transition cursor-pointer ${
                     showReportView
                       ? 'bg-emerald-900 text-white border-emerald-900 shadow-xs'
                       : 'bg-white hover:bg-emerald-50 text-emerald-950 border-emerald-300'
@@ -2723,7 +2725,7 @@ export default function DugwellMonitoringForm({
               </div>
             </div>
 
-            <div className="p-6 space-y-8">
+            <div className="p-3.5 sm:p-4 space-y-4">
               {showReportView ? (
                 <DugwellWaterColumnReport
                   dugwellLogs={dugwellLogs}
@@ -4356,7 +4358,7 @@ export default function DugwellMonitoringForm({
       {/* SAVED FORM 12 SUMMARY / DETAILED TABLE (Separated by Active View + Project & Geography Filters) */}
       {!hideSummaryTable && !showReportView && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="px-5 py-3 border-b border-emerald-200 bg-[#E1F3D8] flex flex-wrap items-center justify-between gap-2.5">
+          <div className="px-4 py-2 border-b border-emerald-200 bg-[#E1F3D8] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               {showBaselineView ? (
                 <Database className="w-4 h-4 text-emerald-700 shrink-0" />
@@ -4467,11 +4469,11 @@ export default function DugwellMonitoringForm({
                   accent: 'text-blue-700',
                 },
               ].map((m) => (
-                <div key={m.label} className="px-4 py-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <div key={m.label} className="px-3 py-1.5 flex items-baseline justify-between gap-2">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
                     {m.label}
                   </p>
-                  <p className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${m.accent}`}>
+                  <p className={`text-sm font-bold font-mono tabular-nums shrink-0 ${m.accent}`}>
                     {m.value}
                   </p>
                 </div>
@@ -4509,11 +4511,11 @@ export default function DugwellMonitoringForm({
                   accent: 'text-rose-700',
                 },
               ].map((m) => (
-                <div key={m.label} className="px-4 py-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <div key={m.label} className="px-3 py-1.5 flex items-baseline justify-between gap-2">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
                     {m.label}
                   </p>
-                  <p className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${m.accent}`}>
+                  <p className={`text-sm font-bold font-mono tabular-nums shrink-0 ${m.accent}`}>
                     {m.value}
                   </p>
                 </div>
