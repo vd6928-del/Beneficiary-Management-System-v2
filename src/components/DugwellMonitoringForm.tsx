@@ -3942,27 +3942,18 @@ export default function DugwellMonitoringForm({
                                     }`}
                                   />
                                 </td>
-                                <td className="p-1.5">
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    value={row.parapetHeightM}
-                                    disabled={isMeasurementLocked}
-                                    onChange={(e) =>
-                                      updateMeasurementRow(
-                                        idx,
-                                        'parapetHeightM',
-                                        e.target.value
-                                      )
-                                    }
-                                    placeholder="Auto"
-                                    className={`w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
-                                      isMeasurementLocked
-                                        ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
-                                        : 'bg-white'
-                                    }`}
-                                  />
+                                <td
+                                  title="Auto-linked from Observation Dugwell Baseline Inventory (view only)"
+                                  className="p-1.5 text-right font-mono tabular-nums font-semibold text-slate-800 bg-slate-50/70"
+                                >
+                                  {(() => {
+                                    const parapetVal =
+                                      parseNumeric(row.parapetHeightM) ??
+                                      (matchedWell
+                                        ? parseNumeric(matchedWell.parapetHeightM)
+                                        : null);
+                                    return parapetVal !== null ? parapetVal.toFixed(2) : '—';
+                                  })()}
                                 </td>
                                 <td className="p-1.5 text-right font-mono tabular-nums font-semibold text-slate-900 bg-slate-50/70">
                                   {waterLevelBgl !== null ? waterLevelBgl.toFixed(2) : '—'}
