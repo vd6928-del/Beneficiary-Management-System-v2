@@ -929,6 +929,7 @@ export default function DugwellMonitoringForm({
     );
     setObserverSignature(rec.observerSignature || '');
     setVerifiedBy(rec.verifiedBy || '');
+    setShowBaselineView(isBaselineInventoryRecord(rec));
     setFormNotice(null);
 
     if (hideEntryForm && onShowEntryForm) {
@@ -967,7 +968,6 @@ export default function DugwellMonitoringForm({
     setDrySiltedOverride('');
     setObserverSignature('');
     setVerifiedBy('');
-    setShowBaselineView(false);
     setFormNotice(null);
   };
 
@@ -1909,31 +1909,72 @@ export default function DugwellMonitoringForm({
     }
   };
 
-  // Summary Table Filtering & KPIs
-  const tableVillages = useMemo(
-    () => dedupeStrings(dugwellLogs.map((r) => r.village)).sort(),
+  // Classify saved Form 12 records into Baseline Inventory vs Water Level Measurement Log
+  const hasPopulatedMeasurementRow = (m: DugwellMeasurementRow): boolean =>
+    Boolean(
+      m.observationDateTime?.trim() ||
+        m.depthToWaterMpM?.trim() ||
+        m.waterLevelBglM?.trim() ||
+        m.waterColumnM?.trim() ||
+        m.wellStatus?.trim() ||
+        m.waterQualityRemarks?.trim()
+    );
+
+  const isBaselineInventoryRecord = (rec: Form12DugwellRecord): boolean => {
+    const hasYear = Boolean((rec.hydrologicalYear || '').trim());
+    const loggedCount = Number(rec.totalMeasurementsLogged) || 0;
+    const hasReadingRows = (rec.dugwellData?.measurementLogs || []).some(
+      hasPopulatedMeasurementRow
+    );
+    return !hasYear && loggedCount === 0 && !hasReadingRows;
+  };
+
+  const baselineSavedRecords = useMemo(
+    () => dugwellLogs.filter((rec) => isBaselineInventoryRecord(rec)),
     [dugwellLogs]
+  );
+
+  const measurementLogSavedRecords = useMemo(
+    () => dugwellLogs.filter((rec) => !isBaselineInventoryRecord(rec)),
+    [dugwellLogs]
+  );
+
+  const activeSummaryRecords = showBaselineView
+    ? baselineSavedRecords
+    : measurementLogSavedRecords;
+
+  // Summary Table Filtering & KPIs (strictly scoped to the active page)
+  const tableVillages = useMemo(
+    () => dedupeStrings(activeSummaryRecords.map((r) => r.village)).sort(),
+    [activeSummaryRecords]
   );
 
   const tableYears = useMemo(
     () =>
       normalizeYearDropdownOptions(
-        dugwellLogs.map((r) => r.hydrologicalYear),
+        measurementLogSavedRecords.map((r) => r.hydrologicalYear),
         YEAR_OPTIONS
       ),
-    [dugwellLogs]
+    [measurementLogSavedRecords]
   );
 
   const filteredLogs = useMemo(() => {
     const q = tableSearch.trim().toLowerCase();
-    return dugwellLogs.filter((rec) => {
+    return activeSummaryRecords.filter((rec) => {
       if (tableVillageFilter && rec.village !== tableVillageFilter) return false;
       if (
+        !showBaselineView &&
         tableYearFilter &&
         formatYearFY(rec.hydrologicalYear) !== tableYearFilter
       )
         return false;
       if (!q) return true;
+      const wellCodeMatch =
+        showBaselineView &&
+        (rec.dugwellData?.baselineWells || []).some((w) =>
+          (w.wellCode || '').toLowerCase().includes(q) ||
+          (w.ownerName || '').toLowerCase().includes(q)
+        );
       return (
         rec.village.toLowerCase().includes(q) ||
         (rec.gramPanchayat || '').toLowerCase().includes(q) ||
@@ -1941,10 +1982,11 @@ export default function DugwellMonitoringForm({
         (rec.watershedName || '').toLowerCase().includes(q) ||
         (rec.observerName || '').toLowerCase().includes(q) ||
         (rec.projectName || '').toLowerCase().includes(q) ||
-        (rec.hydrologicalYear || '').toLowerCase().includes(q)
+        (rec.hydrologicalYear || '').toLowerCase().includes(q) ||
+        wellCodeMatch
       );
     });
-  }, [dugwellLogs, tableSearch, tableVillageFilter, tableYearFilter]);
+  }, [activeSummaryRecords, showBaselineView, tableSearch, tableVillageFilter, tableYearFilter]);
 
   const tableMetrics = useMemo(() => {
     const totalSheets = filteredLogs.length;
@@ -1960,6 +2002,9 @@ export default function DugwellMonitoringForm({
       (s, r) => s + (Number(r.totalDrySiltedWells) || 0),
       0
     );
+    const uniqueVillages = new Set(
+      filteredLogs.map((r) => (r.village || '').trim().toLowerCase()).filter(Boolean)
+    ).size;
     const rises = filteredLogs
       .map((r) => r.netSeasonalRiseM)
       .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
@@ -1968,10 +2013,39 @@ export default function DugwellMonitoringForm({
         ? Number((rises.reduce((s, n) => s + n, 0) / rises.length).toFixed(2))
         : null;
 
-    return { totalSheets, totalWells, totalReadings, totalDry, avgRecharge };
+    return { totalSheets, totalWells, totalReadings, totalDry, avgRecharge, uniqueVillages };
   }, [filteredLogs]);
 
   const handleExportSheetCSV = () => {
+    if (showBaselineView) {
+      const baselineRows = filteredLogs.map((rec, idx) => {
+        const codes = (rec.dugwellData?.baselineWells || [])
+          .filter(hasPopulatedBaselineWell)
+          .map((w) => w.wellCode)
+          .filter(Boolean)
+          .join(', ');
+        return {
+          'S.No': idx + 1,
+          Organization: rec.organizationName || '',
+          Project: rec.projectName || '',
+          State: rec.stateName || '',
+          District: rec.districtName || '',
+          Tehsil: rec.tehsilName || '',
+          Block: rec.blockName || '',
+          Cluster: rec.cluster || rec.clusterName || '',
+          'Gram Panchayat': rec.gramPanchayat || '',
+          Village: rec.village,
+          'Village Code': rec.villageCode || '',
+          'Watershed / Micro-Watershed': rec.watershedName || '',
+          'Observation Wells': rec.totalObservationWells,
+          'Well Codes': codes,
+          'Saved Date': rec.entryDate || (rec.createdAt ? rec.createdAt.slice(0, 10) : ''),
+        };
+      });
+      onExportCSV(baselineRows, 'Form12_Dugwell_Baseline_Inventory');
+      return;
+    }
+
     const rows = filteredLogs.map((rec, idx) => {
       const recLogs = rec.dugwellData?.measurementLogs || [];
       const monsoonVals: number[] = [];
@@ -2022,7 +2096,7 @@ export default function DugwellMonitoringForm({
         'Verified By': rec.verifiedBy || '',
       };
     });
-    onExportCSV(rows, 'Form12_Dugwell_Groundwater_Monitoring');
+    onExportCSV(rows, 'Form12_Dugwell_Water_Level_Measurement_Log');
   };
 
   const canEditRow = (rec: Form12DugwellRecord) =>
@@ -3602,34 +3676,122 @@ export default function DugwellMonitoringForm({
         </form>
       )}
 
-      {/* SAVED FORM 12 SUMMARY TABLE */}
+      {/* SAVED FORM 12 SUMMARY TABLE (Separated by Active View: Baseline Inventory vs Water Level Measurement Log) */}
       {!hideSummaryTable && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-b border-slate-200">
-            {[
-              { label: 'Monitoring Sheets', value: String(tableMetrics.totalSheets), accent: 'text-slate-900' },
-              { label: 'Observation Wells', value: String(tableMetrics.totalWells), accent: 'text-emerald-800' },
-              { label: 'Readings Logged', value: String(tableMetrics.totalReadings), accent: 'text-blue-700' },
-              {
-                label: 'Avg Seasonal Recharge',
-                value:
-                  tableMetrics.avgRecharge !== null
-                    ? `${tableMetrics.avgRecharge >= 0 ? '+' : ''}${tableMetrics.avgRecharge.toFixed(2)} m`
-                    : '—',
-                accent: 'text-emerald-700',
-              },
-              { label: 'Dry / Silted Wells', value: String(tableMetrics.totalDry), accent: 'text-rose-700' },
-            ].map((m) => (
-              <div key={m.label} className="px-4 py-3">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  {m.label}
-                </p>
-                <p className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${m.accent}`}>
-                  {m.value}
-                </p>
+          <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              {showBaselineView ? (
+                <Database className="w-4 h-4 text-emerald-700 shrink-0" />
+              ) : (
+                <Droplet className="w-4 h-4 text-blue-700 shrink-0" />
+              )}
+              <h3 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                {showBaselineView
+                  ? `Saved Observation Dugwell Baseline Inventory Records (${baselineSavedRecords.length})`
+                  : `Saved Water Level Measurement Log Records (${measurementLogSavedRecords.length})`}
+              </h3>
+            </div>
+            {hideEntryForm && (
+              <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowBaselineView(true)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
+                    showBaselineView
+                      ? 'bg-emerald-800 text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Baseline Inventory ({baselineSavedRecords.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowBaselineView(false)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
+                    !showBaselineView
+                      ? 'bg-emerald-800 text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Measurement Log ({measurementLogSavedRecords.length})
+                </button>
               </div>
-            ))}
+            )}
           </div>
+
+          {showBaselineView ? (
+            <div className="grid grid-cols-3 divide-x divide-slate-200 border-b border-slate-200">
+              {[
+                {
+                  label: 'Saved Baseline Records',
+                  value: String(tableMetrics.totalSheets),
+                  accent: 'text-slate-900',
+                },
+                {
+                  label: 'Observation Wells',
+                  value: String(tableMetrics.totalWells),
+                  accent: 'text-emerald-800',
+                },
+                {
+                  label: 'Villages Covered',
+                  value: String(tableMetrics.uniqueVillages),
+                  accent: 'text-blue-700',
+                },
+              ].map((m) => (
+                <div key={m.label} className="px-4 py-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    {m.label}
+                  </p>
+                  <p className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${m.accent}`}>
+                    {m.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-b border-slate-200">
+              {[
+                {
+                  label: 'Measurement Log Sheets',
+                  value: String(tableMetrics.totalSheets),
+                  accent: 'text-slate-900',
+                },
+                {
+                  label: 'Observation Wells',
+                  value: String(tableMetrics.totalWells),
+                  accent: 'text-emerald-800',
+                },
+                {
+                  label: 'Readings Logged',
+                  value: String(tableMetrics.totalReadings),
+                  accent: 'text-blue-700',
+                },
+                {
+                  label: 'Avg Seasonal Recharge',
+                  value:
+                    tableMetrics.avgRecharge !== null
+                      ? `${tableMetrics.avgRecharge >= 0 ? '+' : ''}${tableMetrics.avgRecharge.toFixed(2)} m`
+                      : '—',
+                  accent: 'text-emerald-700',
+                },
+                {
+                  label: 'Dry / Silted Wells',
+                  value: String(tableMetrics.totalDry),
+                  accent: 'text-rose-700',
+                },
+              ].map((m) => (
+                <div key={m.label} className="px-4 py-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    {m.label}
+                  </p>
+                  <p className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${m.accent}`}>
+                    {m.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
@@ -3640,7 +3802,11 @@ export default function DugwellMonitoringForm({
                     type="text"
                     value={tableSearch}
                     onChange={(e) => setTableSearch(e.target.value)}
-                    placeholder="Search village, watershed, observer..."
+                    placeholder={
+                      showBaselineView
+                        ? 'Search village, well code, owner...'
+                        : 'Search village, watershed, observer...'
+                    }
                     className="w-full pl-3 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
@@ -3659,18 +3825,20 @@ export default function DugwellMonitoringForm({
                 ))}
               </select>
 
-              <select
-                value={tableYearFilter}
-                onChange={(e) => setTableYearFilter(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              >
-                <option value="">All Years ({tableYears.length})</option>
-                {tableYears.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
+              {!showBaselineView && (
+                <select
+                  value={tableYearFilter}
+                  onChange={(e) => setTableYearFilter(e.target.value)}
+                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  <option value="">All Years ({tableYears.length})</option>
+                  {tableYears.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -3681,7 +3849,9 @@ export default function DugwellMonitoringForm({
                   className="px-3 py-1.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>New Monitoring Sheet</span>
+                  <span>
+                    {showBaselineView ? 'New Baseline Inventory' : 'New Monitoring Sheet'}
+                  </span>
                 </button>
               )}
 
@@ -3702,14 +3872,139 @@ export default function DugwellMonitoringForm({
           <div className="overflow-x-auto">
             {filteredLogs.length === 0 ? (
               <div className="px-6 py-10 text-center">
-                <Droplet className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                <p className="text-sm font-semibold text-slate-700">
-                  No Dugwell Groundwater Monitoring records saved yet
-                </p>
-                <p className="text-xs text-slate-500 mt-1">
-                  Select a location above and submit Form 12 to start tracking village groundwater levels.
-                </p>
+                {showBaselineView ? (
+                  <>
+                    <Database className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                    <p className="text-sm font-semibold text-slate-700">
+                      No Observation Dugwell Baseline Inventory records saved yet
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Select all Project &amp; Geography details above, add static well parameters, and click Save Baseline Inventory.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <Droplet className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                    <p className="text-sm font-semibold text-slate-700">
+                      No Water Level Measurement Log records saved yet
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Select your geography and monitoring details above, enter water level readings, and save Form 12.
+                    </p>
+                  </>
+                )}
               </div>
+            ) : showBaselineView ? (
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="py-2.5 px-4">Project / Village</th>
+                    <th className="py-2.5 px-4">GP / Cluster / Tehsil</th>
+                    <th className="py-2.5 px-4">Block / District / State</th>
+                    <th className="py-2.5 px-4">Watershed</th>
+                    <th className="py-2.5 px-4 text-right">Wells</th>
+                    <th className="py-2.5 px-4">Saved Well Codes</th>
+                    <th className="py-2.5 px-4">Saved Date</th>
+                    <th className="py-2.5 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {filteredLogs.map((rec) => {
+                    const wellCodes = (rec.dugwellData?.baselineWells || [])
+                      .filter(hasPopulatedBaselineWell)
+                      .map((w) => w.wellCode)
+                      .filter(Boolean);
+                    return (
+                      <tr key={rec.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-2.5 px-4">
+                          <div className="font-semibold text-slate-900">
+                            {rec.village}
+                            {rec.villageCode ? (
+                              <span className="ml-1.5 text-[10px] font-mono text-slate-500">
+                                ({rec.villageCode})
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate max-w-[220px]">
+                            {rec.projectName || '—'}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-600">
+                          <div>{rec.gramPanchayat || '—'}</div>
+                          <div className="text-[11px] text-slate-400">
+                            {[rec.cluster || rec.clusterName, rec.tehsilName]
+                              .filter(Boolean)
+                              .join(' · ') || '—'}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-600">
+                          <div>{rec.blockName || '—'}</div>
+                          <div className="text-[11px] text-slate-400">
+                            {[rec.districtName, rec.stateName].filter(Boolean).join(', ') || '—'}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-700">
+                          {rec.watershedName || '—'}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums font-semibold text-emerald-800">
+                          {rec.totalObservationWells}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono text-[11px] text-slate-700 max-w-[240px]">
+                          {wellCodes.length > 0 ? (
+                            <span title={wellCodes.join(', ')}>
+                              {wellCodes.slice(0, 2).join(', ')}
+                              {wellCodes.length > 2 ? ` +${wellCodes.length - 2} more` : ''}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono tabular-nums text-[11px] text-slate-600 whitespace-nowrap">
+                          {rec.entryDate || (rec.createdAt ? rec.createdAt.slice(0, 10) : '—')}
+                        </td>
+                        <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setViewingRecord(rec)}
+                              className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded transition"
+                              title="View baseline inventory details"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            {canEditRow(rec) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCaptchaAction({ kind: 'edit_record', record: rec })
+                                }
+                                className="inline-flex items-center gap-0.5 p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded transition"
+                                title="Edit baseline inventory (CAPTCHA protected)"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                                <CaptchaLockIndicator size="xs" />
+                              </button>
+                            )}
+                            {permissions?.canDeleteRecords && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCaptchaAction({ kind: 'delete_record', record: rec })
+                                }
+                                className="inline-flex items-center gap-0.5 p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                                title="Delete baseline inventory (CAPTCHA protected)"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <CaptchaLockIndicator size="xs" />
+                              </button>
+                            )}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             ) : (
               <table className="w-full text-left border-collapse">
                 <thead>
@@ -3730,11 +4025,7 @@ export default function DugwellMonitoringForm({
                   {filteredLogs.map((rec) => (
                     <tr key={rec.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-2.5 px-4 font-mono tabular-nums font-semibold text-slate-800 whitespace-nowrap">
-                        {formatYearFY(rec.hydrologicalYear) || (
-                          <span className="font-sans text-[11px] font-semibold text-emerald-700">
-                            Baseline Only
-                          </span>
-                        )}
+                        {formatYearFY(rec.hydrologicalYear) || '—'}
                         {rec.hydrologicalYear && (
                           <div className="text-[10px] font-sans font-normal text-slate-500">
                             {rec.monitoringFrequency}
@@ -3845,10 +4136,16 @@ export default function DugwellMonitoringForm({
 
       <RecordDetailModal
         isOpen={Boolean(viewingRecord)}
-        title="Form 12: Dugwell Groundwater Monitoring Sheet"
+        title={
+          viewingRecord && isBaselineInventoryRecord(viewingRecord)
+            ? 'Form 12: Observation Dugwell Baseline Inventory'
+            : 'Form 12: Dugwell Groundwater Water Level Measurement Log'
+        }
         subtitle={
           viewingRecord
-            ? `${viewingRecord.village} · ${viewingRecord.hydrologicalYear} (${viewingRecord.monitoringFrequency})`
+            ? isBaselineInventoryRecord(viewingRecord)
+              ? `${viewingRecord.village} · Baseline Inventory (${viewingRecord.totalObservationWells} wells)`
+              : `${viewingRecord.village} · ${formatYearFY(viewingRecord.hydrologicalYear) || 'Measurement Log'} (${viewingRecord.monitoringFrequency})`
             : undefined
         }
         record={viewingRecord}
