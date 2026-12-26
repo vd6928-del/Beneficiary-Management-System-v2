@@ -8,6 +8,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Building2,
+  Check,
   Database,
   Download,
   Droplet,
@@ -52,7 +53,39 @@ import {
   formatYearFY,
   normalizeYearDropdownOptions,
 } from './FormFieldControls';
+import ArithmeticCaptchaDeleteModal from './ArithmeticCaptchaDeleteModal';
+import CaptchaLockIndicator from './CaptchaLockIndicator';
 import RecordDetailModal from './RecordDetailModal';
+
+type DugwellCaptchaAction =
+  | { kind: 'edit_record'; record: Form12DugwellRecord }
+  | { kind: 'delete_record'; record: Form12DugwellRecord }
+  | { kind: 'edit_baseline'; wellCode: string; label: string; sublabel?: string }
+  | { kind: 'delete_baseline'; idx: number; wellCode: string; label: string; sublabel?: string }
+  | { kind: 'edit_measurement'; wellCode: string; label: string; sublabel?: string }
+  | { kind: 'delete_measurement'; wellCode: string; label: string; sublabel?: string };
+
+function renameSetKeys(prev: Set<string>, renames: Map<string, string>): Set<string> {
+  if (renames.size === 0 || prev.size === 0) return prev;
+  let changed = false;
+  const next = new Set<string>();
+  prev.forEach((key) => {
+    const mapped = renames.get(key);
+    if (mapped && mapped !== key) {
+      changed = true;
+      next.add(mapped.toUpperCase());
+    } else {
+      next.add(key);
+    }
+  });
+  return changed ? next : prev;
+}
+
+function hasMeasurementReading(row: DugwellMeasurementRow): boolean {
+  return Boolean(
+    row.depthToWaterMpM.trim() || row.wellStatus || row.waterQualityRemarks.trim()
+  );
+}
 
 interface DugwellMonitoringFormProps {
   dugwellLogs: Form12DugwellRecord[];
@@ -391,9 +424,61 @@ export default function DugwellMonitoringForm({
     message: string;
   } | null>(null);
   const [viewingRecord, setViewingRecord] = useState<Form12DugwellRecord | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [captchaAction, setCaptchaAction] = useState<DugwellCaptchaAction | null>(null);
+  const [savedBaselineRowCodes, setSavedBaselineRowCodes] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [unlockedBaselineCodes, setUnlockedBaselineCodes] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [savedMeasurementRowCodes, setSavedMeasurementRowCodes] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [unlockedMeasurementCodes, setUnlockedMeasurementCodes] = useState<Set<string>>(
+    () => new Set()
+  );
   const [showBaselineView, setShowBaselineView] = useState(false);
   const lastAutoLoadedGeoKeyRef = useRef('');
+
+  const collectBaselineCodes = (
+    wells: DugwellBaselineRow[],
+    geo: { stateName: string; projectName: string; districtName: string; villageName: string }
+  ): Set<string> => {
+    const next = new Set<string>();
+    wells.forEach((w, idx) => {
+      const hasContent = Boolean(
+        w.wellCode.trim() ||
+          w.ownerName.trim() ||
+          w.gpsCoordinates.trim() ||
+          w.yearOfConst.trim() ||
+          w.wellDiameterM.trim() ||
+          w.parapetHeightM.trim() ||
+          w.totalDepthFromMpM.trim() ||
+          w.liningType ||
+          w.pumpingMode
+      );
+      if (!hasContent) return;
+      const raw = w.wellCode.trim().toUpperCase();
+      if (raw) {
+        next.add(raw);
+      } else {
+        const generated = buildAutoWellCode({ ...geo, ownerName: w.ownerName }, idx);
+        if (generated) next.add(generated.toUpperCase());
+      }
+    });
+    return next;
+  };
+
+  const collectSavedMeasurementCodes = (logs: DugwellMeasurementRow[]): Set<string> => {
+    const next = new Set<string>();
+    logs.forEach((row) => {
+      const code = row.wellCode.trim().toUpperCase();
+      if (code && hasMeasurementReading(row)) {
+        next.add(code);
+      }
+    });
+    return next;
+  };
 
   // Table Filters
   const [tableSearch, setTableSearch] = useState('');
@@ -656,7 +741,7 @@ export default function DugwellMonitoringForm({
     setMonitoringFrequency(rec.monitoringFrequency || 'Monthly');
     setObserverName(rec.observerName || '');
 
-    const loadedWells =
+    const loadedWells: DugwellBaselineRow[] =
       Array.isArray(rec.dugwellData?.baselineWells) &&
       rec.dugwellData.baselineWells.length > 0
         ? rec.dugwellData.baselineWells.map((w) => ({
@@ -682,6 +767,17 @@ export default function DugwellMonitoringForm({
 
     setBaselineWells(loadedWells);
     setMeasurementLogs(loadedLogs);
+    setSavedBaselineRowCodes(
+      collectBaselineCodes(loadedWells, {
+        stateName: resolved.stateName || '',
+        projectName: resolved.projectName || '',
+        districtName: resolved.districtName || '',
+        villageName: resolved.villageName || '',
+      })
+    );
+    setUnlockedBaselineCodes(new Set());
+    setSavedMeasurementRowCodes(collectSavedMeasurementCodes(loadedLogs));
+    setUnlockedMeasurementCodes(new Set());
     const firstDatedLog = loadedLogs.find((l) => getObservationMonth(l.observationDateTime));
     const initialMonth = firstDatedLog
       ? getObservationMonth(firstDatedLog.observationDateTime)
@@ -731,6 +827,10 @@ export default function DugwellMonitoringForm({
     setObserverName('');
     setBaselineWells(createInitialBaselineWells(6));
     setMeasurementLogs([]);
+    setSavedBaselineRowCodes(new Set());
+    setUnlockedBaselineCodes(new Set());
+    setSavedMeasurementRowCodes(new Set());
+    setUnlockedMeasurementCodes(new Set());
     lastAutoLoadedGeoKeyRef.current = '';
     setPreMonsoonOverride('');
     setPostMonsoonOverride('');
@@ -794,6 +894,15 @@ export default function DugwellMonitoringForm({
     });
 
     setBaselineWells(incomingWells);
+    setSavedBaselineRowCodes(
+      collectBaselineCodes(incomingWells, {
+        stateName: selectedState,
+        projectName: geoSelection.projectName,
+        districtName: selectedDistrict,
+        villageName: selectedVillage,
+      })
+    );
+    setUnlockedBaselineCodes(new Set());
     setMeasurementLogs((logs) =>
       logs.map((row) => {
         const code = row.wellCode.trim().toUpperCase();
@@ -843,6 +952,10 @@ export default function DugwellMonitoringForm({
     if (!changed) return;
     setBaselineWells(nextWells);
     if (renameMap.size > 0) {
+      setSavedBaselineRowCodes((prev) => renameSetKeys(prev, renameMap));
+      setUnlockedBaselineCodes((prev) => renameSetKeys(prev, renameMap));
+      setSavedMeasurementRowCodes((prev) => renameSetKeys(prev, renameMap));
+      setUnlockedMeasurementCodes((prev) => renameSetKeys(prev, renameMap));
       setMeasurementLogs((logs) =>
         logs.map((m) => {
           const mapped = renameMap.get(m.wellCode.trim().toUpperCase());
@@ -888,6 +1001,15 @@ export default function DugwellMonitoringForm({
       }));
       if (incomingWells.length > 0) {
         setBaselineWells(incomingWells);
+        setSavedBaselineRowCodes(
+          collectBaselineCodes(incomingWells, {
+            stateName: selectedState,
+            projectName: geoSelection.projectName,
+            districtName: selectedDistrict,
+            villageName: selectedVillage,
+          })
+        );
+        setUnlockedBaselineCodes(new Set());
       }
     }
   }, [
@@ -1001,8 +1123,13 @@ export default function DugwellMonitoringForm({
 
     setBaselineWells((prev) => prev.map((row, i) => (i === idx ? nextRow : row)));
 
-    // Keep linked measurement rows synchronized when Well Code updates
+    // Keep linked measurement rows & lock/unlock states synchronized when Well Code updates
     if (oldCode && nextCode !== prevRow.wellCode) {
+      const codeRename = new Map<string, string>([[oldCode, nextCode.toUpperCase()]]);
+      setSavedBaselineRowCodes((prev) => renameSetKeys(prev, codeRename));
+      setUnlockedBaselineCodes((prev) => renameSetKeys(prev, codeRename));
+      setSavedMeasurementRowCodes((prev) => renameSetKeys(prev, codeRename));
+      setUnlockedMeasurementCodes((prev) => renameSetKeys(prev, codeRename));
       setMeasurementLogs((logs) =>
         logs.map((m) =>
           m.wellCode.trim().toUpperCase() === oldCode ? { ...m, wellCode: nextCode } : m
@@ -1047,7 +1174,121 @@ export default function DugwellMonitoringForm({
 
   const removeBaselineWellRow = (idx: number) => {
     if (baselineWells.length <= 1) return;
+    const removedCode = baselineWells[idx]?.wellCode.trim().toUpperCase() || '';
     setBaselineWells((prev) => prev.filter((_, i) => i !== idx));
+    if (removedCode) {
+      setSavedBaselineRowCodes((prev) => {
+        if (!prev.has(removedCode)) return prev;
+        const next = new Set(prev);
+        next.delete(removedCode);
+        return next;
+      });
+      setUnlockedBaselineCodes((prev) => {
+        if (!prev.has(removedCode)) return prev;
+        const next = new Set(prev);
+        next.delete(removedCode);
+        return next;
+      });
+      setSavedMeasurementRowCodes((prev) => {
+        if (!prev.has(removedCode)) return prev;
+        const next = new Set(prev);
+        next.delete(removedCode);
+        return next;
+      });
+      setUnlockedMeasurementCodes((prev) => {
+        if (!prev.has(removedCode)) return prev;
+        const next = new Set(prev);
+        next.delete(removedCode);
+        return next;
+      });
+    }
+  };
+
+  const handleConfirmCaptcha = async () => {
+    const action = captchaAction;
+    if (!action) return;
+    setCaptchaAction(null);
+
+    if (action.kind === 'edit_record') {
+      loadRecordForEdit(action.record);
+      return;
+    }
+
+    if (action.kind === 'delete_record') {
+      await onDelete(action.record.id);
+      return;
+    }
+
+    if (action.kind === 'edit_baseline') {
+      const code = action.wellCode.trim().toUpperCase();
+      if (code) {
+        setUnlockedBaselineCodes((prev) => {
+          const next = new Set(prev);
+          next.add(code);
+          return next;
+        });
+      }
+      showToast('success', `Unlocked baseline well ${action.wellCode} for editing.`);
+      return;
+    }
+
+    if (action.kind === 'delete_baseline') {
+      const targetIdx = action.wellCode
+        ? baselineWells.findIndex(
+            (w) => w.wellCode.trim().toUpperCase() === action.wellCode.trim().toUpperCase()
+          )
+        : action.idx;
+      if (targetIdx >= 0 && baselineWells.length > 1) {
+        removeBaselineWellRow(targetIdx);
+        showToast('success', `Deleted baseline well ${action.wellCode || `Row ${targetIdx + 1}`}.`);
+      }
+      return;
+    }
+
+    if (action.kind === 'edit_measurement') {
+      const code = action.wellCode.trim().toUpperCase();
+      if (code) {
+        setUnlockedMeasurementCodes((prev) => {
+          const next = new Set(prev);
+          next.add(code);
+          return next;
+        });
+      }
+      showToast('success', `Unlocked reading for well ${action.wellCode} for editing.`);
+      return;
+    }
+
+    if (action.kind === 'delete_measurement') {
+      const code = action.wellCode.trim().toUpperCase();
+      if (!code) return;
+      setMeasurementLogs((prev) =>
+        prev.map((row) =>
+          row.wellCode.trim().toUpperCase() === code
+            ? {
+                ...row,
+                depthToWaterMpM: '',
+                waterLevelBglM: '',
+                waterColumnM: '',
+                wellStatus: '',
+                waterQualityRemarks: '',
+              }
+            : row
+        )
+      );
+      setSavedMeasurementRowCodes((prev) => {
+        if (!prev.has(code)) return prev;
+        const next = new Set(prev);
+        next.delete(code);
+        return next;
+      });
+      setUnlockedMeasurementCodes((prev) => {
+        if (!prev.has(code)) return prev;
+        const next = new Set(prev);
+        next.delete(code);
+        return next;
+      });
+      showToast('success', `Cleared saved reading for well ${action.wellCode}.`);
+    }
   };
 
   // Linked Month & Monsoon Season selectors (Section 1 & Water Level Measurement Log)
@@ -1332,6 +1573,17 @@ export default function DugwellMonitoringForm({
           `Updated Form 12 Dugwell Groundwater Sheet for ${cleanVillage} (${hydrologicalYear}).`
         );
         setEditingId(null);
+        setSavedBaselineRowCodes(
+          collectBaselineCodes(baselineWells, {
+            stateName: selectedState,
+            projectName: geoSelection.projectName,
+            districtName: selectedDistrict,
+            villageName: selectedVillage,
+          })
+        );
+        setUnlockedBaselineCodes(new Set());
+        setSavedMeasurementRowCodes(collectSavedMeasurementCodes(computedLogs));
+        setUnlockedMeasurementCodes(new Set());
       } else {
         await onAdd(recordPayload);
         showToast(
@@ -1671,7 +1923,7 @@ export default function DugwellMonitoringForm({
                   </div>
 
                   <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                    <table className="w-full text-left border-collapse min-w-[1160px]">
+                    <table className="w-full text-left border-collapse min-w-[1380px]">
                       <thead>
                         <tr className="bg-emerald-50/80 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-emerald-950">
                           <th className="py-2.5 px-2.5 w-52">Well Code (Auto)</th>
@@ -1679,18 +1931,44 @@ export default function DugwellMonitoringForm({
                           <th className="py-2.5 px-2.5 min-w-[180px]">
                             Owner Name &amp; Father/Husband
                           </th>
-                          <th className="py-2.5 px-2.5 w-36">GPS Coordinates (Lat / Long)</th>
+                          <th className="py-2.5 px-2.5 min-w-[210px] w-52">
+                            GPS Coordinates (Lat / Long)
+                          </th>
                           <th className="py-2.5 px-2.5 w-24">Year of Const.</th>
                           <th className="py-2.5 px-2.5 w-24">Well Dia. (m)</th>
                           <th className="py-2.5 px-2.5 w-28">Parapet Height (agl, m)</th>
                           <th className="py-2.5 px-2.5 w-28">Total Depth from MP (m)</th>
-                          <th className="py-2.5 px-2.5 w-44">Lining (L) &amp; Pumping (P)*</th>
-                          <th className="py-2.5 px-2 w-10" />
+                          <th className="py-2.5 px-2.5 min-w-[304px]">
+                            Lining (L) &amp; Pumping (P)*
+                          </th>
+                          <th className="py-2.5 px-2 w-24 text-center">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-xs">
-                        {baselineWells.map((well, idx) => (
-                          <tr key={idx} className="hover:bg-slate-50/70">
+                        {baselineWells.map((well, idx) => {
+                          const wellKey = well.wellCode.trim().toUpperCase();
+                          const isSavedRow = Boolean(wellKey && savedBaselineRowCodes.has(wellKey));
+                          const isUnlocked = Boolean(wellKey && unlockedBaselineCodes.has(wellKey));
+                          const isRowLocked = isSavedRow && !isUnlocked;
+                          const rowSublabel = [
+                            well.ownerName?.trim(),
+                            well.ownership || '',
+                            selectedVillage || '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ');
+
+                          return (
+                          <tr
+                            key={idx}
+                            className={
+                              isRowLocked
+                                ? 'bg-slate-50/50 hover:bg-slate-50'
+                                : isUnlocked
+                                  ? 'bg-amber-50/30 hover:bg-amber-50/50'
+                                  : 'hover:bg-slate-50/70'
+                            }
+                          >
                             <td className="p-1.5">
                               <input
                                 type="text"
@@ -1706,10 +1984,15 @@ export default function DugwellMonitoringForm({
                               <select
                                 aria-label={`Ownership for well row ${idx + 1}`}
                                 value={well.ownership || ''}
+                                disabled={isRowLocked}
                                 onChange={(e) =>
                                   updateBaselineWell(idx, 'ownership', e.target.value)
                                 }
-                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                className={`w-full px-2 py-1.5 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
+                                  isRowLocked
+                                    ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
+                                    : 'bg-white'
+                                }`}
                               >
                                 <option value="">-- Select --</option>
                                 <option value="Community">Community</option>
@@ -1720,7 +2003,7 @@ export default function DugwellMonitoringForm({
                               <input
                                 type="text"
                                 value={well.ownerName}
-                                readOnly={well.ownership === 'Community'}
+                                readOnly={isRowLocked || well.ownership === 'Community'}
                                 onChange={(e) =>
                                   updateBaselineWell(idx, 'ownerName', e.target.value)
                                 }
@@ -1730,8 +2013,25 @@ export default function DugwellMonitoringForm({
                                     : 'Owner / Father-Husband'
                                 }
                                 className={`w-full px-2 py-1.5 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
-                                  well.ownership === 'Community'
+                                  isRowLocked || well.ownership === 'Community'
                                     ? 'bg-slate-100 text-slate-700 font-medium cursor-not-allowed'
+                                    : 'bg-white'
+                                }`}
+                              />
+                            </td>
+                            <td className="p-1.5 min-w-[210px]">
+                              <input
+                                type="text"
+                                value={well.gpsCoordinates}
+                                disabled={isRowLocked}
+                                onChange={(e) =>
+                                  updateBaselineWell(idx, 'gpsCoordinates', e.target.value)
+                                }
+                                placeholder="22.612345, 80.521678"
+                                title={well.gpsCoordinates || 'Enter Latitude, Longitude (e.g. 22.612345, 80.521678)'}
+                                className={`w-full min-w-[196px] px-2.5 py-1.5 border border-slate-200 rounded text-xs font-mono focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
+                                  isRowLocked
+                                    ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
                                     : 'bg-white'
                                 }`}
                               />
@@ -1739,24 +2039,18 @@ export default function DugwellMonitoringForm({
                             <td className="p-1.5">
                               <input
                                 type="text"
-                                value={well.gpsCoordinates}
-                                onChange={(e) =>
-                                  updateBaselineWell(idx, 'gpsCoordinates', e.target.value)
-                                }
-                                placeholder="22.612, 80.521"
-                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
-                              />
-                            </td>
-                            <td className="p-1.5">
-                              <input
-                                type="text"
                                 value={well.yearOfConst}
+                                disabled={isRowLocked}
                                 onChange={(e) =>
                                   updateBaselineWell(idx, 'yearOfConst', e.target.value)
                                 }
                                 placeholder="2018"
                                 maxLength={10}
-                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                className={`w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
+                                  isRowLocked
+                                    ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
+                                    : 'bg-white'
+                                }`}
                               />
                             </td>
                             <td className="p-1.5">
@@ -1765,11 +2059,16 @@ export default function DugwellMonitoringForm({
                                 step="0.01"
                                 min="0"
                                 value={well.wellDiameterM}
+                                disabled={isRowLocked}
                                 onChange={(e) =>
                                   updateBaselineWell(idx, 'wellDiameterM', e.target.value)
                                 }
                                 placeholder="0.00"
-                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                className={`w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
+                                  isRowLocked
+                                    ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
+                                    : 'bg-white'
+                                }`}
                               />
                             </td>
                             <td className="p-1.5">
@@ -1778,11 +2077,16 @@ export default function DugwellMonitoringForm({
                                 step="0.01"
                                 min="0"
                                 value={well.parapetHeightM}
+                                disabled={isRowLocked}
                                 onChange={(e) =>
                                   updateBaselineWell(idx, 'parapetHeightM', e.target.value)
                                 }
                                 placeholder="0.00"
-                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                className={`w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
+                                  isRowLocked
+                                    ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
+                                    : 'bg-white'
+                                }`}
                               />
                             </td>
                             <td className="p-1.5">
@@ -1791,37 +2095,52 @@ export default function DugwellMonitoringForm({
                                 step="0.01"
                                 min="0"
                                 value={well.totalDepthFromMpM}
+                                disabled={isRowLocked}
                                 onChange={(e) =>
                                   updateBaselineWell(idx, 'totalDepthFromMpM', e.target.value)
                                 }
                                 placeholder="0.00"
-                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                className={`w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
+                                  isRowLocked
+                                    ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
+                                    : 'bg-white'
+                                }`}
                               />
                             </td>
-                            <td className="p-1.5">
-                              <div className="grid grid-cols-2 gap-1.5">
+                            <td className="p-1.5 min-w-[304px]">
+                              <div className="flex items-center gap-1.5">
                                 <select
                                   value={well.liningType}
+                                  disabled={isRowLocked}
                                   onChange={(e) =>
                                     updateBaselineWell(idx, 'liningType', e.target.value)
                                   }
                                   aria-label={`Lining status for ${well.wellCode}`}
-                                  className="px-1.5 py-1.5 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                  className={`flex-1 min-w-[138px] px-2 py-1.5 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
+                                    isRowLocked
+                                      ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
+                                      : 'bg-white'
+                                  }`}
                                 >
-                                  <option value="">L: —</option>
+                                  <option value="">L: — Select —</option>
                                   <option value="P">L: P (Pucca)</option>
                                   <option value="K">L: K (Kuchha)</option>
                                   <option value="R">L: R (Ring)</option>
                                 </select>
                                 <select
                                   value={well.pumpingMode}
+                                  disabled={isRowLocked}
                                   onChange={(e) =>
                                     updateBaselineWell(idx, 'pumpingMode', e.target.value)
                                   }
                                   aria-label={`Pumping mode for ${well.wellCode}`}
-                                  className="px-1.5 py-1.5 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                  className={`flex-1 min-w-[146px] px-2 py-1.5 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
+                                    isRowLocked
+                                      ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
+                                      : 'bg-white'
+                                  }`}
                                 >
-                                  <option value="">P: —</option>
+                                  <option value="">P: — Select —</option>
                                   <option value="E">P: E (Electric)</option>
                                   <option value="D">P: D (Diesel)</option>
                                   <option value="S">P: S (Solar)</option>
@@ -1829,20 +2148,80 @@ export default function DugwellMonitoringForm({
                                 </select>
                               </div>
                             </td>
-                            <td className="p-1.5 text-center">
-                              {baselineWells.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => removeBaselineWellRow(idx)}
-                                  className="p-1 text-slate-400 hover:text-rose-600 rounded"
-                                  title="Remove well row"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                            <td className="p-1.5 text-center whitespace-nowrap">
+                              <span className="inline-flex items-center justify-center gap-1">
+                                {isSavedRow &&
+                                  (isUnlocked ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setUnlockedBaselineCodes((prev) => {
+                                          const next = new Set(prev);
+                                          next.delete(wellKey);
+                                          return next;
+                                        })
+                                      }
+                                      className="p-1.5 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 rounded transition"
+                                      title="Lock baseline row"
+                                      aria-label={`Lock baseline well ${well.wellCode}`}
+                                    >
+                                      <Check className="w-3.5 h-3.5" />
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setCaptchaAction({
+                                          kind: 'edit_baseline',
+                                          wellCode: well.wellCode,
+                                          label: well.wellCode || `Well Row ${idx + 1}`,
+                                          sublabel: rowSublabel || undefined,
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-0.5 p-1.5 text-amber-700 hover:text-amber-900 hover:bg-amber-50 rounded transition"
+                                      title="Edit baseline well (CAPTCHA protected)"
+                                      aria-label={`Edit baseline well ${well.wellCode}`}
+                                    >
+                                      <Edit2 className="w-3.5 h-3.5" />
+                                      <CaptchaLockIndicator size="xs" />
+                                    </button>
+                                  ))}
+                                {baselineWells.length > 1 &&
+                                  (isSavedRow ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setCaptchaAction({
+                                          kind: 'delete_baseline',
+                                          idx,
+                                          wellCode: well.wellCode,
+                                          label: well.wellCode || `Well Row ${idx + 1}`,
+                                          sublabel: rowSublabel || undefined,
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-0.5 p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                                      title="Delete baseline well (CAPTCHA protected)"
+                                      aria-label={`Delete baseline well ${well.wellCode}`}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <CaptchaLockIndicator size="xs" />
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => removeBaselineWellRow(idx)}
+                                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                                      title="Remove unsaved well row"
+                                      aria-label={`Remove unsaved well row ${idx + 1}`}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  ))}
+                              </span>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -2269,13 +2648,14 @@ export default function DugwellMonitoringForm({
                             <th className="py-2.5 px-2.5 min-w-[230px]">
                               Well Status &amp; Water Quality* (Static/Pump/Dry)
                             </th>
+                            <th className="py-2.5 px-2 w-24 text-center">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 text-xs">
                           {measurementLogs.length === 0 ? (
                             <tr>
                               <td
-                                colSpan={9}
+                                colSpan={10}
                                 className="py-8 px-4 text-center text-xs text-slate-500"
                               >
                                 <p className="font-semibold text-slate-700">
@@ -2319,9 +2699,35 @@ export default function DugwellMonitoringForm({
                             const matchedWell = row.wellCode.trim()
                               ? wellLookup.get(row.wellCode.trim().toUpperCase())
                               : undefined;
+                            const mKey = row.wellCode.trim().toUpperCase();
+                            const isSavedMeasurement = Boolean(
+                              mKey && savedMeasurementRowCodes.has(mKey)
+                            );
+                            const isMeasurementUnlocked = Boolean(
+                              mKey && unlockedMeasurementCodes.has(mKey)
+                            );
+                            const isMeasurementLocked =
+                              isSavedMeasurement && !isMeasurementUnlocked;
+                            const measurementSublabel = [
+                              matchedWell?.ownerName?.trim(),
+                              row.depthToWaterMpM ? `Depth: ${row.depthToWaterMpM}m` : '',
+                              lockedSeason?.label || '',
+                              hydrologicalYear ? formatYearFY(hydrologicalYear) : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ');
 
                             return (
-                              <tr key={row.wellCode || idx} className="hover:bg-slate-50/70">
+                              <tr
+                                key={row.wellCode || idx}
+                                className={
+                                  isMeasurementLocked
+                                    ? 'bg-slate-50/50 hover:bg-slate-50'
+                                    : isMeasurementUnlocked
+                                      ? 'bg-amber-50/30 hover:bg-amber-50/50'
+                                      : 'hover:bg-slate-50/70'
+                                }
+                              >
                                 <td className="p-1.5 text-center font-mono tabular-nums font-semibold text-slate-500">
                                   {String(idx + 1).padStart(2, '0')}
                                 </td>
@@ -2388,6 +2794,7 @@ export default function DugwellMonitoringForm({
                                     value={row.observationDateTime}
                                     min={dateBounds.min}
                                     max={dateBounds.max}
+                                    disabled={isMeasurementLocked}
                                     onChange={(e) =>
                                       updateMeasurementRow(
                                         idx,
@@ -2395,7 +2802,11 @@ export default function DugwellMonitoringForm({
                                         e.target.value
                                       )
                                     }
-                                    className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                    className={`w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
+                                      isMeasurementLocked
+                                        ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
+                                        : 'bg-white'
+                                    }`}
                                   />
                                 </td>
                                 <td className="p-1.5">
@@ -2404,6 +2815,7 @@ export default function DugwellMonitoringForm({
                                     step="0.01"
                                     min="0"
                                     value={row.depthToWaterMpM}
+                                    disabled={isMeasurementLocked}
                                     onChange={(e) =>
                                       updateMeasurementRow(
                                         idx,
@@ -2412,7 +2824,11 @@ export default function DugwellMonitoringForm({
                                       )
                                     }
                                     placeholder="0.00"
-                                    className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                    className={`w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
+                                      isMeasurementLocked
+                                        ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
+                                        : 'bg-white'
+                                    }`}
                                   />
                                 </td>
                                 <td className="p-1.5">
@@ -2421,6 +2837,7 @@ export default function DugwellMonitoringForm({
                                     step="0.01"
                                     min="0"
                                     value={row.parapetHeightM}
+                                    disabled={isMeasurementLocked}
                                     onChange={(e) =>
                                       updateMeasurementRow(
                                         idx,
@@ -2429,7 +2846,11 @@ export default function DugwellMonitoringForm({
                                       )
                                     }
                                     placeholder="Auto"
-                                    className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                    className={`w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
+                                      isMeasurementLocked
+                                        ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
+                                        : 'bg-white'
+                                    }`}
                                   />
                                 </td>
                                 <td className="p-1.5 text-right font-mono tabular-nums font-semibold text-slate-900 bg-slate-50/70">
@@ -2448,10 +2869,15 @@ export default function DugwellMonitoringForm({
                                   <div className="flex items-center gap-1.5">
                                     <select
                                       value={row.wellStatus}
+                                      disabled={isMeasurementLocked}
                                       onChange={(e) =>
                                         updateMeasurementRow(idx, 'wellStatus', e.target.value)
                                       }
-                                      className="w-28 px-2 py-1.5 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600 shrink-0"
+                                      className={`w-28 px-2 py-1.5 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-emerald-600 shrink-0 ${
+                                        isMeasurementLocked
+                                          ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
+                                          : 'bg-white'
+                                      }`}
                                     >
                                       <option value="">Status</option>
                                       <option value="Static">Static</option>
@@ -2462,6 +2888,7 @@ export default function DugwellMonitoringForm({
                                     <input
                                       type="text"
                                       value={row.waterQualityRemarks}
+                                      disabled={isMeasurementLocked}
                                       onChange={(e) =>
                                         updateMeasurementRow(
                                           idx,
@@ -2470,9 +2897,75 @@ export default function DugwellMonitoringForm({
                                         )
                                       }
                                       placeholder="Quality / remarks (Clear, Turbid...)"
-                                      className="flex-1 min-w-0 px-2 py-1.5 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                      className={`flex-1 min-w-0 px-2 py-1.5 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
+                                        isMeasurementLocked
+                                          ? 'bg-slate-100 text-slate-700 cursor-not-allowed'
+                                          : 'bg-white'
+                                      }`}
                                     />
                                   </div>
+                                </td>
+                                <td className="p-1.5 text-center whitespace-nowrap">
+                                  {isSavedMeasurement ? (
+                                    <span className="inline-flex items-center justify-center gap-1">
+                                      {isMeasurementUnlocked ? (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setUnlockedMeasurementCodes((prev) => {
+                                              const next = new Set(prev);
+                                              next.delete(mKey);
+                                              return next;
+                                            })
+                                          }
+                                          className="p-1.5 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 rounded transition"
+                                          title="Lock reading"
+                                          aria-label={`Lock reading for ${row.wellCode}`}
+                                        >
+                                          <Check className="w-3.5 h-3.5" />
+                                        </button>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setCaptchaAction({
+                                              kind: 'edit_measurement',
+                                              wellCode: row.wellCode,
+                                              label: row.wellCode || `Row ${idx + 1}`,
+                                              sublabel: measurementSublabel || undefined,
+                                            })
+                                          }
+                                          className="inline-flex items-center gap-0.5 p-1.5 text-amber-700 hover:text-amber-900 hover:bg-amber-50 rounded transition"
+                                          title="Edit saved reading (CAPTCHA protected)"
+                                          aria-label={`Edit saved reading for ${row.wellCode}`}
+                                        >
+                                          <Edit2 className="w-3.5 h-3.5" />
+                                          <CaptchaLockIndicator size="xs" />
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setCaptchaAction({
+                                            kind: 'delete_measurement',
+                                            wellCode: row.wellCode,
+                                            label: row.wellCode || `Row ${idx + 1}`,
+                                            sublabel: measurementSublabel || undefined,
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-0.5 p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                                        title="Clear saved reading (CAPTCHA protected)"
+                                        aria-label={`Delete saved reading for ${row.wellCode}`}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <CaptchaLockIndicator size="xs" />
+                                      </button>
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] font-medium text-slate-400">
+                                      New
+                                    </span>
+                                  )}
                                 </td>
                               </tr>
                             );
@@ -2873,58 +3366,42 @@ export default function DugwellMonitoringForm({
                         {rec.totalDrySiltedWells}
                       </td>
                       <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                        {confirmDeleteId === rec.id ? (
-                          <span className="inline-flex items-center gap-1">
+                        <span className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setViewingRecord(rec)}
+                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded transition"
+                            title="View details"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          {canEditRow(rec) && (
                             <button
                               type="button"
-                              onClick={() => {
-                                void onDelete(rec.id);
-                                setConfirmDeleteId(null);
-                              }}
-                              className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-semibold"
+                              onClick={() =>
+                                setCaptchaAction({ kind: 'edit_record', record: rec })
+                              }
+                              className="inline-flex items-center gap-0.5 p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded transition"
+                              title="Edit monitoring sheet (CAPTCHA protected)"
                             >
-                              Confirm
+                              <Edit2 className="w-3.5 h-3.5" />
+                              <CaptchaLockIndicator size="xs" />
                             </button>
+                          )}
+                          {permissions?.canDeleteRecords && (
                             <button
                               type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="px-2 py-1 border border-slate-200 bg-white text-slate-600 rounded text-[11px]"
+                              onClick={() =>
+                                setCaptchaAction({ kind: 'delete_record', record: rec })
+                              }
+                              className="inline-flex items-center gap-0.5 p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                              title="Delete monitoring sheet (CAPTCHA protected)"
                             >
-                              Cancel
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <CaptchaLockIndicator size="xs" />
                             </button>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setViewingRecord(rec)}
-                              className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded transition"
-                              title="View details"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                            </button>
-                            {canEditRow(rec) && (
-                              <button
-                                type="button"
-                                onClick={() => loadRecordForEdit(rec)}
-                                className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded transition"
-                                title="Edit monitoring sheet"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            {permissions?.canDeleteRecords && (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(rec.id)}
-                                className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition"
-                                title="Delete monitoring sheet"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </span>
-                        )}
+                          )}
+                        </span>
                       </td>
                     </tr>
                   ))}
@@ -2951,10 +3428,76 @@ export default function DugwellMonitoringForm({
             ? () => {
                 const target = viewingRecord;
                 setViewingRecord(null);
-                loadRecordForEdit(target);
+                setCaptchaAction({ kind: 'edit_record', record: target });
               }
             : undefined
         }
+      />
+
+      <ArithmeticCaptchaDeleteModal
+        isOpen={Boolean(captchaAction)}
+        title={
+          captchaAction?.kind === 'edit_record'
+            ? 'Verify to Edit Monitoring Sheet'
+            : captchaAction?.kind === 'delete_record'
+              ? 'Verify to Delete Monitoring Sheet'
+              : captchaAction?.kind === 'edit_baseline'
+                ? 'Verify to Edit Baseline Well'
+                : captchaAction?.kind === 'delete_baseline'
+                  ? 'Verify to Delete Baseline Well'
+                  : captchaAction?.kind === 'edit_measurement'
+                    ? 'Verify to Edit Water Level Reading'
+                    : 'Verify to Delete Water Level Reading'
+        }
+        itemLabel={
+          captchaAction?.kind === 'edit_record' || captchaAction?.kind === 'delete_record'
+            ? `${captchaAction.record.village} — ${formatYearFY(captchaAction.record.hydrologicalYear)}`
+            : captchaAction?.label || ''
+        }
+        itemSublabel={
+          captchaAction?.kind === 'edit_record' || captchaAction?.kind === 'delete_record'
+            ? [
+                captchaAction.record.projectName,
+                `${captchaAction.record.totalObservationWells} wells`,
+                `${captchaAction.record.totalMeasurementsLogged} readings`,
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : captchaAction?.sublabel
+        }
+        warningMessage={
+          captchaAction?.kind === 'delete_record'
+            ? 'This permanently removes the entire saved Dugwell Groundwater Monitoring sheet and all linked readings.'
+            : captchaAction?.kind === 'delete_baseline'
+              ? 'Deleting this saved observation well removes its static parameters and unlinks its row from the Water Level Measurement Log.'
+              : captchaAction?.kind === 'delete_measurement'
+                ? 'This clears the saved water level reading values for this well while keeping the linked well row in the sheet.'
+                : captchaAction?.kind === 'edit_record'
+                  ? 'Solve the arithmetic check to unlock and edit this saved monitoring sheet.'
+                  : captchaAction?.kind === 'edit_baseline'
+                    ? 'Solve the arithmetic check to unlock this saved baseline well row for editing.'
+                    : 'Solve the arithmetic check to unlock this saved water level reading for editing.'
+        }
+        confirmButtonLabel={
+          captchaAction?.kind === 'edit_record'
+            ? 'Unlock & Edit Sheet'
+            : captchaAction?.kind === 'edit_baseline'
+              ? 'Unlock Baseline Row'
+              : captchaAction?.kind === 'edit_measurement'
+                ? 'Unlock Reading Row'
+                : captchaAction?.kind === 'delete_measurement'
+                  ? 'Clear Saved Reading'
+                  : 'Delete Permanently'
+        }
+        tone={
+          captchaAction?.kind === 'edit_record' ||
+          captchaAction?.kind === 'edit_baseline' ||
+          captchaAction?.kind === 'edit_measurement'
+            ? 'warning'
+            : 'danger'
+        }
+        onConfirm={handleConfirmCaptcha}
+        onCancel={() => setCaptchaAction(null)}
       />
     </div>
   );
