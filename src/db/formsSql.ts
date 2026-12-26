@@ -4740,6 +4740,208 @@ export async function listModuleRecordsSql(actor: BackendActor, module: ModuleKe
   return listFormRecordsSql(actor, module);
 }
 
+function normalizeDugwellYearFY(raw: unknown): string {
+  const s = String(raw || '').trim();
+  const match = /^(\d{4})(?:\s*[-/]\s*(\d{2,4}))?$/.exec(s);
+  if (match) {
+    const start = Number(match[1]);
+    if (Number.isFinite(start) && start >= 1900 && start <= 2200) {
+      const endTwo = String((start + 1) % 100).padStart(2, '0');
+      return `${start}-${endTwo}`;
+    }
+  }
+  return s.toLowerCase();
+}
+
+function extractDugwellMonth(dateTimeStr: unknown): number | null {
+  const s = String(dateTimeStr || '').trim();
+  if (s.length < 7) return null;
+  const parts = s.slice(0, 10).split('-');
+  if (parts.length < 2) return null;
+  const m = Number(parts[1]);
+  return Number.isFinite(m) && m >= 1 && m <= 12 ? m : null;
+}
+
+function normalizeDugwellOwnership(raw: unknown, ownerName?: unknown): string {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'community' || s === 'individual') return s;
+  if (String(ownerName || '').trim().toLowerCase() === 'community') return 'community';
+  return s;
+}
+
+function hasDugwellSubstantiveReading(row: Record<string, unknown>): boolean {
+  return Boolean(
+    String(row.depthToWaterMpM || '').trim() ||
+      String(row.waterLevelBglM || '').trim() ||
+      String(row.waterColumnM || '').trim() ||
+      String(row.wellStatus || '').trim() ||
+      String(row.waterQualityRemarks || '').trim()
+  );
+}
+
+const DUGWELL_MONTH_NAMES = [
+  '',
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+async function assertNoDuplicateDugwellMeasurementSql(
+  ownerUid: string,
+  mutableCols: Record<string, unknown>,
+  excludeId?: string
+): Promise<void> {
+  const village = String(mutableCols.village || '').trim();
+  const villageNorm = village.toLowerCase().replace(/\s+/g, ' ');
+  const yearFY = normalizeDugwellYearFY(mutableCols.hydrologicalYear);
+  // Skip validation for static Baseline Inventory-only saves (no hydrological year)
+  if (!villageNorm || !yearFY) return;
+
+  const dataObj =
+    mutableCols.dugwellData && typeof mutableCols.dugwellData === 'object'
+      ? (mutableCols.dugwellData as Record<string, unknown>)
+      : {};
+  const incomingWells = Array.isArray(dataObj.baselineWells)
+    ? (dataObj.baselineWells as Array<Record<string, unknown>>)
+    : [];
+  const incomingLogs = Array.isArray(dataObj.measurementLogs)
+    ? (dataObj.measurementLogs as Array<Record<string, unknown>>)
+    : [];
+
+  if (incomingLogs.length === 0) return;
+
+  const incomingWellMap = new Map<string, Record<string, unknown>>();
+  for (const w of incomingWells) {
+    if (!w || typeof w !== 'object') continue;
+    const code = String(w.wellCode || '').trim().toUpperCase();
+    if (code) incomingWellMap.set(code, w);
+  }
+
+  const fallbackMonth =
+    incomingLogs.map((l) => extractDugwellMonth(l?.observationDateTime)).find((m) => m !== null) ||
+    null;
+
+  const incomingKeys = new Set<string>();
+  const incomingEntries: Array<{
+    wellCode: string;
+    ownershipKey: string;
+    monthNum: number;
+    exactKey: string;
+    legacyKey: string;
+  }> = [];
+
+  for (const row of incomingLogs) {
+    if (!row || typeof row !== 'object' || !hasDugwellSubstantiveReading(row)) continue;
+    const wellCode = String(row.wellCode || '').trim().toUpperCase();
+    if (!wellCode) continue;
+    const monthNum = extractDugwellMonth(row.observationDateTime) ?? fallbackMonth;
+    if (!monthNum) continue;
+    const matchedWell = incomingWellMap.get(wellCode);
+    const ownershipKey = normalizeDugwellOwnership(matchedWell?.ownership, matchedWell?.ownerName);
+    const exactKey = `${villageNorm}|${wellCode}|${ownershipKey}|${yearFY}|${monthNum}`;
+    const legacyKey = `${villageNorm}|${wellCode}||${yearFY}|${monthNum}`;
+    if (incomingKeys.has(exactKey)) {
+      const monthName = DUGWELL_MONTH_NAMES[monthNum] || `Month ${monthNum}`;
+      const ownershipLabel =
+        ownershipKey === 'community'
+          ? 'Community'
+          : ownershipKey === 'individual'
+            ? 'Individual'
+            : 'Unspecified';
+      throw new HttpStatusError(
+        409,
+        `Duplicate Water Level Measurement Log entry blocked: Well ${wellCode} (${ownershipLabel}) appears more than once for ${village} in ${monthName} ${yearFY}.`
+      );
+    }
+    incomingKeys.add(exactKey);
+    incomingEntries.push({ wellCode, ownershipKey, monthNum, exactKey, legacyKey });
+  }
+
+  if (incomingEntries.length === 0) return;
+
+  const existingRows = await sqlDb
+    .select({
+      id: dugwellLogs.id,
+      village: dugwellLogs.village,
+      hydrologicalYear: dugwellLogs.hydrologicalYear,
+      dugwellData: dugwellLogs.dugwellData,
+    })
+    .from(dugwellLogs)
+    .where(eq(dugwellLogs.ownerUid, ownerUid));
+
+  const savedKeys = new Set<string>();
+  for (const rec of existingRows) {
+    if (excludeId && rec.id === excludeId) continue;
+    const recVillageNorm = String(rec.village || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (recVillageNorm !== villageNorm) continue;
+    const recYearFY = normalizeDugwellYearFY(rec.hydrologicalYear);
+    if (!recYearFY || recYearFY !== yearFY) continue;
+
+    const recData =
+      rec.dugwellData && typeof rec.dugwellData === 'object'
+        ? (rec.dugwellData as Record<string, unknown>)
+        : {};
+    const recWells = Array.isArray(recData.baselineWells)
+      ? (recData.baselineWells as Array<Record<string, unknown>>)
+      : [];
+    const recLogs = Array.isArray(recData.measurementLogs)
+      ? (recData.measurementLogs as Array<Record<string, unknown>>)
+      : [];
+
+    const recWellMap = new Map<string, Record<string, unknown>>();
+    for (const w of recWells) {
+      if (!w || typeof w !== 'object') continue;
+      const code = String(w.wellCode || '').trim().toUpperCase();
+      if (code) recWellMap.set(code, w);
+    }
+
+    const recFallbackMonth =
+      recLogs.map((l) => extractDugwellMonth(l?.observationDateTime)).find((m) => m !== null) ||
+      null;
+
+    for (const savedRow of recLogs) {
+      if (!savedRow || typeof savedRow !== 'object' || !hasDugwellSubstantiveReading(savedRow)) {
+        continue;
+      }
+      const code = String(savedRow.wellCode || '').trim().toUpperCase();
+      if (!code) continue;
+      const mNum = extractDugwellMonth(savedRow.observationDateTime) ?? recFallbackMonth;
+      if (!mNum) continue;
+      const matched = recWellMap.get(code);
+      const ownershipKey = normalizeDugwellOwnership(matched?.ownership, matched?.ownerName);
+      savedKeys.add(`${villageNorm}|${code}|${ownershipKey}|${recYearFY}|${mNum}`);
+      if (!ownershipKey) {
+        savedKeys.add(`${villageNorm}|${code}||${recYearFY}|${mNum}`);
+      }
+    }
+  }
+
+  for (const entry of incomingEntries) {
+    if (savedKeys.has(entry.exactKey) || (entry.ownershipKey && savedKeys.has(entry.legacyKey))) {
+      const monthName = DUGWELL_MONTH_NAMES[entry.monthNum] || `Month ${entry.monthNum}`;
+      const ownershipLabel =
+        entry.ownershipKey === 'community'
+          ? 'Community'
+          : entry.ownershipKey === 'individual'
+            ? 'Individual'
+            : 'Unspecified';
+      throw new HttpStatusError(
+        409,
+        `Duplicate Water Level Measurement Log entry blocked: Well ${entry.wellCode} (${ownershipLabel}) is already recorded for ${village} in ${monthName} ${yearFY}.`
+      );
+    }
+  }
+}
+
 async function assertNoDuplicateBeneficiaryAccountSql(
   ownerUid: string,
   params: {
@@ -5116,6 +5318,8 @@ export async function createModuleRecordSql(
 
   if (module === 'activities') {
     await assertMixedIntercroppingCultivableAreaSql(actor.ownerUid, mutableCols);
+  } else if (module === 'dugwellLogs') {
+    await assertNoDuplicateDugwellMeasurementSql(actor.ownerUid, mutableCols as Record<string, unknown>);
   } else if (module === 'financeBeneficiaryAccounts') {
     await assertNoDuplicateBeneficiaryAccountSql(actor.ownerUid, {
       aadhaarNo: String((mutableCols as Record<string, unknown>).aadhaarNo || ''),
@@ -6177,6 +6381,12 @@ export async function updateModuleRecordSql(
   const effectiveOwnerUid = String(existing.ownerUid || actor.ownerUid);
   if (module === 'activities') {
     await assertMixedIntercroppingCultivableAreaSql(effectiveOwnerUid, mutableCols);
+  } else if (module === 'dugwellLogs') {
+    await assertNoDuplicateDugwellMeasurementSql(
+      effectiveOwnerUid,
+      mutableCols as Record<string, unknown>,
+      String(existing.id)
+    );
   } else if (module === 'financeBeneficiaryAccounts') {
     await assertNoDuplicateBeneficiaryAccountSql(effectiveOwnerUid, {
       aadhaarNo: String((mutableCols as Record<string, unknown>).aadhaarNo || ''),
