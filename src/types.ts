@@ -1135,7 +1135,8 @@ export interface RainfallStationSetupRecord extends RecordAuditGeoMetadata {
 
 // Form 12: Dugwell Groundwater Level Monitoring & Measurement Form
 export interface DugwellBaselineRow {
-  wellCode: string; // W-01..W-06+
+  wellCode: string; // Auto-generated read-only well code
+  ownership?: '' | 'Community' | 'Individual';
   ownerName: string; // Owner Name & Father/Husband
   gpsCoordinates: string; // Lat / Long
   yearOfConst: string; // Year of Construction

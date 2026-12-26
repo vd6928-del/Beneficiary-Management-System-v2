@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -15,6 +15,7 @@ import {
   Eye,
   FolderKanban,
   Link2,
+  Lock,
   Plus,
   RotateCcw,
   Save,
@@ -80,6 +81,7 @@ function getDefaultHydrologicalYear(): string {
 function createInitialBaselineWells(count = 6): DugwellBaselineRow[] {
   return Array.from({ length: count }, () => ({
     wellCode: '',
+    ownership: '',
     ownerName: '',
     gpsCoordinates: '',
     yearOfConst: '',
@@ -244,6 +246,35 @@ function getDefaultYearForMonth(monthNum: number, hydrologicalYear: string): num
   return new Date().getFullYear();
 }
 
+function codePart3(val: string | undefined | null): string {
+  return String(val || '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 3);
+}
+
+function buildAutoWellCode(
+  meta: {
+    stateName: string;
+    projectName: string;
+    districtName: string;
+    villageName: string;
+    ownerName: string;
+  },
+  rowIndex: number
+): string {
+  const ownerPart = codePart3(meta.ownerName);
+  if (!ownerPart) return '';
+  const parts = [
+    codePart3(meta.stateName),
+    codePart3(meta.projectName),
+    codePart3(meta.districtName),
+    codePart3(meta.villageName),
+    ownerPart,
+  ].filter(Boolean);
+  return `${parts.join('-')}-${String(rowIndex + 1).padStart(2, '0')}`;
+}
+
 function buildDateTimeForMonth(
   monthNum: number,
   hydrologicalYear: string,
@@ -251,14 +282,29 @@ function buildDateTimeForMonth(
 ): string {
   const existing = (existingDateTime || '').trim();
   const hasExisting = /^\d{4}-\d{2}-\d{2}/.test(existing);
-  const year = hasExisting
-    ? Number(existing.slice(0, 4))
-    : getDefaultYearForMonth(monthNum, hydrologicalYear);
+  const year = getDefaultYearForMonth(monthNum, hydrologicalYear);
   const rawDay = hasExisting ? Number(existing.slice(8, 10)) : 1;
   const maxDay = new Date(year, monthNum, 0).getDate();
   const day = Math.min(Math.max(1, Number.isFinite(rawDay) ? rawDay : 1), maxDay);
-  const timePart = existing.includes('T') && existing.split('T')[1] ? existing.split('T')[1].slice(0, 5) : '08:30';
+  const timePart =
+    existing.includes('T') && existing.split('T')[1]
+      ? existing.split('T')[1].slice(0, 5)
+      : '08:30';
   return `${year}-${String(monthNum).padStart(2, '0')}-${String(day).padStart(2, '0')}T${timePart}`;
+}
+
+function getMonthDateBounds(
+  monthNum: number | '',
+  hydrologicalYear: string
+): { min?: string; max?: string } {
+  if (monthNum === '') return {};
+  const year = getDefaultYearForMonth(monthNum, hydrologicalYear);
+  const mm = String(monthNum).padStart(2, '0');
+  const maxDay = String(new Date(year, monthNum, 0).getDate()).padStart(2, '0');
+  return {
+    min: `${year}-${mm}-01T00:00`,
+    max: `${year}-${mm}-${maxDay}T23:59`,
+  };
 }
 
 export default function DugwellMonitoringForm({
@@ -326,10 +372,8 @@ export default function DugwellMonitoringForm({
     createInitialBaselineWells(6)
   );
 
-  // Section 3: Water Level Measurement Log
-  const [measurementLogs, setMeasurementLogs] = useState<DugwellMeasurementRow[]>(() =>
-    createInitialMeasurementRows(18)
-  );
+  // Section 3: Water Level Measurement Log (auto-filled 1-to-1 from linked Baseline Wells — no extra rows)
+  const [measurementLogs, setMeasurementLogs] = useState<DugwellMeasurementRow[]>([]);
 
   // Section 4: Seasonal Summary Overrides & Signatures
   const [preMonsoonOverride, setPreMonsoonOverride] = useState('');
@@ -349,6 +393,7 @@ export default function DugwellMonitoringForm({
   const [viewingRecord, setViewingRecord] = useState<Form12DugwellRecord | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showBaselineView, setShowBaselineView] = useState(false);
+  const lastAutoLoadedGeoKeyRef = useRef('');
 
   // Table Filters
   const [tableSearch, setTableSearch] = useState('');
@@ -614,16 +659,35 @@ export default function DugwellMonitoringForm({
     const loadedWells =
       Array.isArray(rec.dugwellData?.baselineWells) &&
       rec.dugwellData.baselineWells.length > 0
-        ? rec.dugwellData.baselineWells
+        ? rec.dugwellData.baselineWells.map((w) => ({
+            ...w,
+            ownership:
+              w.ownership ||
+              (w.ownerName?.trim().toLowerCase() === 'community' ? 'Community' : ''),
+          }))
         : createInitialBaselineWells(6);
     const loadedLogs =
       Array.isArray(rec.dugwellData?.measurementLogs) &&
       rec.dugwellData.measurementLogs.length > 0
         ? rec.dugwellData.measurementLogs
-        : createInitialMeasurementRows(18);
+        : [];
+
+    lastAutoLoadedGeoKeyRef.current = [
+      resolved.organizationId || '',
+      resolved.projectId || '',
+      (resolved.stateName || '').trim().toLowerCase(),
+      (resolved.districtName || '').trim().toLowerCase(),
+      (resolved.villageName || '').trim().toLowerCase(),
+    ].join('|');
 
     setBaselineWells(loadedWells);
     setMeasurementLogs(loadedLogs);
+    const firstDatedLog = loadedLogs.find((l) => getObservationMonth(l.observationDateTime));
+    const initialMonth = firstDatedLog
+      ? getObservationMonth(firstDatedLog.observationDateTime)
+      : null;
+    setSelectedEntryMonth(initialMonth || '');
+    setSelectedEntrySeason(initialMonth ? getSeasonFromMonth(initialMonth)?.key || '' : '');
     setPreMonsoonOverride(
       rec.preMonsoonAvgBglM !== null && rec.preMonsoonAvgBglM !== undefined
         ? String(rec.preMonsoonAvgBglM)
@@ -666,7 +730,8 @@ export default function DugwellMonitoringForm({
     setSelectedEntrySeason('');
     setObserverName('');
     setBaselineWells(createInitialBaselineWells(6));
-    setMeasurementLogs(createInitialMeasurementRows(18));
+    setMeasurementLogs([]);
+    lastAutoLoadedGeoKeyRef.current = '';
     setPreMonsoonOverride('');
     setPostMonsoonOverride('');
     setDrySiltedOverride('');
@@ -748,6 +813,159 @@ export default function DugwellMonitoringForm({
     );
   };
 
+  // Automatically keep every Well Code generated from State, Project, District, Village & Owner Name
+  useEffect(() => {
+    const renameMap = new Map<string, string>();
+    let changed = false;
+
+    const nextWells = baselineWells.map((well, idx) => {
+      const nextCode = buildAutoWellCode(
+        {
+          stateName: selectedState,
+          projectName: geoSelection.projectName,
+          districtName: selectedDistrict,
+          villageName: selectedVillage,
+          ownerName: well.ownerName,
+        },
+        idx
+      );
+      if (nextCode !== well.wellCode) {
+        changed = true;
+        const oldUpper = well.wellCode.trim().toUpperCase();
+        if (oldUpper && nextCode) {
+          renameMap.set(oldUpper, nextCode);
+        }
+        return { ...well, wellCode: nextCode };
+      }
+      return well;
+    });
+
+    if (!changed) return;
+    setBaselineWells(nextWells);
+    if (renameMap.size > 0) {
+      setMeasurementLogs((logs) =>
+        logs.map((m) => {
+          const mapped = renameMap.get(m.wellCode.trim().toUpperCase());
+          return mapped ? { ...m, wellCode: mapped } : m;
+        })
+      );
+    }
+  }, [
+    selectedState,
+    geoSelection.projectName,
+    selectedDistrict,
+    selectedVillage,
+    baselineWells,
+  ]);
+
+  // Auto-load saved baseline wells when Project & Geography Selection changes
+  useEffect(() => {
+    if (editingId) return;
+    const vKey = selectedVillage.trim().toLowerCase();
+    if (!vKey) {
+      lastAutoLoadedGeoKeyRef.current = '';
+      return;
+    }
+
+    const geoKey = [
+      effectiveOrgId.trim(),
+      effectiveProjectId.trim(),
+      selectedState.trim().toLowerCase(),
+      selectedDistrict.trim().toLowerCase(),
+      vKey,
+    ].join('|');
+
+    if (lastAutoLoadedGeoKeyRef.current === geoKey) return;
+    lastAutoLoadedGeoKeyRef.current = geoKey;
+
+    if (matchingSavedBaselineRecords.length > 0) {
+      const latestRec = matchingSavedBaselineRecords[0];
+      const incomingWells = (latestRec.dugwellData?.baselineWells || []).map((w) => ({
+        ...w,
+        ownership:
+          w.ownership ||
+          (w.ownerName?.trim().toLowerCase() === 'community' ? 'Community' : ''),
+      }));
+      if (incomingWells.length > 0) {
+        setBaselineWells(incomingWells);
+      }
+    }
+  }, [
+    editingId,
+    effectiveOrgId,
+    effectiveProjectId,
+    selectedState,
+    selectedDistrict,
+    selectedVillage,
+    matchingSavedBaselineRecords,
+  ]);
+
+  // Keep Water Level Measurement Log rows strictly 1-to-1 with linked Well Codes (no extra blank rows)
+  useEffect(() => {
+    const desiredCodes = dedupeStrings(baselineWells.map((w) => w.wellCode));
+
+    const alreadySynced =
+      measurementLogs.length === desiredCodes.length &&
+      measurementLogs.every(
+        (row, i) =>
+          row.wellCode.trim().toUpperCase() === desiredCodes[i].toUpperCase() &&
+          row.srNo === i + 1
+      );
+
+    if (alreadySynced) return;
+
+    const existingByCode = new Map<string, DugwellMeasurementRow>();
+    measurementLogs.forEach((row) => {
+      const key = row.wellCode.trim().toUpperCase();
+      if (key && !existingByCode.has(key)) {
+        existingByCode.set(key, row);
+      }
+    });
+
+    const defaultMonth =
+      selectedEntryMonth !== ''
+        ? selectedEntryMonth
+        : selectedEntrySeason
+          ? DUGWELL_SEASONS.find((s) => s.key === selectedEntrySeason)?.months[0] || null
+          : null;
+
+    const nextLogs: DugwellMeasurementRow[] = desiredCodes.map((code, idx) => {
+      const upper = code.toUpperCase();
+      const matchedWell = wellLookup.get(upper);
+      const existing = existingByCode.get(upper);
+      if (existing) {
+        return {
+          ...existing,
+          srNo: idx + 1,
+          wellCode: code,
+          parapetHeightM: existing.parapetHeightM || matchedWell?.parapetHeightM || '',
+        };
+      }
+      return {
+        srNo: idx + 1,
+        wellCode: code,
+        observationDateTime: defaultMonth
+          ? buildDateTimeForMonth(defaultMonth, hydrologicalYear)
+          : '',
+        depthToWaterMpM: '',
+        parapetHeightM: matchedWell?.parapetHeightM || '',
+        waterLevelBglM: '',
+        waterColumnM: '',
+        wellStatus: '',
+        waterQualityRemarks: '',
+      };
+    });
+
+    setMeasurementLogs(nextLogs);
+  }, [
+    baselineWells,
+    measurementLogs,
+    wellLookup,
+    selectedEntryMonth,
+    selectedEntrySeason,
+    hydrologicalYear,
+  ]);
+
   // Baseline Well row updaters (synced with linked Water Level Measurement Log rows)
   const updateBaselineWell = (
     idx: number,
@@ -755,28 +973,46 @@ export default function DugwellMonitoringForm({
     value: string
   ) => {
     const prevRow = baselineWells[idx];
-    setBaselineWells((prev) =>
-      prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row))
-    );
-
     if (!prevRow) return;
 
-    // Keep linked measurement rows synchronized when Well Code is renamed
-    if (field === 'wellCode') {
-      const oldCode = prevRow.wellCode.trim().toUpperCase();
-      const newCode = value.trim();
-      if (oldCode && newCode && oldCode !== newCode.toUpperCase()) {
-        setMeasurementLogs((logs) =>
-          logs.map((m) =>
-            m.wellCode.trim().toUpperCase() === oldCode ? { ...m, wellCode: newCode } : m
-          )
-        );
+    const nextRow: DugwellBaselineRow = { ...prevRow, [field]: value };
+
+    // Auto-fill Owner Name when Ownership = Community; clear when switched back to Individual
+    if (field === 'ownership') {
+      if (value === 'Community') {
+        nextRow.ownerName = 'Community';
+      } else if (prevRow.ownerName.trim().toLowerCase() === 'community') {
+        nextRow.ownerName = '';
       }
+    }
+
+    const oldCode = prevRow.wellCode.trim().toUpperCase();
+    const nextCode = buildAutoWellCode(
+      {
+        stateName: selectedState,
+        projectName: geoSelection.projectName,
+        districtName: selectedDistrict,
+        villageName: selectedVillage,
+        ownerName: nextRow.ownerName,
+      },
+      idx
+    );
+    nextRow.wellCode = nextCode;
+
+    setBaselineWells((prev) => prev.map((row, i) => (i === idx ? nextRow : row)));
+
+    // Keep linked measurement rows synchronized when Well Code updates
+    if (oldCode && nextCode !== prevRow.wellCode) {
+      setMeasurementLogs((logs) =>
+        logs.map((m) =>
+          m.wellCode.trim().toUpperCase() === oldCode ? { ...m, wellCode: nextCode } : m
+        )
+      );
     }
 
     // If parapetHeightM updated, sync to linked measurement rows that are blank or matched the previous baseline value
     if (field === 'parapetHeightM') {
-      const targetCode = prevRow.wellCode.trim().toUpperCase();
+      const targetCode = (nextCode || prevRow.wellCode).trim().toUpperCase();
       if (targetCode) {
         setMeasurementLogs((logs) =>
           logs.map((m) =>
@@ -796,6 +1032,7 @@ export default function DugwellMonitoringForm({
       ...prev,
       {
         wellCode: '',
+        ownership: '',
         ownerName: '',
         gpsCoordinates: '',
         yearOfConst: '',
@@ -854,42 +1091,22 @@ export default function DugwellMonitoringForm({
     }
   };
 
-  const handleRowMonthChange = (idx: number, rawVal: string) => {
+  const handleHydrologicalYearChange = (nextYear: string) => {
+    setHydrologicalYear(nextYear);
+    if (!nextYear.trim()) return;
+    // Keep all rows' year locked to the selected Hydrological Year
     setMeasurementLogs((prev) =>
-      prev.map((row, i) => {
-        if (i !== idx) return row;
-        if (!rawVal) return { ...row, observationDateTime: '' };
-        const monthNum = Number(rawVal);
-        if (!Number.isFinite(monthNum) || monthNum < 1 || monthNum > 12) return row;
-        return {
-          ...row,
-          observationDateTime: buildDateTimeForMonth(
-            monthNum,
-            hydrologicalYear,
-            row.observationDateTime
-          ),
-        };
-      })
-    );
-  };
-
-  const handleRowSeasonChange = (idx: number, rawVal: string) => {
-    setMeasurementLogs((prev) =>
-      prev.map((row, i) => {
-        if (i !== idx) return row;
-        if (!rawVal) return { ...row, observationDateTime: '' };
-        const season = DUGWELL_SEASONS.find((s) => s.key === rawVal);
-        if (!season) return row;
-        const currentMonth = getObservationMonth(row.observationDateTime);
+      prev.map((row) => {
         const targetMonth =
-          currentMonth && season.months.includes(currentMonth)
-            ? currentMonth
-            : season.months[0];
+          selectedEntryMonth !== ''
+            ? selectedEntryMonth
+            : getObservationMonth(row.observationDateTime);
+        if (!targetMonth) return row;
         return {
           ...row,
           observationDateTime: buildDateTimeForMonth(
             targetMonth,
-            hydrologicalYear,
+            nextYear,
             row.observationDateTime
           ),
         };
@@ -930,41 +1147,6 @@ export default function DugwellMonitoringForm({
         }
         return updated;
       })
-    );
-  };
-
-  const addMeasurementLogRow = () => {
-    if (measurementLogs.length >= 60) return;
-    const defaultMonth =
-      selectedEntryMonth !== ''
-        ? selectedEntryMonth
-        : selectedEntrySeason
-          ? DUGWELL_SEASONS.find((s) => s.key === selectedEntrySeason)?.months[0] || null
-          : null;
-    setMeasurementLogs((prev) => [
-      ...prev,
-      {
-        srNo: prev.length + 1,
-        wellCode: '',
-        observationDateTime: defaultMonth
-          ? buildDateTimeForMonth(defaultMonth, hydrologicalYear)
-          : '',
-        depthToWaterMpM: '',
-        parapetHeightM: '',
-        waterLevelBglM: '',
-        waterColumnM: '',
-        wellStatus: '',
-        waterQualityRemarks: '',
-      },
-    ]);
-  };
-
-  const removeMeasurementLogRow = (idx: number) => {
-    if (measurementLogs.length <= 1) return;
-    setMeasurementLogs((prev) =>
-      prev
-        .filter((_, i) => i !== idx)
-        .map((row, newIdx) => ({ ...row, srNo: newIdx + 1 }))
     );
   };
 
@@ -1336,7 +1518,7 @@ export default function DugwellMonitoringForm({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setShowBaselineView((prev) => !prev)}
+                  onClick={() => setShowBaselineView(true)}
                   aria-pressed={showBaselineView}
                   className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 border transition ${
                     showBaselineView
@@ -1344,19 +1526,25 @@ export default function DugwellMonitoringForm({
                       : 'bg-emerald-800 hover:bg-emerald-700 text-white border-emerald-700'
                   }`}
                 >
-                  {showBaselineView ? (
-                    <>
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Back to Water Level Log</span>
-                    </>
-                  ) : (
-                    <>
-                      <Database className="w-3.5 h-3.5" />
-                      <span>
-                        2. Observation Dugwell Baseline Inventory ({liveStats.populatedWellsCount})
-                      </span>
-                    </>
-                  )}
+                  <Database className="w-3.5 h-3.5" />
+                  <span>
+                    Observation Dugwell Baseline Inventory ({liveStats.populatedWellsCount})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowBaselineView(false)}
+                  aria-pressed={!showBaselineView}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 border transition ${
+                    !showBaselineView
+                      ? 'bg-white text-emerald-950 border-white shadow-xs'
+                      : 'bg-emerald-800 hover:bg-emerald-700 text-white border-emerald-700'
+                  }`}
+                >
+                  <Droplet className="w-3.5 h-3.5" />
+                  <span>
+                    Water Level Measurement Log ({wellCodeOptions.length})
+                  </span>
                 </button>
                 <DropdownManagerButton
                   formTitle="Form 12: Dugwell Groundwater Monitoring"
@@ -1483,10 +1671,11 @@ export default function DugwellMonitoringForm({
                   </div>
 
                   <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                    <table className="w-full text-left border-collapse min-w-[920px]">
+                    <table className="w-full text-left border-collapse min-w-[1160px]">
                       <thead>
                         <tr className="bg-emerald-50/80 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-emerald-950">
-                          <th className="py-2.5 px-2.5 w-24">Well Code</th>
+                          <th className="py-2.5 px-2.5 w-52">Well Code (Auto)</th>
+                          <th className="py-2.5 px-2.5 w-32">Ownership</th>
                           <th className="py-2.5 px-2.5 min-w-[180px]">
                             Owner Name &amp; Father/Husband
                           </th>
@@ -1506,22 +1695,45 @@ export default function DugwellMonitoringForm({
                               <input
                                 type="text"
                                 value={well.wellCode}
-                                onChange={(e) =>
-                                  updateBaselineWell(idx, 'wellCode', e.target.value)
-                                }
-                                placeholder={`DW-${idx + 1}`}
-                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono font-bold text-slate-900 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                readOnly
+                                tabIndex={-1}
+                                placeholder="Auto-generated"
+                                title="Auto-generated read-only code from State, Project, District, Village & Owner Name"
+                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono font-bold text-slate-800 bg-slate-100 cursor-not-allowed focus:outline-none"
                               />
+                            </td>
+                            <td className="p-1.5">
+                              <select
+                                aria-label={`Ownership for well row ${idx + 1}`}
+                                value={well.ownership || ''}
+                                onChange={(e) =>
+                                  updateBaselineWell(idx, 'ownership', e.target.value)
+                                }
+                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                              >
+                                <option value="">-- Select --</option>
+                                <option value="Community">Community</option>
+                                <option value="Individual">Individual</option>
+                              </select>
                             </td>
                             <td className="p-1.5">
                               <input
                                 type="text"
                                 value={well.ownerName}
+                                readOnly={well.ownership === 'Community'}
                                 onChange={(e) =>
                                   updateBaselineWell(idx, 'ownerName', e.target.value)
                                 }
-                                placeholder="Owner / Father-Husband"
-                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                placeholder={
+                                  well.ownership === 'Community'
+                                    ? 'Community'
+                                    : 'Owner / Father-Husband'
+                                }
+                                className={`w-full px-2 py-1.5 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
+                                  well.ownership === 'Community'
+                                    ? 'bg-slate-100 text-slate-700 font-medium cursor-not-allowed'
+                                    : 'bg-white'
+                                }`}
                               />
                             </td>
                             <td className="p-1.5">
@@ -1845,7 +2057,7 @@ export default function DugwellMonitoringForm({
                         fieldKey="dugwell_hydrological_year"
                         label="Hydrological Year (20__ - 20__)"
                         value={hydrologicalYear}
-                        onChange={setHydrologicalYear}
+                        onChange={handleHydrologicalYearChange}
                         defaultOptions={HYDROLOGICAL_YEARS}
                         required
                         placeholder="-- Select Hydrological Year --"
@@ -1969,7 +2181,7 @@ export default function DugwellMonitoringForm({
                       </h3>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[11px] font-mono text-emerald-200 tabular-nums">
-                          {liveStats.loggedMeasurements} / {measurementLogs.length} filled
+                          {liveStats.loggedMeasurements} / {measurementLogs.length} wells
                         </span>
                         <button
                           type="button"
@@ -1978,15 +2190,6 @@ export default function DugwellMonitoringForm({
                         >
                           <Database className="w-3 h-3" />
                           <span>Baseline Inventory ({liveStats.populatedWellsCount})</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={addMeasurementLogRow}
-                          disabled={measurementLogs.length >= 60}
-                          className="px-2.5 py-1 bg-emerald-800 hover:bg-emerald-700 disabled:opacity-50 text-white rounded text-[11px] font-semibold inline-flex items-center gap-1 transition"
-                        >
-                          <Plus className="w-3 h-3" />
-                          <span>Add Log Row</span>
                         </button>
                       </div>
                     </div>
@@ -2043,8 +2246,13 @@ export default function DugwellMonitoringForm({
                         <thead>
                           <tr className="bg-sky-50/80 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-700">
                             <th className="py-2.5 px-2.5 w-12 text-center">Sr.</th>
-                            <th className="py-2.5 px-2.5 w-40">Well Code (Linked)</th>
-                            <th className="py-2.5 px-2.5 w-44">Month &amp; Season (Linked)</th>
+                            <th className="py-2.5 px-2.5 w-52">Well Code (Linked)</th>
+                            <th className="py-2.5 px-2.5 w-44">
+                              <span className="inline-flex items-center gap-1">
+                                <Lock className="w-3 h-3 text-slate-500" />
+                                <span>Month &amp; Season (Locked)</span>
+                              </span>
+                            </th>
                             <th className="py-2.5 px-2.5 w-48">Observation Date &amp; Time</th>
                             <th className="py-2.5 px-2.5 w-32 text-right">
                               Depth to Water from MP (A) [m]
@@ -2061,13 +2269,49 @@ export default function DugwellMonitoringForm({
                             <th className="py-2.5 px-2.5 min-w-[230px]">
                               Well Status &amp; Water Quality* (Static/Pump/Dry)
                             </th>
-                            <th className="py-2.5 px-2 w-10" />
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 text-xs">
-                          {measurementLogs.map((row, idx) => {
+                          {measurementLogs.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={9}
+                                className="py-8 px-4 text-center text-xs text-slate-500"
+                              >
+                                <p className="font-semibold text-slate-700">
+                                  No linked observation wells for the selected Project &amp; Village.
+                                </p>
+                                <p className="mt-1">
+                                  Select a Project &amp; Village with saved wells, or open{' '}
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowBaselineView(true)}
+                                    className="font-semibold text-emerald-700 hover:text-emerald-900 underline"
+                                  >
+                                    Observation Dugwell Baseline Inventory
+                                  </button>{' '}
+                                  to add wells — rows will auto-fill here with no extra blank rows.
+                                </p>
+                              </td>
+                            </tr>
+                          ) : (
+                          measurementLogs.map((row, idx) => {
                             const rowMonth = getObservationMonth(row.observationDateTime);
                             const rowSeason = getSeasonFromMonth(rowMonth);
+                            const lockedMonth =
+                              selectedEntryMonth !== '' ? selectedEntryMonth : rowMonth;
+                            const lockedSeason =
+                              selectedEntryMonth !== ''
+                                ? getSeasonFromMonth(selectedEntryMonth)
+                                : selectedEntrySeason
+                                  ? DUGWELL_SEASONS.find(
+                                      (s) => s.key === selectedEntrySeason
+                                    ) || rowSeason
+                                  : rowSeason;
+                            const dateBounds = getMonthDateBounds(
+                              selectedEntryMonth,
+                              hydrologicalYear
+                            );
                             const { waterLevelBgl, waterColumn } = computeRowDerivedValues(
                               row,
                               wellLookup
@@ -2077,34 +2321,19 @@ export default function DugwellMonitoringForm({
                               : undefined;
 
                             return (
-                              <tr key={idx} className="hover:bg-slate-50/70">
+                              <tr key={row.wellCode || idx} className="hover:bg-slate-50/70">
                                 <td className="p-1.5 text-center font-mono tabular-nums font-semibold text-slate-500">
                                   {String(idx + 1).padStart(2, '0')}
                                 </td>
                                 <td className="p-1.5">
-                                  <select
+                                  <input
+                                    type="text"
                                     value={row.wellCode}
-                                    onChange={(e) =>
-                                      updateMeasurementRow(idx, 'wellCode', e.target.value)
-                                    }
-                                    className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
-                                  >
-                                    <option value="">-- Well --</option>
-                                    {wellCodeOptions.map((code) => {
-                                      const w = wellLookup.get(code.toUpperCase());
-                                      const detail = [
-                                        w?.ownerName?.trim(),
-                                        w?.totalDepthFromMpM ? `${w.totalDepthFromMpM}m` : '',
-                                      ]
-                                        .filter(Boolean)
-                                        .join(' · ');
-                                      return (
-                                        <option key={code} value={code}>
-                                          {detail ? `${code} — ${detail}` : code}
-                                        </option>
-                                      );
-                                    })}
-                                  </select>
+                                    readOnly
+                                    tabIndex={-1}
+                                    title="Auto-filled from Project & Geography linked Baseline Inventory"
+                                    className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono font-bold text-slate-800 bg-slate-100 cursor-not-allowed focus:outline-none"
+                                  />
                                   {matchedWell &&
                                     (matchedWell.ownerName || matchedWell.totalDepthFromMpM) && (
                                       <div className="text-[10px] text-emerald-700 truncate mt-0.5 px-0.5">
@@ -2121,32 +2350,28 @@ export default function DugwellMonitoringForm({
                                 </td>
                                 <td className="p-1.5 space-y-1">
                                   <select
-                                    aria-label={`Row ${idx + 1} month`}
-                                    value={rowMonth ? String(rowMonth) : ''}
-                                    onChange={(e) => handleRowMonthChange(idx, e.target.value)}
-                                    className="w-full px-2 py-1 border border-slate-200 rounded text-xs bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                                    aria-label={`Row ${idx + 1} month (locked)`}
+                                    value={lockedMonth ? String(lockedMonth) : ''}
+                                    disabled
+                                    title="Locked to Hydrological Year & Monitoring Month in Section 1"
+                                    className="w-full px-2 py-1 border border-slate-200 rounded text-xs bg-slate-100 text-slate-700 cursor-not-allowed focus:outline-none"
                                   >
                                     <option value="">-- Month --</option>
-                                    {DUGWELL_SEASONS.map((s) => (
-                                      <optgroup key={s.key} label={`${s.label} (${s.monthsLabel})`}>
-                                        {DUGWELL_MONTHS.filter((m) =>
-                                          s.months.includes(m.value)
-                                        ).map((m) => (
-                                          <option key={m.value} value={String(m.value)}>
-                                            {m.name}
-                                          </option>
-                                        ))}
-                                      </optgroup>
+                                    {DUGWELL_MONTHS.map((m) => (
+                                      <option key={m.value} value={String(m.value)}>
+                                        {m.name}
+                                      </option>
                                     ))}
                                   </select>
                                   <select
-                                    aria-label={`Row ${idx + 1} monsoon season`}
-                                    value={rowSeason?.key || ''}
-                                    onChange={(e) => handleRowSeasonChange(idx, e.target.value)}
-                                    className={`w-full px-2 py-1 border rounded text-[11px] font-medium focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
-                                      rowSeason
-                                        ? rowSeason.badgeClass
-                                        : 'border-slate-200 bg-white text-slate-500'
+                                    aria-label={`Row ${idx + 1} monsoon season (locked)`}
+                                    value={lockedSeason?.key || ''}
+                                    disabled
+                                    title="Locked to Monsoon Season & Monitoring Month in Section 1"
+                                    className={`w-full px-2 py-1 border rounded text-[11px] font-medium cursor-not-allowed focus:outline-none ${
+                                      lockedSeason
+                                        ? `${lockedSeason.badgeClass} opacity-90`
+                                        : 'border-slate-200 bg-slate-100 text-slate-500'
                                     }`}
                                   >
                                     <option value="">-- Season --</option>
@@ -2161,6 +2386,8 @@ export default function DugwellMonitoringForm({
                                   <input
                                     type="datetime-local"
                                     value={row.observationDateTime}
+                                    min={dateBounds.min}
+                                    max={dateBounds.max}
                                     onChange={(e) =>
                                       updateMeasurementRow(
                                         idx,
@@ -2247,21 +2474,9 @@ export default function DugwellMonitoringForm({
                                     />
                                   </div>
                                 </td>
-                                <td className="p-1.5 text-center">
-                                  {measurementLogs.length > 18 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => removeMeasurementLogRow(idx)}
-                                      className="p-1 text-slate-400 hover:text-rose-600 rounded"
-                                      title="Remove log row"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </td>
                               </tr>
                             );
-                          })}
+                          }))}
                         </tbody>
                       </table>
                     </div>
