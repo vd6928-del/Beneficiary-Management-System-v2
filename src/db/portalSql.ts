@@ -35,6 +35,7 @@ import {
 } from './schema.ts';
 import type { BackendActor } from '../middleware/auth.ts';
 import { HttpStatusError } from './beneficiariesSql.ts';
+import { safeBumpSchemaVersion } from './schemaVersionSql.ts';
 import {
   canManageTargetRole,
   getEffectiveAssignedOrgIds,
@@ -1811,6 +1812,12 @@ export async function createLocationDirectorySql(
       updatedAt: now,
     })
     .returning();
+  void safeBumpSchemaVersion({
+    kind: 'location',
+    summary: `Location directory updated: ${villageName}, ${districtName}.`,
+    topics: ['location_directory'],
+    updatedByEmail: actor.email,
+  });
   return serializeLocationDirectoryRow(inserted);
 }
 
@@ -1892,6 +1899,12 @@ export async function createLocationDirectoryBatchSql(
 
   if (values.length === 0) return [];
   const inserted = await sqlDb.insert(locationDirectory).values(values).returning();
+  void safeBumpSchemaVersion({
+    kind: 'location',
+    summary: `Batch added ${inserted.length} location directory entr${inserted.length === 1 ? 'y' : 'ies'}.`,
+    topics: ['location_directory'],
+    updatedByEmail: actor.email,
+  });
   return inserted.map(serializeLocationDirectoryRow);
 }
 
@@ -1968,6 +1981,12 @@ export async function updateLocationDirectorySql(
     .where(eq(locationDirectory.id, current.id))
     .returning();
 
+  void safeBumpSchemaVersion({
+    kind: 'location',
+    summary: `Location directory updated: ${villageName}, ${districtName}.`,
+    topics: ['location_directory'],
+    updatedByEmail: actor.email,
+  });
   return serializeLocationDirectoryRow(updated);
 }
 
@@ -1984,6 +2003,14 @@ export async function deleteLocationDirectorySql(
     .delete(locationDirectory)
     .where(and(eq(locationDirectory.id, cleanId), eq(locationDirectory.ownerUid, actor.ownerUid)))
     .returning({ id: locationDirectory.id });
+  if (deleted.length > 0) {
+    void safeBumpSchemaVersion({
+      kind: 'location',
+      summary: 'Location directory entry deleted.',
+      topics: ['location_directory'],
+      updatedByEmail: actor.email,
+    });
+  }
   return deleted.length > 0;
 }
 
@@ -2262,6 +2289,12 @@ export async function addDropdownOptionSql(
       createdAt: new Date(),
     })
     .returning();
+  void safeBumpSchemaVersion({
+    kind: 'dropdown',
+    summary: `Dropdown option added for "${fieldKey}": ${value}.`,
+    topics: ['dropdown_options'],
+    updatedByEmail: actor.email,
+  });
   return serializeDropdownRow(inserted);
 }
 
@@ -2280,7 +2313,15 @@ export async function deleteDropdownOptionSql(
   const deleted = await sqlDb
     .delete(dropdownOptions)
     .where(and(eq(dropdownOptions.id, cleanId), eq(dropdownOptions.ownerUid, actor.ownerUid)))
-    .returning({ id: dropdownOptions.id });
+    .returning({ id: dropdownOptions.id, fieldKey: dropdownOptions.fieldKey });
+  if (deleted.length > 0) {
+    void safeBumpSchemaVersion({
+      kind: 'dropdown',
+      summary: `Dropdown option removed from "${deleted[0].fieldKey}".`,
+      topics: ['dropdown_options'],
+      updatedByEmail: actor.email,
+    });
+  }
   return deleted.length > 0;
 }
 
@@ -2417,6 +2458,12 @@ export async function createCustomFormSql(
     })
     .returning();
 
+  void safeBumpSchemaVersion({
+    kind: 'custom_form',
+    summary: `Custom form created: ${title}.`,
+    topics: ['custom_forms'],
+    updatedByEmail: actor.email,
+  });
   return serializeCustomFormRow(inserted, 0);
 }
 
@@ -2488,6 +2535,12 @@ export async function updateCustomFormSql(
     .where(eq(portalCustomForms.id, current.id))
     .returning();
 
+  void safeBumpSchemaVersion({
+    kind: 'custom_form',
+    summary: `Custom form schema updated: ${updated.title}.`,
+    topics: ['custom_forms'],
+    updatedByEmail: actor.email,
+  });
   return serializeCustomFormRow(updated, 0);
 }
 
@@ -2509,6 +2562,12 @@ export async function archiveCustomFormSql(actor: BackendActor, formId: string) 
     })
     .where(eq(portalCustomForms.id, current.id))
     .returning();
+  void safeBumpSchemaVersion({
+    kind: 'custom_form',
+    summary: `Custom form archived: ${updated.title}.`,
+    topics: ['custom_forms'],
+    updatedByEmail: actor.email,
+  });
   return serializeCustomFormRow(updated, 0);
 }
 
@@ -2534,6 +2593,12 @@ export async function restoreCustomFormSql(
     })
     .where(eq(portalCustomForms.id, current.id))
     .returning();
+  void safeBumpSchemaVersion({
+    kind: 'custom_form',
+    summary: `Custom form restored: ${updated.title}.`,
+    topics: ['custom_forms'],
+    updatedByEmail: actor.email,
+  });
   return serializeCustomFormRow(updated, 0);
 }
 
@@ -2544,6 +2609,12 @@ export async function deleteCustomFormSql(actor: BackendActor, formId: string): 
   }
   const current = await loadCustomFormForActor(actor, formId);
   await sqlDb.delete(portalCustomForms).where(eq(portalCustomForms.id, current.id));
+  void safeBumpSchemaVersion({
+    kind: 'custom_form',
+    summary: `Custom form deleted: ${current.title}.`,
+    topics: ['custom_forms'],
+    updatedByEmail: actor.email,
+  });
   return true;
 }
 

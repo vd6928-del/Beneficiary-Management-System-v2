@@ -134,6 +134,16 @@ import {
   updatePlatformUiConfigSql,
 } from './src/db/uiConfigSql.ts';
 import {
+  bumpSchemaVersionSql,
+  getSystemVersionSql,
+  syncServerBuildVersionOnStartup,
+} from './src/db/schemaVersionSql.ts';
+import {
+  registerSseClient,
+  writeSseVersionEvent,
+  type SystemChangeKind,
+} from './src/services/versionBroadcast.ts';
+import {
   requireAuth,
   requireFirebaseUser,
   requireSuperAdmin,
@@ -370,13 +380,103 @@ app.get('/api/health', async (_req, res) => {
       database = 'unavailable';
     }
   }
+  const versionInfo = await getSystemVersionSql().catch(() => null);
   res.json({
     status: 'ok',
     backend: 'cloudsql-postgres-gcs',
     database,
     storageConfigured: isGcsConfigured(),
+    schemaVersion: versionInfo?.schemaVersion ?? 1,
+    appVersion: versionInfo?.appVersion ?? '1.0.0',
   });
 });
+
+// Public non-sensitive schema & deploy version metadata for real-time live refresh
+app.get('/api/system/version', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  try {
+    const version = await getSystemVersionSql();
+    res.json(version);
+  } catch {
+    res.status(503).json({ error: 'Version metadata unavailable.' });
+  }
+});
+
+// Server-Sent Events stream for real-time schema/dropdown/deploy notifications (no reload needed)
+app.get('/api/system/events', async (_req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-store, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') {
+    res.flushHeaders();
+  }
+
+  registerSseClient(res);
+
+  try {
+    const snapshot = await getSystemVersionSql();
+    writeSseVersionEvent(res, snapshot);
+  } catch {
+    res.write(': init\n\n');
+  }
+});
+
+// Protected endpoint for Platform Owner / deploy scripts to bump schema_version & notify browsers
+app.post(
+  '/api/owner/schema-version/bump',
+  requireSuperAdmin,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const body = getBodyObject(req);
+      const allowedKinds: SystemChangeKind[] = [
+        'schema',
+        'column',
+        'dropdown',
+        'location',
+        'custom_form',
+        'deploy',
+      ];
+      const requestedKind = typeof body.kind === 'string' ? body.kind.trim() : 'schema';
+      const kind: SystemChangeKind = allowedKinds.includes(requestedKind as SystemChangeKind)
+        ? (requestedKind as SystemChangeKind)
+        : 'schema';
+      const summary =
+        typeof body.summary === 'string' && body.summary.trim()
+          ? body.summary.trim()
+          : `Platform ${kind} update applied.`;
+      const topics = Array.isArray(body.topics)
+        ? body.topics.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+        : kind === 'dropdown'
+          ? ['dropdown_options']
+          : kind === 'location'
+            ? ['location_directory']
+            : kind === 'custom_form'
+              ? ['custom_forms']
+              : ['dropdown_options', 'ui_config'];
+      const appVersion =
+        typeof body.appVersion === 'string' && body.appVersion.trim()
+          ? body.appVersion.trim()
+          : undefined;
+      const buildId =
+        typeof body.buildId === 'string' && body.buildId.trim()
+          ? body.buildId.trim()
+          : undefined;
+
+      const updated = await bumpSchemaVersionSql({
+        kind,
+        summary,
+        topics,
+        updatedByEmail: req.actor?.email || 'owner',
+        appVersion,
+        buildId,
+      });
+      res.json(updated);
+    } catch (error) {
+      handleRouteError(res, error, 'Failed to bump schema version.');
+    }
+  }
+);
 
 // ======================= AUTH & SESSION ROUTES =======================
 
@@ -1871,14 +1971,32 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distPath, { maxAge: '1h', index: false }));
+    app.use(
+      express.static(distPath, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          const normalized = filePath.replace(/\\/g, '/');
+          if (
+            normalized.endsWith('/index.html') ||
+            normalized.endsWith('/version.json') ||
+            normalized.endsWith('/sw.js')
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (normalized.includes('/assets/')) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Portal server running on http://0.0.0.0:${PORT}`);
+    void syncServerBuildVersionOnStartup();
   });
 
   const shutdown = (signal: string) => {

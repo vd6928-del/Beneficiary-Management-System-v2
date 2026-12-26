@@ -1988,6 +1988,18 @@ export const platformUiConfig = pgTable('platform_ui_config', {
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });
 
+export const schemaVersion = pgTable('schema_version', {
+  id: text('id').primaryKey().notNull(),
+  schemaVersion: integer('schema_version').notNull().default(1),
+  appVersion: text('app_version').notNull().default('1.0.0'),
+  buildId: text('build_id').notNull().default(''),
+  lastChangeKind: text('last_change_kind').notNull().default('init'),
+  lastChangeSummary: text('last_change_summary').notNull().default(''),
+  changedTopics: jsonb('changed_topics').$type<string[]>().notNull().default([]),
+  updatedByEmail: text('updated_by_email').notNull().default(''),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
 export type SqlUserRow = typeof users.$inferSelect;
 export type SqlRoleInvitationRow = typeof roleInvitations.$inferSelect;
 export type SqlOrganizationRow = typeof organizations.$inferSelect;
@@ -2007,3 +2019,5 @@ export type SqlBeneficiaryDocumentRow = typeof beneficiaryDocuments.$inferSelect
 export type SqlDashboardConfigRow = typeof dashboardConfigs.$inferSelect;
 export type SqlPlatformUiConfigRow = typeof platformUiConfig.$inferSelect;
 export type SqlRainfallStationSetupRow = typeof rainfallStationSetups.$inferSelect;
+export type SqlSchemaVersionRow = typeof schemaVersion.$inferSelect;
+

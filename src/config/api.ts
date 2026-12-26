@@ -59,6 +59,9 @@ export const API_BASE_URL: string = normalizeBaseUrl(import.meta.env.VITE_API_BA
 
 export const API_ENDPOINTS = {
   health: '/api/health',
+  systemVersion: '/api/system/version',
+  systemEvents: '/api/system/events',
+  ownerBumpSchemaVersion: '/api/owner/schema-version/bump',
   authSession: '/api/auth/session',
   authSync: '/api/auth/sync',
   authTouchLogin: '/api/auth/touch-login',

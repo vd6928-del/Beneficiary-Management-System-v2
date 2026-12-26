@@ -2681,6 +2681,69 @@ export async function ensureRainfallStationSetupsSchemaOnDemand(): Promise<boole
   return rainfallStationSetupsSchemaEnsureInFlight;
 }
 
+const SCHEMA_VERSION_ON_DEMAND_DDL = `
+CREATE TABLE IF NOT EXISTS "schema_version" (
+  "id" text PRIMARY KEY NOT NULL,
+  "schema_version" integer DEFAULT 1 NOT NULL,
+  "app_version" text DEFAULT '1.0.0' NOT NULL,
+  "build_id" text DEFAULT '' NOT NULL,
+  "last_change_kind" text DEFAULT 'init' NOT NULL,
+  "last_change_summary" text DEFAULT '' NOT NULL,
+  "changed_topics" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "updated_by_email" text DEFAULT '' NOT NULL,
+  "updated_at" timestamp without time zone DEFAULT now() NOT NULL
+);
+`;
+
+let schemaVersionEnsureInFlight: Promise<boolean> | null = null;
+
+export async function ensureSchemaVersionSchemaOnDemand(): Promise<boolean> {
+  if (schemaVersionEnsureInFlight) {
+    return schemaVersionEnsureInFlight;
+  }
+
+  schemaVersionEnsureInFlight = (async () => {
+    try {
+      await pool.query(SCHEMA_VERSION_ON_DEMAND_DDL);
+      return true;
+    } catch (err) {
+      const code = extractSqlErrorCode(err);
+      const adminUser = (process.env.SQL_ADMIN_USER || '').trim();
+      const adminPassword = (process.env.SQL_ADMIN_PASSWORD || '').trim();
+      if (code === '42501' && adminUser && adminPassword) {
+        const baseConfig = buildPgPoolConfig(1);
+        const appUser = (process.env.SQL_USER || '').trim().replace(/"/g, '""');
+        const adminClient = new Client({
+          ...baseConfig,
+          user: adminUser,
+          password: adminPassword,
+        });
+        try {
+          await adminClient.connect();
+          await adminClient.query(SCHEMA_VERSION_ON_DEMAND_DDL);
+          if (appUser) {
+            await adminClient.query(
+              `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "schema_version" TO "${appUser}";`
+            );
+          }
+          return true;
+        } catch (adminErr) {
+          console.error('On-demand schema_version admin ensure failed:', adminErr);
+          return false;
+        } finally {
+          await adminClient.end().catch(() => undefined);
+        }
+      }
+      console.error('On-demand schema_version ensure failed:', err);
+      return false;
+    } finally {
+      schemaVersionEnsureInFlight = null;
+    }
+  })();
+
+  return schemaVersionEnsureInFlight;
+}
+
 export async function closeDatabasePool(): Promise<void> {
   if (global._postgresPool) {
     const p = global._postgresPool;

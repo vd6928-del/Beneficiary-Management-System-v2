@@ -25,6 +25,7 @@ import {
   sqlDb,
 } from './sqlPool.ts';
 import { HttpStatusError } from './beneficiariesSql.ts';
+import { safeBumpSchemaVersion } from './schemaVersionSql.ts';
 
 const CONFIG_ROW_ID = 'default';
 const CACHE_TTL_MS = 5000;
@@ -335,6 +336,12 @@ export async function updatePlatformUiConfigSql(
   invalidatePlatformUiConfigCache();
   const result = rowToPlatformUiConfig(savedRow);
   cachedConfig = { value: result, expiresAt: Date.now() + CACHE_TTL_MS };
+  void safeBumpSchemaVersion({
+    kind: 'schema',
+    summary: changeSummary,
+    topics: ['ui_config'],
+    updatedByEmail: actor.email,
+  });
   return result;
 }
 
