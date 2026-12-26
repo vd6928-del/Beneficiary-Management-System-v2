@@ -87,6 +87,136 @@ function hasMeasurementReading(row: DugwellMeasurementRow): boolean {
   );
 }
 
+function normalizeGeoToken(val?: string | null): string {
+  return (val || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function hasPopulatedBaselineWell(w: DugwellBaselineRow): boolean {
+  return Boolean(
+    w.wellCode?.trim() ||
+      w.ownerName?.trim() ||
+      w.gpsCoordinates?.trim() ||
+      w.yearOfConst?.trim() ||
+      w.wellDiameterM?.trim() ||
+      w.parapetHeightM?.trim() ||
+      w.totalDepthFromMpM?.trim() ||
+      w.liningType ||
+      w.pumpingMode
+  );
+}
+
+interface GeoHierarchyLike {
+  organizationId?: string;
+  organizationName?: string;
+  projectId?: string;
+  projectName?: string;
+  stateName?: string;
+  districtName?: string;
+  tehsilName?: string;
+  blockName?: string;
+  clusterName?: string;
+  cluster?: string;
+  gramPanchayat?: string;
+  villageName?: string;
+  village?: string;
+}
+
+function getFullGeoHierarchyKey(geo: GeoHierarchyLike): string {
+  return [
+    (geo.organizationId || '').trim(),
+    (geo.projectId || '').trim(),
+    normalizeGeoToken(geo.stateName),
+    normalizeGeoToken(geo.districtName),
+    normalizeGeoToken(geo.tehsilName),
+    normalizeGeoToken(geo.blockName),
+    normalizeGeoToken(geo.clusterName || geo.cluster),
+    normalizeGeoToken(geo.gramPanchayat),
+    normalizeGeoToken(geo.villageName || geo.village),
+  ].join('|');
+}
+
+function formatGeoHierarchyBreadcrumb(geo: GeoHierarchyLike): string {
+  return [
+    geo.projectName,
+    geo.stateName,
+    geo.districtName,
+    geo.tehsilName,
+    geo.blockName,
+    geo.clusterName || geo.cluster,
+    geo.gramPanchayat,
+    geo.villageName || geo.village,
+  ]
+    .map((s) => (s || '').trim())
+    .filter(Boolean)
+    .join(' › ');
+}
+
+function getGeoHierarchyMatchScore(
+  rec: Form12DugwellRecord,
+  geo: GeoHierarchyLike
+): number | null {
+  const targetVillage = normalizeGeoToken(geo.villageName || geo.village);
+  if (!targetVillage) return null;
+  if (normalizeGeoToken(rec.villageName || rec.village) !== targetVillage) return null;
+
+  let score = 1;
+
+  // Organization match (strict when both present; fallback to name)
+  const targetOrgId = (geo.organizationId || '').trim();
+  const recOrgId = (rec.organizationId || '').trim();
+  if (targetOrgId && recOrgId) {
+    if (targetOrgId !== recOrgId) return null;
+    score += 2;
+  } else {
+    const tOrg = normalizeGeoToken(geo.organizationName);
+    const rOrg = normalizeGeoToken(rec.organizationName);
+    if (tOrg && rOrg) {
+      if (tOrg !== rOrg) return null;
+      score += 1;
+    }
+  }
+
+  // Project match (strict when both present; fallback to name)
+  const targetProjId = (geo.projectId || '').trim();
+  const recProjId = (rec.projectId || '').trim();
+  if (targetProjId && recProjId) {
+    if (targetProjId !== recProjId) return null;
+    score += 2;
+  } else {
+    const tProj = normalizeGeoToken(geo.projectName);
+    const rProj = normalizeGeoToken(rec.projectName);
+    if (tProj && rProj) {
+      if (tProj !== rProj) return null;
+      score += 1;
+    }
+  }
+
+  // Remaining administrative hierarchy levels
+  const pairs: Array<[string, string]> = [
+    [normalizeGeoToken(geo.stateName), normalizeGeoToken(rec.stateName)],
+    [normalizeGeoToken(geo.districtName), normalizeGeoToken(rec.districtName)],
+    [normalizeGeoToken(geo.tehsilName), normalizeGeoToken(rec.tehsilName)],
+    [normalizeGeoToken(geo.blockName), normalizeGeoToken(rec.blockName)],
+    [
+      normalizeGeoToken(geo.clusterName || geo.cluster),
+      normalizeGeoToken(rec.clusterName || rec.cluster),
+    ],
+    [normalizeGeoToken(geo.gramPanchayat), normalizeGeoToken(rec.gramPanchayat)],
+  ];
+
+  for (const [targetVal, recVal] of pairs) {
+    if (targetVal && recVal) {
+      if (targetVal !== recVal) return null;
+      score += 1;
+    } else if (targetVal && !recVal) {
+      // Allow partial legacy record to remain discoverable with lower priority than exact matches
+      score -= 0.1;
+    }
+  }
+
+  return score;
+}
+
 interface DugwellMonitoringFormProps {
   dugwellLogs: Form12DugwellRecord[];
   onAdd: (record: Form12DugwellRecord) => Promise<void> | void;
@@ -438,7 +568,9 @@ export default function DugwellMonitoringForm({
     () => new Set()
   );
   const [showBaselineView, setShowBaselineView] = useState(false);
+  const [activeBaselineSourceId, setActiveBaselineSourceId] = useState<string | null>(null);
   const lastAutoLoadedGeoKeyRef = useRef('');
+  const lastAutoLoadedFromRecordIdRef = useRef<string | null>(null);
 
   const collectBaselineCodes = (
     wells: DugwellBaselineRow[],
@@ -757,13 +889,9 @@ export default function DugwellMonitoringForm({
         ? rec.dugwellData.measurementLogs
         : [];
 
-    lastAutoLoadedGeoKeyRef.current = [
-      resolved.organizationId || '',
-      resolved.projectId || '',
-      (resolved.stateName || '').trim().toLowerCase(),
-      (resolved.districtName || '').trim().toLowerCase(),
-      (resolved.villageName || '').trim().toLowerCase(),
-    ].join('|');
+    lastAutoLoadedGeoKeyRef.current = getFullGeoHierarchyKey(resolved);
+    lastAutoLoadedFromRecordIdRef.current = rec.id;
+    setActiveBaselineSourceId(rec.id);
 
     setBaselineWells(loadedWells);
     setMeasurementLogs(loadedLogs);
@@ -832,6 +960,8 @@ export default function DugwellMonitoringForm({
     setSavedMeasurementRowCodes(new Set());
     setUnlockedMeasurementCodes(new Set());
     lastAutoLoadedGeoKeyRef.current = '';
+    lastAutoLoadedFromRecordIdRef.current = null;
+    setActiveBaselineSourceId(null);
     setPreMonsoonOverride('');
     setPostMonsoonOverride('');
     setDrySiltedOverride('');
@@ -857,33 +987,143 @@ export default function DugwellMonitoringForm({
   );
 
   // Saved Form 12 records matching the selected Project & Geography that contain baseline wells
+  // Saved Form 12 records matching the full selected Project & Geography Hierarchy that contain baseline wells
   const matchingSavedBaselineRecords = useMemo(() => {
-    const vKey = selectedVillage.trim().toLowerCase();
-    if (!vKey) return [];
-    const projId = effectiveProjectId.trim();
-    const orgId = effectiveOrgId.trim();
-    return dugwellLogs
-      .filter((rec) => {
-        if (editingId && rec.id === editingId) return false;
-        if ((rec.village || '').trim().toLowerCase() !== vKey) return false;
-        if (projId && rec.projectId && rec.projectId !== projId) return false;
-        if (orgId && rec.organizationId && rec.organizationId !== orgId) return false;
-        const wells = rec.dugwellData?.baselineWells;
-        if (!Array.isArray(wells) || wells.length === 0) return false;
-        return wells.some(
-          (w) =>
-            w.wellCode.trim() ||
-            w.ownerName.trim() ||
-            w.totalDepthFromMpM.trim() ||
-            w.parapetHeightM.trim()
-        );
+    if (!selectedVillage.trim()) return [];
+    const scored: Array<{ rec: Form12DugwellRecord; score: number }> = [];
+    for (const rec of dugwellLogs) {
+      if (editingId && rec.id === editingId) continue;
+      const wells = rec.dugwellData?.baselineWells;
+      if (!Array.isArray(wells) || !wells.some(hasPopulatedBaselineWell)) continue;
+      const score = getGeoHierarchyMatchScore(rec, geoSelection);
+      if (score === null) continue;
+      scored.push({ rec, score });
+    }
+    return scored
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return (b.rec.createdAt || '').localeCompare(a.rec.createdAt || '');
       })
-      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-  }, [dugwellLogs, selectedVillage, effectiveProjectId, effectiveOrgId, editingId]);
+      .map((item) => item.rec);
+  }, [dugwellLogs, selectedVillage, geoSelection, editingId]);
 
-  const handleLoadBaselineFromRecord = (rec: Form12DugwellRecord) => {
-    const incomingWells = (rec.dugwellData?.baselineWells || []).map((w) => ({ ...w }));
+  // Saved Geography Hierarchies with populated baseline well inventories (for quick opening in Water Level Measurement Log)
+  const savedBaselineLocations = useMemo(() => {
+    const byGeoKey = new Map<
+      string,
+      { rec: Form12DugwellRecord; geoKey: string; label: string; wellCount: number }
+    >();
+    const sorted = [...dugwellLogs].sort((a, b) =>
+      (b.createdAt || '').localeCompare(a.createdAt || '')
+    );
+
+    for (const rec of sorted) {
+      if (isOrgScopedWorkspace && activeOrganization && rec.organizationId && rec.organizationId !== activeOrganization.id) {
+        continue;
+      }
+      if (isProjectScopedWorkspace && activeProject && rec.projectId && rec.projectId !== activeProject.id) {
+        continue;
+      }
+      if (
+        allowedVillages &&
+        !canAccessVillage(
+          profile?.role,
+          allowedVillages,
+          rec.village || rec.villageName || ''
+        )
+      ) {
+        continue;
+      }
+      const wells = rec.dugwellData?.baselineWells;
+      if (!Array.isArray(wells)) continue;
+      const populatedCount = wells.filter(hasPopulatedBaselineWell).length;
+      if (populatedCount === 0) continue;
+
+      const key = getFullGeoHierarchyKey(rec);
+      if (byGeoKey.has(key)) continue;
+      byGeoKey.set(key, {
+        rec,
+        geoKey: key,
+        label: formatGeoHierarchyBreadcrumb(rec) || rec.village || 'Saved Location',
+        wellCount: populatedCount,
+      });
+    }
+
+    return Array.from(byGeoKey.values()).sort((a, b) => a.label.localeCompare(b.label));
+  }, [
+    dugwellLogs,
+    isOrgScopedWorkspace,
+    activeOrganization,
+    isProjectScopedWorkspace,
+    activeProject,
+    allowedVillages,
+    profile,
+  ]);
+
+  const activeBaselineSourceRecord = useMemo(
+    () =>
+      activeBaselineSourceId
+        ? dugwellLogs.find((r) => r.id === activeBaselineSourceId) || null
+        : null,
+    [activeBaselineSourceId, dugwellLogs]
+  );
+
+  const handleLoadBaselineFromRecord = (rec: Form12DugwellRecord, applyRecordGeo = false) => {
+    const rawWells = rec.dugwellData?.baselineWells || [];
+    const incomingWells: DugwellBaselineRow[] = rawWells
+      .filter(hasPopulatedBaselineWell)
+      .map((w) => ({
+        ...w,
+        ownership:
+          w.ownership ||
+          (w.ownerName?.trim().toLowerCase() === 'community' ? 'Community' : ''),
+      }));
     if (incomingWells.length === 0) return;
+
+    let geoForCodes = {
+      stateName: selectedState,
+      projectName: geoSelection.projectName,
+      districtName: selectedDistrict,
+      villageName: selectedVillage,
+    };
+
+    if (applyRecordGeo) {
+      const resolved = resolveRecordGeoSelection({
+        nodes: linkedGeoNodes,
+        organizations,
+        projects: effectiveProjects,
+        locationDirectory,
+        seed: {
+          organizationId: rec.organizationId || '',
+          organizationName: rec.organizationName || '',
+          projectId: rec.projectId || '',
+          projectName: rec.projectName || '',
+          stateName: rec.stateName || '',
+          districtName: rec.districtName || '',
+          tehsilName: rec.tehsilName || '',
+          blockName: rec.blockName || '',
+          clusterName: rec.clusterName || rec.cluster || '',
+          gramPanchayat: rec.gramPanchayat || '',
+          villageName: rec.villageName || rec.village || '',
+        },
+        allowedVillages,
+        fallbackDropdowns,
+        lockedFields,
+      });
+      applyGeoState(resolved);
+      lastAutoLoadedGeoKeyRef.current = getFullGeoHierarchyKey(resolved);
+      geoForCodes = {
+        stateName: resolved.stateName || '',
+        projectName: resolved.projectName || '',
+        districtName: resolved.districtName || '',
+        villageName: resolved.villageName || '',
+      };
+    } else {
+      lastAutoLoadedGeoKeyRef.current = getFullGeoHierarchyKey(geoSelection);
+    }
+
+    lastAutoLoadedFromRecordIdRef.current = rec.id;
+    setActiveBaselineSourceId(rec.id);
 
     const parapetByCode = new Map<string, string>();
     incomingWells.forEach((w) => {
@@ -894,14 +1134,7 @@ export default function DugwellMonitoringForm({
     });
 
     setBaselineWells(incomingWells);
-    setSavedBaselineRowCodes(
-      collectBaselineCodes(incomingWells, {
-        stateName: selectedState,
-        projectName: geoSelection.projectName,
-        districtName: selectedDistrict,
-        villageName: selectedVillage,
-      })
-    );
+    setSavedBaselineRowCodes(collectBaselineCodes(incomingWells, geoForCodes));
     setUnlockedBaselineCodes(new Set());
     setMeasurementLogs((logs) =>
       logs.map((row) => {
@@ -913,12 +1146,10 @@ export default function DugwellMonitoringForm({
       })
     );
 
-    const populatedCount = incomingWells.filter(
-      (w) => w.wellCode.trim() || w.ownerName.trim() || w.totalDepthFromMpM.trim()
-    ).length;
+    const breadcrumb = formatGeoHierarchyBreadcrumb(rec) || rec.village;
     showToast(
       'success',
-      `Linked ${populatedCount} baseline well${populatedCount === 1 ? '' : 's'} from ${rec.village} (${formatYearFY(rec.hydrologicalYear) || 'Saved Sheet'}).`
+      `Opened ${incomingWells.length} saved well${incomingWells.length === 1 ? '' : 's'} for ${breadcrumb}.`
     );
   };
 
@@ -971,55 +1202,118 @@ export default function DugwellMonitoringForm({
     baselineWells,
   ]);
 
-  // Auto-load saved baseline wells when Project & Geography Selection changes
+  // Auto-load (or cleanly clear stale) saved baseline wells when full 9-level Project & Geography Hierarchy changes
   useEffect(() => {
     if (editingId) return;
-    const vKey = selectedVillage.trim().toLowerCase();
-    if (!vKey) {
+    if (!selectedVillage.trim()) {
+      if (lastAutoLoadedFromRecordIdRef.current !== null) {
+        setBaselineWells(createInitialBaselineWells(6));
+        setMeasurementLogs([]);
+        setSavedBaselineRowCodes(new Set());
+        setUnlockedBaselineCodes(new Set());
+        setSavedMeasurementRowCodes(new Set());
+        setUnlockedMeasurementCodes(new Set());
+        lastAutoLoadedFromRecordIdRef.current = null;
+        setActiveBaselineSourceId(null);
+      }
       lastAutoLoadedGeoKeyRef.current = '';
       return;
     }
 
-    const geoKey = [
-      effectiveOrgId.trim(),
-      effectiveProjectId.trim(),
-      selectedState.trim().toLowerCase(),
-      selectedDistrict.trim().toLowerCase(),
-      vKey,
-    ].join('|');
+    const geoKey = getFullGeoHierarchyKey(geoSelection);
+    const latestRec = matchingSavedBaselineRecords[0] || null;
+    const isGeoChanged = lastAutoLoadedGeoKeyRef.current !== geoKey;
 
-    if (lastAutoLoadedGeoKeyRef.current === geoKey) return;
-    lastAutoLoadedGeoKeyRef.current = geoKey;
-
-    if (matchingSavedBaselineRecords.length > 0) {
-      const latestRec = matchingSavedBaselineRecords[0];
-      const incomingWells = (latestRec.dugwellData?.baselineWells || []).map((w) => ({
-        ...w,
-        ownership:
-          w.ownership ||
-          (w.ownerName?.trim().toLowerCase() === 'community' ? 'Community' : ''),
-      }));
-      if (incomingWells.length > 0) {
-        setBaselineWells(incomingWells);
-        setSavedBaselineRowCodes(
-          collectBaselineCodes(incomingWells, {
-            stateName: selectedState,
-            projectName: geoSelection.projectName,
-            districtName: selectedDistrict,
-            villageName: selectedVillage,
-          })
-        );
+    if (isGeoChanged) {
+      lastAutoLoadedGeoKeyRef.current = geoKey;
+      if (latestRec) {
+        const incomingWells: DugwellBaselineRow[] = (
+          latestRec.dugwellData?.baselineWells || []
+        )
+          .filter(hasPopulatedBaselineWell)
+          .map((w) => ({
+            ...w,
+            ownership:
+              w.ownership ||
+              (w.ownerName?.trim().toLowerCase() === 'community' ? 'Community' : ''),
+          }));
+        if (incomingWells.length > 0) {
+          setBaselineWells(incomingWells);
+          setSavedBaselineRowCodes(
+            collectBaselineCodes(incomingWells, {
+              stateName: selectedState,
+              projectName: geoSelection.projectName,
+              districtName: selectedDistrict,
+              villageName: selectedVillage,
+            })
+          );
+          setUnlockedBaselineCodes(new Set());
+          setSavedMeasurementRowCodes(new Set());
+          setUnlockedMeasurementCodes(new Set());
+          lastAutoLoadedFromRecordIdRef.current = latestRec.id;
+          setActiveBaselineSourceId(latestRec.id);
+        }
+      } else if (lastAutoLoadedFromRecordIdRef.current !== null) {
+        // Clear stale wells loaded from a previous geography so they never leak into a new village
+        setBaselineWells(createInitialBaselineWells(6));
+        setMeasurementLogs([]);
+        setSavedBaselineRowCodes(new Set());
         setUnlockedBaselineCodes(new Set());
+        setSavedMeasurementRowCodes(new Set());
+        setUnlockedMeasurementCodes(new Set());
+        lastAutoLoadedFromRecordIdRef.current = null;
+        setActiveBaselineSourceId(null);
+      }
+      return;
+    }
+
+    // Handle async arrival of saved baseline records after the user already selected the geography
+    if (lastAutoLoadedFromRecordIdRef.current === null && latestRec) {
+      const hasManualWellEntries = baselineWells.some(
+        (w) =>
+          w.ownerName.trim() ||
+          w.gpsCoordinates.trim() ||
+          w.totalDepthFromMpM.trim() ||
+          w.parapetHeightM.trim() ||
+          w.wellDiameterM.trim() ||
+          Boolean(w.liningType) ||
+          Boolean(w.pumpingMode)
+      );
+      if (!hasManualWellEntries) {
+        const incomingWells: DugwellBaselineRow[] = (
+          latestRec.dugwellData?.baselineWells || []
+        )
+          .filter(hasPopulatedBaselineWell)
+          .map((w) => ({
+            ...w,
+            ownership:
+              w.ownership ||
+              (w.ownerName?.trim().toLowerCase() === 'community' ? 'Community' : ''),
+          }));
+        if (incomingWells.length > 0) {
+          setBaselineWells(incomingWells);
+          setSavedBaselineRowCodes(
+            collectBaselineCodes(incomingWells, {
+              stateName: selectedState,
+              projectName: geoSelection.projectName,
+              districtName: selectedDistrict,
+              villageName: selectedVillage,
+            })
+          );
+          setUnlockedBaselineCodes(new Set());
+          lastAutoLoadedFromRecordIdRef.current = latestRec.id;
+          setActiveBaselineSourceId(latestRec.id);
+        }
       }
     }
   }, [
     editingId,
-    effectiveOrgId,
-    effectiveProjectId,
+    geoSelection,
     selectedState,
     selectedDistrict,
     selectedVillage,
     matchingSavedBaselineRecords,
+    baselineWells,
   ]);
 
   // Keep Water Level Measurement Log rows strictly 1-to-1 with linked Well Codes (no extra blank rows)
@@ -1862,57 +2156,87 @@ export default function DugwellMonitoringForm({
                     />
 
                     {/* Linked Location & Saved Village Baseline Import Bar */}
-                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
-                      <div className="flex flex-wrap items-center gap-1.5 text-slate-700 min-w-0">
-                        <Link2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                        <span className="font-semibold text-emerald-950">Baseline Linked To:</span>
-                        {selectedVillage ? (
-                          <span className="font-medium text-emerald-900">
-                            {[
-                              geoSelection.projectName,
-                              selectedDistrict,
-                              selectedBlock,
-                              selectedGramPanchayat,
-                              selectedVillage,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </span>
-                        ) : (
-                          <span className="text-slate-600">
-                            Select Organization, Project, and Village above to link these observation dugwells.
-                          </span>
+                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5 text-slate-700 min-w-0">
+                          <Link2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                          <span className="font-semibold text-emerald-950">Baseline Linked To:</span>
+                          {selectedVillage ? (
+                            <span className="font-medium text-emerald-900">
+                              {formatGeoHierarchyBreadcrumb(geoSelection)}
+                            </span>
+                          ) : (
+                            <span className="text-slate-600">
+                              Select Organization, Project &amp; full Geography Hierarchy above to link these observation dugwells.
+                            </span>
+                          )}
+                        </div>
+
+                        {selectedVillage && matchingSavedBaselineRecords.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] text-slate-600 font-medium">
+                              Load saved wells:
+                            </span>
+                            {matchingSavedBaselineRecords.slice(0, 3).map((rec) => {
+                              const count = (rec.dugwellData?.baselineWells || []).filter(
+                                hasPopulatedBaselineWell
+                              ).length;
+                              const isActiveSource = activeBaselineSourceId === rec.id;
+                              return (
+                                <button
+                                  key={rec.id}
+                                  type="button"
+                                  onClick={() => handleLoadBaselineFromRecord(rec)}
+                                  className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1 transition ${
+                                    isActiveSource
+                                      ? 'bg-emerald-800 border-emerald-800 text-white'
+                                      : 'bg-white hover:bg-emerald-100 border-emerald-300 text-emerald-900'
+                                  }`}
+                                  title={`Import baseline wells from saved Geography Hierarchy (${formatGeoHierarchyBreadcrumb(rec)})`}
+                                >
+                                  <Database
+                                    className={`w-3 h-3 ${isActiveSource ? 'text-emerald-100' : 'text-emerald-700'}`}
+                                  />
+                                  <span>
+                                    {formatYearFY(rec.hydrologicalYear) || 'Baseline'} ({count} well
+                                    {count === 1 ? '' : 's'})
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
                         )}
                       </div>
 
-                      {selectedVillage && matchingSavedBaselineRecords.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] text-slate-600 font-medium">
-                            Load saved wells:
-                          </span>
-                          {matchingSavedBaselineRecords.slice(0, 3).map((rec) => {
-                            const count = (rec.dugwellData?.baselineWells || []).filter(
-                              (w) =>
-                                w.wellCode.trim() ||
-                                w.ownerName.trim() ||
-                                w.totalDepthFromMpM.trim()
-                            ).length;
-                            return (
-                              <button
-                                key={rec.id}
-                                type="button"
-                                onClick={() => handleLoadBaselineFromRecord(rec)}
-                                className="px-2.5 py-1 rounded-md bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-[11px] font-semibold inline-flex items-center gap-1 transition"
-                                title={`Import baseline wells from saved sheet (${rec.village} · ${formatYearFY(rec.hydrologicalYear)})`}
-                              >
-                                <Database className="w-3 h-3 text-emerald-700" />
-                                <span>
-                                  {formatYearFY(rec.hydrologicalYear) || 'Saved'} ({count} well
-                                  {count === 1 ? '' : 's'})
-                                </span>
-                              </button>
-                            );
-                          })}
+                      {savedBaselineLocations.length > 0 && (
+                        <div className="pt-2 border-t border-emerald-200/70 flex flex-wrap items-center gap-2">
+                          <label
+                            htmlFor="dugwell-baseline-geo-picker"
+                            className="text-[11px] font-semibold text-emerald-950 shrink-0"
+                          >
+                            Open Saved Baseline by Geography:
+                          </label>
+                          <select
+                            id="dugwell-baseline-geo-picker"
+                            value={activeBaselineSourceId && savedBaselineLocations.some((o) => o.rec.id === activeBaselineSourceId) ? activeBaselineSourceId : ''}
+                            onChange={(e) => {
+                              const found = savedBaselineLocations.find(
+                                (o) => o.rec.id === e.target.value
+                              );
+                              if (found) handleLoadBaselineFromRecord(found.rec, true);
+                            }}
+                            className="flex-1 min-w-[260px] max-w-2xl px-2.5 py-1 rounded-md border border-emerald-300 bg-white text-[11px] font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                          >
+                            <option value="">
+                              -- Choose saved Project &amp; Geography Hierarchy ({savedBaselineLocations.length}) --
+                            </option>
+                            {savedBaselineLocations.map((opt) => (
+                              <option key={opt.rec.id} value={opt.rec.id}>
+                                {opt.label} — {opt.wellCount} well{opt.wellCount === 1 ? '' : 's'} (
+                                {formatYearFY(opt.rec.hydrologicalYear) || 'Baseline'})
+                              </option>
+                            ))}
+                          </select>
                         </div>
                       )}
                     </div>
@@ -1940,12 +2264,14 @@ export default function DugwellMonitoringForm({
                   </div>
 
                   <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                    <table className="w-full text-left border-collapse min-w-[1380px]">
+                    <table className="w-full text-left border-collapse min-w-[1560px]">
                       <thead>
                         <tr className="bg-emerald-50/80 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-emerald-950">
-                          <th className="py-2.5 px-2.5 w-52">Well Code (Auto)</th>
+                          <th className="py-2.5 px-2.5 min-w-[260px] w-[260px]">
+                            Well Code (Auto)
+                          </th>
                           <th className="py-2.5 px-2.5 w-32">Ownership</th>
-                          <th className="py-2.5 px-2.5 min-w-[180px]">
+                          <th className="py-2.5 px-2.5 min-w-[290px] w-[290px]">
                             Owner Name &amp; Father/Husband
                           </th>
                           <th className="py-2.5 px-2.5 min-w-[210px] w-52">
@@ -1986,15 +2312,18 @@ export default function DugwellMonitoringForm({
                                   : 'hover:bg-slate-50/70'
                             }
                           >
-                            <td className="p-1.5">
+                            <td className="p-1.5 min-w-[260px]">
                               <input
                                 type="text"
                                 value={well.wellCode}
                                 readOnly
                                 tabIndex={-1}
                                 placeholder="Auto-generated"
-                                title="Auto-generated read-only code from State, Project, District, Village & Owner Name"
-                                className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs font-mono font-bold text-slate-800 bg-slate-100 cursor-not-allowed focus:outline-none"
+                                title={
+                                  well.wellCode ||
+                                  'Auto-generated read-only code from State, Project, District, Village & Owner Name'
+                                }
+                                className="w-full min-w-[244px] px-2.5 py-1.5 border border-slate-200 rounded text-xs font-mono font-bold text-slate-800 bg-slate-100 cursor-not-allowed focus:outline-none"
                               />
                             </td>
                             <td className="p-1.5">
@@ -2016,7 +2345,7 @@ export default function DugwellMonitoringForm({
                                 <option value="Individual">Individual</option>
                               </select>
                             </td>
-                            <td className="p-1.5">
+                            <td className="p-1.5 min-w-[290px]">
                               <input
                                 type="text"
                                 value={well.ownerName}
@@ -2027,9 +2356,12 @@ export default function DugwellMonitoringForm({
                                 placeholder={
                                   well.ownership === 'Community'
                                     ? 'Community'
-                                    : 'Owner / Father-Husband'
+                                    : 'Owner Name & Father/Husband Name'
                                 }
-                                className={`w-full px-2 py-1.5 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
+                                title={
+                                  well.ownerName || 'Enter Owner Name & Father/Husband Name'
+                                }
+                                className={`w-full min-w-[274px] px-2.5 py-1.5 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
                                   isRowLocked || well.ownership === 'Community'
                                     ? 'bg-slate-100 text-slate-700 font-medium cursor-not-allowed'
                                     : 'bg-white'
@@ -2610,51 +2942,100 @@ export default function DugwellMonitoringForm({
                       </div>
                     </div>
 
-                    {/* Linked Baseline Inventory Summary Strip */}
-                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <span className="inline-flex items-center gap-1 font-bold text-emerald-900 shrink-0">
-                          <Link2 className="w-3.5 h-3.5 text-emerald-700" />
-                          <span>
-                            Linked Baseline Wells
-                            {selectedVillage ? ` (${selectedVillage})` : ''}:
+                    {/* Linked Baseline Inventory Summary Strip (Synced by Saved Geography Hierarchy) */}
+                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5 space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span className="inline-flex items-center gap-1 font-bold text-emerald-900 shrink-0">
+                            <Link2 className="w-3.5 h-3.5 text-emerald-700" />
+                            <span>
+                              Linked Baseline Wells
+                              {selectedVillage ? ` (${selectedVillage})` : ''}:
+                            </span>
                           </span>
-                        </span>
-                        {wellCodeOptions.length === 0 ? (
-                          <span className="text-slate-600">
-                            No observation wells configured yet. Open Baseline Inventory to add static parameters.
-                          </span>
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {baselineWells
-                              .filter((w) => w.wellCode.trim())
-                              .map((w, i) => (
-                                <span
-                                  key={`${w.wellCode}-${i}`}
-                                  className="px-2 py-0.5 rounded bg-white border border-emerald-200 text-[11px] text-slate-700 font-mono"
-                                  title={[
-                                    w.ownerName ? `Owner: ${w.ownerName}` : '',
-                                    w.parapetHeightM ? `Parapet: ${w.parapetHeightM} m` : '',
-                                    w.totalDepthFromMpM ? `Depth: ${w.totalDepthFromMpM} m` : '',
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                                >
-                                  <strong className="text-emerald-900">{w.wellCode.trim()}</strong>
-                                  {w.totalDepthFromMpM ? ` · ${w.totalDepthFromMpM}m` : ''}
-                                  {w.parapetHeightM ? ` (P:${w.parapetHeightM}m)` : ''}
-                                </span>
-                              ))}
-                          </div>
-                        )}
+                          {wellCodeOptions.length === 0 ? (
+                            <span className="text-slate-600">
+                              Select a saved Geography Hierarchy below or in Section 1 to auto-open its well inventory.
+                            </span>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {baselineWells
+                                .filter((w) => w.wellCode.trim())
+                                .map((w, i) => (
+                                  <span
+                                    key={`${w.wellCode}-${i}`}
+                                    className="px-2 py-0.5 rounded bg-white border border-emerald-200 text-[11px] text-slate-700 font-mono"
+                                    title={[
+                                      w.ownerName ? `Owner: ${w.ownerName}` : '',
+                                      w.parapetHeightM ? `Parapet: ${w.parapetHeightM} m` : '',
+                                      w.totalDepthFromMpM ? `Depth: ${w.totalDepthFromMpM} m` : '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  >
+                                    <strong className="text-emerald-900">{w.wellCode.trim()}</strong>
+                                    {w.totalDepthFromMpM ? ` · ${w.totalDepthFromMpM}m` : ''}
+                                    {w.parapetHeightM ? ` (P:${w.parapetHeightM}m)` : ''}
+                                  </span>
+                                ))}
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowBaselineView(true)}
+                          className="text-[11px] font-semibold text-emerald-800 hover:text-emerald-950 hover:underline shrink-0"
+                        >
+                          {wellCodeOptions.length === 0 ? 'Add Wells →' : 'Edit Baseline Wells →'}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowBaselineView(true)}
-                        className="text-[11px] font-semibold text-emerald-800 hover:text-emerald-950 hover:underline shrink-0"
-                      >
-                        {wellCodeOptions.length === 0 ? 'Add Wells →' : 'Edit Baseline Wells →'}
-                      </button>
+
+                      {savedBaselineLocations.length > 0 && (
+                        <div className="pt-2 border-t border-emerald-200/70 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+                            <label
+                              htmlFor="dugwell-log-geo-inventory"
+                              className="text-[11px] font-semibold text-emerald-950 shrink-0"
+                            >
+                              Open Well Inventory (Saved Geography Hierarchy):
+                            </label>
+                            <select
+                              id="dugwell-log-geo-inventory"
+                              value={
+                                activeBaselineSourceId &&
+                                savedBaselineLocations.some(
+                                  (o) => o.rec.id === activeBaselineSourceId
+                                )
+                                  ? activeBaselineSourceId
+                                  : ''
+                              }
+                              onChange={(e) => {
+                                const found = savedBaselineLocations.find(
+                                  (o) => o.rec.id === e.target.value
+                                );
+                                if (found) handleLoadBaselineFromRecord(found.rec, true);
+                              }}
+                              className="flex-1 min-w-[240px] max-w-2xl px-2.5 py-1 rounded-md border border-emerald-300 bg-white text-[11px] font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                            >
+                              <option value="">
+                                -- Select saved Geography Hierarchy ({savedBaselineLocations.length}) --
+                              </option>
+                              {savedBaselineLocations.map((opt) => (
+                                <option key={opt.rec.id} value={opt.rec.id}>
+                                  {opt.label} — {opt.wellCount} well{opt.wellCount === 1 ? '' : 's'} (
+                                  {formatYearFY(opt.rec.hydrologicalYear) || 'Baseline'})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {activeBaselineSourceRecord && (
+                            <span className="text-[10px] font-medium text-emerald-800 truncate max-w-full">
+                              Loaded: {formatGeoHierarchyBreadcrumb(activeBaselineSourceRecord)}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="overflow-x-auto border border-slate-200 rounded-lg">
